@@ -7089,7 +7089,9 @@ def lg_match(query, games):
 def lg_phase(st):
     """One sentence of what the host is doing, and whether the person can enter."""
     sh = st.get("shaders") or {}
-    run = st.get("running") or []
+    # K7: a running app the host's game list does not know comes back as "?" ("? está corriendo"): name it by its Steam id instead
+    run = [dict(r, name=r["name"] if r.get("name") not in (None, "", "?") else f"Un juego que no está en la biblioteca (Steam app {r.get('appid', '?')})")
+           for r in (st.get("running") or []) if isinstance(r, dict)]
     if sh.get("compiling"):
         pct = f" ({sh['percent']} % según Steam)" if isinstance(sh.get("percent"), int) else ""
         what = run[0]["name"] if run else "el juego"

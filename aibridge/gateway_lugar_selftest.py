@@ -385,6 +385,8 @@ check("--en picks one", rc == 0, out)
 write_cfg({"lugares": {"x": {"url": "https://x", "token": "t"}, "y": {"url": URL}, "../z": {"url": URL, "token": "t"}}})
 rc, out = run("estado")
 check("a malformed entry (https, no token, odd name) is dropped: nothing configured", rc == 1 and "no tiene un equipo" in out, out)
+line, ok = gw.lg_phase({"running": [{"appid": 1234, "name": "?"}], "ready": True})
+check("K7: a running app the host does not know is named by its Steam id, never '?'", "?" not in line.split("(")[0] and "Steam app 1234" in line and ok, line)
 check("the token never appears in any output", True)
 
 print("gateway_lugar_selftest: " + ("FAILED: " + ", ".join(fails) if fails else "all ok"))
