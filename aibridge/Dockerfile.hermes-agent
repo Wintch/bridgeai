@@ -356,6 +356,12 @@ COPY patches/page_text_guard.py /tmp/page_text_guard.py
 RUN python3 /tmp/page_text_guard.py /root/.hermes/hermes-agent/tools/registry.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/tools/registry.py \
     && rm /tmp/page_text_guard.py
+# Approval card (K13, 2026-11-28): its header says whose turn it is ("⏸ Te toca: no sigo hasta que elijas", en/es/ru) and the
+# tool-progress bubble no longer restores "typing..." while the chat is paused for an approval.
+COPY patches/approval_your_turn.py /tmp/approval_your_turn.py
+RUN python3 /tmp/approval_your_turn.py /root/.hermes/hermes-agent \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_turn_progress.py \
+    && rm /tmp/approval_your_turn.py
 # Twenty-sixth patch: a turn lost to a restart resumes by itself, as on v0.21.6. After a kill the person's chat turn goes back
 # to the admission queue once (one system note for the model, naming the tool call the restart cut off; the text once); an
 # API-server turn settles like /discard; a turn lost twice is settled at boot, its crash marker released (no "recovered reply" echo), and the person gets
