@@ -7633,6 +7633,40 @@ def es_assistant(c, sub):
     return 1
 
 
+ES_WAKE_WAIT, ES_WAKE_POLL = 150, 5   # K5: how long `abrir` waits for a sleeping host it woke (a wake takes ~15-60 s), and how often it retries
+ES_ASLEEP = "No llego a la máquina del escritorio: está dormida o apagada. Despertarla desde acá todavía no se puede: pedíselo al administrador."
+
+
+def es_wake_open(c, t0):
+    """The host did not answer `abrir`: it sleeps. Wake it the way the door does (the host's wake service, gateways.json hosts.<h>.wake_url) and retry
+    the start until it answers. (code, state) when it opened, or None after saying why not (no wake address, the wake service out of reach, or the
+    host still down after ES_WAKE_WAIT)."""
+    url = c.get("wake_url")
+    if not (isinstance(url, str) and url.startswith("http://")):
+        print(ES_ASLEEP)
+        return None
+    sep = "&" if "?" in url else "?"
+    try:
+        with urllib.request.urlopen(url + sep + "motivo=" + urllib.parse.quote("escritorio-" + str(c.get("name") or "abrir")), timeout=10) as r:
+            r.read(2000)
+    except (urllib.error.URLError, OSError, ValueError):
+        print("La máquina del escritorio está dormida y no llego al servicio que la despierta. Avisale al administrador "
+              "(o abrilo desde la puerta web, que la despierta sola).")
+        return None
+    print(f"La máquina del escritorio estaba dormida: la estoy despertando (suele tardar menos de un minuto; espero hasta {ES_WAKE_WAIT // 60} min y medio)...", flush=True)
+    while time.time() - t0 < ES_WAKE_WAIT:
+        time.sleep(ES_WAKE_POLL)
+        try:
+            code, st = lg_req(c, "POST", "/place/start", {}, timeout=150)
+        except LgError:
+            continue
+        if code in (502, 503):
+            continue
+        return code, st
+    print("La desperté pero todavía no responde. Probá «escritorio abrir» de nuevo en un par de minutos; si sigue igual, avisale al administrador.")
+    return None
+
+
 def cmd_escritorio(argv):
     """`gateway escritorio [NOMBRE] [abrir|cerrar|seguir|estado]` (and `aviso`, which only `jobwatch` calls): open, close and keep this person's desktop place on
     the GPU host. A person with several places names one first (its label or an alias); without a name and with several, the bare command lists them all."""
@@ -7670,8 +7704,14 @@ def cmd_escritorio(argv):
     except LgError:
         if sub == "aviso":
             return 1                                            # the host is asleep or off: try again at the next run, say nothing
-        print("No llego a la máquina del escritorio: está dormida o apagada. Despertarla desde acá todavía no se puede: pedíselo al administrador.")
-        return 1
+        if sub != "abrir":
+            print("No llego a la máquina del escritorio: está dormida o apagada." + (" «escritorio abrir» la despierta y lo abre." if c.get("wake_url") else
+                  " Despertarla desde acá todavía no se puede: pedíselo al administrador."))
+            return 1
+        got = es_wake_open(c, t0)
+        if not got:
+            return 1
+        code, st = got
     if code == 401:
         print("El escritorio no acepta mi permiso (pedile al administrador que lo renueve).")
         return 1

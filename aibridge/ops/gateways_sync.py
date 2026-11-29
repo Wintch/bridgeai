@@ -95,7 +95,10 @@ def escritorio_build(master, name):
     h = master.get("hosts", {}).get(e.get("host"), {})
     port = h.get("gate_port", GATE_DEFAULT_PORT)
     if h.get("addr") and isinstance(e.get("token"), str) and e["token"] and isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536:
-        return {"url": f"http://{h['addr']}:{port}", "token": e["token"]}
+        out = {"url": f"http://{h['addr']}:{port}", "token": e["token"]}
+        if isinstance(h.get("wake_url"), str) and h["wake_url"].startswith("http://"):   # K5: the host's wake service address (the door's own)
+            out["wake_url"] = h["wake_url"]
+        return out
     return {}
 
 

@@ -41,6 +41,9 @@ not worth waking a stopped GPU for when this container does it faster. `gateway 
 Configuration: the host entry of the private master gets `gate_token` (and `gate_port`, default 8700), set with
 `ops/gateways_host_service.py HOST gate 8700 --token-stdin`; `ops/gateways_sync.py` writes `"gates": {host: {url, token}}` and `"stack": NAME` into the
 gateways.json of each stack allowed that host (gpu or voice list). The stack name is what the gate records in its usage ledger.
+A host entry may also carry `wake_url` (the wake service's `/despertar?maquina=HOST`, the door's own): it goes with every desktop place on that
+host, and `gateway escritorio abrir` on a sleeping host calls it once and retries the start for up to 150 s. The stack needs a firewall pinhole to the
+wake service for that (GUEST_PINHOLES in /etc/default/aibridge-fw); without one it says so and points to the door.
 
 **How long a service stays up.** Interactive (the default: a person's one-off request, nobody knows if they will ask again): until the person asks
 (`gateway gpu off`) or until the gate's idle time (10 minutes unless the host sets another). Batch (a planned run of renders, for example a task from

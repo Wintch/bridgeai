@@ -237,5 +237,51 @@ for word in ("diag", "fps", "diagnóstico"):
           rc == 0 and CALLS == [("GET", "/place/diag")] and "Metro 2033 Redux" in out and "118 W" in out and "~21,4 Wh" in out
           and "RTX 3060 12 GB, 11 núcleos, 9 GB de memoria" in out and "FPS: 118 ahora (último minuto), 97 de promedio del juego, 61 en el 1 % más lento." in out and "hace 12 min" in out, (rc, out, CALLS))
 
+# K5: a sleeping host is woken the way the door does it (hosts.<h>.wake_url), then the start is retried until it answers
+WOKEN = []
+
+
+class WakeH(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        WOKEN.append(self.path); self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
+
+
+wsrv = HTTPServer(("127.0.0.1", 0), WakeH)
+threading.Thread(target=wsrv.serve_forever, daemon=True).start()
+WAKE = f"http://127.0.0.1:{wsrv.server_port}/despertar?maquina=gpu1"
+DOWN = "http://127.0.0.1:9"                                   # nothing listens: the host "sleeps"
+gw.ES_WAKE_POLL, gw.ES_WAKE_WAIT = 0.05, 2
+ST.update(state="exited", running=False)
+write_cfg({"escritorio": {"url": DOWN, "token": TOKEN}})
+rc, out = run("abrir")
+check("K5: without a wake address a sleeping host is still 'ask the administrator'", rc == 1 and "pedíselo al administrador" in out and not WOKEN, out)
+tries = {"n": 0}
+_real_req = gw.lg_req
+def wakes_on_third(h, method, path, body=None, timeout=8):
+    tries["n"] += 1
+    if tries["n"] < 3:
+        raise gw.LgError("unreachable")
+    return _real_req(dict(h, url=URL), method, path, body, timeout)
+gw.lg_req = wakes_on_third
+write_cfg({"escritorio": {"url": DOWN, "token": TOKEN, "wake_url": WAKE, "name": "gamer"}})
+CALLS.clear()
+rc, out = run("abrir")
+check("K5: with wake_url, abrir wakes the host (one call to the wake service, with a reason), waits and opens",
+      rc == 0 and len(WOKEN) == 1 and WOKEN[0].startswith("/despertar?maquina=gpu1&motivo=escritorio-") and "la estoy despertando" in out
+      and "http://10.9.8.7:3010" in out and CALLS == [("POST", "/place/start")], (rc, out, WOKEN, CALLS))
+gw.lg_req = lambda *a, **k: (_ for _ in ()).throw(gw.LgError("unreachable"))
+WOKEN.clear()
+rc, out = run("abrir")
+check("K5: a host that does not come up in time: said once, no loop", rc == 1 and len(WOKEN) == 1 and "todavía no responde" in out, out)
+rc, out = run("estado")
+check("K5: estado of a sleeping host with a wake address says abrir wakes it", rc == 1 and "«escritorio abrir» la despierta" in out, out)
+write_cfg({"escritorio": {"url": DOWN, "token": TOKEN, "wake_url": "http://127.0.0.1:9/despertar?maquina=gpu1"}})
+rc, out = run("abrir")
+check("K5: the wake service out of reach (no firewall pinhole): said plainly, the door is offered", rc == 1 and "no llego al servicio que la despierta" in out and "puerta web" in out, out)
+gw.lg_req = _real_req
+
 print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
 sys.exit(1 if fails else 0)
