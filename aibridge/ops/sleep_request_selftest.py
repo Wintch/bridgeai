@@ -200,10 +200,10 @@ z.level("normal"); z.calls = []; z.wake_why = {"reason": "update", "names": [], 
 chk(z.announce_sleep(why=False, cause="request"), 2, "the person's own /dormir still gets its 💤 after a background boot")
 del z.last_human, z.container_started, z.note_outside_boot
 chk((w.nap_text("es", 25), w.nap_text("ru", 25), w.nap_text("en", 120), w.nap_text("xx", 25)),
-    ("😴 Me eché una siesta. Ya me levanto: vuelvo en unos 25 s. Tu mensaje quedó guardado.",
-     "😴 Я немного вздремнул. Уже встаю: вернусь примерно через 25 s. Ваше сообщение сохранено.",
-     "😴 I took a nap. Getting up now: back in about 2 min. Your message is saved.",
-     "😴 Me eché una siesta. Ya me levanto: vuelvo en unos 25 s. Tu mensaje quedó guardado."), "nap: the answer to a message that found it asleep")
+    ("😴 Me eché una siesta, dame 25 segundos y estoy.",
+     "😴 Я вздремнул, дай мне 25 секунд, и я на месте.",
+     "😴 I took a nap, give me 2 minutes and I'm here.",
+     "😴 Me eché una siesta, dame 25 segundos y estoy."), "nap: the answer to a message that found it asleep")
 # verbosity (NOTICES.md): critical hears nothing about sleeping, detailed hears every reason
 z.level("critical"); z.calls = []
 chk((z.announce_sleep(cause="idle"), [m for m, _ in z.calls], ids(z)), (0, ["deleteMessage", "deleteMessage"], {}),

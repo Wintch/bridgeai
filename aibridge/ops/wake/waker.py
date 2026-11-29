@@ -826,13 +826,30 @@ def done_notices(req, lang, already):
 
 # The answer to a message that found the bot asleep, at every level (operator, 2026-11-27: only then, and with a smile). It is the only
 # word a person gets about the bot sleeping unless they chose more (NOTICES.md); the old "⏳ Encendiendo Hermes…" said the same in machine terms.
-NAP_TEXT = {"es": "😴 Me eché una siesta. Ya me levanto: vuelvo en unos {eta}. Tu mensaje quedó guardado.",
-            "ru": "😴 Я немного вздремнул. Уже встаю: вернусь примерно через {eta}. Ваше сообщение сохранено.",
-            "en": "😴 I took a nap. Getting up now: back in about {eta}. Your message is saved."}
+NAP_TEXT = {"es": "😴 Me eché una siesta, dame {eta} y estoy.",      # the operator's wording, 2026-11-28
+            "ru": "😴 Я вздремнул, дай мне {eta}, и я на месте.",
+            "en": "😴 I took a nap, give me {eta} and I'm here."}
+# The time in words, as said to a person ("dame 25 segundos"); Russian takes the accusative after "дай мне" (1 секунду, 2 секунды, 5 секунд).
+NAP_UNITS = {"es": (("segundo", "segundos", "segundos"), ("minuto", "minutos", "minutos")),
+             "ru": (("секунду", "секунды", "секунд"), ("минуту", "минуты", "минут")),
+             "en": (("second", "seconds", "seconds"), ("minute", "minutes", "minutes"))}
+
+
+def nap_eta(lang, seconds):
+    """'25 segundos' under a minute and a half, else whole minutes ('3 minutos'), with the plural each language wants."""
+    sec = max(1, int(round(seconds)))
+    n, unit = (sec, 0) if sec < 90 else (round(sec / 60), 1)
+    one, few, many = (NAP_UNITS.get(lang) or NAP_UNITS["es"])[unit]
+    if lang == "ru":
+        word = one if n % 10 == 1 and n % 100 != 11 else few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many
+    else:
+        word = one if n == 1 else many
+    return f"{n} {word}"
 
 
 def nap_text(lang, eta):
-    return NAP_TEXT.get(lang, NAP_TEXT["es"]).format(eta=eta_text(eta))
+    lang = lang if lang in NAP_TEXT else "es"
+    return NAP_TEXT[lang].format(eta=nap_eta(lang, eta))
 
 
 def notice_lang(request_lang, stack_lang):

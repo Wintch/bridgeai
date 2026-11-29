@@ -1,5 +1,5 @@
 #!/bin/bash
-# Bring the Docker host's ~/aibridge/ops in line with the repo and install the user timers. Run on the operator's
+# Bring the Docker host's ~/aibridge/ops (and the shared compose files in stacks/ and guests/) in line with the repo and install the user timers. Run on the operator's
 # machine from the repo. Nothing here needs sudo.
 #
 #   AIBRIDGE_HOST=user@host ops/deploy_ops.sh            list what differs on the VM (files and user units); changes nothing
@@ -23,7 +23,10 @@ cd "$(dirname "$0")/.."
 HOST="${AIBRIDGE_HOST:?set AIBRIDGE_HOST=user@host of the Docker host (kept out of the repo)}"
 APPLY=; [ "${1:-}" = --apply ] && APPLY=1
 
-mapfile -t FILES < <(git ls-files ops | grep -v -e '__pycache__' -e '\.pyc$')
+# Plus the shared compose files of stacks/ and guests/ (docker-compose.*.yml and the *.override.yml that ops/recreate_hermes.sh,
+# provision_*.sh and stack_nonroot.sh add): git tracks only those there, each person's folder (.env, keys, data) is not in git and never
+# sent. They went by hand until 2026-11-29 (the S7 overrides were copied with scp). A changed one takes effect at a stack's next recreate.
+mapfile -t FILES < <(git ls-files ops stacks guests | grep -v -e '__pycache__' -e '\.pyc$')
 # Run on the VM with the list of changed paths on stdin: tar the ones that exist there into $KEEP (0600)
 KEEP_SH='cd ~/aibridge && mkdir -p "$(dirname "$KEEP")" && ex=() && while read -r f; do [ -e "$f" ] && ex+=("$f"); done
   if [ ${#ex[@]} -gt 0 ]; then (umask 077; tar czf "$KEEP" "${ex[@]}") || exit 1; fi; echo "  previous versions kept in $KEEP"'

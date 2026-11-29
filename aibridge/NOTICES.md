@@ -27,7 +27,7 @@ makes. No file means `normal`; a file the waker cannot read or parse means `crit
 
 | Message | From | critical | normal | detailed |
 |---|---|---|---|---|
-| 😴 Me eché una siesta… vuelvo en unos N s (they wrote to a sleeping bot) | waker, Telegram wake (`NAP_TEXT`) | yes | yes | yes |
+| 😴 Me eché una siesta, dame N segundos y estoy (they wrote to a sleeping bot) | waker, Telegram wake (`NAP_TEXT`) | yes | yes | yes |
 | 💤 Soñando · N s (the stack went to sleep) | waker `announce_sleep` | no; a 💤 left from before is deleted | yes, plain, never with a reason; not after a background wake (below) | yes, every sleep, with "desperté por … · me dormí por …" |
 | 🧊 Congelado · N s (host suspend) | waker `host_freezing` | no | yes | yes |
 | 🕐 Hay otro Hermes encendiéndose | waker, queued wake | no | yes | yes |
