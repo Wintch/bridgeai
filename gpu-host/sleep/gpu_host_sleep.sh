@@ -19,9 +19,54 @@
 # makes sense with nobody around (e.g. the places' game dedupe). A task decides itself whether there is anything to do and returns at once
 # when not. If the tasks took longer than BEFORE_SLEEP_GRACE_S (default 60), the host does NOT suspend now: the idle count goes back one
 # step, so the next minute checks every reason again (someone may have arrived meanwhile) and then sleeps. Nothing here ever wakes the host.
+# Check now: `gpu_host_sleep.sh --now` answers at once instead of waiting for the timer: it measures the network for NOW_NET_S seconds (10),
+# does not count the caller's own SSH session, prints "would sleep" or "stays up: <reasons>" and exits 0 or 1. It writes nothing (no
+# observation line, no idle count, no network sample, an expired mark stays), never runs the before-sleep tasks and never suspends.
+# Why: `gpu_host_sleep.sh --why [H]` sums up the last H hours (6) of observation.jsonl: per reason the minutes, from/to, the longest run
+# and the detail seen most; the longest run with no reason, and how many times the idle count peaked in active mode (each one a sleep).
 # Settings: /etc/default/gpu-host-sleep (or the file named by GPU_SLEEP_CONF). Every command can be replaced by an environment variable
 # of the same name in capitals (WHO, NVSMI, DOCKER, PGREP, CURL, SUSPEND) so the selftest runs with fakes.
 set -u
+if [ "${1:-}" = --why ]; then
+  exec python3 - "${STATE_DIR:-/var/lib/gpu-host-sleep}/observation.jsonl" "${2:-6}" <<'PY'
+import collections, datetime, json, re, sys
+try:
+    L = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+except OSError as e:
+    sys.exit(f"no observation: {e}")
+if not L:
+    sys.exit("no observation yet")
+hours = float(sys.argv[2])
+L = [x for x in L if x["t"] >= L[-1]["t"] - hours * 3600]
+hm = lambda t: datetime.datetime.fromtimestamp(t).strftime("%d/%m %H:%M")
+
+
+def run(ts):
+    """Longest run of consecutive minutes (one line per minute; a gap over 90 s ends a run)."""
+    best = cur = 1 if ts else 0
+    for a, b in zip(ts, ts[1:]):
+        cur = cur + 1 if b - a <= 90 else 1
+        best = max(best, cur)
+    return best
+
+
+free = [x["t"] for x in L if not x["reasons"]]
+print(f"last {hours:g} h: {len(L)} minutes observed ({hm(L[0]['t'])} -> {hm(L[-1]['t'])}); no reason {len(free)} min")
+by = collections.defaultdict(list)
+for x in L:
+    for r in x["reasons"]:
+        k, _, d = r.partition(":")
+        by[k].append((x["t"], re.sub(r"\d+", "N", d) if k in ("net", "load", "gpu") else d))
+for k, v in sorted(by.items(), key=lambda kv: -len(kv[1])):
+    ts = [t for t, _ in v]
+    d, n = collections.Counter(d for _, d in v).most_common(1)[0]
+    print(f"  {k:<12} {len(v):>4} min  {hm(ts[0])} -> {hm(ts[-1])}  longest run {run(ts)} min  most seen: {d[:60] or '-'} ({n})")
+print(f"  longest run with no reason: {run(free)} min (sleeping takes IDLE_MIN of them in a row)")
+peaks = [x for x, nxt in zip(L, L[1:] + [None]) if x.get("mode") == "active" and x["idle"] > 0 and (nxt is None or nxt["idle"] < x["idle"])]
+print(f"  active mode, idle count peaks: {len(peaks)}" + (f", highest {max(p['idle'] for p in peaks)} min, last {hm(peaks[-1]['t'])}" if peaks else ""))
+PY
+fi
+NOW_CHECK=0; [ "${1:-}" = --now ] && NOW_CHECK=1
 CONF=${GPU_SLEEP_CONF:-/etc/default/gpu-host-sleep}
 [ -f "$CONF" ] && . "$CONF"
 MODE=${MODE:-trial}; IDLE_MIN=${IDLE_MIN:-10}; LOAD_MAX=${LOAD_MAX:-2.0}; NET_KBS_MAX=${NET_KBS_MAX:-200}; GPU_BUSY_PCT=${GPU_BUSY_PCT:-5}
@@ -32,10 +77,11 @@ STATE_DIR=${STATE_DIR:-/var/lib/gpu-host-sleep}; MAINT=${MAINT_FILE:-$STATE_DIR/
 WHO=${WHO:-who}; NVSMI=${NVSMI:-nvidia-smi}; DOCKER=${DOCKER:-docker}; PGREP=${PGREP:-pgrep}; CURL=${CURL:-curl}; SUSPEND=${SUSPEND:-systemctl suspend}
 NET_IFACE=${NET_IFACE:-$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')}
 NET_STATS=${NET_STATS:-/sys/class/net/$NET_IFACE/statistics}; LOADAVG=${LOADAVG:-/proc/loadavg}; NOW=${NOW_EPOCH:-$(date +%s)}
-mkdir -p "$STATE_DIR"
+[ "$NOW_CHECK" = 1 ] || mkdir -p "$STATE_DIR"
 reasons=()
 
-s=$($WHO 2>/dev/null | awk '$2 ~ /^pts\//' | wc -l); [ "$s" -gt 0 ] && reasons+=("session:$s")
+me=""; [ "$NOW_CHECK" = 1 ] && me=$(${TTY_CMD:-tty} 2>/dev/null | sed -n 's#^/dev/##p')     # --now: the caller's own SSH session is no reason
+s=$($WHO 2>/dev/null | awk -v me="$me" '$2 ~ /^pts\// && $2 != me' | wc -l); [ "$s" -gt 0 ] && reasons+=("session:$s")
 
 g=$($NVSMI --query-gpu=utilization.gpu,encoder.stats.sessionCount --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ')
 util=${g%%,*}; enc=${g##*,}; apps=$($NVSMI --query-compute-apps=name --format=csv,noheader 2>/dev/null | grep -vE "${IGNORE_GPU_PROCS:-(^|/)sunshine\$}" | grep -c .)
@@ -44,7 +90,11 @@ util=${g%%,*}; enc=${g##*,}; apps=$($NVSMI --query-compute-apps=name --format=cs
 
 l=$(cut -d' ' -f1 "$LOADAVG" 2>/dev/null); awk -v l="${l:-0}" -v m="$LOAD_MAX" 'BEGIN{exit !(l>m)}' && reasons+=("load:$l")
 
-if [ -r "$NET_STATS/rx_bytes" ]; then
+if [ "$NOW_CHECK" = 1 ] && [ -r "$NET_STATS/rx_bytes" ]; then     # --now: its own sample; the timer's net.prev is left alone
+  b0=$(( $(cat "$NET_STATS/rx_bytes") + $(cat "$NET_STATS/tx_bytes") )); sleep "${NOW_NET_S:-10}"
+  kbs=$(( ( $(cat "$NET_STATS/rx_bytes") + $(cat "$NET_STATS/tx_bytes") - b0 ) / 1024 / ${NOW_NET_S:-10} ))
+  [ "$kbs" -gt "$NET_KBS_MAX" ] && reasons+=("net:${kbs}KB/s")
+elif [ -r "$NET_STATS/rx_bytes" ]; then
   rx=$(cat "$NET_STATS/rx_bytes"); tx=$(cat "$NET_STATS/tx_bytes")
   if [ -f "$STATE_DIR/net.prev" ]; then
     read -r prx ptx pt < "$STATE_DIR/net.prev"; dt=$((NOW - pt))
@@ -77,9 +127,16 @@ fi
 if [ -f "$MAINT" ]; then
   read -r mt_until mt_why < "$MAINT" || true
   if [[ "${mt_until:-}" =~ ^[0-9]+$ ]] && [ "$mt_until" -gt "$NOW" ]; then reasons+=("maintenance:${mt_why:-by-hand}")
+  elif [ "$NOW_CHECK" = 1 ]; then :          # --now writes nothing: the timer removes it on its next run
   else rm -f "$MAINT"; logger -t gpu-host-sleep "maintenance mark expired or broken: removed" 2>/dev/null || true; fi
 fi
 
+if [ "$NOW_CHECK" = 1 ]; then
+  if [ ${#reasons[@]} -eq 0 ]; then
+    echo "would sleep: no reason to stay up (network ${kbs:-?} KB/s; MODE=$MODE, the timer suspends after IDLE_MIN=$IDLE_MIN quiet minutes in a row)"; exit 0
+  fi
+  echo "stays up: ${reasons[*]} (network ${kbs:-?} KB/s over ${NOW_NET_S:-10} s)"; exit 1
+fi
 lf="$STATE_DIR/idle_minutes"; idle=0
 if [ ${#reasons[@]} -eq 0 ]; then
   # a counter that was not touched for more than 150 s means the host was asleep or the timer did not run: start again

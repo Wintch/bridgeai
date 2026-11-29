@@ -193,6 +193,52 @@ check("the mark tool 'off' removes it", not os.path.exists(os.path.join(state, "
 r = subprocess.run(["bash", mark, "abc"], capture_output=True, text=True, env=menv)
 check("the mark tool refuses a non-number of hours", r.returncode == 2)
 
+# --- --now answers at once and writes nothing; --why sums up the observation
+def run_now(extra_env=None):
+    env = {"PATH": fake + ":/usr/bin:/bin", "GPU_SLEEP_CONF": conf, "STATE_DIR": state, "NET_STATS": net, "NET_IFACE": "x", "LOADAVG": load,
+           "SUSPEND": os.path.join(fake, "suspend"), "NOW_EPOCH": str(now[0]), "WHO": "who", "NVSMI": "nvidia-smi", "DOCKER": "docker",
+           "PGREP": "pgrep", "CURL": "curl", "NOW_NET_S": "1", "TTY_CMD": os.path.join(fake, "tty"), **(extra_env or {})}
+    return subprocess.run(["bash", SCRIPT, "--now"], capture_output=True, text=True, env=env, timeout=30)
+
+
+def snapshot():
+    return {f: open(os.path.join(state, f)).read() for f in sorted(os.listdir(state))} if os.path.isdir(state) else {}
+
+
+script("tty", "echo /dev/pts/3")
+reset(); write_conf(idle=1); run()
+if os.path.exists(suspend_log): os.remove(suspend_log)
+open(os.path.join(state, "maintenance"), "w").write(f"{now[0] - 10} old mark\n")       # expired: the timer would remove it, --now must not
+before = snapshot()
+r = run_now()
+check("--now: an idle host says 'would sleep' and exits 0", r.returncode == 0 and r.stdout.startswith("would sleep"), (r.returncode, r.stdout, r.stderr))
+check("--now: writes nothing (observation, idle count, net sample, expired mark all as they were) and never suspends",
+      snapshot() == before and not suspended(), (before.keys(), snapshot().keys()))
+knob("who", "aishur pts/3 2026-11-29 06:00 (10.0.0.1)\n")
+r = run_now()
+check("--now: the caller's own SSH session is not a reason", r.returncode == 0, r.stdout)
+knob("who", "aishur pts/3 2026-11-29 06:00 (10.0.0.1)\naishur pts/5 2026-11-29 06:00 (10.0.0.2)\n"); knob("docker", "imggen\n")
+r = run_now()
+check("--now: another session and a container: 'stays up' with both, exit 1", r.returncode == 1 and r.stdout.startswith("stays up:")
+      and "session:1" in r.stdout and "docker:imggen" in r.stdout, r.stdout)
+open(os.path.join(state, "maintenance"), "w").write(f"{now[0] + 3600} k14 test\n")
+r = run_now()
+check("--now: a live maintenance mark is a reason", r.returncode == 1 and "maintenance:k14 test" in r.stdout, r.stdout)
+
+reset()
+os.makedirs(state, exist_ok=True)
+t0 = 2_000_000_000
+obs = [{"t": t0 + 60 * i, "idle": 0, "reasons": ["docker:imggen", "net:900KB/s"], "mode": "active"} for i in range(5)]
+obs += [{"t": t0 + 60 * (5 + i), "idle": i + 1, "reasons": [], "mode": "active"} for i in range(4)]
+obs += [{"t": t0 + 60 * 9, "idle": 0, "reasons": ["session:1"], "mode": "active"}]
+open(os.path.join(state, "observation.jsonl"), "w").write("\n".join(json.dumps(x) for x in obs) + "\n")
+r = subprocess.run(["bash", SCRIPT, "--why", "6"], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "STATE_DIR": state})
+out = r.stdout
+check("--why: per reason minutes and longest run, the quiet run and the idle peaks",
+      r.returncode == 0 and "10 minutes observed" in out and "no reason 4 min" in out and "docker          5 min" in out
+      and "longest run 5 min" in out and "most seen: NKB/s" in out and "longest run with no reason: 4 min" in out
+      and "idle count peaks: 1, highest 4 min" in out, out + r.stderr)
+
 for f in ("gpu_host_sleep.sh", "install_sleep.sh", "gpu-host-sleep-mark"):
     r = subprocess.run(["bash", "-n", os.path.join(HERE, f)], capture_output=True, text=True)
     check(f"{f}: bash syntax", r.returncode == 0, r.stderr)

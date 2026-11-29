@@ -13,7 +13,7 @@ day, look at what kept the host up, then switch to `active`.
 
 | File | Purpose |
 |---|---|
-| `gpu_host_sleep.sh` | the decision, one JSON line per run |
+| `gpu_host_sleep.sh` | the decision, one JSON line per run. `--now` answers at once ("would sleep" / "stays up: reasons", exit 0/1): it measures the network for 10 s, does not count your own SSH session and writes nothing. `--why [H]` sums up the last H hours (6) by reason: minutes, from/to, longest run, the detail seen most; the longest quiet run and the idle count's peaks |
 | `gpu-host-sleep.default` | settings, copied to `/etc/default/gpu-host-sleep` |
 | `gpu-host-sleep.service`, `.timer` | the minute timer |
 | `gpu-host-sleep-resume` | `systemd-sleep` hook: restarts the idle count after a resume, logs how long it slept, runs `ON_WAKE_CMD` |
