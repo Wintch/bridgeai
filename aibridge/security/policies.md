@@ -25,6 +25,8 @@ change the rule here first, then act.
 | An agent reads a web page or a document | SEC-POL-14 |
 | An agent needs a person's personal data | SEC-POL-15 |
 | Setting up an agent's container | SEC-POL-16 |
+| Choosing how to install, run or build on a component | SEC-POL-17 |
+| Leaving a security baseline item "not done" | SEC-POL-18 |
 
 ## Rules
 
@@ -132,4 +134,15 @@ change the rule here first, then act.
 - **Rule:** an agent's container runs as an unprivileged user, its framework code and approval files are read-only to it, it has no Docker socket, no host shell and no other person's files, and its egress is limited where the work allows.
 - **Why:** prompt injection turns the agent's privileges into the attacker's.
 - **How:** checked at every image build by a selftest (user, read-only paths, mounts); exceptions are written down with their reason and an end date.
+
+### SEC-POL-17: Start from the upstream's secure path, and research before choosing
+- **Rule:** before choosing how to install, run or build on a component (an agent framework, a server, a base image), read its own security and deployment guidance and look at its official image or recommended setup. Take that path unless there is a written reason not to; a quick path that is less safe (an install script run as root into `$HOME`, a default user, an open port) is a choice to write down under SEC-POL-18, never a silent default.
+- **Why:** the safe setup is cheapest on day one. A prototype that runs a framework's install script inside a default container is root by accident, even when the framework's own image runs as a non-root user and its security guide says to; once everything else is built around that, moving off it takes a run-time inventory and a migration per deployment.
+- **How:** a short research note before building (local notes, not the public repo): what the upstream recommends (user, isolation, network, secrets), known escape or abuse paths for this kind of component, how others run it, and the choice made with its reason. For anything that handles untrusted input (web pages, documents, other people's messages) or holds credentials, the note is required.
+
+### SEC-POL-18: A baseline item left out has an owner, a measured cost and an end date
+- **Rule:** when a security baseline item (SEC-CONT-1, SEC-POL-16 or any other rule) is not applied, the deviation is written down where it applies (a comment) AND in the operator's register of excess permissions, with: what is missing, why, the cost of doing it measured or estimated from evidence (not assumed), who owns it, and an end date or the event that ends it. Every security round reviews the register; a deviation past its date is a finding.
+- **Why:** an honest comment such as "not done, on purpose: the image is built around its home folder", with no cost, owner or date, is never revisited; such reasons are often guesses, and measuring them turns "impossible" into a few hours of work.
+- **How:** check the reason before writing it: measure what the change would really break (a throwaway container, SEC-CONT-4) instead of reasoning about it. Search the code for deviation comments (`Not done`, `on purpose`, `omit only if`) when reviewing, and compare them with the register.
+- **Don't:** accept a deviation whose reason is a guess ("probably needs root", "too many paths"); write "unknown cost, to measure by <date>" instead, and measure it.
 

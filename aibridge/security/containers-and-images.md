@@ -30,7 +30,7 @@ A container is a process with a fence around it, and the fence is only as strong
 ## Rules
 
 ### SEC-CONT-1: Give every service the same hardening baseline
-- **Rule:** every compose service starts with: read-only root filesystem with `tmpfs` for the paths that must be writable, `cap_drop: [ALL]`, `no-new-privileges`, a non-root `user` when the image allows it, CPU/memory/pids limits, and no Docker socket mount. Each deviation gets a comment saying why.
+- **Rule:** every compose service starts with: read-only root filesystem with `tmpfs` for the paths that must be writable, `cap_drop: [ALL]`, `no-new-privileges`, a non-root `user` when the image allows it, CPU/memory/pids limits, and no Docker socket mount. Each deviation gets a comment saying why, and an entry with a measured cost, an owner and an end date (SEC-POL-18). Check first how the upstream itself runs the software (SEC-POL-17): an official image that runs as a non-root user means "the image needs root" is our own choice, not a constraint.
 - **Why:** most container escapes and post-exploitation steps need a writable root, extra capabilities, setuid binaries or a fork bomb to work. Removing them costs a few lines and makes a compromised service much less useful to an attacker. A service that is root on purpose (for example to read root-owned files) can still be read-only with two capabilities.
 - **How:**
   ```yaml
