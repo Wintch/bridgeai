@@ -23,7 +23,7 @@
 # 8620  stt          faster-whisper large-v3-turbo int8, es/ru/en          ~1.1 GB, ready in ~3 s warm (~13 s right after a cold boot)
 # 8630  llm          llama.cpp + Gemma 4 E4B (Q4, vision), 2 slots / 80k   ~5.1 GB, ready in ~3 s warm
 # 8640  tts          Piper on CPU, voice by the text's language            0, ready in ~2 s
-# 8650  tts-hq       Chatterbox Multilingual (opt-in: TTS_HQ=1 in host.env) ~3.5 GB, ready in ~35 s ALWAYS (PyTorch model
+# 8650  tts-hq       Chatterbox (or Kokoro: TTS_HQ_ENGINE; opt-in TTS_HQ=1)  ~3.5 GB, ready in ~35 s ALWAYS (Chatterbox: PyTorch model
 #                    load + GPU warm-up, not disk I/O, so this one never gets faster on a warm host) -- and Pascal cards
 #                    can't run it at all, recent PyTorch dropped Pascal support.
 # 8660  imggen       text to image (klein/Z-Image/SDXL, IMAGE_TOKEN)        0 idle, ~7.5 GB during a job and IDLE_S after it
@@ -71,6 +71,9 @@ esac
 MODELS_DIR=${MODELS_DIR:-/mnt/nvme/bridgeai-models}
 VOICE_ES=${VOICE_ES:-es_AR-daniela-high}       # chosen by ear by the operator, 2026-10-09
 VOICE_RU=${VOICE_RU:-ru_RU-ruslan-medium}
+# TTS_HQ_ENGINE (host.env): chatterbox (default) or kokoro; the tts-hq image is tts-<engine>, built from tts/Dockerfile.<engine>.
+TTS_HQ_ENGINE=${TTS_HQ_ENGINE:-chatterbox}
+[[ "$TTS_HQ_ENGINE" =~ ^(chatterbox|kokoro)$ ]] || { echo "TTS_HQ_ENGINE must be chatterbox or kokoro" >&2; exit 2; }
 SEL=("$@")
 sel() { [ ${#SEL[@]} -eq 0 ] || [[ " ${SEL[*]} " == *" $1 "* ]]; }
 
@@ -84,7 +87,7 @@ if [ "${BUILD:-0}" = 1 ]; then
   sel stt        && docker build -t stt:gpu stt
   sel llm        && docker build -t llm:cuda llm
   sel tts        && docker build -t tts-piper:multi -f tts/Dockerfile.piper tts
-  sel tts-hq     && docker build -t tts-chatterbox -f tts/Dockerfile.chatterbox tts
+  sel tts-hq     && docker build -t "tts-$TTS_HQ_ENGINE" -f "tts/Dockerfile.$TTS_HQ_ENGINE" tts
 fi
 
 # GPU_BIND_ADDR (host.env, e.g. the LAN address the production VM reaches): publish every port only there instead of on all
@@ -178,9 +181,21 @@ if sel mosher && [ -n "${MOSH_TOKEN:-}" ]; then
 elif sel mosher && [ ${#SEL[@]} -gt 0 ]; then
   echo "mosher: MOSH_TOKEN is not set in host.env: not started" >&2
 fi
-# stt, tts and tts-hq still run as root inside (their model volumes were made by root), but with no capabilities, no privilege
-# escalation and a process cap, like upscaler and transcoder.
-sel stt        && run stt        --gpus all "${HARDEN[@]}" -p 8620:8620 -v stt-models:/models stt:gpu
+# stt, tts and tts-hq: no capabilities, no privilege escalation and a process cap, like upscaler and transcoder.
+# STT_MODELS_DIR / TTS_HQ_MODELS_DIR (host.env): a host folder for the model cache instead of the named volume (stt-models,
+# tts-hq-models). With GPU_SVC_UID and the folder set, the service runs as the service user with the folder READ-ONLY and Hugging Face
+# offline, so it cannot change its own models: they must be in the folder already (download them once, e.g. as root without
+# GPU_SVC_UID, then set it). A voice that was never used before is then missing until the next such download. Without a folder the
+# service stays root inside (the named volume was made by root). tts (Piper) carries its voices in the image: it runs as the service
+# user whenever GPU_SVC_UID is set.
+voice_models() {   # voice_models DIR VOLUME: sets VM to the model mount (and user) arguments of a voice service
+  if [ -n "$1" ] && [ -n "${GPU_SVC_UID:-}" ]; then
+    VM=(-v "$1":/models:ro -e HF_HUB_OFFLINE=1 -e HOME=/tmp "${SVC[@]}")
+  elif [ -n "$1" ]; then VM=(-v "$1":/models)
+  else VM=(-v "$2":/models); fi
+}
+voice_models "${STT_MODELS_DIR:-}" stt-models
+sel stt        && run stt        --gpus all "${HARDEN[@]}" -p 8620:8620 "${VM[@]}" stt:gpu
 if sel llm && [ "${LLM:-1}" = 1 ]; then
   # Per host (host.env): LLM_MODEL, LLM_MMPROJ (empty = no vision), LLM_ALIAS, LLM_CTX, LLM_SLOTS. Defaults: the 8 GB media host's
   # Gemma 4 E4B with vision. A 6 GB card (GTX 1660 SUPER) takes a smaller model, e.g. Qwen3.5-4B Q4_K_M without vision.
@@ -208,10 +223,12 @@ if sel llm && [ "${LLM:-1}" = 1 ]; then
     -m "/m/$LLM_MODEL" "${mm[@]}" --alias "${LLM_ALIAS:-gemma-4-e4b}" \
     -ngl 99 -fa on -c "${LLM_CTX:-81920}" -np "${LLM_SLOTS:-2}" -kvu --jinja "${sp[@]}"
 fi
-sel tts && run tts --init "${HARDEN[@]}" -p 8640:5002 --cpus 4 --memory 1g -e VOICE_ES="$VOICE_ES" -e VOICE_RU="$VOICE_RU" tts-piper:multi
+tu=(); [ -n "${GPU_SVC_UID:-}" ] && tu=("${SVC[@]}" -e HOME=/tmp)
+sel tts && run tts --init "${HARDEN[@]}" "${tu[@]}" -p 8640:5002 --cpus 4 --memory 1g -e VOICE_ES="$VOICE_ES" -e VOICE_RU="$VOICE_RU" tts-piper:multi
 # Chatterbox: the clips in VOICES_DIR (optional, <name>.wav) are the reference voices; first start downloads ~3 GB of weights.
 # A host that runs llm cannot also hold this too (~5.1 + 3.5 GB): set LLM=0 in that host's host.env to dedicate it to voice.
-sel tts-hq && [ "${TTS_HQ:-0}" = 1 ] && run tts-hq --gpus all "${HARDEN[@]}" -p 8650:5002 -v tts-hq-models:/models ${VOICES_DIR:+-v "$VOICES_DIR":/voices:ro} tts-chatterbox
+voice_models "${TTS_HQ_MODELS_DIR:-}" tts-hq-models
+sel tts-hq && [ "${TTS_HQ:-0}" = 1 ] && run tts-hq --gpus all "${HARDEN[@]}" -p 8650:5002 "${VM[@]}" ${VOICES_DIR:+-v "$VOICES_DIR":/voices:ro} "tts-$TTS_HQ_ENGINE"
 
 [ "$MODE" = create ] && exit 0     # nothing runs yet: the gate starts them and sets the power cap per service
 sleep 3

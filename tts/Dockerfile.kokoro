@@ -2,6 +2,9 @@ FROM nvidia/cuda:12.4.0-base-ubuntu22.04
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip curl ffmpeg espeak-ng libsndfile1 && rm -rf /var/lib/apt/lists/*
 RUN pip3 install --no-cache-dir -U pip && pip3 install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cu124
 RUN pip3 install --no-cache-dir "kokoro>=0.9.4" soundfile numpy "misaki[en,es]"
+# misaki's English needs spaCy's en_core_web_sm; when it is missing misaki pip-installs it from the internet at the first English request,
+# at run time (a service running as a user cannot even load it then: 500). Installed here instead, pinned by hash.
+RUN pip3 install --no-cache-dir "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85"
 WORKDIR /app
 ENV HF_HOME=/models
 COPY server_kokoro.py /app/server.py

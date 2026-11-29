@@ -14,7 +14,10 @@ Every service runs without capabilities, without privilege escalation and with a
 vidpost, mosher, llm) take `GPU_SVC_UID`/`GPU_SVC_GID` from `host.env`: a host account of their own without login, so a process that broke
 out of one lands in an account that owns nothing. Unset, they run as uid 1000, which on a desktop host is the operator's own account. With it
 set, their read-only trees (ComfyUI, models) are read through "other" permissions, and the llm prompt cache folder becomes 1733 (the service
-writes, the gate, its owner, deletes). stt, tts and tts-hq still run as root inside, without capabilities: their model volumes were made by root.
+writes, the gate, its owner, deletes). tts (Piper, voices in the image) runs as that account too. stt and tts-hq do when their models are in
+a host folder (`STT_MODELS_DIR`, `TTS_HQ_MODELS_DIR`): mounted read-only with Hugging Face offline, so the service cannot change its own
+models (fill the folder once beforehand); with the named volumes instead they stay root inside, without capabilities. `TTS_HQ_ENGINE` picks
+chatterbox (default) or kokoro for tts-hq.
 
 | Port | Service | Verb | Auth | Notes |
 |---|---|---|---|---|
