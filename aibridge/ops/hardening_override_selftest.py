@@ -83,8 +83,11 @@ else:
     os.unlink(f.name)
     if both and nr:
         h3 = nr["services"]["hermes"]
-        check("S7: the nonroot override sets the agent's uid and nothing else",
-              h3.get("user") == "10001:10001" and {k: v for k, v in h3.items() if k != "user"} == {k: v for k, v in both["services"]["hermes"].items() if k != "user"})
+        h2 = both["services"]["hermes"]
+        env3 = dict(h3.get("environment") or {}); home = env3.pop("HOME", None)
+        check("S7: the nonroot override sets the agent's uid and HOME=/root, nothing else",
+              h3.get("user") == "10001:10001" and home == "/root" and env3 == dict(h2.get("environment") or {})
+              and {k: v for k, v in h3.items() if k not in ("user", "environment")} == {k: v for k, v in h2.items() if k not in ("user", "environment")})
         check("S7: the web container gets DAC_READ_SEARCH (it serves files the agent writes at 0600)", "DAC_READ_SEARCH" in (nr["services"]["web"].get("cap_add") or []))
         check("S7: no other service is touched by it", all(nr["services"][n] == both["services"][n] for n in both["services"] if n not in ("hermes", "web")))
     else:

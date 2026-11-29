@@ -6,6 +6,8 @@
 services:
   hermes:
     user: "10001:10001"
+    environment:
+      HOME: /root   # Docker sets HOME from /etc/passwd; the image names the uid (hermes-agent) with /root, this keeps it right on older images
   # The stack's nginx (web) runs as root with no capabilities but SETGID/SETUID and serves /web-outputs, which Hermes writes with umask 077.
   # Files of root it could read; files of 10001 at 0600 it cannot without DAC_READ_SEARCH (read and list only, nothing written: the
   # container is read-only and mounts /web-outputs read-only).

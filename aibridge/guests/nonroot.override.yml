@@ -3,3 +3,5 @@
 services:
   hermes:
     user: "10001:10001"
+    environment:
+      HOME: /root   # Docker sets HOME from /etc/passwd; the image names the uid (hermes-agent) with /root, this keeps it right on older images

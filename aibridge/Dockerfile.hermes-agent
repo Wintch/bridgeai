@@ -538,9 +538,11 @@ COPY SKILL_design_guide.md /root/.hermes/skills/creative/design-guide/SKILL.md
 # Only ownership changes (a few MB of layer), never the 3.5 GB of code. A stack without the marker still runs as root, unchanged.
 # The install's own small state files (facts.json, selected.json, the .lock files of installs/ and tools/) are 0600 root's: without them
 # Hermes refuses to start ("no dependency environment is committed", found on the guest 29/11). The step ends by starting hermes as
-# AGENT_UID, so an image where the agent cannot start fails here, not on a stack.
+# AGENT_UID, so an image where the agent cannot start fails here, not on a stack. The uid is named in /etc/passwd (hermes-agent, home /root):
+# without it Docker set HOME=/ for the container and ssh refused to run ("No user exists for uid 10001"), found on the guest 29/11.
 ARG AGENT_UID=10001
 RUN set -e; H=/root/.hermes; PY=$(ls -d "$H"/tools/python-3*/bin/python3 | head -1); \
+    getent passwd "$AGENT_UID" >/dev/null || useradd --uid "$AGENT_UID" --user-group --home-dir /root --no-create-home --shell /bin/bash hermes-agent; \
     "$PY" -m compileall -q -j0 "$H/hermes-agent" "$H"/tools/python-3*/lib >/dev/null 2>&1 || true; \
     python3 -m compileall -q -j0 "$H/hermes-agent" /usr/local/bin >/dev/null 2>&1 || true; \
     "$PY" -I -c 'import sys; sys.path.insert(0, "/root/.hermes/hermes-agent"); from hermes_cli.main_web_build import _record_bytecode_fingerprint as r; r()' || true; \
@@ -554,8 +556,11 @@ RUN set -e; H=/root/.hermes; PY=$(ls -d "$H"/tools/python-3*/bin/python3 | head 
     mkdir -p /root/.local /root/.config /root/.npm /root/.ssh /root/.cache; \
     chown -R "$AGENT_UID:$AGENT_UID" /root/.local /root/.config /root/.npm /root/.ssh /root/.cache; \
     chown "$AGENT_UID:$AGENT_UID" /root "$H" /root/.bashrc /root/.profile; chmod 700 /root; \
-    setpriv --reuid "$AGENT_UID" --regid "$AGENT_UID" --clear-groups env HOME=/root /root/.local/bin/hermes --version >/dev/null \
-      || { echo "S7: hermes does not start as uid $AGENT_UID (install state it cannot read or write?)" >&2; exit 1; }
+    AH=$(getent passwd "$AGENT_UID" | cut -d: -f6); [ "$AH" = /root ] || { echo "S7: uid $AGENT_UID must have /root as its home in /etc/passwd" >&2; exit 1; }; \
+    setpriv --reuid "$AGENT_UID" --regid "$AGENT_UID" --clear-groups env HOME="$AH" /root/.local/bin/hermes --version >/dev/null \
+      || { echo "S7: hermes does not start as uid $AGENT_UID (install state it cannot read or write?)" >&2; exit 1; }; \
+    setpriv --reuid "$AGENT_UID" --regid "$AGENT_UID" --clear-groups env HOME="$AH" ssh -V 2>/dev/null \
+      || { echo "S7: ssh does not run as uid $AGENT_UID (it needs the uid in /etc/passwd)" >&2; exit 1; }
 
 # The image's own skills, hashed at build time: start_hermes.sh compares a learned (persisted) skill against this list on a
 # new container, instead of hashing the live tree, which already holds learned copies after a restart. It runs after the LAST step that writes

@@ -6,13 +6,11 @@
 #   ops/stack_nonroot.sh on  NAME [--dry-run]         NAME: a person stack (stacks/NAME) or guest:NAME (guests/NAME)
 #   ops/stack_nonroot.sh off NAME [--dry-run]
 #
-# on: records the owner of every entry of the stack's writable folders (persist, workdir, videos, web-outputs, telegram-outbox, the hub
-#     inbox) in <stack folder>/.owners-before-nonroot, gives them to 10001:10001 and writes the marker <stack folder>/nonroot, which makes
-#     ops/recreate_hermes.sh, provision_stack.sh, stack_voice.sh, stack_tgapi.py, provision_guest.sh and the pipeline's guest steps add
-#     stacks/nonroot.override.yml. It does NOT recreate: next, `ops/recreate_hermes.sh NAME` (a guest: its compose up -d), then
-#     `ops/hardening_smoke.sh <container>` and after_batch's agents_nonroot.
-# off: removes the marker and puts the recorded owners back (what the agent made meanwhile goes to root, as if it had stayed root); then
-#     recreate the same way.
+# on: holds the stack from the waker, stops its container, records the owner of every entry of its writable folders (persist, workdir,
+#     videos, web-outputs, telegram-outbox, the hub inbox) in <stack folder>/.owners-before-nonroot, gives them to 10001:10001, writes the
+#     marker <stack folder>/nonroot (ops/recreate_hermes.sh, provision_stack.sh, stack_voice.sh, stack_tgapi.py, provision_guest.sh and
+#     the pipeline's guest steps then add the nonroot override) and recreates it. Then `ops/hardening_smoke.sh <container>`.
+# off: the same way back: stop, the recorded owners (what the agent made meanwhile goes to root), no marker, recreate as root.
 # hernik (the main stack, its own compose file) is not handled here yet: it goes last (S7 plan).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -54,13 +52,40 @@ run_tool() {   # run_tool [extra docker args] -- tool args: nonroot_owners.py as
 }
 echo "$NAME: ${#paths[@]} folder(s): ${paths[*]}"
 
+case "$NAME" in guest:*) C="guest-$n";; *) C="stack-$n-hermes";; esac
+# The container must be stopped before the owners change: a running one, still root, writes its state back to /hermes-persist on its
+# way down (SIGTERM flush) as NEW root-owned files the agent then cannot read (guest 29/11: .env, config.yaml, state.db). A person stack
+# is held while this runs (ops/wake/<name>.hold, plus its recreate lock) so the waker does not start it in between; a message that
+# arrives meanwhile waits for the recreate like during any update.
+LOCKFD=
+hold_on() {
+  case "$NAME" in guest:*) return 0;; esac
+  mkdir -p ops/wake; : > "ops/wake/$n.hold"
+  exec 8>"ops/wake/$n.recreate.lock"; flock -w 120 8 || { rm -f "ops/wake/$n.hold"; echo "$n is being recreated by someone else: try again later" >&2; exit 3; }; LOCKFD=8
+}
+hold_off() { [ -n "$LOCKFD" ] && { flock -u 8; exec 8>&-; LOCKFD=; }; rm -f "ops/wake/$n.hold"; }
+stop_it() {
+  if [ "$(docker inspect -f '{{.State.Running}}' "$C" 2>/dev/null)" = true ]; then
+    echo "stopping $C first (it saves its state on the way down; up to 60 s)"; docker stop -t 60 "$C" >/dev/null
+  fi
+}
+recreate_it() {   # with the marker in place (on) or gone (off), so the right override is used
+  case "$NAME" in
+    guest:*) local f=(-f guests/docker-compose.guest.yml); [ -f "$DIR/image.override.yml" ] && f+=(-f "$DIR/image.override.yml")
+             [ -e "$ABS/nonroot" ] && f+=(-f guests/nonroot.override.yml)
+             docker compose -p "guest-$n" "${f[@]}" --env-file "$DIR/.env" up -d 2>&1 | tail -1 ;;
+    *) hold_off; ops/recreate_hermes.sh "$n" 2>&1 | tail -3 ;;
+  esac
+}
+
 if [ "$ACT" = on ]; then
   [ ! -e "$ABS/nonroot" ] || { echo "$NAME already has the marker: nothing to do (off first to redo)" >&2; exit 0; }
   if [ -n "$DRY" ]; then
     run_tool -- record "${args[@]}" > /dev/null
-    echo "dry run: would record the owners above in $REC, give them to $AGENT and write $ABS/nonroot"; exit 0
+    echo "dry run: would stop $C, record the owners above in $REC, give them to $AGENT, write $ABS/nonroot and recreate it"; exit 0
   fi
   [ ! -e "$REC" ] || { echo "$REC exists from an earlier run: look at it first (off restores from it)" >&2; exit 2; }
+  hold_on; trap hold_off EXIT; stop_it
   run_tool -- record "${args[@]}" > "$REC.tmp" && mv "$REC.tmp" "$REC" && chmod 600 "$REC"
   if ! run_tool -- give "$AGENT" "${args[@]}"; then
     echo "some entries could not be given to $AGENT (an NFS export that squashes root?): restoring the recorded owners" >&2
@@ -68,14 +93,15 @@ if [ "$ACT" = on ]; then
     rm -f "$REC"; exit 1
   fi
   : > "$ABS/nonroot"
-  case "$NAME" in guest:*) next="docker compose -p guest-$n -f guests/docker-compose.guest.yml -f guests/nonroot.override.yml --env-file $DIR/.env up -d";;
-                  *) next="ops/recreate_hermes.sh $n";; esac
-  echo "done: marker written. Next: $next, then ops/hardening_smoke.sh $( [ "${NAME#guest:}" != "$NAME" ] && echo "guest-$n" || echo "stack-$n-hermes")"
+  recreate_it
+  echo "done: $C recreated as $AGENT. Next: ops/hardening_smoke.sh $C (a stack that was asleep stays asleep: wake it first)"
 else
   [ -e "$REC" ] || { echo "no $REC: nothing recorded to put back" >&2; exit 2; }
-  if [ -n "$DRY" ]; then echo "dry run: would restore the owners in $REC and remove $ABS/nonroot"; exit 0; fi
+  if [ -n "$DRY" ]; then echo "dry run: would stop $C, restore the owners in $REC, remove $ABS/nonroot and recreate it"; exit 0; fi
+  hold_on; trap hold_off EXIT; stop_it
   rm -f "$ABS/nonroot"
   run_tool -v "$REC:/rec:ro" -- restore /rec "${args[@]}"
   mv "$REC" "$REC.used-$(date +%Y%m%d-%H%M%S)"
-  echo "done: owners restored and marker removed. Recreate the stack so it runs as root again."
+  recreate_it
+  echo "done: owners restored, marker removed, $C recreated as root."
 fi
