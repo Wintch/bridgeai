@@ -2153,7 +2153,9 @@ def turn_notice(k, cloud_line=None):
     with _lock:
         rec = _turns.get(k) or {}
     rel, night, led = rec.get("release"), rec.get("night"), rec.get("ledger")
-    parts = [x for x in ((rel[1] + "\n\n") if rel else None, (night[1] + "\n\n") if night else None,
+    # The night summary is framed (🌙 in front, a rule after it): glued to the answer it read as part of it, e.g. "1 new, none fits"
+    # right before a list of offers the person had just asked for (hereug, 29/11).
+    parts = [x for x in ((rel[1] + "\n\n") if rel else None, ("🌙 " + night[1] + "\n\n———\n\n") if night else None,
                          (led[1] + "\n\n") if led else None, cloud_line) if x]
     return "".join(parts) or None
 

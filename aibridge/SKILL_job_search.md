@@ -50,6 +50,8 @@ The person is waiting while you work. Keep the turn short: few calls, batched (b
   long it takes, and ask them to write again after that time; then read the result (`tail -3 data/scan-run-output.log`, or
   `process_manage`). Never say "te aviso" on the web.
 - Never wait with `sleep`, `process wait` or a `ps` loop. Code runs without asking (also `python3 -c`, `node -e` on the web).
+- **Fast means batching, never skipping the check**: one `buscar-empleos --revisar` call with every link (about 2 s each) before
+  any list. A list built from search results in a minute, with 3 of 4 offers closed or a month old, cost the person more than the wait.
 
 ## Which search tool (decide this first)
 
@@ -89,6 +91,18 @@ One night of triage once took 29 minutes and ~140 calls: 57 pages opened one by 
   how many were dropped and why (one line).
 - **"evaluá" / "оцени" / "evaluate" / "dale" after a job summary**: evaluate the offers in `data/push-last.md` (`offered: yes`),
   never rescan first (`references/daily-check.md` for the details).
+
+## A list of offers for the person (firm rules)
+
+- **Rows come only from `✔` lines of `buscar-empleos --revisar` run in THIS turn** (or `scan.mjs --verify` of this turn).
+  `web_search`, `web_extract`, memory, an earlier turn or a file are leads: put their links through `--revisar` first.
+- **Every row shows the posting date `--revisar` printed** ("posted 2026-11-20 (9 days ago)") or "date not visible on the page".
+  `--revisar` already drops what is older than 21 days or past its closing date (`vieja`); do not bring those back.
+- **What `--revisar` could not open goes in a short separate part, "could not check"** (with what failed), never in the table, and
+  never as "check yourself whether it is still open": checking is your job.
+- **A posting that hits the person's exclusions (3D, AI, ...) is not shown at all**, not even flagged; count it in the dropped line.
+- **"I checked", "verified", "revisé a mano", "проверил" only when a tool result of this turn shows it.** Otherwise say what it is:
+  "from search results, not opened yet". A claim of a check that did not happen is a false statement.
 
 ## Links, dates and what you write down (firm rules)
 

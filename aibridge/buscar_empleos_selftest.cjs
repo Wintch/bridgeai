@@ -1,6 +1,6 @@
 // Offline checks of buscar-empleos.cjs's pure parts (no browser, no network): node buscar_empleos_selftest.cjs
 const assert = require("assert");
-const { postingKey, parseArgs, makeExcluder, deadReason, postingText, pickPostingText, zeroStreak } = require("./buscar-empleos.cjs");
+const { postingKey, parseArgs, makeExcluder, deadReason, postingText, pickPostingText, postingAge, zeroStreak } = require("./buscar-empleos.cjs");
 let n = 0; const t = (name, f) => { f(); n++; };
 
 t("same posting on ZonaJobs and Bumeran (two ids, utm query) has one key; another job does not", () => {
@@ -86,5 +86,24 @@ t("zero streak counts different queries in 2 h", () => {
   const now = 10 * 3600 * 1000, h = [{ ts: now - 1000, portal: "zonajobs", query: "a", n: 0 }, { ts: now - 2000, portal: "zonajobs", query: "b", n: 0 },
     { ts: now - 3000, portal: "zonajobs", query: "a", n: 0 }, { ts: now - 4 * 3600 * 1000, portal: "zonajobs", query: "old", n: 0 }, { ts: now - 5, portal: "linkedin", query: "z", n: 0 }];
   assert.strictEqual(zeroStreak(h, "zonajobs", "c", now), 3);   // a, b, and this one; "old" is out of the window, linkedin is another portal
+});
+t("posting age (hereug 29/11): the board's datePosted first, a past validThrough is expired", () => {
+  assert.deepStrictEqual(postingAge({ datePosted: "2026-10-28T10:00:00Z", text: "" }, "2026-11-29"), { posted: "2026-10-28", age_days: 32, expired: false, from: "jsonld" });
+  assert.strictEqual(postingAge({ datePosted: "2026-11-20", validThrough: "2026-11-25" }, "2026-11-29").expired, true);
+  assert.strictEqual(postingAge({ validThrough: "2026-12-25" }, "2026-11-29").expired, false);
+  assert.strictEqual(postingAge({ datePosted: "2027-01-01" }, "2026-11-29").posted, null);   // a date in the future is not trusted
+});
+t("posting age from the page text in en/es/ru; none -> null, never a guess", () => {
+  assert.strictEqual(postingAge({ text: "Retro-futuristic artist · Posted 32 days ago · Remote" }, "2026-11-29").age_days, 32);
+  assert.strictEqual(postingAge({ text: "Publicado hace 2 semanas" }, "2026-11-29").age_days, 14);
+  assert.strictEqual(postingAge({ text: "Publicado hace un mes" }, "2026-11-29").age_days, 30);
+  assert.strictEqual(postingAge({ text: "Опубликовано 5 дней назад" }, "2026-11-29").age_days, 5);
+  assert.strictEqual(postingAge({ text: "Posted today by the studio" }, "2026-11-29").age_days, 0);
+  assert.strictEqual(postingAge({ text: "Publicado ayer" }, "2026-11-29").posted, "2026-11-28");
+  assert.deepStrictEqual(postingAge({ text: "Concept artist, full time, remote" }, "2026-11-29"), { posted: null, age_days: null, expired: false, from: null });
+});
+t("--max-dias takes a value", () => {
+  const p = parseArgs(["--revisar", "https://a.example/1", "--max-dias", "14"]);
+  assert.strictEqual(p.opts["max-dias"], "14");
 });
 console.log(`buscar_empleos_selftest: ${n} groups OK`);

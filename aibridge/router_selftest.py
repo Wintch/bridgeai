@@ -242,7 +242,7 @@ open(r.JOB_PENDING, "w").write("{}")
 check("night: Telegram has the wake hook", r.night_pending(tg), None)
 check("night: web chat gets it", r.night_pending(web), ("n1", "Resumen de la noche: 2 ofertas"))
 k, first = r.direct_turn(web)
-check("night: in front of the answer", (first, r.turn_notice(k)), (True, "Resumen de la noche: 2 ofertas\n\n"))
+check("night: in front of the answer", (first, r.turn_notice(k)), (True, "🌙 Resumen de la noche: 2 ofertas\n\n———\n\n"))
 check("night: a tool call of the same turn does not peek again", r.direct_turn(web + [{"role": "assistant", "content": "x"}])[1], False)
 r.Handler.noticed(k)
 for _ in range(50):
