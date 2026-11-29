@@ -2301,12 +2301,33 @@ def spread_pick(child, skip=None, only=None):
         return by[name]
 
 
-def cloud_chain(session=None, msgs=()):
+# Hermes's own calls with no tools (a compaction summary, a title, a memory review) go first to the model that does them fastest,
+# not to the stack's best model for a conversation. Measured 2026-11-14..29, every stack's .model-eval.jsonl, aux calls with a
+# prompt of 15k+ tokens (compactions), ok only: nemotron-3-ultra 168 calls, median 5.5 s, p90 21.8 s; nemotron-3.5-super 166,
+# 11.8 s / 90.5 s; deepseek-v4-flash 28, 19.8 s / 108 s. On 28/11 one conversation compacted 28 times on super (median
+# 79 s each, ~39 min of the person's wait). A stack's gateways.json "aux_order" (names) replaces this list; [] keeps the
+# conversation order. Same key rules as any call: a model whose key the stack lacks is skipped.
+AUX_FIRST = ("NVIDIA nemotron-3-ultra",)
+
+
+def aux_order(order, conf=None):
+    """ORDER with the stack's fast models for auxiliary calls in front ("aux_order" in gateways.json, else AUX_FIRST)."""
+    conf = gw_conf() if conf is None else conf
+    names = conf.get("aux_order") if isinstance(conf.get("aux_order"), list) else AUX_FIRST
+    by = {c[0]: c for c in CANDIDATES}
+    first = [by[n] for n in dict.fromkeys(names) if isinstance(n, str) and n in by]
+    return first + [c for c in order if c not in first]
+
+
+def cloud_chain(session=None, msgs=(), aux=False):
     """(mode, backends in the order to try). Explore applies to a person's conversation only: titles, memory reviews and
     subagents (no session here) take the best order and are not part of the experiment, unless the stack turns on
-    "subagent_spread": then each delegated subagent keeps a model of its own (mode "spread")."""
+    "subagent_spread": then each delegated subagent keeps a model of its own (mode "spread"). An auxiliary call (no tools)
+    puts the stack's fast models first (aux_order)."""
     conf = gw_conf()
     mode, order = cloud_mode(conf), cloud_order(conf)
+    if aux and not session:
+        return mode, by_health(aux_order(order, conf))
     if mode == "explore" and session:
         pick = explore_pick(session, any("[CONTEXT COMPACTION" in text_of(m) for m in msgs), explore_skip(conf))
         if pick:
@@ -2962,7 +2983,7 @@ class Handler(BaseHTTPRequestHandler):
         tried = []
         with _lock:
             session = None if aux or is_subagent(msgs) else _turns.get(k, {}).get("session")
-        mode, chain = cloud_chain(session, msgs)
+        mode, chain = cloud_chain(session, msgs, aux)
         for name, url, model, var in chain:
             kv = key(var)
             if not kv:

@@ -197,6 +197,8 @@ def build(master, name):
         out["explore_skip"] = [n for n in allowed["explore_skip"] if isinstance(n, str)]
     if isinstance(allowed.get("cloud_order"), list):   # best first: model names from ops/model_scores.py
         out["cloud_order"] = [n for n in allowed["cloud_order"] if isinstance(n, str)]
+    if isinstance(allowed.get("aux_order"), list):     # fast models first for compactions/titles (router.py AUX_FIRST); [] = cloud_order
+        out["aux_order"] = [n for n in allowed["aux_order"] if isinstance(n, str)]
     if isinstance(allowed.get("zabbix"), dict) and allowed["zabbix"].get("url") and allowed["zabbix"].get("token"):
         out["zabbix"] = allowed["zabbix"]       # this stack's read-only Zabbix token (gateway zabbix); the token decides what it sees
     mq = allowed.get("maquinas")

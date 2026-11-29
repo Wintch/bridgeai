@@ -522,7 +522,7 @@ r.key = lambda var: "k"
 for _label, _entry in (("nemotron", ("NVIDIA nemotron-3-ultra", "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3-ultra-550b-a55b", "NVIDIA_API_KEY")),
                        ("openrouter", ("OR x", r.OPENROUTER_BASE, "some/model:free", "OPENROUTER_API_KEY")),
                        ("other", ("TH deepseek", "https://tokenharbor.ai/v1", "deepseek-v4-flash:free", "TOKENHARBOR_API_KEY"))):
-    r.cloud_chain = lambda session, msgs, _e=_entry: ("direct", [_e])
+    r.cloud_chain = lambda session, msgs, aux=False, _e=_entry: ("direct", [_e])
     res = {}
     for _aux, _body in ((True, {}), (False, {}), (True, {"tools": [{"type": "function"}]}), (True, {"chat_template_kwargs": {"enable_thinking": True}})):
         h = SentBody(); h.scrub = type("S", (), {"runs": 0})()
@@ -1511,6 +1511,22 @@ check("spread: a model the stack leaves out of experiments is never picked",
       {r.cloud_chain(None, sub_msgs(f"tema aparte {i}"))[1][0][0] for i in range(4)} <= {_names[-1]} | set(_names[-1:]), True)
 _spread_conf(subagent_spread=True, subagent_pool=["no existe"])
 check("spread: an empty pool falls back to the best order", r.cloud_chain(None, sub_msgs("sin pool"))[1][0][0], r.cloud_order()[0][0])
+_spread_conf()
+_aux = [c[0] for c in r.cloud_chain(None, [{"role": "user", "content": "resumí"}], True)[1]]
+check("aux: a call with no tools goes to AUX_FIRST first", _aux[0], r.AUX_FIRST[0])
+check("aux: the rest of the order still follows (fallback)", set(_aux) >= {c[0] for c in r.CLOUD}, True)
+check("aux: a person's turn keeps the conversation order", r.cloud_chain("sess1234", [{"role": "user", "content": "hola"}])[1][0][0],
+      r.cloud_order()[0][0])
+_spread_conf(aux_order=["Gemini flash-lite", "no existe"])
+check("aux: the stack's aux_order wins, unknown names ignored",
+      r.cloud_chain(None, [{"role": "user", "content": "resumí"}], True)[1][0][0], "Gemini flash-lite")
+_spread_conf(aux_order=[])
+check("aux: an empty aux_order keeps the conversation order",
+      r.cloud_chain(None, [{"role": "user", "content": "resumí"}], True)[1][0][0], r.cloud_order()[0][0])
+_spread_conf(cloud_order=["Token Harbor mimo-v2.6-flash"])
+check("aux: AUX_FIRST goes in front of the stack's cloud_order",
+      [c[0] for c in r.cloud_chain(None, [{"role": "user", "content": "resumí"}], True)[1][:2]],
+      [r.AUX_FIRST[0], "Token Harbor mimo-v2.6-flash"])
 check("child_key: the same goal is the same child, another goal another", (r.child_key(sub_msgs("x")) == r.child_key(sub_msgs("x")),
                                                                              r.child_key(sub_msgs("x")) == r.child_key(sub_msgs("y"))), (True, False))
 # the log: prompt tokens and the child, for what a batch really costs

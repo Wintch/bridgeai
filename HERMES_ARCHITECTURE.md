@@ -160,7 +160,7 @@ Per-stack configuration and operator scripts:
 
 - Master config is `ops/gateways.json` (untracked; format in `gateways.json.example`). `ops/gateways_sync.py` writes each stack's own entry to its `gateways.json`, mounted read-only at
   `/etc/aibridge`. A stack dropped from the master loses its file.
-- Per-stack keys include `llm`, `gpu`, `stt`, `voice`, `cpu`, `lang`, `tts_voice`, `tts_voices`, `cloud_direct`, `cloud_mode`, `cloud_order`, `subagent_spread`, `subagent_pool`, `job_decide`, `tareas`, `web`.
+- Per-stack keys include `llm`, `gpu`, `stt`, `voice`, `cpu`, `lang`, `tts_voice`, `tts_voices`, `cloud_direct`, `cloud_mode`, `cloud_order`, `aux_order`, `subagent_spread`, `subagent_pool`, `job_decide`, `tareas`, `web`.
 
 Skill packs:
 
@@ -438,6 +438,9 @@ Cloud model choice:
 - Order is "best first": `CLOUD`, with the stack's `cloud_order` list in front. Names come from `ops/model_scores.py`. The preference catalog is `CATALOG` in `ops/lib/providers.py` (NVIDIA
   NIM entries first, then Gemini, Hugging Face, OpenRouter `:free`, which is probed rarely because its daily cap is shared). A paid model is never an automatic fallback without the person's
   say.
+- Hermes's own calls with no tools (compaction summaries, titles, memory reviews) put `AUX_FIRST` (nemotron-3-ultra) in front of that
+  order: for compactions it measured median 5.5 s / p90 22 s against super's 11.8 s / 90 s. A stack's `aux_order` replaces it; `[]` keeps the
+  conversation order.
 - `cloud_mode: explore` starts each new conversation (identified by a hash of its first message) on the least used entry of `CANDIDATES` and keeps it (`.router-explore.json`). Titles, memory
   reviews and subagents are not part of it. Paid-token models are never an experiment. Conversations can change model mid-way.
 - `subagent_spread: true` (off by default) gives each delegated subagent (`delegate_task`) a model of its own: the child is identified by the hash of its own first message (its goal), takes the least used
