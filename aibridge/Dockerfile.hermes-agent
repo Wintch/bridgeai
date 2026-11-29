@@ -536,6 +536,9 @@ COPY SKILL_design_guide.md /root/.hermes/skills/creative/design-guide/SKILL.md
 # cannot patch Hermes or pip-install into the system Python. Measured on the guest (29/11): at run time Hermes wrote nothing in its code but
 # bytecode, so it is compiled here and the checkout's bytecode fingerprint recorded, and the launch-time sweep finds nothing to redo.
 # Only ownership changes (a few MB of layer), never the 3.5 GB of code. A stack without the marker still runs as root, unchanged.
+# The install's own small state files (facts.json, selected.json, the .lock files of installs/ and tools/) are 0600 root's: without them
+# Hermes refuses to start ("no dependency environment is committed", found on the guest 29/11). The step ends by starting hermes as
+# AGENT_UID, so an image where the agent cannot start fails here, not on a stack.
 ARG AGENT_UID=10001
 RUN set -e; H=/root/.hermes; PY=$(ls -d "$H"/tools/python-3*/bin/python3 | head -1); \
     "$PY" -m compileall -q -j0 "$H/hermes-agent" "$H"/tools/python-3*/lib >/dev/null 2>&1 || true; \
@@ -546,9 +549,13 @@ RUN set -e; H=/root/.hermes; PY=$(ls -d "$H"/tools/python-3*/bin/python3 | head 
     for d in "$H"/installs/*/; do for s in leases locks bootstrap inputs; do mkdir -p "$d$s"; chown -R "$AGENT_UID:$AGENT_UID" "$d$s"; done; \
       [ ! -e "$d.install.lock" ] || chown "$AGENT_UID:$AGENT_UID" "$d.install.lock"; done; \
     find "$H" -maxdepth 1 -type f -exec chown "$AGENT_UID:$AGENT_UID" {} +; \
+    find "$H/installs" "$H/tools" -maxdepth 3 -type f \( -name '*.json' -o -name '*.lock' \) ! -perm -o+r -exec chown "$AGENT_UID:$AGENT_UID" {} +; \
+    for d in "$H"/installs/*/pm-runtime; do [ ! -d "$d" ] || chown "$AGENT_UID:$AGENT_UID" "$d"; done; \
     mkdir -p /root/.local /root/.config /root/.npm /root/.ssh /root/.cache; \
     chown -R "$AGENT_UID:$AGENT_UID" /root/.local /root/.config /root/.npm /root/.ssh /root/.cache; \
-    chown "$AGENT_UID:$AGENT_UID" /root "$H" /root/.bashrc /root/.profile; chmod 700 /root
+    chown "$AGENT_UID:$AGENT_UID" /root "$H" /root/.bashrc /root/.profile; chmod 700 /root; \
+    setpriv --reuid "$AGENT_UID" --regid "$AGENT_UID" --clear-groups env HOME=/root /root/.local/bin/hermes --version >/dev/null \
+      || { echo "S7: hermes does not start as uid $AGENT_UID (install state it cannot read or write?)" >&2; exit 1; }
 
 # The image's own skills, hashed at build time: start_hermes.sh compares a learned (persisted) skill against this list on a
 # new container, instead of hashing the live tree, which already holds learned copies after a restart. It runs after the LAST step that writes
