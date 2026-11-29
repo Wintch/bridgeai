@@ -54,6 +54,29 @@ r2 = subprocess.run([sys.executable, "-c", an.READER], env=dict(env, ANALYST_AFT
 chk(len(json.loads(r2.stdout.strip().splitlines()[-1])["messages"]) == 2, "reader: only what is after the mark")
 open(os.path.join(tmp, "x"), "w").close()
 
+# ---- the reader: compactions from Hermes's log and the configured threshold (numbers only)
+os.makedirs(os.path.join(tmp, "logs"), exist_ok=True)
+log_lines = []
+for k, (after, ms) in enumerate([(49053, 79400), (50110, 81000), (48000, 60000), (51000, 95000)]):
+    log_lines += [f"2026-11-28 08:5{k}:06,640 INFO agent.conversation_compression: context compression started: session=S1 messages=80 tokens=~64,283 model=local-first focus=None\n",
+                  f"2026-11-28 08:5{k}:29,604 INFO agent.conversation_compression: context compression done: session=S1 messages=80->34 rough_tokens=~{after:,} awaiting_real_usage=true\n",
+                  f'2026-11-28 08:5{k}:29,606 INFO agent.conversation_compression: context compression attempt telemetry: {{"attempt_id":"x","aux_call_duration_ms":{ms},"aux_model":"local-first"}}\n',
+                  f"2026-11-28 08:5{k}:42,339 INFO [S1] agent.conversation_loop: Compression budget rearmed after provider-confirmed recovery: prompt=45,696 < threshold=64,000 (attempts were 1/3)\n"]
+log_lines.append("2026-11-28 09:00:00,000 INFO agent.conversation_compression: context compression done: session=OTHER_zzzzzzzz messages=9->3 rough_tokens=~1,000 awaiting_real_usage=true\n")
+log_lines.append("2026-11-28 09:00:01,000 WARNING agent.x: compression note with user text " + SECRET + "\n")
+open(os.path.join(tmp, "logs", "agent.log"), "w").write("".join(log_lines))
+open(os.path.join(tmp, "config.yaml"), "w").write("model:\n  default: local-first\ncompression:\n  enabled: true\n  threshold: 0.7\n  tail_mode: lean\nweb:\n  threshold: 9\n")
+r3 = subprocess.run([sys.executable, "-c", an.READER], env=env, capture_output=True, text=True)
+cm = json.loads(r3.stdout.strip().splitlines()[-1]).get("compaction", {}) if r3.returncode == 0 else {}
+chk(len(cm.get("events", [])) == 4 and cm["events"][0] == {"s": "S1", "after": 49053, "aux_s": 79.4},
+    "reader: each compaction of these conversations, with tokens kept and seconds of the summary call")
+chk(cm.get("trigger") == 64000 and cm.get("threshold") == 0.7, "reader: the trigger Hermes logged and the threshold in config.yaml (not another block's)")
+chk("mi-clave" not in r3.stdout and "555-0100" not in r3.stdout, "reader: no text of the log lines, numbers only")
+r4 = subprocess.run([sys.executable, "-c", an.READER], env=dict(env, ANALYST_LOG=os.path.join(tmp, "nope.log"), ANALYST_CONFIG=os.path.join(tmp, "nope.yaml")),
+                    capture_output=True, text=True)
+chk(r4.returncode == 0 and json.loads(r4.stdout.strip().splitlines()[-1])["compaction"] == {"events": [], "trigger": None, "threshold": None},
+    "reader: no log and no config is not an error")
+
 # ---- detectors
 cfg = dict(an.DEFAULTS, stacks=["demo"], stack_lang={"demo": "ru"})
 def M(i, role, ts, **k):
@@ -74,6 +97,25 @@ chk(len(f) == 1 and f[0]["detector"] == "tool_errors" and f[0]["count"] == 3 and
     "tool_errors: grouped by tool and class, with the fix in the language of the log")
 f = an.analyze("demo", [M(1, "tool", 1, tool="skill_view", err="skill_disabled")], [], dict(cfg, lang="en"), NOW)
 chk("pack disabled" in f[0]["proposal"], "tool_errors: the proposal follows the configured language (en)")
+one = [M(1, "user", 0), M(2, "assistant", 5)]
+loop = {"events": [{"s": "abcdef12", "after": 49000 + i, "aux_s": 79.0 + i} for i in range(5)], "trigger": 64000, "threshold": None}
+f = {x["detector"]: x for x in an.analyze("demo", one, [], cfg, NOW + 10, loop)}
+chk("compaction_loop" in f and f["compaction_loop"]["count"] == 5 and f["compaction_loop"]["evidence"]["trigger"] == 64000
+    and f["compaction_loop"]["severity"] == "medium", "compaction_loop: 5 compactions keeping ~49k of a 64k trigger")
+chk("slow_compaction" in f and f["slow_compaction"]["evidence"]["median_s"] == 81.0, "slow_compaction: the summary call takes ~80 s")
+roomy = {"events": [{"s": "abcdef12", "after": 30000, "aux_s": 5.0} for _ in range(5)], "trigger": 79872, "threshold": None}
+chk(an.analyze("demo", one, [], cfg, NOW + 10, roomy) == [], "compactions with room to the trigger and a fast summary: nothing to say")
+chk(all(x["detector"] != "compaction_loop" for x in an.analyze("demo", one, [], cfg, NOW + 10, {"events": loop["events"][:3], "trigger": 64000})),
+    "compaction_loop: three compactions are not a loop yet")
+many = {"events": [{"s": "abcdef12", "after": 50000, "aux_s": 3.0} for _ in range(12)], "trigger": 64000}
+chk([x["severity"] for x in an.analyze("demo", one, [], cfg, NOW + 10, many) if x["detector"] == "compaction_loop"] == ["high"],
+    "compaction_loop: ten or more is high")
+f = an.analyze("demo", one, [], cfg, NOW + 10, {"events": [], "trigger": 64000, "threshold": 0.7})
+chk([x["detector"] for x in f] == ["threshold_noop"] and "64,000" in f[0]["proposal"], "threshold_noop: 0.7 under Hermes's 0.75 floor does nothing")
+chk(an.analyze("demo", one, [], cfg, NOW + 10, {"events": [], "threshold": 0.5}) == [] and
+    an.analyze("demo", one, [], cfg, NOW + 10, {"events": [], "threshold": 0.8}) == [],
+    "threshold_noop: Hermes's own default (0.5) and a threshold above the floor are not findings")
+chk(an.analyze("demo", one, [], cfg, NOW + 10) == [], "no compaction data (older reader): the other detectors only")
 usage = [{"sid": "S", "model": "local-first", "task": "", "calls": 4, "inp": 20000, "out": 100, "cache": 60000, "reason": 0},
          {"sid": "S", "model": "nvidia/x", "task": "title_generation", "calls": 1, "inp": 250, "out": 800, "cache": 0, "reason": 760}]
 f = an.analyze("demo", [M(1, "user", 0)], usage, cfg, NOW)

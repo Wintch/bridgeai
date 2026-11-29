@@ -2,6 +2,7 @@
 Description=bridgeai: keep the private image registry small (registry_gc.py: the last KEEP builds stay)
 # A user unit on the build machine (the operator's PC), next to bridgeai-registry: systemctl --user link this file and the .timer,
 # then systemctl --user enable --now registry-gc.timer. It never runs during a build (buildkit.lock).
+# ops/deploy_ops.sh leaves it out: it must never be installed on the Docker host (no registry there).
 
 [Service]
 Type=oneshot

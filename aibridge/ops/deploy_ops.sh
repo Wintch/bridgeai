@@ -10,7 +10,9 @@
 # ops`), so private files (gateways.json, ops.env, wake/stacks.json, hostcare.json, projects.json) are never touched.
 # Units: the TRACKED ops/*.service, ops/*.timer, ops/wake/aibridge-waker.service and ops/scan/*.service|timer (same `git
 # ls-files` list as the files, so a unit and its script always travel together; untracked files under ops/scan are
-# reported and skipped) except the desktop's project-publish.*. A changed unit is copied and daemon-reload runs; timers are
+# reported and skipped) except the desktop's project-publish.* and the build machine's registry-gc.* (the image registry lives on the
+# operator's PC; a copy on the Docker host failed at every run from 2026-11-27, no registry_gc.py there). A changed unit is copied and
+# daemon-reload runs; timers are
 # enabled and started, except the ones named in the host's own ops/host-managed-timers (one unit per line, git-ignored: on 2026-11-27 the Docker
 # host started running its maintenance in its awake window before suspending, so those timers stay disabled there and a deploy must not
 # switch them back on); services are never started or restarted here (the waker serves live wakes: restart it yourself when
@@ -25,7 +27,7 @@ mapfile -t FILES < <(git ls-files ops | grep -v -e '__pycache__' -e '\.pyc$')
 # Run on the VM with the list of changed paths on stdin: tar the ones that exist there into $KEEP (0600)
 KEEP_SH='cd ~/aibridge && mkdir -p "$(dirname "$KEEP")" && ex=() && while read -r f; do [ -e "$f" ] && ex+=("$f"); done
   if [ ${#ex[@]} -gt 0 ]; then (umask 077; tar czf "$KEEP" "${ex[@]}") || exit 1; fi; echo "  previous versions kept in $KEEP"'
-mapfile -t UNITS < <(printf '%s\n' "${FILES[@]}" | grep -E '^ops/(wake/aibridge-waker|scan/[^/]+|[^/]+)\.(service|timer)$' | grep -v 'project-publish')
+mapfile -t UNITS < <(printf '%s\n' "${FILES[@]}" | grep -E '^ops/(wake/aibridge-waker|scan/[^/]+|[^/]+)\.(service|timer)$' | grep -v -e 'project-publish' -e 'registry-gc')
 untracked_scan="$(git status --porcelain -- ops/scan | grep '^??' || true)"   # `git ls-files` does not list these: they would be silently left out
 [ -n "$untracked_scan" ] && { echo "warning: untracked files under ops/scan are NOT deployed (git add them first):" >&2; printf '%s\n' "$untracked_scan" | sed 's/^/  /' >&2; }
 

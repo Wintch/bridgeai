@@ -49,6 +49,9 @@ DEFAULTS = {
     "long_tool_s": 150,
     "heavy_prompt_tokens": 15000,      # input tokens (new + cached) per model call
     "unanswered_after_s": 300,
+    "compaction_loop_n": 4,            # compactions in one conversation before it counts as a loop
+    "compaction_loop_room": 0.6,       # ...when what stays after one is at least this share of the trigger (little room to the next)
+    "slow_compaction_s": 30,           # median seconds of the summary call (Hermes's aux call) over a batch
     "stack_lang": {},                  # {"hermic": "ru"}: the language the stack is anchored to, for the language detector
 }
 
@@ -100,7 +103,48 @@ try:
                           "cache": cache or 0, "reason": reason or 0})
 except sqlite3.Error:
     pass
-print(json.dumps({"max_id": max([m["id"] for m in msgs], default=after), "messages": msgs, "usage": usage}))
+# compactions of these conversations, from Hermes's own log lines (numbers only: session, tokens kept, seconds of the summary call, trigger)
+sfx = {s[-8:] for s in sids if s}
+comp, trigger, cur = [], None, None
+try:
+    with open(os.environ.get("ANALYST_LOG", os.path.join(os.path.dirname(db), "logs", "agent.log")), errors="replace") as f:
+        for line in f:
+            if "compression" not in line and "Compression" not in line:
+                continue
+            m = re.search(r"compression started: session=(\S+)", line)
+            if m:
+                cur = m.group(1)[-8:]
+                continue
+            m = re.search(r"compression done: session=(\S+) messages=\d+->\d+ rough_tokens=~([\d,]+)", line)
+            if m and m.group(1)[-8:] in sfx:
+                comp.append({"s": m.group(1)[-8:], "after": int(m.group(2).replace(",", "")), "aux_s": None})
+                continue
+            m = re.search(r'"aux_call_duration_ms":\s*(\d+)', line)
+            if m and comp and cur == comp[-1]["s"] and comp[-1]["aux_s"] is None:
+                comp[-1]["aux_s"] = round(int(m.group(1)) / 1000, 1)
+                continue
+            m = re.search(r"\[(\S+)\] .*threshold=([\d,]+)", line)
+            if m and m.group(1)[-8:] in sfx:
+                trigger = int(m.group(2).replace(",", ""))
+except OSError:
+    pass
+cfg_threshold = None
+try:
+    block = False
+    for line in open(os.environ.get("ANALYST_CONFIG", os.path.join(os.path.dirname(db), "config.yaml")), errors="replace"):
+        if re.match(r"^compression:", line):
+            block = True
+        elif block and re.match(r"^\S", line):
+            break
+        elif block:
+            m = re.match(r"^  threshold:\s*['\"]?([0-9.]+)", line)
+            if m:
+                cfg_threshold = float(m.group(1))
+                break
+except (OSError, ValueError):
+    pass
+print(json.dumps({"max_id": max([m["id"] for m in msgs], default=after), "messages": msgs, "usage": usage,
+                  "compaction": {"events": comp, "trigger": trigger, "threshold": cfg_threshold}}))
 '''
 
 PROPOSALS = {
@@ -113,6 +157,9 @@ PROPOSALS = {
         "lang_anchor": "{n} respuestas salieron en el idioma de la stack ({lang}) aunque el mensaje venía en otro. Si la persona escribe en varios idiomas, conviene responder en el idioma del mensaje (ver la rama feat/reply-lang).",
         "interrupted": "Un turno se cortó porque entró otro mensaje durante la llamada al modelo. Es normal; solo preocupa si se repite mucho.",
         "long_tool": "{count} esperas de herramienta de {max} s o más. Suele ser el bot repitiendo una verificación que no puede cumplirse; darle una señal de estado en vez de dejarlo esperar.",
+        "compaction_loop": "Una conversación se compactó {count} veces: después de cada una quedan ~{after} tokens y el disparador está en {trigger}, así que vuelve a compactar a los pocos pasos. Dar más margen (la ventana que anuncia el router, ROUTER_CLOUD_WINDOW), achicar el prompt fijo, o recortar las salidas grandes de herramientas.",
+        "slow_compaction": "El resumen de cada compactación tarda {median} s (p90 {p90} s) en {count} compactaciones, y la persona espera ese tiempo. Mandar las llamadas auxiliares a un modelo rápido (aux_order en gateways.json; mirar en .model-eval.jsonl cuál las atendió).",
+        "threshold_noop": "compression.threshold está en {t}, pero Hermes lleva a 0,75 cualquier umbral menor en ventanas de menos de 512k: el valor no hace nada{obs}. Para mover el disparador hay que cambiar la ventana que anuncia el router o poner un umbral mayor a 0,75.",
     },
     "en": {
         "unanswered": "A message from the person was left unanswered when the stack went to sleep. Check whether a turn was cut (stop, update) and whether the message is still queued in Telegram; it must never be lost.",
@@ -123,6 +170,9 @@ PROPOSALS = {
         "lang_anchor": "{n} replies came in the stack's language ({lang}) although the message was in another. If the person writes in several languages, answering in the message's language is better (see branch feat/reply-lang).",
         "interrupted": "A turn was cut because another message arrived during the model call. Normal; only a worry if it repeats a lot.",
         "long_tool": "{count} tool waits of {max} s or more. Usually the bot repeating a check that cannot be met; give it a status signal instead of letting it wait.",
+        "compaction_loop": "One conversation was compacted {count} times: ~{after} tokens stay after each one and the trigger is at {trigger}, so it compacts again a few steps later. Give it more room (the window the router announces, ROUTER_CLOUD_WINDOW), trim the fixed prompt, or cut large tool outputs.",
+        "slow_compaction": "Each compaction summary takes {median} s (p90 {p90} s) over {count} compactions, and the person waits that long. Send auxiliary calls to a fast model (aux_order in gateways.json; .model-eval.jsonl shows which one served them).",
+        "threshold_noop": "compression.threshold is {t}, but Hermes raises any threshold under 0.75 to 0.75 for windows under 512k: the value does nothing{obs}. To move the trigger, change the window the router announces or use a threshold above 0.75.",
     },
 }
 TOOL_HINTS = {
@@ -145,8 +195,9 @@ def sig(*parts):
     return hashlib.sha1("|".join(str(p) for p in parts).encode()).hexdigest()[:12]
 
 
-def analyze(stack, msgs, usage, cfg, now=None):
-    """Findings (dicts) from the metadata of the new messages. Pure: no files, no docker, no clock but `now`."""
+def analyze(stack, msgs, usage, cfg, now=None, compaction=None):
+    """Findings (dicts) from the metadata of the new messages (and, when given, the compactions Hermes logged for them).
+    Pure: no files, no docker, no clock but `now`."""
     now = now or time.time()
     L = cfg["lang"] if cfg["lang"] in PROPOSALS else "es"
     P, H = PROPOSALS[L], TOOL_HINTS[L]
@@ -233,6 +284,30 @@ def analyze(stack, msgs, usage, cfg, now=None):
         add("title_reasoning", "low", "weekly", len(titles),
             {"reasoning_tokens": sum(u["reason"] for u in titles), "output_tokens": sum(u["out"] for u in titles), "models": sorted({u["model"] for u in titles})},
             P["title_reasoning"].format(reason=sum(u["reason"] for u in titles), out=sum(u["out"] for u in titles)))
+    # compactions (2026-11-29: one conversation compacted 28 times, ~79 s each, and a configured threshold of 0.7 had no effect)
+    comp = compaction or {}
+    events = [e for e in comp.get("events") or [] if isinstance(e, dict)]
+    trigger = comp.get("trigger")
+    per = {}
+    for e in events:
+        per.setdefault(e.get("s"), []).append(e)
+    for s_, es in sorted(per.items(), key=lambda kv: str(kv[0])):
+        kept = sorted(e.get("after") or 0 for e in es)
+        med = kept[len(kept) // 2] if kept else 0
+        if len(es) >= cfg["compaction_loop_n"] and (not trigger or med >= cfg["compaction_loop_room"] * trigger):
+            aux = [e["aux_s"] for e in es if e.get("aux_s") is not None]
+            add("compaction_loop", "high" if len(es) >= 10 else "medium", s_, len(es),
+                {"session": s_, "after_tokens_median": med, "trigger": trigger, "summary_seconds_total": round(sum(aux))},
+                P["compaction_loop"].format(count=len(es), after=med, trigger=trigger or "?"))
+    aux = sorted(e["aux_s"] for e in events if e.get("aux_s") is not None)
+    if len(aux) >= 3 and aux[len(aux) // 2] >= cfg["slow_compaction_s"]:
+        med, p90 = aux[len(aux) // 2], aux[min(len(aux) - 1, int(0.9 * len(aux)))]
+        add("slow_compaction", "medium", "weekly", len(aux), {"median_s": med, "p90_s": p90, "count": len(aux)},
+            P["slow_compaction"].format(median=round(med), p90=round(p90), count=len(aux)))
+    t = comp.get("threshold")
+    if isinstance(t, (int, float)) and t != 0.5 and t < 0.75:
+        obs = (f" (disparador observado: {trigger:,})" if L == "es" else f" (observed trigger: {trigger:,})") if trigger else ""
+        add("threshold_noop", "low", f"cfg:{t}", 1, {"configured": t, "observed_trigger": trigger}, P["threshold_noop"].format(t=t, obs=obs))
     return out
 
 
@@ -314,7 +389,7 @@ def run_stack(stack, cfg, root, dry=False, now=None, reader=read_metadata):
     msgs = meta.get("messages", [])
     if len(msgs) < cfg["min_new_messages"]:
         return f"{len(msgs)} new message(s), waiting for {cfg['min_new_messages']}"
-    found = analyze(stack, msgs, meta.get("usage", []), cfg, now)
+    found = analyze(stack, msgs, meta.get("usage", []), cfg, now, meta.get("compaction"))
     fresh, seen = dedupe(found, d, stack, cfg["dedupe_days"], now)
     lines = "".join(json.dumps({"ts": round(now), "stack": stack, **f, "status": "new"}, ensure_ascii=False) + "\n" for f in fresh)
     if dry:

@@ -155,6 +155,48 @@ for c in $(docker ps --format '{{.Names}}' | grep -E '^stack-.*-hermes$|^aibridg
   n=${c#stack-}; n=${n%-hermes}; [ "$c" = aibridge-hermes-agent ] && n=hernik
   case "$code" in 2??|3??|401|403) echo "CHECK keys_page.$n ok answers $code";; *) echo "CHECK keys_page.$n fail answered ${code:-nothing}";; esac
 done
+# Done, checked two ways (OBSERVABILITY 7.3). 1. the record: every stack booted the image `latest` points to (a pending update is fine
+# until the deploy check calls it late). 2. what runs: every awake router announces the context window its stack should have (106,496 on a
+# cloud-only stack, 81,920 with a home model; router.py context_window), asked fresh from inside the brain.
+python3 - "$(docker image inspect -f '{{.Id}}' aibridge-hermes-agent:latest 2>/dev/null)" <<'PY'
+import json, os, subprocess, sys
+latest = sys.argv[1].replace("sha256:", "")
+try:
+    conf = json.load(open("ops/gateways.json")).get("stacks", {})
+except (OSError, ValueError):
+    conf = {}
+running = set(subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True).stdout.split())
+for s in json.load(open("ops/wake/stacks.json"))["stacks"]:
+    n = s["name"]
+    brain = s.get("brain") or f"stack-{n}-hermes"
+    try:
+        b = open(f"ops/wake/{n}.booted_image").read().strip().replace("sha256:", "")
+    except OSError:
+        b = ""
+    if latest and b == latest:
+        print(f"CHECK image.{n} ok on latest {latest[:12]}")
+    elif os.path.exists(f"ops/wake/{n}.update_pending"):
+        print(f"CHECK image.{n} ok update pending (applied when the stack is idle)")
+    else:
+        print(f"CHECK image.{n} fail booted {b[:12] or 'unknown'}, latest is {latest[:12] or 'unknown'}")
+    if brain not in running:
+        continue
+    e = conf.get(n) if isinstance(conf.get(n), dict) else {}
+    want = 106496 if e.get("cloud_direct") is True and e.get("local_only") is not True else 81920
+    r = subprocess.run(["docker", "exec", brain, "curl", "-s", "-m4", "-H", "Cache-Control: no-cache", "http://127.0.0.1:8650/v1/models"],
+                       capture_output=True, text=True)
+    try:
+        got = json.loads(r.stdout)["data"][0]["context_length"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        got = None
+    if got is None:
+        if brain in set(subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True).stdout.split()):
+            print(f"CHECK window.{n} fail the router did not answer /v1/models")
+    elif got == want:
+        print(f"CHECK window.{n} ok announces {got}")
+    else:
+        print(f"CHECK window.{n} fail announces {got}, expected {want} (cloud_direct={e.get('cloud_direct') is True})")
+PY
 [ -x ops/feature_status.py ] || [ -f ops/feature_status.py ] && python3 ops/feature_status.py list | sed 's/^/KNOWN /'
 # 7 days without use (the person's own messages, as the waker records them): alert, then archive (ops/ARCHIVE_INACTIVE.md). Stacks whose
 # crons are their work, and the operator's own, are listed in ARCHIVE_EXEMPT (BUILD_DIR/after_batch.env), passed in as $1.
