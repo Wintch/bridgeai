@@ -505,7 +505,7 @@ _b = {"messages": [{"role": "system", "content": "s" * 100}, {"role": "user", "c
       "tools": [{"type": "function", "function": {"name": "t"}}]}
 _sz = r.prompt_sizes(_b)
 check("prompt_sizes: system, tools, earlier conversation and last message, as counts", (_sz["sys"] >= 100, _sz["tools"] > 0, _sz["hist"] > _sz["last"] > 5, "s" * 5 in str(_sz)), (True, True, True, False))
-check("prompt_sizes: a request with no tools and no messages", r.prompt_sizes({}), {"sys": 0, "tools": 0, "hist": 0, "last": 0})
+check("prompt_sizes: a request with no tools and no messages", r.prompt_sizes({}), {"sys": 0, "tools": 0, "hist": 0, "last": 0, "ntools": 0, "top": []})
 check("prompt_sizes: nonsense gives None, never an exception", r.prompt_sizes({"messages": 5}), None)
 check("the meter record carries the sizes", (lambda m: (setattr(m, "sz", {"sys": 1, "tools": 2, "hist": 3, "last": 4}), m.record())[1])(r.Meter()).get("sz"), {"sys": 1, "tools": 2, "hist": 3, "last": 4})
 
@@ -1527,6 +1527,17 @@ _spread_conf(cloud_order=["Token Harbor mimo-v2.6-flash"])
 check("aux: AUX_FIRST goes in front of the stack's cloud_order",
       [c[0] for c in r.cloud_chain(None, [{"role": "user", "content": "resumí"}], True)[1][:2]],
       [r.AUX_FIRST[0], "Token Harbor mimo-v2.6-flash"])
+_spread_conf(cloud_direct=True)
+check("window: a cloud-only stack tells Hermes the bigger window", r.context_window(), r.CLOUD_WINDOW)
+_spread_conf(cloud_direct=True, local_only=True)
+check("window: submarine mode keeps the home model's window", r.context_window(), r.LOCAL_WINDOW)
+_spread_conf()
+check("window: a stack with a home model keeps its window", r.context_window(), r.LOCAL_WINDOW)
+check("window: the cloud window lifts Hermes's 75% trigger above its 64k floor", int(r.CLOUD_WINDOW * 0.75) > 64000 + 15000, True)
+_ps = r.prompt_sizes({"messages": [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+                      "tools": [{"type": "function", "function": {"name": "big", "description": "x" * 500}},
+                                {"type": "function", "function": {"name": "small"}}]})
+check("prompt_sizes: tool count and heaviest names first", (_ps["ntools"], [t[0] for t in _ps["top"]]), (2, ["big", "small"]))
 check("child_key: the same goal is the same child, another goal another", (r.child_key(sub_msgs("x")) == r.child_key(sub_msgs("x")),
                                                                              r.child_key(sub_msgs("x")) == r.child_key(sub_msgs("y"))), (True, False))
 # the log: prompt tokens and the child, for what a batch really costs

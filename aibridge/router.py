@@ -2179,6 +2179,21 @@ def cloud_direct():
     return gw_conf().get("cloud_direct") is True and not local_only()
 
 
+# The context window Hermes is told (GET /v1/models), which sets its compaction trigger: Hermes floors the trigger at 75% of a window
+# under 512k and never below 64,000 tokens. 81,920 is the home model's size, so the trigger sat at 64,000 whatever
+# HERMES_COMPRESSION_THRESHOLD said (0.7 on one stack changed nothing). After a compaction a conversation keeps ~41-53k (system prompt
+# and tool schemas ~22k, the summary, the recent tail), so it compacted again every 2-3 minutes: 28 times in one conversation on
+# 28/11. A stack that only uses the cloud gets a bigger window: 106,496 -> trigger ~79,900, about twice the room between compactions.
+# Largest prompts each cloud model has answered (every stack's eval log, 2026-11): super 99k, ultra 94k, mimo 91k,
+# deepseek-v4.1-flash 76k, deepseek-v4-flash 64k (never sent more); a model that refuses a long prompt fails over to the next.
+LOCAL_WINDOW = 81920
+CLOUD_WINDOW = int(os.environ.get("ROUTER_CLOUD_WINDOW", "106496"))
+
+
+def context_window():
+    return CLOUD_WINDOW if cloud_direct() else LOCAL_WINDOW
+
+
 SUBMARINE = "modo submarino"
 
 
@@ -2423,8 +2438,12 @@ def prompt_sizes(body):
         n = lambda x: len(json.dumps(x, ensure_ascii=False))
         sysm = [m for m in msgs if m.get("role") == "system"]
         rest = [m for m in msgs if m.get("role") != "system"]
+        tools = [t for t in (body.get("tools") or []) if isinstance(t, dict)]
+        # the six heaviest tool schemas by name (names and sizes only): which ones to defer next (HERMES_ARCHITECTURE.md, prompt weight)
+        top = sorted(((n(t), str((t.get("function") or {}).get("name") or "?")[:40]) for t in tools), reverse=True)[:6]
         return {"sys": sum(n(m.get("content")) for m in sysm), "tools": n(body["tools"]) if body.get("tools") else 0,
-                "hist": sum(n(m) for m in rest[:-1]), "last": n(rest[-1]) if rest else 0}
+                "hist": sum(n(m) for m in rest[:-1]), "last": n(rest[-1]) if rest else 0,
+                "ntools": len(tools), "top": [[name, size] for size, name in top]}
     except (TypeError, ValueError, AttributeError):
         return None
 
@@ -2709,7 +2728,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "current": _current.get("model") if time.time() - _current.get("ts", 0) < 3600 else None})
         if self.path.startswith("/v1/models") or self.path.startswith("/models"):
             return self.reply(200, {"object": "list", "data": [{"id": "local-first", "object": "model",
-                                                                 "owned_by": "bridgeai", "context_length": 81920}]})
+                                                                 "owned_by": "bridgeai", "context_length": context_window()}]})
         self.reply(404, {"error": "not found"})
 
     def feedback(self):

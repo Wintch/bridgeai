@@ -441,6 +441,10 @@ Cloud model choice:
 - Hermes's own calls with no tools (compaction summaries, titles, memory reviews) put `AUX_FIRST` (nemotron-3-ultra) in front of that
   order: for compactions it measured median 5.5 s / p90 22 s against super's 11.8 s / 90 s. A stack's `aux_order` replaces it; `[]` keeps the
   conversation order.
+- The router tells Hermes a context window of 81,920 tokens (the home model's), or 106,496 (`ROUTER_CLOUD_WINDOW`) on a `cloud_direct` stack.
+  Hermes floors its compaction trigger at 75% of a window under 512k and at 64,000 tokens, so with 81,920 the trigger was 64k whatever
+  `HERMES_COMPRESSION_THRESHOLD` said; a compacted conversation keeps ~41-53k, so it compacted every few minutes. 106,496 gives ~79.9k.
+  Each eval row's `sz` also carries `ntools` and the six heaviest tool schemas (`top`, names and sizes only) to pick what to defer next.
 - `cloud_mode: explore` starts each new conversation (identified by a hash of its first message) on the least used entry of `CANDIDATES` and keeps it (`.router-explore.json`). Titles, memory
   reviews and subagents are not part of it. Paid-token models are never an experiment. Conversations can change model mid-way.
 - `subagent_spread: true` (off by default) gives each delegated subagent (`delegate_task`) a model of its own: the child is identified by the hash of its own first message (its goal), takes the least used

@@ -606,7 +606,9 @@ fi
 # browser vault (5 tools, logins on sites). delegate_task is NOT deferred any more (2026-11-27): a long task goes to a background
 # subagent and the chat is free at once (skill long-tasks). process_manage is NOT deferred either (2026-11-28): in the web chat no
 # notice comes back from a background command, and poll/log is the only way to read it. An explicit list replaces Hermes's default.
-cfg_set tools.tool_search.defer '["computer_use","image_generate","todo_list","cronjob_manage","browser_vault_list","browser_vault_unlock","browser_vault_fill","browser_vault_save_login","browser_vault_enter_code"]'
+# manage_connections is deferred again (2026-11-29, Hermes defers it by default): ~3.9k characters of schema and not one call in 30 days
+# on any stack (14k tool results).
+cfg_set tools.tool_search.defer '["computer_use","image_generate","todo_list","cronjob_manage","manage_connections","browser_vault_list","browser_vault_unlock","browser_vault_fill","browser_vault_save_login","browser_vault_enter_code"]'
 # Terminal output kept in the model's context: Hermes v0.21.6 caps one foreground terminal result at tool_output.max_bytes
 # characters (default 50000, about 12-15k tokens), keeping 40% head + 60% tail around a "[OUTPUT TRUNCATED - N chars omitted]"
 # marker; the full text goes to a file and the result names it (full_output_path), so nothing is lost, only moved out of the
