@@ -8974,6 +8974,29 @@ def prod_consume():
         pass
 
 
+PROD_LOG = os.environ.get("GATEWAY_PROD_LOG", os.path.join(WORKDIR, ".produccion-run.log"))
+
+
+def prod_last_run(now=None):
+    """One line about the person's last /produccion, read from the log the controls plugin writes (hermes_plugins/aibridge-controls:
+    it runs `gateway web produccion` in the background, outside the chat, so the bot never sees the outcome unless it reads it).
+    None when there is no log. K1, 2026-11-28: a site went live at 05:18 and the bot said "not published" at 05:24 and 05:29."""
+    try:
+        lines = [l.rstrip() for l in open(PROD_LOG, encoding="utf-8", errors="replace") if l.strip()]
+    except OSError:
+        return None
+    started = next((int(l.split("=", 1)[1]) for l in lines if re.fullmatch(r"started=\d+", l)), None)
+    when = time.strftime("%d/%m %H:%M", time.localtime(started)) if started else "?"
+    body = [l for l in lines if not l.startswith("started=")]
+    text = "\n".join(body)
+    if "ALREADY LIVE" in text or "Published and verified" in text:
+        return f"Último /produccion ({when}): PUBLICADO para todos y verificado en el sitio público."
+    if not body and started and (now or time.time()) - started < 600:
+        return f"Último /produccion ({when}): se está publicando ahora (tarda 1-2 minutos); volvé a mirar con gateway web estado."
+    last = next((l.strip() for l in reversed(body) if l.strip()), "sin salida")
+    return f"Último /produccion ({when}): NO quedó publicado. Lo último que dijo: {last[:220]}"
+
+
 WEB_VERIFY_WAIT = 20            # `verificar` only LOOKS: it is asked after the wait of `publicar` ran out, and one answer held a whole turn for 240 s
 WEB_EMAIL = "hermes@localhost"  # every commit Hermes makes carries it: `deshacer` undoes Hermes's own last publish
 
@@ -9977,7 +10000,13 @@ def cmd_web(argv):
             if w["preview"]:
                 web_git(w, "fetch", "-q", "origin", w["prod_branch"], check=False)
                 waiting = web_git(w, "rev-list", "--count", f"origin/{w['prod_branch']}..origin/{br}", check=False).strip() or "?"
-                print(f"Esperando el sí de la persona para pasar a producción: {waiting} cambio(s) en la vista previa que producción no tiene.")
+                if waiting == "0":
+                    print("Producción ya tiene todo lo de la vista previa: " + web_git(w, "log", "-1", "--date=format:%d/%m %H:%M",
+                          "--format=%h del %ad", f"origin/{w['prod_branch']}", check=False).strip() + " es lo que ve todo el mundo.")
+                else:
+                    print(f"Esperando el sí de la persona para pasar a producción: {waiting} cambio(s) en la vista previa que producción no tiene.")
+                if (pr := prod_last_run()):
+                    print(pr + " Si te preguntan si se publicó, contestá con esto (no de memoria).")
             print("Últimas publicaciones:")
             print(web_git(w, "log", "-8", "--date=format:%Y-%m-%d %H:%M", "--format=  %h %ad %an: %s", f"origin/{br}").rstrip())
             if ahead and behind:

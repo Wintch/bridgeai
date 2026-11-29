@@ -506,7 +506,7 @@ rev = lambda o, b: G(f"--git-dir={o}", "rev-parse", b).stdout.strip()
 o, Wd, root = prevsite("prev-flow")
 main0 = rev(o, "main")
 rc, out = web()
-check("preview: estado names the preview and production addresses and nothing waiting", (rc, "VISTA PREVIA: https://dev.site.test/" in out, "producción: https://site.test/" in out, "0 cambio(s) en la vista previa" in out), (0, True, True, True))
+check("preview: estado names the preview and production addresses and nothing waiting", (rc, "VISTA PREVIA: https://dev.site.test/" in out, "producción: https://site.test/" in out, "Producción ya tiene todo lo de la vista previa" in out), (0, True, True, True))
 open(f"{Wd}/index.html", "w").write("<p>nuevo</p>\n")
 rc, out = web("publicar", "cambio de prueba")
 check("preview: publicar goes to dev, says PREVIEW, not public, and how production is reached",
@@ -536,6 +536,20 @@ check("preview: a second move needs a new /produccion", (rc, rev(o, "main") == r
 approve(); rc, out = web("produccion")
 check("preview: asking again when both are the same checks both ways (repo, then the public address with no cache) and says ALREADY LIVE",
       (rc, "1. Repositorio" in out and "2. Sitio público" in out and "ALREADY LIVE" in out), (0, True))
+# K1: /produccion runs outside the chat (the controls plugin writes the log); `estado` tells the bot what happened
+gw.PROD_LOG = os.path.join(tempfile.mkdtemp(), ".produccion-run.log")
+rc, out = web("estado")
+check("K1: estado with nothing waiting says production has everything, and no /produccion line without a log",
+      ("Producción ya tiene todo lo de la vista previa" in out, "Último /produccion" in out), (True, False))
+open(gw.PROD_LOG, "w").write(f"started={int(time.time()) - 120}\n1. Repositorio ...\nALREADY LIVE: está publicado para todos\n")
+rc, out = web("estado")
+check("K1: after a /produccion that went live, estado says PUBLICADO and to answer from it", ("PUBLICADO para todos" in out, "no de memoria" in out), (True, True))
+open(gw.PROD_LOG, "w").write(f"started={int(time.time()) - 30}\n")
+check("K1: a /produccion still running is said so", "se está publicando ahora" in gw.prod_last_run(), True)
+open(gw.PROD_LOG, "w").write(f"started={int(time.time()) - 900}\nERROR: hay cambios sin publicar en la carpeta\n")
+check("K1: a failed one says NOT published and its last line", ("NO quedó publicado" in gw.prod_last_run(), "cambios sin publicar" in gw.prod_last_run()), (True, True))
+open(gw.PROD_LOG, "w").write(f"started={int(time.time()) - 900}\n")
+check("K1: one that started long ago and printed nothing is not 'running'", "NO quedó publicado" in gw.prod_last_run(), True)
 
 o, Wd, root = prevsite("prev-diverged")
 web()
