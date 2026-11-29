@@ -80,8 +80,13 @@ NET_STATS=${NET_STATS:-/sys/class/net/$NET_IFACE/statistics}; LOADAVG=${LOADAVG:
 [ "$NOW_CHECK" = 1 ] || mkdir -p "$STATE_DIR"
 reasons=()
 
-me=""; [ "$NOW_CHECK" = 1 ] && me=$(${TTY_CMD:-tty} 2>/dev/null | sed -n 's#^/dev/##p')     # --now: the caller's own SSH session is no reason
-s=$($WHO 2>/dev/null | awk -v me="$me" '$2 ~ /^pts\// && $2 != me' | wc -l); [ "$s" -gt 0 ] && reasons+=("session:$s")
+me=""                    # --now: the caller's own SSH session is no reason. Its terminals are those of the process's ancestors (sudo with
+if [ "$NOW_CHECK" = 1 ]; then   # use_pty gives the command a new pts, so `tty` alone does not name the person's own)
+  me=${MY_TTYS:-$(p=$$; while [ "${p:-0}" -gt 1 ]; do ps -o tty= -p "$p" 2>/dev/null; p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); done | tr -d ' ' | sort -u | tr '\n' ' ')}
+fi
+# the terminal is the 2nd field ("user pts/0 ...") or the 3rd with the systemd login records of coreutils 9.5+ ("user sshd pts/1 ...")
+s=$($WHO 2>/dev/null | awk -v me=" $me " '{for (i = 2; i <= 3 && i <= NF; i++) if ($i ~ /^pts\//) { if (index(me, " " $i " ") == 0) n++; break }} END {print n + 0}')
+[ "$s" -gt 0 ] && reasons+=("session:$s")
 
 g=$($NVSMI --query-gpu=utilization.gpu,encoder.stats.sessionCount --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ')
 util=${g%%,*}; enc=${g##*,}; apps=$($NVSMI --query-compute-apps=name --format=csv,noheader 2>/dev/null | grep -vE "${IGNORE_GPU_PROCS:-(^|/)sunshine\$}" | grep -c .)

@@ -97,6 +97,7 @@ check("after suspending the count restarts from zero", open(os.path.join(state, 
 
 cases = (
     ("an SSH session", "who", "aishur pts/0 2026-11-23 05:00 (10.0.0.1)\n", "session"),
+    ("an SSH session as Debian 13's who prints it (systemd login records)", "who", "aishur   sshd pts/1   2026-11-29 14:27 (10.0.0.1)\n", "session"),
     ("the desktop's own session does not count", None, None, None),
     ("GPU utilisation", "gpu", "40, 0", "gpu"),
     ("a video encoder session (a stream)", "gpu", "0, 1", "gpu"),
@@ -197,7 +198,7 @@ check("the mark tool refuses a non-number of hours", r.returncode == 2)
 def run_now(extra_env=None):
     env = {"PATH": fake + ":/usr/bin:/bin", "GPU_SLEEP_CONF": conf, "STATE_DIR": state, "NET_STATS": net, "NET_IFACE": "x", "LOADAVG": load,
            "SUSPEND": os.path.join(fake, "suspend"), "NOW_EPOCH": str(now[0]), "WHO": "who", "NVSMI": "nvidia-smi", "DOCKER": "docker",
-           "PGREP": "pgrep", "CURL": "curl", "NOW_NET_S": "1", "TTY_CMD": os.path.join(fake, "tty"), **(extra_env or {})}
+           "PGREP": "pgrep", "CURL": "curl", "NOW_NET_S": "1", "MY_TTYS": "pts/7 pts/3", **(extra_env or {})}
     return subprocess.run(["bash", SCRIPT, "--now"], capture_output=True, text=True, env=env, timeout=30)
 
 
@@ -205,7 +206,6 @@ def snapshot():
     return {f: open(os.path.join(state, f)).read() for f in sorted(os.listdir(state))} if os.path.isdir(state) else {}
 
 
-script("tty", "echo /dev/pts/3")
 reset(); write_conf(idle=1); run()
 if os.path.exists(suspend_log): os.remove(suspend_log)
 open(os.path.join(state, "maintenance"), "w").write(f"{now[0] - 10} old mark\n")       # expired: the timer would remove it, --now must not
@@ -217,7 +217,7 @@ check("--now: writes nothing (observation, idle count, net sample, expired mark 
 knob("who", "aishur pts/3 2026-11-29 06:00 (10.0.0.1)\n")
 r = run_now()
 check("--now: the caller's own SSH session is not a reason", r.returncode == 0, r.stdout)
-knob("who", "aishur pts/3 2026-11-29 06:00 (10.0.0.1)\naishur pts/5 2026-11-29 06:00 (10.0.0.2)\n"); knob("docker", "imggen\n")
+knob("who", "aishur pts/3 2026-11-29 06:00 (10.0.0.1)\naishur   sshd pts/5   2026-11-29 06:00 (10.0.0.2)\n"); knob("docker", "imggen\n")
 r = run_now()
 check("--now: another session and a container: 'stays up' with both, exit 1", r.returncode == 1 and r.stdout.startswith("stays up:")
       and "session:1" in r.stdout and "docker:imggen" in r.stdout, r.stdout)
