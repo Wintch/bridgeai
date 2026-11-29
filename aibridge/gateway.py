@@ -9210,6 +9210,31 @@ def web_publish_status(w, sha):
     return d
 
 
+WEB_STAMP = "build.txt"   # K2: the publish stamp, rewritten by `publicar` on every publish (UTC time + a random code)
+
+
+def web_stamp_write(w):
+    """Write a new stamp into the working copy: one line that no other commit carries, so the live /build.txt read with no cache
+    names the exact version the site serves. Before, a bot used a "Build: 20261121-0405" it had typed into a page once as proof."""
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + " " + os.urandom(4).hex()
+    with open(os.path.join(w["dir"], WEB_STAMP), "w") as f:
+        f.write(stamp + "\n")
+    return stamp
+
+
+def web_stamp_line(w, ref):
+    """One line: the stamp of `ref` in the repo against the one the site serves now (no cache). None when `ref` has no stamp."""
+    want = web_git(w, "show", f"{ref}:{WEB_STAMP}", check=False).strip()
+    if not want:
+        return None
+    st, body = web_get(web_url(w, WEB_STAMP, 0))
+    got = body.decode(errors="replace").strip() if st == 200 and body else ""
+    if got == want:
+        return f"Sello del sitio ({w['url']}/{WEB_STAMP}, sin caché): {got} = el del último commit ✓ (esa es la versión en línea)"
+    return (f"Sello del sitio ({w['url']}/{WEB_STAMP}, sin caché): {got or 'sin respuesta (HTTP ' + str(st or '?') + ')'}; el del último commit es "
+            f"{want}: el sitio todavía NO muestra la última publicación")
+
+
 def web_live(w, old, new, wait=None):
     """Wait until what the push changed is what the site serves: a changed file byte for byte (an HTML page by its
     lines: all of the new version there, none of the removed ones), a deleted file no longer served as it was.
@@ -9217,7 +9242,7 @@ def web_live(w, old, new, wait=None):
     (a wait cannot make a blocked commit go live). Returns ("ok" | "pending" | "unchecked" | "blocked" | "failed", files not live yet or
     the reasons)."""
     want = {}
-    for st, p in web_names(w, old, new):
+    for st, p in sorted(web_names(w, old, new), key=lambda x: x[1] != WEB_STAMP):   # the stamp first: it is never left out by the cap of 8
         if WEB_INTERNAL.search(p) or len(want) >= 8:
             continue
         before = web_git(w, "show", f"{old}:{p}", raw=True, check=False) if st != "A" else b""
@@ -10022,6 +10047,10 @@ def cmd_web(argv):
             st, _ = web_get(web_url(w, "", 0))
             print(f"La página principal responde: HTTP {st or 'sin respuesta'} (para saber si la última publicación ya se "
                   "ve: gateway web verificar)")
+            if (sl := web_stamp_line(w, f"origin/{br}")):
+                print(sl)
+            if w["preview"] and (sl := web_stamp_line(dict(w, url=w["prod_url"]), f"origin/{w['prod_branch']}")):
+                print("Producción: " + sl)
             return 0
         if sub in ("reemplazar", "reemplazar-imagen"):
             return web_replace_image(w, rest)
@@ -10042,6 +10071,8 @@ def cmd_web(argv):
             msg = " ".join(a for a in rest if a != "--borrar").strip()
             if not msg:
                 raise WebError('uso: gateway web publicar "qué cambió" [--borrar]')
+            if dirty:
+                web_stamp_write(w)                   # a new stamp only with a real change: a stamp alone is never published
             web_git(w, "add", "-A")
             staged = web_names(w, "--cached")
             if not staged and not ahead:

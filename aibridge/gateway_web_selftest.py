@@ -473,6 +473,8 @@ o, Wd = pubsite("pubst-ok"); h0 = G(f"--git-dir={o}", "rev-parse", "main").stdou
 gw.WEB_WAIT = 6
 seen = {"n": 0}
 def live_after_three(url, timeout=25):
+    if "/build.txt" in url:      # the stamp: live once the page is
+        return (200, open(f"{Wd}/build.txt", "rb").read()) if seen["n"] > 3 else (200, b"old\n")
     seen["n"] += 1
     return (200, b"<p>nuevo</p>\n<img src=\"x/a.avif\">\n") if seen["n"] > 3 else (200, b"<p>viejo</p>\n")
 gw.web_get = live_after_three
@@ -586,6 +588,8 @@ o, Wd, root = prevsite("prev-broken")
 web()
 seen = {"n": 0}
 def slow_dev(url, timeout=25):
+    if "/build.txt" in url:
+        return (200, open(f"{Wd}/build.txt", "rb").read()) if seen["n"] > 3 else (200, b"old\n")
     seen["n"] += 1
     return (200, b"<p>nuevo</p>\n<img src=\"ev/n.avif\">\n") if seen["n"] > 3 else (200, b"<p>viejo</p>\n")
 gw.web_get = slow_dev
@@ -593,6 +597,32 @@ open(f"{Wd}/index.html", "w").write("<p>nuevo</p>\n<img src=\"ev/n.avif\">\n"); 
 th = late_status(o, h0, "published", ref="preview-status", branch="dev", missing=["index.html -> ev/n.avif"], url="https://dev.site.test")
 rc, out = web("publicar", "con imagen que falta"); th.join()
 check("preview: the preview is up but broken references are listed as a warning, and production is said to refuse", (rc, "PREVIEW ready" in out, "ev/n.avif" in out, "production will refuse" in out), (0, True, True, True))
+gw.WEB_WAIT = _w
+
+# K2: every publish carries a stamp no other commit has; `estado` compares the live /build.txt (no cache) with the repo's
+gw.WEB_WAIT = 6
+o, Wd = pubsite("stamp")
+served = {}
+gw.web_get = lambda url, timeout=25: (200, served.get("stamp", b"")) if "/build.txt" in url else (200, b"<p>nuevo</p>\n<img src=\"x/a.avif\">\n")
+_orig_write = gw.web_stamp_write
+def _write_and_serve(w):
+    st = _orig_write(w); served["stamp"] = (st + "\n").encode(); return st
+gw.web_stamp_write = _write_and_serve
+rc, out = web("publicar", "con sello")
+st1 = G(f"--git-dir={o}", "show", "main:build.txt").stdout.strip()
+check("K2: publicar commits a build.txt stamp (UTC time + a random code) and verifies it live", (rc, bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ [0-9a-f]{8}", st1)), "Published and verified live" in out), (0, True, True))
+rc, out = web("estado")
+check("K2: estado says the live stamp is the last commit's", "= el del último commit ✓" in out, True)
+open(f"{Wd}/index.html", "w").write("<p>otra</p>\n")
+gw.web_stamp_write = _orig_write                      # this time the site keeps serving the old stamp
+gw.WEB_WAIT = 1
+rc, out = web("publicar", "segunda")
+st2 = G(f"--git-dir={o}", "show", "main:build.txt").stdout.strip()
+check("K2: a second publish has a new stamp; with the site still on the old one it is not called live", (st2 != st1, rc), (True, 3))
+rc, out = web("estado")
+check("K2: estado then says the site does NOT show the last publish yet", "todavía NO muestra la última publicación" in out, True)
+rc, out = web("publicar", "nada")
+check("K2: with nothing changed no stamp alone is published", (rc, G(f"--git-dir={o}", "show", "main:build.txt").stdout.strip()), (0, st2))
 gw.WEB_WAIT = _w
 
 # `verificar` only LOOKS: a deploy that cannot become live must not hold a turn for the 240 s of `publicar`
