@@ -208,6 +208,13 @@ A problem whose fix has to wait is told to people when they use the feature, nev
 them; the router reads the `llm_local` entry for the home model, so a known outage of the home model is told the same way. `clear KEY`
 when fixed. `after_batch.py` prints the `set` line for a failing check that maps to a feature.
 
+### The close, by itself (K4)
+At the end of every deploy (full or hosts-only) `ops/closing.py` prints one block: each repo's uncommitted files and commits not pushed
+(this one plus `CLOSE_REPOS`), the deploy's rc, `after_batch.py` with NEW failures apart from the known ones, and a wait (up to
+`CLOSE_WAIT_MIN`, 25) until the machines in `CLOSE_MACHINES` sleep, read from the wake service's `/estado` (never by ssh: a login keeps a
+host up). It ends with `CIERRE OK` or what is pending; with NEW failures the block also goes to `CLOSE_NOTIFY_CMD` (the operator's ops bot).
+`CLOSE=0` skips it; it never changes the deploy's rc. Settings live in BUILD_DIR/after_batch.env.
+
 ## Rules
 
 - Commit before building what you mean to deploy; push before the deploy stage.

@@ -162,7 +162,7 @@ def tarfile_(rev="abc1234"):
 
 def run(cmd, extra=None, cwd=ROOT, timeout=300):
     env = {**os.environ, "HOME": HOME, "PATH": BIN + ":" + os.environ["PATH"], "FAKE_STATE": STATE, "FAKE_LOG": LOG, "FAKE_LOAD_TAG": TAG,
-           "FAKE_LOAD_ID": P_ID, "AIBRIDGE_HOST": "fake@host", "MIN_FREE_GB": "1", "BUILD_DIR": os.path.join(tmp, "build"),
+           "FAKE_LOAD_ID": P_ID, "AIBRIDGE_HOST": "fake@host", "MIN_FREE_GB": "1", "CLOSE": "0", "BUILD_DIR": os.path.join(tmp, "build"),
            "FAKE_CWD": AB, "LANE_LOCK_DIR": tmp, **(extra or {})}
     return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
 def st(): return json.load(open(STATE))

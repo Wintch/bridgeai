@@ -219,6 +219,13 @@ record_build() {   # prev rev rc [deploy id] [phases file] [delivery]
 
 # The hosts-only deploy: the ops files (ops/deploy_ops.sh --apply), the deploy log and a changelog entry; no image, no recreate, DEPLOYED
 # unchanged (it still names the image production runs, the next smoke's baseline). Same checks as a full deploy: committed and pushed.
+# The close of the round (K4, ops/closing.py): repos, the deploy's rc, after_batch, and a wait until the machines sleep, read from the wake
+# service (never an ssh into them). CLOSE=0 skips it, CLOSE_WAIT_MIN (25) bounds the wait; it never changes the deploy's own rc.
+closing() {
+  [ "${CLOSE:-1}" = 0 ] && return 0
+  BUILD_DIR="$BUILD_DIR" python3 ops/closing.py --deploy-rc "$1" --wait-min "${CLOSE_WAIT_MIN:-25}" || echo "(el cierre encontró fallas NUEVAS: arriba)"
+}
+
 stage_deploy_hosts() {
   local rev dep_id phases t_dep=$SECONDS t
   rev=$(git rev-parse --short HEAD)
@@ -240,6 +247,7 @@ stage_deploy_hosts() {
     --rev-line "rev=$rev prev=$(cat "$OUT/DEPLOYED") image=unchanged host=$AIBRIDGE_HOST rc=0" --pending "" delivery=hosts-only || true
   rm -f "$phases"
   echo "hosts-only deploy of $rev done (a changed waker.py or unit needs its restart: see ops/deploy_ops.sh's output above)"
+  closing 0
 }
 
 stage_deploy() {
@@ -321,6 +329,7 @@ stage_deploy() {
     deploy_failed "$rc"
   fi
   echo "deploy log: python3 ops/deploy_log.py show   (phases of this deploy, BUILD_DIR/out/deploys.log)"
+  if [ $rc -eq 0 ] || [ $rc -eq 3 ]; then closing "$rc"; fi
   return $rc
 }
 
