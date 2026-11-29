@@ -26,6 +26,8 @@ Host details stay out of the repo: the environment or the untracked BUILD_DIR/af
                     was derived from (guia-sitios@SHA in it); FRONTEND_DESIGN_DIR the installed frontend-design plugin's folder
                     (versions inside; default under ~/.claude/plugins/cache) is compared with skills_vendor/frontend-design
   ARCHIVE_EXEMPT    stacks never flagged for 7 days without use (the operator's own, business bots whose crons are their work)
+  DOOR_SSH          user@host of the door machine (reads the installed door, never writes); DOOR_URL its public address: the door is
+                    checked two ways, the installed program is the repo's gpu-host/door/door.py and the live page carries its design mark
 Never prints a token or a key: the place token is read and used on the GPU host itself, the guest's key on the Docker host itself.
 """
 import argparse, datetime, json, os, re, shlex, subprocess, sys, time, urllib.request, ssl
@@ -34,7 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.environ.get("BUILD_DIR", "/mnt/nvme/bridgeai-build")
 STATE = os.path.join(BUILD_DIR, "out", "after-batch.json")
 KEYS = ("AIBRIDGE_HOST", "ARCHIVE_EXEMPT", "GPU_HOST", "GPU_SSH_ALIAS", "GPU_MACHINE", "GPU_ADDR", "WAKE_URL", "GATE_PORT", "PLACES_DIR", "REGISTRY", "REGISTRY_CA", "DESIGN_TOOLS_DIR",
-        "FRONTEND_DESIGN_DIR")
+        "FRONTEND_DESIGN_DIR", "DOOR_SSH", "DOOR_URL")
 # a failing check -> the person-facing feature it means (ops/feature_status.py key) and a draft of the words people would read
 FEATURE_OF = {"gpu.wake": ("escritorio", "El escritorio remoto no está arrancando la máquina por ahora."),
               "place.open": ("escritorio", "El escritorio remoto no abre por ahora."),
@@ -354,6 +356,45 @@ def check_design(conf, p, skill=None, vendored=None):
                   "differs from skills_vendor/frontend-design: copy it in (SOURCE.md)"))
 
 
+DOOR_PY = os.path.join(HERE, "..", "..", "gpu-host", "door", "door.py")
+
+
+def check_door(conf, p, door_py=None, run=subprocess.run, fetch=None):
+    """The published door is this repo's, checked two ways (OBSERVABILITY 7.3): 1. the program installed on the door machine has the same
+    sha256 as gpu-host/door/door.py; 2. the live login page, read with no cache, carries the same design mark (DESIGN_MARK)."""
+    door_py = door_py or DOOR_PY
+    try:
+        src = open(door_py, "rb").read()
+    except OSError:
+        return
+    import hashlib
+    want = hashlib.sha256(src).hexdigest()
+    if conf.get("DOOR_SSH"):
+        r = run(["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", conf["DOOR_SSH"], "sha256sum /usr/local/sbin/bridgeai-door"],
+                capture_output=True, text=True, timeout=30)
+        got = (r.stdout.split() or [""])[0]
+        p.add("door.code", got == want, "the installed door is the repo's" if got == want else
+              f"installed {got[:12] or 'unreadable'}, repo {want[:12]}: publish it (gpu-host/door/publish-door.sh)")
+    m = re.search(rb"DESIGN_MARK = '(<meta [^']+>)'", src)
+    if conf.get("DOOR_URL") and m:
+        mark = m.group(1).decode()
+        url = conf["DOOR_URL"].rstrip("/") + f"/_door/login?nc={int(time.time())}"
+        if fetch is None:
+            try:
+                req = urllib.request.Request(url, headers={"Cache-Control": "no-cache", "Pragma": "no-cache"})
+                body = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
+            except Exception as exc:
+                body = None
+                p.add("door.mark", False, f"the live door did not answer ({type(exc).__name__})")
+        else:
+            body = fetch(url)
+        if body is not None:
+            live = re.search(r'<meta name="design-guide"[^>]*>', body)
+            p.add("door.mark", bool(live) and live.group(0) == mark,
+                  "the live page carries the repo's design mark" if live and live.group(0) == mark else
+                  f"live mark {live.group(0)[:80] if live else 'missing'}: the page served is not the repo's")
+
+
 def gpu_awake(conf):
     return subprocess.run(["ping", "-c1", "-W1", conf["GPU_ADDR"]], capture_output=True).returncode == 0
 
@@ -389,6 +430,7 @@ def main(argv):
         p.add("wake_service", ok, f"/estado answered {code}")
     check_registry(conf, p)
     check_design(conf, p)
+    check_door(conf, p)
     gh, alias = conf.get("GPU_HOST"), conf.get("GPU_SSH_ALIAS")
     if gh:
         awake = gpu_awake(conf)

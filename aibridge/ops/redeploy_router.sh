@@ -195,7 +195,7 @@ for s in "${STACKS[@]}"; do
   case "$code" in
     0) clear_pending "$s" ;;
     3) if mark_pending "$s"; then
-         echo "$s is awake: skipped. The waker will apply the update when the stack is idle (update note ops/wake/$s.update_pending written); it tells a Telegram person first. To do it by hand once it sleeps: './ops/redeploy_router.sh $s'"
+         echo "$s is awake: skipped. The waker will apply the update when the stack is idle (update note ops/wake/$s.update_pending written); a note goes out only if it has to stop a brain kept awake (Telegram, day hours); once the stack sleeps it is applied in silence. To do it by hand once it sleeps: './ops/redeploy_router.sh $s'"
        else
          echo "$s is awake: skipped, and the update note could not be written: rerun './ops/redeploy_router.sh $s' once it sleeps" >&2
        fi
