@@ -225,7 +225,9 @@ def limits(env=None, settings=None):
     if size_mb(mem) is None or size_mb(swap) is None or not re.fullmatch(r"\d+(\.\d+)?", cpus) or not re.fullmatch(r"\d+", pids):
         die("PLACE_MEM (or the place's \"mem\") is like 9g, \"swap\" like 4g, PLACE_CPUS like 5 or 2.5, PLACE_PIDS a number")
     total = f"{size_mb(mem) + size_mb(swap)}m" if size_mb(swap) else mem
-    return ["--memory", mem, "--memory-swap", total, "--cpus", cpus, "--pids-limit", pids]
+    # core=0: a crashing program leaves no memory dump in the person's home (one of 39 MB sat in a games place, 2026-11-28: it can hold
+    # what was on screen or typed). Last on purpose: the live `place.py mem` reads the memory values by position.
+    return ["--memory", mem, "--memory-swap", total, "--cpus", cpus, "--pids-limit", pids, "--ulimit", "core=0"]
 
 
 NV_SHADER_CACHE_BYTES = 16 * 1024 ** 3     # the NVIDIA shader disk cache a GPU place may keep (it lives in the place's hostcache, outside its snapshots)
