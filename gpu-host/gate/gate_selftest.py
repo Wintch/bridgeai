@@ -77,6 +77,8 @@ def run(st):
     if a and a[0] in ("create", "run", "rm", "inspect"):
         name = a[a.index("--name") + 1] if "--name" in a else a[-1]
         st["calls"].append("docker " + a[0] + " " + name)
+        if os.environ.get("STUB_DOCKER_ARGS") and a[0] in ("create", "run"):
+            open(os.environ["STUB_DOCKER_ARGS"], "a").write(json.dumps(a) + "\\n")
         if a[0] == "inspect": print("false")
         return 0
     st["calls"].append("UNEXPECTED docker " + " ".join(a)); return 2
@@ -1847,6 +1849,38 @@ def run_services_scenario():
     check("gate installed: start is explicit", run("start", "stt")[1], ["docker rm stt", "docker run stt"])
     os.unlink(os.path.join(env.d, "cfg/systemd/user/bridgeai-gate.service"))
     check("no gate: default still starts", run("stt")[1], ["docker rm stt", "docker run stt"])
+
+    # P14/P15 (29/11): every service without capabilities or privilege escalation; the ones that run as a user use GPU_SVC_UID, not 1000
+    log = os.path.join(env.d, "docker-args.jsonl")
+    def args_of(*names, **extra):
+        if os.path.exists(log):
+            os.unlink(log)
+        r = subprocess.run(["bash", rs, "create", *names], env={**base, "STUB_DOCKER_ARGS": log, **extra}, capture_output=True, text=True, timeout=60)
+        got = {}
+        for line in open(log) if os.path.exists(log) else []:
+            a = json.loads(line); got[a[a.index("--name") + 1]] = a
+        return r, got
+    def opt(a, flag):
+        return [a[i + 1] for i, x in enumerate(a[:-1]) if x == flag]
+    r, got = args_of("stt", "tts", "imggen", "mosher", IMAGE_TOKEN="t", MOSH_TOKEN="t")
+    check("hardened: stt, tts, imggen, mosher drop every capability and cannot escalate",
+          {n: ("ALL" in opt(a, "--cap-drop"), "no-new-privileges" in opt(a, "--security-opt"), bool(opt(a, "--pids-limit"))) for n, a in got.items()},
+          {n: (True, True, True) for n in ("stt", "tts", "imggen", "mosher")})
+    check("without GPU_SVC_UID: the user services keep 1000 and the operator is told", ({n: opt(a, "--user") for n, a in got.items()},
+          "GPU_SVC_UID is not set" in r.stderr or os.getuid() != 1000), ({"stt": [], "tts": [], "imggen": ["1000:1000"], "mosher": ["1000:1000"]}, True))
+    r, got = args_of("imggen", "vidgen", "vidpost", "mosher", IMAGE_TOKEN="t", VIDEO_TOKEN="t", VIDPOST_TOKEN="t", MOSH_TOKEN="t", GPU_SVC_UID="2900")
+    check("GPU_SVC_UID: the user services and their /work tmpfs use it", {n: (opt(a, "--user"), all("uid=2900,gid=2900" in t for t in opt(a, "--tmpfs")))
+          for n, a in got.items()}, {n: (["2900:2900"], True) for n in ("imggen", "vidgen", "vidpost", "mosher")})
+    check("GPU_SVC_UID 0 or a word is refused", [args_of("mosher", MOSH_TOKEN="t", GPU_SVC_UID=v)[0].returncode for v in ("0", "root")], [2, 2])
+    mdir = os.path.join(env.d, "models"); os.makedirs(mdir); open(os.path.join(mdir, "m.gguf"), "w").close()
+    slots = os.path.join(env.d, "slots")
+    llm_env = dict(MODELS_DIR=mdir, LLM_MODEL="m.gguf", LLM_MMPROJ="", LLM_SLOTS_DIR=slots)
+    r, got = args_of("llm", **llm_env)
+    check("llm hardened; without GPU_SVC_UID its slots stay 0700 and it runs as the caller", (r.returncode, "ALL" in opt(got["llm"], "--cap-drop"),
+          opt(got["llm"], "--user"), oct(os.stat(slots).st_mode & 0o7777)), (0, True, [f"{os.getuid()}:{os.getgid()}"], "0o700"))
+    r, got = args_of("llm", GPU_SVC_UID="2900", GPU_SVC_GID="2901", **llm_env)
+    check("llm with GPU_SVC_UID: runs as it, slots 1733 (the service writes, the gate owns and deletes)",
+          (r.returncode, opt(got["llm"], "--user"), oct(os.stat(slots).st_mode & 0o7777)), (0, ["2900:2901"], "0o1733"))
     check("no unexpected calls", env.calls("UNEXPECTED"), [])
 
 

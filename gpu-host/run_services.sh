@@ -113,12 +113,24 @@ run() {
 #   python3 ops/gateways_host_service.py HOST upscale 8600 --token-stdin   (and: HOST transcode 8610 --token-stdin), then gateways_sync.
 # Both run without capabilities, without privilege escalation and with a process and memory cap.
 HARDEN=(--cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --log-opt max-size=1m --log-opt max-file=2)
+# GPU_SVC_UID / GPU_SVC_GID (host.env): the uid:gid the services that run as a user (imggen, vidgen, vidpost, mosher, llm) run as. Set it
+# to a host account of its own without login (e.g. gpu-svc, 2900): unset, they run as 1000, which on a desktop host is the operator's own
+# account, so a process that broke out of one of them would land in it. Their read-only mounts (ComfyUI, models) are read through
+# "other" permissions then (o+r files, o+x folders inside the mounted trees; Docker itself resolves the path above them).
+if [ -n "${GPU_SVC_UID:-}" ]; then
+  [[ "$GPU_SVC_UID" =~ ^[1-9][0-9]*$ && "${GPU_SVC_GID:-$GPU_SVC_UID}" =~ ^[1-9][0-9]*$ ]] || { echo "GPU_SVC_UID/GPU_SVC_GID must be numbers, not 0" >&2; exit 2; }
+  SVC_UID=$GPU_SVC_UID; SVC_GID=${GPU_SVC_GID:-$GPU_SVC_UID}
+else
+  SVC_UID=1000; SVC_GID=1000
+  [ "$(id -u)" != 1000 ] || echo "note: GPU_SVC_UID is not set in host.env: services run as uid 1000, your own account here" >&2
+fi
+SVC=(--user "$SVC_UID:$SVC_GID")
 # UPSCALE_MEM / TRANSCODE_MEM (host.env): the containers' RAM caps, lower on a host that also runs the stacks (16 GB shared).
 sel upscaler   && run upscaler   --gpus all "${HARDEN[@]}" --memory "${UPSCALE_MEM:-12g}" -p 8600:8600 ${UPSCALE_TOKEN:+-e UPSCALE_TOKEN="$UPSCALE_TOKEN"} upscaler:latest
 sel transcoder && run transcoder --gpus all "${HARDEN[@]}" --memory "${TRANSCODE_MEM:-8g}" -e NVIDIA_DRIVER_CAPABILITIES=video,compute,utility -p 8610:8610 ${TRANSCODE_TOKEN:+-e TRANSCODE_TOKEN="$TRANSCODE_TOKEN"} transcoder:latest
 [ -n "${UPSCALE_TOKEN:-}" ] || ! sel upscaler || echo "upscaler: no UPSCALE_TOKEN in host.env: anyone on the LAN can use it" >&2
 [ -n "${TRANSCODE_TOKEN:-}" ] || ! sel transcoder || echo "transcoder: no TRANSCODE_TOKEN in host.env: anyone on the LAN can use it" >&2
-# The /work tmpfs of imggen, vidgen, vidpost and mosher is owned by the service user (uid/gid 1000): Docker mounts a fresh tmpfs on every
+# The /work tmpfs of imggen, vidgen, vidpost and mosher is owned by the service user (SVC_UID/SVC_GID): Docker mounts a fresh tmpfs on every
 # start, root-owned 755 unless told otherwise, and a job after a restart would fail with PermissionError.
 # imggen (8660): text to image. IMAGE_TOKEN is required (host.env); the SDXL checkpoints are read from IMGGEN_CKPT_BASE and IMGGEN_CKPT_GPU,
 # FLUX.2 klein 4B and Z-Image Turbo (videobench/fetch_models.sh img) from IMGGEN_DIT, the
@@ -126,8 +138,8 @@ sel transcoder && run transcoder --gpus all "${HARDEN[@]}" --memory "${TRANSCODE
 # IDLE_S seconds (default 60) so the 7 GB of VRAM return to VR, Resolve or the LLM. Fails with 503 when there is not enough free VRAM.
 if sel imggen && [ -n "${IMAGE_TOKEN:-}" ]; then
   run imggen --gpus all -p 8660:8660 -e IMAGE_TOKEN="$IMAGE_TOKEN" -e IDLE_S="${IMGGEN_IDLE_S:-60}" --cap-drop ALL --security-opt no-new-privileges \
-    --pids-limit 512 --memory 16g --tmpfs /work:rw,size=3g,uid=1000,gid=1000 --user 1000:1000 \
-    -e TRITON_CACHE_DIR=/triton --tmpfs /triton:rw,exec,nosuid,size=128m,uid=1000,gid=1000 \
+    --pids-limit 512 --memory 16g --tmpfs /work:rw,size=3g,uid=$SVC_UID,gid=$SVC_GID "${SVC[@]}" \
+    -e TRITON_CACHE_DIR=/triton --tmpfs /triton:rw,exec,nosuid,size=128m,uid=$SVC_UID,gid=$SVC_GID \
     -v "${IMGGEN_COMFY:-$HOME/imggen/ComfyUI}":/w/ComfyUI:ro -v "${IMGGEN_CKPT_BASE:-$MODELS_DIR/comfyui/checkpoints}":/models/base:ro \
     -v "${IMGGEN_CKPT_GPU:-$MODELS_DIR/../gpu-media/models/checkpoints}":/models/gpu:ro -v "${IMGGEN_DIT:-$MODELS_DIR/../videogen/models}":/models/dit:ro \
     --log-opt max-size=1m --log-opt max-file=2 imggen:latest
@@ -141,7 +153,7 @@ fi
 # A 5 s clip took 395 s at 130 W (VIDEO_BENCH_RESULTS.md, B4b); nothing raises the power cap for it yet.
 if sel vidgen && [ -n "${VIDEO_TOKEN:-}" ]; then
   run vidgen --gpus all -p 8670:8670 -e VIDEO_TOKEN="$VIDEO_TOKEN" -e IDLE_S="${VIDGEN_IDLE_S:-120}" --cap-drop ALL --security-opt no-new-privileges \
-    --pids-limit 512 --memory 26g --memory-swap 44g --tmpfs /work:rw,size=3g,uid=1000,gid=1000 --user 1000:1000 \
+    --pids-limit 512 --memory 26g --memory-swap 44g --tmpfs /work:rw,size=3g,uid=$SVC_UID,gid=$SVC_GID "${SVC[@]}" \
     -v "${IMGGEN_COMFY:-$HOME/imggen/ComfyUI}":/w/ComfyUI:ro -v "${VIDGEN_MODELS:-$MODELS_DIR/../videogen/models}":/models:ro \
     --log-opt max-size=1m --log-opt max-file=2 vidgen:latest
 elif sel vidgen && [ ${#SEL[@]} -gt 0 ]; then
@@ -152,7 +164,7 @@ fi
 # This container needs a card the comfy-bench torch supports (Turing or newer); on a GTX 10xx run vidpost/run_venv.sh instead.
 if sel vidpost && [ -n "${VIDPOST_TOKEN:-}" ]; then
   run vidpost --gpus all -p 8680:8680 -e VIDPOST_TOKEN="$VIDPOST_TOKEN" -e IDLE_S="${VIDPOST_IDLE_S:-120}" "${HARDEN[@]}" --pids-limit 512 \
-    --memory 16g --tmpfs /work:rw,size=6g,uid=1000,gid=1000 --user 1000:1000 -v "${IMGGEN_COMFY:-$HOME/imggen/ComfyUI}":/w/ComfyUI:ro \
+    --memory 16g --tmpfs /work:rw,size=6g,uid=$SVC_UID,gid=$SVC_GID "${SVC[@]}" -v "${IMGGEN_COMFY:-$HOME/imggen/ComfyUI}":/w/ComfyUI:ro \
     -v "${VIDPOST_MODELS:-$MODELS_DIR/../videogen/models}":/models:ro vidpost:latest
 elif sel vidpost && [ ${#SEL[@]} -gt 0 ]; then
   echo "vidpost: VIDPOST_TOKEN is not set in host.env: not started" >&2
@@ -161,12 +173,14 @@ fi
 # can run on any machine with Docker. MOSH_TOKEN is required (host.env). Disk: the image shares transcoder's Debian + ffmpeg layer and
 # adds ~56 MB; every job works in the tmpfs below (RAM) and deletes its files, so nothing grows on disk.
 if sel mosher && [ -n "${MOSH_TOKEN:-}" ]; then
-  run mosher "${HARDEN[@]}" --memory 3g --cpus "${MOSH_CPUS:-4}" --user 1000:1000 --tmpfs /work:rw,size=1g,uid=1000,gid=1000 \
+  run mosher "${HARDEN[@]}" --memory 3g --cpus "${MOSH_CPUS:-4}" "${SVC[@]}" --tmpfs /work:rw,size=1g,uid=$SVC_UID,gid=$SVC_GID \
     -p 8690:8690 -e MOSH_TOKEN="$MOSH_TOKEN" mosher:latest
 elif sel mosher && [ ${#SEL[@]} -gt 0 ]; then
   echo "mosher: MOSH_TOKEN is not set in host.env: not started" >&2
 fi
-sel stt        && run stt        --gpus all -p 8620:8620 -v stt-models:/models stt:gpu
+# stt, tts and tts-hq still run as root inside (their model volumes were made by root), but with no capabilities, no privilege
+# escalation and a process cap, like upscaler and transcoder.
+sel stt        && run stt        --gpus all "${HARDEN[@]}" -p 8620:8620 -v stt-models:/models stt:gpu
 if sel llm && [ "${LLM:-1}" = 1 ]; then
   # Per host (host.env): LLM_MODEL, LLM_MMPROJ (empty = no vision), LLM_ALIAS, LLM_CTX, LLM_SLOTS. Defaults: the 8 GB media host's
   # Gemma 4 E4B with vision. A 6 GB card (GTX 1660 SUPER) takes a smaller model, e.g. Qwen3.5-4B Q4_K_M without vision.
@@ -180,17 +194,24 @@ if sel llm && [ "${LLM:-1}" = 1 ]; then
   # this user so the gate can delete the files when they expire (24 h). Needs llama.cpp >= v0.7.0 (llm/Dockerfile).
   sl=(); sp=()
   if [ -n "${LLM_SLOTS_DIR:-}" ]; then
-    mkdir -p "$LLM_SLOTS_DIR" && chmod 700 "$LLM_SLOTS_DIR"
-    sl=(--user "$(id -u):$(id -g)" -v "$LLM_SLOTS_DIR":/slots); sp=(--slot-save-path /slots/)
+    # With GPU_SVC_UID the folder is the operator's with mode 1733: the service writes its files there, nobody else can list them, and
+    # the sticky bit still lets the folder's owner (the gate) delete them. Without it, as before: 0700 and the operator's own uid.
+    if [ -n "${GPU_SVC_UID:-}" ]; then
+      mkdir -p "$LLM_SLOTS_DIR" && chmod 1733 "$LLM_SLOTS_DIR"; sl=(-v "$LLM_SLOTS_DIR":/slots)
+    else
+      mkdir -p "$LLM_SLOTS_DIR" && chmod 700 "$LLM_SLOTS_DIR"; sl=(--user "$(id -u):$(id -g)" -v "$LLM_SLOTS_DIR":/slots)
+    fi
+    sp=(--slot-save-path /slots/)
   fi
-  run llm --gpus all -p 8630:8630 -v "$MODELS_DIR":/m:ro "${sl[@]}" llm:cuda \
+  lu=(); [ -n "${GPU_SVC_UID:-}" ] && lu=("${SVC[@]}")
+  run llm --gpus all "${HARDEN[@]}" -p 8630:8630 -v "$MODELS_DIR":/m:ro "${lu[@]}" "${sl[@]}" llm:cuda \
     -m "/m/$LLM_MODEL" "${mm[@]}" --alias "${LLM_ALIAS:-gemma-4-e4b}" \
     -ngl 99 -fa on -c "${LLM_CTX:-81920}" -np "${LLM_SLOTS:-2}" -kvu --jinja "${sp[@]}"
 fi
-sel tts && run tts --init -p 8640:5002 --cpus 4 --memory 1g -e VOICE_ES="$VOICE_ES" -e VOICE_RU="$VOICE_RU" tts-piper:multi
+sel tts && run tts --init "${HARDEN[@]}" -p 8640:5002 --cpus 4 --memory 1g -e VOICE_ES="$VOICE_ES" -e VOICE_RU="$VOICE_RU" tts-piper:multi
 # Chatterbox: the clips in VOICES_DIR (optional, <name>.wav) are the reference voices; first start downloads ~3 GB of weights.
 # A host that runs llm cannot also hold this too (~5.1 + 3.5 GB): set LLM=0 in that host's host.env to dedicate it to voice.
-sel tts-hq && [ "${TTS_HQ:-0}" = 1 ] && run tts-hq --gpus all -p 8650:5002 -v tts-hq-models:/models ${VOICES_DIR:+-v "$VOICES_DIR":/voices:ro} tts-chatterbox
+sel tts-hq && [ "${TTS_HQ:-0}" = 1 ] && run tts-hq --gpus all "${HARDEN[@]}" -p 8650:5002 -v tts-hq-models:/models ${VOICES_DIR:+-v "$VOICES_DIR":/voices:ro} tts-chatterbox
 
 [ "$MODE" = create ] && exit 0     # nothing runs yet: the gate starts them and sets the power cap per service
 sleep 3
