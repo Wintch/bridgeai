@@ -3,6 +3,21 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 0b5aab6 — 2026-11-29
+
+Image 5f05ac2c6e0e. Replaces 82a3005. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- S7 on the guest, two more findings: the agent uid is now named in the image (hermes-agent, home /root) and the overrides set HOME=/root, because without a passwd entry Docker gave the container HOME=/ (Hermes wrote to //.hermes and failed) and ssh refused to run ("No user exists for uid 10001"); the build step checks the passwd home and runs hermes and ssh as the uid. ops/stack_nonroot.sh now holds a person stack from the waker (its .hold and recreate lock), stops the container BEFORE changing owners and recreates it itself: a container still running as root wrote its state back on its way down as new root-owned files the agent could not read (.env, config.yaml, state.db). On the guest, with both fixed by hand, the smoke test passes but ssh, and no permission error was logged since its start (`0b5aab6`)
+- S7: the agent uid also gets the install's small state files (facts.json, selected.json, the .lock files of installs/ and tools/, 0600 root's) and the pm-runtime folder: without them Hermes refused to start as 10001 on the guest ("no dependency environment is committed for this install"); the guest went back to root at once. The image step now ends by starting hermes as AGENT_UID, so an image the agent cannot start in fails at build time instead of on a stack. Trialled in a throwaway container: the gateway boots as 10001 with no permission error (`6cd8f57`)
+- Job lists only from checked, dated postings (hereug review 29/11: a list built in a minute from search results had 3 of 4 offers closed or a month old, said "every URL checked by hand" next to "the page does not open, check before applying", and asked the person to check whether one was still open). buscar-empleos reads each posting's age, from the board's schema.org JobPosting (datePosted, validThrough) or a "posted N days ago" line of the posting itself in en/es/ru (cut before "similar jobs"), prints it with every verdict and drops as `vieja` what is older than --max-dias (21) or past its closing date, in --revisar and in the search alike; the nightly check treats `vieja` as a rejection. SKILL_job_search: rows only from ✔ lines of --revisar of the same turn with the date it printed, unchecked links in a separate part and never handed to the person to check, excluded postings not shown at all, no "I checked" without a tool result of the turn, and fast means one batched check, never skipping it. The night summary on the web chat is framed (🌙 in front, a rule after it): glued to the answer it read as part of it (`dfd533d`)
+- Security policies: SEC-POL-17 and SEC-POL-18 (operator rule, 29/11). Start from the upstream's secure path and research before choosing how to install, run or build on a component: read its security and deployment guidance and its official image, take that path unless a written reason says otherwise, and keep a short research note for anything that handles untrusted input or credentials. A baseline item left out has an owner, a measured (not assumed) cost and an end date, written where it applies and in the operator's register, reviewed every security round. SEC-CONT-1 points to both: an official image that runs as a non-root user means "needs root" is a choice, not a constraint (`00dd974`)
+
+**Docs and tests**
+
+- Changelog: 82a3005 deployed (stacks asleep updated; disenador, hereug, hernik pending until idle; no stack runs without root yet) (`e0acb7d`)
+
 ## 82a3005 — 2026-11-29
 
 Image c0a416216140. Replaces 699b867. Some stacks were awake and update when idle.
