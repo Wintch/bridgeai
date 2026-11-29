@@ -1498,7 +1498,7 @@ class Stack:
         except (OSError, subprocess.SubprocessError):
             return False
 
-    def send_idle_notice(self, last_human):
+    def send_idle_notice(self, last_human, arrival=False):
         """The inactivity note, once for this idle stretch: Telegram through the stack's own bot to the allowed people, or (a stack
         with no bot) a dismissible banner in its Open WebUI. Runs in a thread (Telegram and Open WebUI can be slow). On success the
         notice time is kept in the state and in /workdir/.idle_notice, which tells the router not to ask its own idle question."""
@@ -1514,6 +1514,8 @@ class Stack:
                 self.notice_ts = min(now, last_human + 1)
                 self.save_state(notice_ts=self.notice_ts, **({} if self.tg_on else {"notice_banner": True}))
                 self.banner_live = self.banner_live or not self.tg_on
+                if arrival:                      # set as the person arrives: their own page loads follow, it stays 2 minutes of use
+                    self.banner_set_ts = now
                 if not write_epoch_file(os.path.join(self.workdir, ".idle_notice"), now):
                     log(f"[{self.name}] could not write {self.workdir}/.idle_notice: the router may ask its own idle question too")
                 log(f"[{self.name}] inactivity note sent ({hours:.0f} h since the last use, {'telegram' if self.tg_on else 'web banner'})")
@@ -1525,6 +1527,23 @@ class Stack:
             log(f"[{self.name}] inactivity note failed: {type(exc).__name__}")
         finally:
             self.notice_inflight = False
+
+    def arrival_notice_due(self):
+        """K10: a web-only person opens the page after a long gap. The note was decided only while the web was awake, and the web sleeps after
+        10 idle minutes, so in practice it almost never showed (once in two weeks). Decided here with the use BEFORE this arrival (the wake
+        is about to move it to now): the last use (epoch) when the note is due, else None. Same rules as the tick: 6-24 h, day hours, a
+        known zone, once per idle stretch, never with Telegram (that note goes to the chat)."""
+        if self.tg_on or getattr(self, "notice_inflight", False) or self.quiet() or not self.zone_known():
+            return None
+        lh = self.last_human()
+        try:
+            after_h = float(warm_cfg("notice_after_hours", self.notice_after_hours))
+        except (TypeError, ValueError):
+            after_h = warmlib.DEFAULTS["notice_after_hours"]
+        if lh and warmlib.notice_decision(time.time(), lh, self.notice_ts, self.local_offset(), warm_cfg("day_hours", self.day_hours), after_h,
+                                          float(warm_cfg("warm_hours"))):
+            return lh
+        return None
 
     def clear_idle_banner(self):
         """The person is back: take the inactivity banner down (best effort, in a thread)."""
@@ -1597,7 +1616,8 @@ class Stack:
         if not (self.banner_live and web_up and not self.notice_inflight and self.notice_ts) or time.time() < self.notice_retry_at:
             return
         lh = self.last_human()
-        if lh and lh > self.notice_ts:
+        # 2 minutes of use after the banner went up: set on arrival (K10), the person's own page loads come right after it
+        if lh and lh > max(self.notice_ts, getattr(self, "banner_set_ts", 0) + 120):
             self.notice_inflight = True
             threading.Thread(target=self.clear_idle_banner, daemon=True).start()
 
@@ -2352,6 +2372,7 @@ class Stack:
             self.always_suspended = False
             self.save_state(always_suspended=0)
             log(f"[{self.name}] always: woken for a real reason ({reason}), the auto-start is on again")
+        arrival_lh = self.arrival_notice_due() if reason == "web" else None   # K10: before note_human moves the last use to now
         if human:
             self.note_human(web=reason == "web")   # a person's own message or navigation: the warm clock starts, whatever happens next
         if chat_id is not None:
@@ -2376,6 +2397,9 @@ class Stack:
                     self.last_activity = time.time()
                     if human:   # they reached an awake stack: nothing planned for a cron's sake may stop it under them
                         self.note_human(web=reason == "web", early=True)
+                    if arrival_lh and not getattr(self, "notice_inflight", False):
+                        self.notice_inflight = True
+                        threading.Thread(target=self.send_idle_notice, args=(arrival_lh, True), daemon=True).start()
                     return
                 self.human_arrived = False   # before `booting`: a person who sees booting set must not have the flag reset after
                 self.booting = True
@@ -2492,6 +2516,9 @@ class Stack:
                 self.chats.clear()
                 return
             log(f"[{self.name}] footprint {self.footprint_mb()}MB, host avail={mem_available_mb()}MB")
+            if arrival_lh and not getattr(self, "notice_inflight", False):   # K10: the web is up, the person on the waiting page: the banner goes up now
+                self.notice_inflight = True
+                self.send_idle_notice(arrival_lh, True)
             chat = None
             for c in list(self.chats):
                 chat = c

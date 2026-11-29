@@ -150,7 +150,7 @@ class S:
     compact_before_sleep = lambda self, *a: True   # idle compaction (sleep_request_selftest covers it)
     ocio_before_sleep = lambda self, *a: False   # idle-time work (ocio_wake_selftest covers it)
     pass
-for m in ("tick", "task_run_watch", "warm_tick", "local_offset", "zone_known", "last_human", "note_human", "send_idle_notice", "clear_idle_banner", "drop_stale_banner",
+for m in ("tick", "task_run_watch", "warm_tick", "local_offset", "zone_known", "last_human", "note_human", "send_idle_notice", "clear_idle_banner", "drop_stale_banner", "arrival_notice_due",
           "save_state", "load_state", "first_on_image", "adopt_booted_image", "wake", "update_tick", "pending_path", "canary_path", "canary_pinned"):
     setattr(S, m, getattr(w.Stack, m))
 def tz_for(hour):   # a tz_offset_min that puts the local hour of "now" at `hour`
@@ -519,6 +519,23 @@ s.idle_banner = lambda text: s.banner.append(text) and False
 s.tick(); threads_done(); n1 = len(s.banner)
 s.tick(); threads_done()
 chk(n1 == 2 and len(s.banner) == n1 and s.banner_live and s.notice_retry_at > time.time() + 500, "note: a banner removal that failed is retried in 10 min, not on every tick")
+# K10: a web-only person opening the page after 7 h gets the banner as they arrive (it was decided only while the web was awake)
+s = note_shim("arr1", tg_on=False, web=True)
+chk(s.arrival_notice_due() is not None, "arrival (K10): 7 h since the last use, noon, web-only: the note is due, decided with the use BEFORE this arrival")
+s.wake_lock = threading.Lock(); s.chats = set(); s.wake_failed = False
+s.wake("web", True, None); threads_done()
+chk(len(s.banner) == 1 and s.banner[0].startswith("🕓 Hace 7 h") and s.banner_live and s.said == [] and s.human_ts > time.time() - 5,
+    "arrival (K10): the person reaches the web: the banner goes up at once, and the visit counts as use")
+s.tick(); threads_done()
+chk(s.banner[-1] is not None and s.banner_live, "arrival (K10): their own page loads right after do not take it down at once")
+s.banner_set_ts -= 200; s.tick(); threads_done()
+chk(s.banner[-1] is None and not s.banner_live, "arrival (K10): after 2 minutes of use it is taken down")
+s.wake("web", True, None); threads_done()
+chk(s.banner[-1] is None, "arrival (K10): not twice in the same visit")
+chk(note_shim("arr2", tg_on=True, web=True).arrival_notice_due() is None, "arrival (K10): a Telegram stack gets its note in the chat, never this banner")
+chk(note_shim("arr3", tg_on=False, web=True, tz_offset_min=tz_for(3)).arrival_notice_due() is None, "arrival (K10): at 03:xx local: nothing")
+s = note_shim("arr4", tg_on=False, web=True); put_human(s, 2 * H)
+chk(s.arrival_notice_due() is None, "arrival (K10): 2 h since the last use: too soon, nothing")
 
 # the honest boot estimate: ops/wake/<name>.booted_image
 IMG = {"id": "sha256:aaa"}

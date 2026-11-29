@@ -108,7 +108,7 @@ class S:
     ocio_before_sleep = lambda self, *a: False   # idle-time work (ocio_wake_selftest covers it)
     pass
 for m in ("tick", "always_tick", "always_start", "always_held", "always_wedged_check", "wake", "admit", "task_run_watch", "warm_tick", "local_offset", "zone_known", "last_human", "note_human",
-          "drop_stale_banner", "save_state", "load_state", "update_tick", "update_blocked", "pending_path", "canary_path", "canary_pinned", "hold_seconds"):
+          "drop_stale_banner", "arrival_notice_due", "save_state", "load_state", "update_tick", "update_blocked", "pending_path", "canary_path", "canary_pinned", "hold_seconds"):
     setattr(S, m, getattr(w.Stack, m))
 S.always, S.always_suspended = False, False
 def shim(name="x", always=True, **kw):
