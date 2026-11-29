@@ -1437,7 +1437,7 @@ check("web verificar: once the deploy lands, the last publish checks out", (rc, 
 gw.WEB_WAIT = _wait
 open(f"{W}/_headers", "w").write("/*\n  X-Frame-Options: DENY\n")
 rc, out = web("publicar", "reglas")
-check("web: only Pages rules changed: pushed and said unverified, never 'verificado'", (rc, "UNVERIFIED" in out, "verified live" in out), (0, True, False))
+check("web: only Pages rules changed: the publish stamp (build.txt, K2) still proves the deploy landed", (rc, "verified live" in out), (0, True))
 open(f"{W}/notes.md", "a").write("<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> otro\n")
 rc, out = web("publicar", "con conflicto")
 check("web: conflict markers are never published", (rc, "marcas de conflicto" in out), (1, True))
