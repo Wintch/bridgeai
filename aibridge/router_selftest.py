@@ -1009,7 +1009,7 @@ lang_files(prefs={"lang": "auto"}, stack={"lang": "ru"})
 check("lang: auto means no choice (not the stack's)", r.person_lang(), None)
 check("key_lang: auto -> Cyrillic detection", r.key_lang(um_("привет, как дела")), "ru")
 check("key_lang: auto -> English detection", r.key_lang(um_("hello, can you help me with this")), "en")
-check("key_lang: auto -> Spanish fallback", r.key_lang(um_("/keys/")), "es")
+check("key_lang: auto, an unclear message -> the stack's (same as the reply note)", r.key_lang(um_("/keys/")), "ru")
 lang_files(prefs={"voice": "auto"}, stack={"lang": "ru"})
 check("lang: a prefs file without lang does not hide the stack's", r.person_lang(), "ru")
 lang_files(prefs={"lang": "xx"}, stack={"lang": "ru"})
@@ -1028,8 +1028,10 @@ sent_ = r.with_reply_note(orig_)
 check("note: every person message, same way each time (cache prefix)", users_of(sent_), ["uno [reply in Russian]", "dos [reply in Russian]"])
 check("note: the input is not modified", users_of(orig_), ["uno", "dos"])
 check("note: never twice", users_of(r.with_reply_note(sent_)), ["uno [reply in Russian]", "dos [reply in Russian]"])
-check("note: a message clearly in Spanish on a ru stack gets Spanish; an unclear one gets the stack's", users_of(r.with_reply_note(web("hola, como va la web? quiero que la publiques", "ok"))),
-      ["hola, como va la web? quiero que la publiques [reply in Spanish]", "ok [reply in Russian]"])
+check("note: a message clearly in Spanish on a ru stack gets Spanish; an unclear one keeps the person's last clear language", users_of(r.with_reply_note(web("hola, como va la web? quiero que la publiques", "ok"))),
+      ["hola, como va la web? quiero que la publiques [reply in Spanish]", "ok [reply in Spanish]"])
+check("note: an unclear first message gets the stack's", users_of(r.with_reply_note(web("ok", "hola, como va la web? quiero que la publiques"))),
+      ["ok [reply in Russian]", "hola, como va la web? quiero que la publiques [reply in Spanish]"])
 lang_files(prefs={"lang": "ru"}, stack={"lang": "ru"})
 check("note: the person's own /idioma choice wins over the message", users_of(r.with_reply_note(web("hola, como va la web? quiero que la publiques"))),
       ["hola, como va la web? quiero que la publiques [reply in Russian]"])
@@ -1054,7 +1056,14 @@ check("note: empty message gets nothing", users_of(r.with_reply_note(web(""))), 
 lang_files(prefs={"lang": "en"}, stack={"lang": "ru"})
 check("note: /idioma choice, English", users_of(r.with_reply_note(web("hola"))), ["hola [reply in English]"])
 lang_files(prefs={"lang": "auto"}, stack={"lang": "ru"})
-check("note: auto adds nothing", users_of(r.with_reply_note(web("hola"))), ["hola"])
+check("note: auto (I1) follows each message: Spanish, Russian, English, and an unclear one keeps the last clear language, never two",
+      users_of(r.with_reply_note(web("hola, quiero que me ayudes con la web", "привет, как дела у тебя", "ok", "can you help me with this please"))),
+      ["hola, quiero que me ayudes con la web [reply in Spanish]", "привет, как дела у тебя [reply in Russian]", "ok [reply in Russian]",
+       "can you help me with this please [reply in English]"])
+check("note: auto, an unclear first message falls back to the stack's", users_of(r.with_reply_note(web("ok"))), ["ok [reply in Russian]"])
+lang_files(prefs={"lang": "auto"})
+check("note: auto with no stack language: the clear message's, nothing for an unclear one", users_of(r.with_reply_note(web("ok", "привет, как дела у тебя"))),
+      ["ok", "привет, как дела у тебя [reply in Russian]"])
 lang_files()
 check("note: no language set adds nothing", users_of(r.with_reply_note(web("hola"))), ["hola"])
 lang_files(stack={"lang": "ru"})

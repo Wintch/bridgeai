@@ -945,15 +945,21 @@ def message_lang(t):
     return None
 
 
-def reply_lang_of(t):
-    """The reply language for one message of the person: their /idioma choice always; with none, the language the message is
-    clearly in; only an unclear message ("ok", a link) falls back to the stack's language. Before, the stack's language won over
-    a message plainly in another one: someone who wrote in Spanish to a Russian stack got every answer in Russian."""
+def reply_lang_of(t, prev=None):
+    """The reply language for one message of the person: their /idioma choice always; with none, or with "auto", the language
+    the message is clearly in; an unclear message ("ok", a link) keeps `prev` (the language of their last clear message in this
+    conversation), then the stack's. Before, the stack's language won over a message plainly in another one (someone who wrote in
+    Spanish to a Russian stack got every answer in Russian), and "auto" added no note at all, so the model was left to the SOUL
+    rule and answered some messages in two languages (I1, 2026-11-28). Nothing at all is configured (no choice, no stack
+    language): None, the SOUL rule alone decides, as before."""
     chosen = chosen_lang()
     if chosen:
         return chosen
-    stack = person_lang()      # None: nothing configured (or "auto"): no note at all, the SOUL rule alone decides, as before
-    return (message_lang(t) or stack) if stack else None
+    stack = _file_lang(GATEWAYS)
+    stack = stack if stack in LANG_NAMES else None
+    if _file_lang(PREFS) == "auto" or stack:
+        return message_lang(t) or prev or stack
+    return None
 
 
 def key_lang(msgs):
@@ -1192,9 +1198,13 @@ def with_reply_note(msgs, aux=False):
     msgs = with_update_note(with_pack_hint(msgs, aux), aux)
     if aux or not person_platform(msgs):
         return msgs
-    out = []
-    for m in msgs:
-        lang = reply_lang_of(text_of(m)) if m.get("role") == "user" else None
+    out, prev = [], None
+    for m in msgs:                  # prev: the last clear language of the person so far; a message's note depends only on it and
+        lang = None                 # on the messages before it, so the same history always comes out the same (cache prefix)
+        if m.get("role") == "user":
+            t = text_of(m)
+            lang = reply_lang_of(t, prev)
+            prev = message_lang(t) or prev
         out.append(_with_note(m, f" [reply in {LANG_NAMES[lang]}]") if lang else m)
     return out
 
