@@ -10,7 +10,7 @@
 # ops`), so private files (gateways.json, ops.env, wake/stacks.json, hostcare.json, projects.json) are never touched.
 # Units: the TRACKED ops/*.service, ops/*.timer, ops/wake/aibridge-waker.service and ops/scan/*.service|timer (same `git
 # ls-files` list as the files, so a unit and its script always travel together; untracked files under ops/scan are
-# reported and skipped) except the desktop's project-publish.* and the build machine's registry-gc.* (the image registry lives on the
+# reported and skipped) except the desktop's project-publish.*, the units the host masked or lists in ops/host-skip-units, and the build machine's registry-gc.* (the image registry lives on the
 # operator's PC; a copy on the Docker host failed at every run from 2026-11-27, no registry_gc.py there). A changed unit is copied and
 # daemon-reload runs; timers are
 # enabled and started, except the ones named in the host's own ops/host-managed-timers (one unit per line, git-ignored: on 2026-11-27 the Docker
@@ -37,6 +37,15 @@ there="$(printf '%s\n' "${FILES[@]}" | ssh "$HOST" 'cd ~/aibridge && while read 
   if [ -f "$f" ]; then printf "%s %s\n" "$f" "$(sha256sum < "$f" | cut -d" " -f1)"; else printf "%s -\n" "$f"; fi; done' | sort)"
 mapfile -t CHANGED < <(join -a1 <(echo "$here") <(echo "$there") | awk '$2 != $3 {print $1}')
 units_there="$(ssh "$HOST" 'cd ~/.config/systemd/user 2>/dev/null && for f in *.service *.timer; do printf "%s %s\n" "$f" "$(sha256sum < "$f" | cut -d" " -f1)"; done' | sort)"
+# Units the host does not want: the ones masked there (a link to /dev/null: on 2026-11-19 zabbix-hook and gpu-watch moved to the always-on
+# host and were masked on the Docker host on purpose) and the ones in its git-ignored ops/host-skip-units (one unit name per line, # comments).
+# They are neither copied nor enabled; without this, --apply tried to install them again at every run.
+skip_units="$(ssh "$HOST" 'cd ~/.config/systemd/user 2>/dev/null && find . -maxdepth 1 -type l -lname /dev/null -printf "%f\n";
+  [ -f ~/aibridge/ops/host-skip-units ] && grep -v "^[[:space:]]*#" ~/aibridge/ops/host-skip-units | tr -d " \t"' | grep . | sort -u)"
+if [ -n "$skip_units" ]; then
+  mapfile -t UNITS < <(for u in "${UNITS[@]}"; do grep -qxF "$(basename "$u")" <<<"$skip_units" || echo "$u"; done)
+  echo "units the host skips (masked there or in ops/host-skip-units): $(echo $skip_units)"
+fi
 mapfile -t UNIT_CHANGED < <(for u in "${UNITS[@]}"; do
   b=$(basename "$u"); h=$(sha256sum < "$u" | cut -d' ' -f1)
   grep -qx "$b $h" <<<"$units_there" || echo "$u"; done)
