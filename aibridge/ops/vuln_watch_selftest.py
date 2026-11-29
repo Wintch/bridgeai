@@ -266,6 +266,15 @@ try:
 except vw.ApiError as e:
     check("a cleartext non-loopback URL is refused", "https" in str(e) and TOKEN not in str(e) and S.hits == before)
 try:
+    vw.api({"VULNWATCH_ZBX_URL": "http://zabbix.invalid/", "VULNWATCH_ZBX_TOKEN": TOKEN, "VULNWATCH_ALLOW_HTTP": "1"}, "host.get", {})
+    check("VULNWATCH_ALLOW_HTTP=1 from ops.env lets a LAN http URL through", False)
+except vw.ApiError as e:
+    check("VULNWATCH_ALLOW_HTTP=1 from ops.env lets a LAN http URL through (it fails later, on the network)", "https" not in str(e), str(e))
+_envf = os.path.join(os.environ.get("TMPDIR", "/tmp"), "ops-allow.env"); open(_envf, "w").write("VULNWATCH_ALLOW_HTTP=1\n")
+_old = os.environ.get("OPS_ENV"); os.environ["OPS_ENV"] = _envf
+check("load_conf reads VULNWATCH_ALLOW_HTTP from ops.env", vw.load_conf().get("VULNWATCH_ALLOW_HTTP") == "1")
+os.environ.pop("OPS_ENV") if _old is None else os.environ.__setitem__("OPS_ENV", _old)
+try:
     vw.api({"VULNWATCH_ZBX_URL": BASE + "/redir.php", "VULNWATCH_ZBX_TOKEN": TOKEN}, "host.get", {})
     check("a redirect is not followed", False)
 except vw.ApiError as e:

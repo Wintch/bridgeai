@@ -96,7 +96,7 @@ def load_conf():
                 conf[k.strip()] = v.strip().strip('"').strip("'")
     except OSError:
         pass
-    return {k: os.environ.get(k, conf.get(k, "")) for k in ("VULNWATCH_ZBX_URL", "VULNWATCH_ZBX_TOKEN", "VULNWATCH_GROUPS")}
+    return {k: os.environ.get(k, conf.get(k, "")) for k in ("VULNWATCH_ZBX_URL", "VULNWATCH_ZBX_TOKEN", "VULNWATCH_GROUPS", "VULNWATCH_ALLOW_HTTP")}
 
 
 def state_dir(create=True):
@@ -218,7 +218,7 @@ def api(cfg, method, params, auth=True):
     if not url.endswith(".php"):
         url += "/api_jsonrpc.php"
     u = urllib.parse.urlsplit(url)
-    if u.scheme != "https" and not (u.scheme == "http" and u.hostname in LOOPBACK) and os.environ.get("VULNWATCH_ALLOW_HTTP") != "1":
+    if u.scheme != "https" and not (u.scheme == "http" and u.hostname in LOOPBACK) and (cfg.get("VULNWATCH_ALLOW_HTTP") or os.environ.get("VULNWATCH_ALLOW_HTTP")) != "1":
         raise ApiError("VULNWATCH_ZBX_URL must be https:// (the token would travel in cleartext)")
     headers = {"Content-Type": "application/json-rpc", "User-Agent": UA}
     if auth:
