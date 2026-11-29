@@ -47,6 +47,17 @@ check("a pids limit above 1024 is flagged", len(problems) == 1 and "pids limit i
 problems, _ = ch.judge({"HostConfig": {"PidsLimit": 1024, "Privileged": True, "SecurityOpt": ["seccomp=unconfined"]}}, status(format(mask, "016x"), 1))
 check("privileged and unconfined are flagged", any("PRIVILEGED" in p for p in problems) and any("switched off" in p for p in problems))
 check("-1 (unlimited) is flagged", ch.judge({"HostConfig": {"PidsLimit": -1}}, status(format(mask, "016x"), 1))[0] != [])
+# S7: a non-root agent has no effective capabilities; its ceiling (CapBnd) is compared to the profile instead
+def status_nr(eff, bnd, uid=10001):
+    return f"Name:\tbash\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\nNoNewPrivs:\t1\nCapEff:\t{eff}\nCapBnd:\t{bnd}\n"
+problems, seen = ch.judge(good_inspect, status_nr("0000000000000000", format(mask, "016x")))
+check("S7: a non-root agent with the profile as its ceiling passes, and says so", problems == [] and seen.get("uid") == 10001)
+problems, _ = ch.judge(good_inspect, status_nr("0000000000000000", "00000000a80425fb"))
+check("S7: a non-root agent with Docker's default ceiling is flagged (extra)", len(problems) == 1 and "extra capabilities: AUDIT_WRITE" in problems[0])
+problems, _ = ch.judge(good_inspect, status_nr(format(1 << ch.CAPS["NET_RAW"], "016x"), format(mask, "016x")))
+check("S7: an effective capability on a non-root agent is extra", len(problems) == 1 and "NET_RAW" in problems[0])
+problems, _ = ch.judge(good_inspect, status_nr("0000000000000000", format(mask, "016x"), uid=0))
+check("S7: uid 0 is still judged by its effective set", len(problems) == 1 and "missing capabilities" in problems[0])
 check("no arguments is a usage error", ch.main([]) == 2 and ch.main(["--x"]) == 2)
 
 print()

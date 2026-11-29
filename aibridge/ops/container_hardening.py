@@ -47,13 +47,21 @@ def judge(inspect, status_text):
     pids = host.get("PidsLimit")
     eff = decode_caps(status_field(status_text, "CapEff") or "0")
     nnp = status_field(status_text, "NoNewPrivs")
-    seen = {"no_new_privileges": nnp == "1", "pids_limit": pids, "caps": sorted(eff)}
+    # A non-root agent (S7) has no effective capabilities at all: the ceiling (CapBnd) is the profile then, and any effective one is extra.
+    uid = (status_field(status_text, "Uid").split() or ["0"])[0]
+    nonroot = uid.isdigit() and int(uid) != 0
+    bnd = decode_caps(status_field(status_text, "CapBnd") or "0")
+    seen = {"no_new_privileges": nnp == "1", "pids_limit": pids, "caps": sorted(eff), **({"uid": int(uid), "bounding": sorted(bnd)} if nonroot else {})}
     problems = []
     if nnp != "1":
         problems.append("no-new-privileges is NOT in effect (NoNewPrivs=%s)" % (nnp or "?"))
     if not pids or pids < 0 or pids > MAX_PIDS:
         problems.append(f"pids limit is {pids!r}, want 1..{MAX_PIDS}")
-    extra, missing = sorted(eff - WANT_CAPS), sorted(WANT_CAPS - eff)
+    if nonroot:
+        extra = sorted(eff) + [c for c in sorted(bnd - WANT_CAPS) if c not in eff]
+        missing = sorted(WANT_CAPS - bnd)
+    else:
+        extra, missing = sorted(eff - WANT_CAPS), sorted(WANT_CAPS - eff)
     if extra:
         problems.append("extra capabilities: " + ", ".join(extra))
     if missing:
@@ -92,7 +100,8 @@ def main(argv):
         problems, seen = check(name)
         print(f"{name}: " + ("OK, matches the profile" if not problems else "DIFFERS"))
         if seen:
-            print(f"  no-new-privileges={seen['no_new_privileges']} pids_limit={seen['pids_limit']} caps={','.join(seen['caps'])}")
+            print(f"  no-new-privileges={seen['no_new_privileges']} pids_limit={seen['pids_limit']} caps={','.join(seen['caps'])}"
+                  + (f" (uid {seen['uid']}, not root: ceiling {','.join(seen['bounding'])})" if "uid" in seen else ""))
         for p in problems:
             print("  - " + p)
         bad += bool(problems)
