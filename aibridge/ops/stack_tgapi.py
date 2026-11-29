@@ -56,7 +56,8 @@ def env_file(path):
 
 
 def compose(name):
-    return ["docker", "compose", "-p", f"stack-{name}", "-f", "stacks/docker-compose.stack.yml", "-f", "stacks/hardening.override.yml",
+    extra = ["-f", "stacks/nonroot.override.yml"] if os.path.exists(f"stacks/{name}/nonroot") else []   # S7 (ops/stack_nonroot.sh)
+    return ["docker", "compose", "-p", f"stack-{name}", "-f", "stacks/docker-compose.stack.yml", "-f", "stacks/hardening.override.yml", *extra,
             "--env-file", f"stacks/{name}/.env"]
 
 

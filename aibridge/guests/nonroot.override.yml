@@ -1,0 +1,5 @@
+# Least privilege (S7) for a guest: same as stacks/nonroot.override.yml for its only service (a guest has no web container). Added when
+# guests/<name>/nonroot exists (ops/stack_nonroot.sh on guest:<name>); 10001 is AGENT_UID of Dockerfile.hermes-agent.
+services:
+  hermes:
+    user: "10001:10001"

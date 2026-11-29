@@ -42,6 +42,7 @@ fi
 LAN_IP="${LAN_IP:-$(grep -m1 '^LAN_IP=' .env 2>/dev/null | cut -d= -f2)}"; : "${LAN_IP:?set LAN_IP (the host LAN address) in ~/aibridge/.env}"
 DIR="$PWD/stacks/$NAME"; ENVF="$DIR/.env"
 COMPOSE=(docker compose -p "stack-$NAME" -f stacks/docker-compose.stack.yml -f stacks/hardening.override.yml --env-file "$ENVF")
+[ -e "stacks/$NAME/nonroot" ] && COMPOSE+=(-f stacks/nonroot.override.yml)   # S7: this stack runs as the unprivileged uid (ops/stack_nonroot.sh)
 
 if [ ! -f "$ENVF" ]; then
   case "$PUBLIC_HOST" in *.example.com) echo "WARNING: PUBLIC_HOST is the placeholder $PUBLIC_HOST (no PUBLIC_DOMAIN exported, no --public-host). Open WebUI's CORS_ALLOW_ORIGIN and the name for the edge VM will be wrong: stop and re-run with one of them, or fix PUBLIC_HOST in $ENVF and recreate open-webui." >&2;; esac

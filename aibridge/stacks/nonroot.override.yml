@@ -1,0 +1,14 @@
+# Least privilege (S7, SEC-POL-16): the agent's container runs as an unprivileged uid instead of root, so a process that broke out of it
+# would be an unprivileged user on the host, not root. A compose OVERRIDE on top of hardening.override.yml, added only for a stack whose
+# folder has the marker stacks/<name>/nonroot (ops/stack_nonroot.sh on <name> makes the marker and gives the stack's folders to this uid).
+# 10001 is AGENT_UID of Dockerfile.hermes-agent: there, only what Hermes writes at run time is the agent's; its code stays root's and
+# read-only. Without capabilities that a non-root process can use, the 7 of the hardening profile no longer apply to the agent (P2).
+services:
+  hermes:
+    user: "10001:10001"
+  # The stack's nginx (web) runs as root with no capabilities but SETGID/SETUID and serves /web-outputs, which Hermes writes with umask 077.
+  # Files of root it could read; files of 10001 at 0600 it cannot without DAC_READ_SEARCH (read and list only, nothing written: the
+  # container is read-only and mounts /web-outputs read-only).
+  web:
+    cap_add:
+      - DAC_READ_SEARCH

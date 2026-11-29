@@ -678,6 +678,14 @@ Enforced settings in `start_hermes.sh` (each applied with `cfg_set`; any new `cf
   SETUID, NET_RAW (for diagnostics). nginx `web` containers run read-only with tmpfs, `cap_drop: ALL` plus SETGID and SETUID (`user root;` is intentional because Hermes writes `/web-outputs`
   with umask 077) and 256 tasks. Without DAC_OVERRIDE a root process cannot read a 0600 file it does not own, so keep file modes explicit. Tools: `ops/container_hardening.py` (read-only
   check), `ops/hardening_smoke.sh`, `ops/hardening_trial_stack.sh` (throwaway stack, name starts with `hardtest`, never in the waker list).
+- Least privilege (S7, per stack): a stack or guest whose folder holds the marker `nonroot` also gets `stacks/nonroot.override.yml` (guests:
+  `guests/nonroot.override.yml`): the agent runs as uid 10001 (`AGENT_UID` of the image), so a process that broke out is not root on the host.
+  HOME stays /root; the image gives that uid only what Hermes writes at run time (the state folders and files of ~/.hermes, ~/.local, ~/.config,
+  ~/.npm, ~/.ssh, ~/.cache) and leaves its code (hermes-agent, tools, installs, /app, the system Python) root's and read-only to the agent; bytecode
+  is compiled at build time. Lost on purpose for such a stack: raw sockets (tcpdump, `nmap -sS`; `nmap -sT` stays), chown, `pip install` into the
+  system (a venv in /workdir instead). The stack's nginx gets DAC_READ_SEARCH to serve the 0600 files the agent writes to /web-outputs.
+  `ops/stack_nonroot.sh on|off NAME` records the owners of the stack's writable folders, gives them to 10001 and writes the marker (off puts
+  them back); `ops/hardening_smoke.sh` checks the non-root expectations; after_batch's `agents_nonroot` lists who still runs as root.
 - Delegation to Claude over SSH (optional per stack, `ops/install_claude_gate.sh`, skill `aibridge/ops/SKILL_claude_remote.md`): a key created inside the person's container is authorized on the remote with `restrict` and a forced `claude-gate` command (no shell, pty or forwarding), which runs `claude -p` in a task directory with file tools scoped there. It is not an OS sandbox: never put secrets in a task. It spends the remote account's allowance, so the agent must ask first.
 - Downloaded-file checks: level 1 in the image (hash lookup with the person's own key, file type, gitleaks, bandit, pip-audit), level 2 an on-demand sidecar (ClamAV, YARA, capa, FLOSS,
   semgrep), level 3 (Ghidra) not built. Never execute samples; tool output is untrusted text. See `aibridge/ops/IMAGE_SECURITY.md` and `aibridge/SKILL_virus.md`.

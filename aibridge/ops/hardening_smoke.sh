@@ -26,10 +26,23 @@ t "outbound https (curl)"              'curl -sf -m 8 -o /dev/null https://examp
 t "DNS lookup (dig)"                   'dig +short +time=3 +tries=1 example.com | grep -q .'
 t "ping (the diagnostics skill)"       'ping -c1 -W3 1.1.1.1'
 t "traceroute"                         'traceroute -m 2 -w 2 1.1.1.1'
-t "tcpdump opens a capture (NET_RAW)"  'timeout 3 tcpdump -c1 -i any >/dev/null 2>&1; [ $? -ne 1 ]'
-t "nmap SYN scan (NET_RAW)"            'nmap -sS -p 8642 127.0.0.1 | grep -q "8642"'
+# S7: a stack with the nonroot marker runs as 10001 (stacks/nonroot.override.yml). Then raw sockets and chown are gone ON PURPOSE (nmap -sT
+# still scans), and the agent must not be able to change its own code or the system Python.
+AU=$(docker exec "$C" id -u 2>/dev/null || echo "?")
+if [ "$AU" = 0 ]; then
+  t "tcpdump opens a capture (NET_RAW)"  'timeout 3 tcpdump -c1 -i any >/dev/null 2>&1; [ $? -ne 1 ]'
+  t "nmap SYN scan (NET_RAW)"            'nmap -sS -p 8642 127.0.0.1 | grep -q "8642"'
+  t "chown inside /workdir (CHOWN)"      'f=/workdir/.hardening-smoke2; touch $f && chown 1000:1000 $f; r=$?; rm -f $f; exit $r'
+else
+  echo "INFO  the agent runs as uid $AU (S7): tcpdump, nmap -sS and chown are expected to be refused"
+  t "the agent is not root"              '[ "$(id -u)" != 0 ]'
+  t "nmap connect scan (no raw socket)"  'nmap -sT -p 8642 127.0.0.1 | grep -q "8642"'
+  t "Hermes's code is read-only to it"   '! touch /root/.hermes/hermes-agent/.s7-probe 2>/dev/null'
+  t "the patched /app is read-only"      '! touch /app/.s7-probe 2>/dev/null'
+  t "no pip install into the system"     '! touch /usr/lib/python3/dist-packages/.s7-probe 2>/dev/null && ! touch /usr/local/lib/.s7-probe 2>/dev/null'
+  t "its state folders are writable"     'for d in /root/.hermes/sessions /root/.hermes/logs /root/.hermes/cache /root/.cache; do f=$d/.s7-probe; echo x > $f && rm $f || exit 1; done'
+fi
 t "write in /workdir (bind mount)"     'f=/workdir/.hardening-smoke; echo x > $f && rm $f'
-t "chown inside /workdir (CHOWN)"      'f=/workdir/.hardening-smoke2; touch $f && chown 1000:1000 $f; r=$?; rm -f $f; exit $r'
 t "write in /root/.hermes"             'f=/root/.hermes/.hardening-smoke; echo x > $f && rm $f'
 t "git"                                'git --version'
 t "python3 and pip"                    'python3 -c "import sys" && python3 -m pip --version'

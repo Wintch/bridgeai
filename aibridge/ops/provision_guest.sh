@@ -29,6 +29,7 @@ LAN_IP="${LAN_IP:-$(grep -m1 '^LAN_IP=' .env 2>/dev/null | cut -d= -f2)}"; : "${
 DIR="$PWD/guests/$NAME"
 ENVF="$DIR/.env"
 COMPOSE=(docker compose -p "guest-$NAME" -f guests/docker-compose.guest.yml --env-file "$ENVF")
+[ -e "guests/$NAME/nonroot" ] && COMPOSE+=(-f guests/nonroot.override.yml)   # S7: this guest runs as the unprivileged uid (ops/stack_nonroot.sh)
 
 if [ ! -f "$ENVF" ]; then
   mkdir -p "$DIR/persist" "$DIR/workdir" "$DIR/videos"

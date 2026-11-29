@@ -529,6 +529,27 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # (SKILL_design_guide.md: web speed, any device, being found, the design mark, text art per action, suggestions to the guide).
 COPY skills_vendor/frontend-design/SKILL.md skills_vendor/frontend-design/LICENSE.txt /root/.hermes/skills/creative/frontend-design/
 COPY SKILL_design_guide.md /root/.hermes/skills/creative/design-guide/SKILL.md
+# Least privilege (S7, SEC-POL-16): a stack with stacks/<name>/nonroot runs this image as AGENT_UID (stacks/nonroot.override.yml), not
+# root. HOME stays /root (hundreds of paths name it), but only what Hermes writes at run time becomes the agent's: /root and ~/.hermes
+# themselves, the top-level files there (config, .env, state databases), the small state folders, the install's leases and locks, ~/.local,
+# ~/.config, ~/.npm, ~/.ssh, ~/.cache. The code (hermes-agent 1.1 GB, tools 1.5 GB, installs) stays root's and read-only to the agent: it
+# cannot patch Hermes or pip-install into the system Python. Measured on the guest (29/11): at run time Hermes wrote nothing in its code but
+# bytecode, so it is compiled here and the checkout's bytecode fingerprint recorded, and the launch-time sweep finds nothing to redo.
+# Only ownership changes (a few MB of layer), never the 3.5 GB of code. A stack without the marker still runs as root, unchanged.
+ARG AGENT_UID=10001
+RUN set -e; H=/root/.hermes; PY=$(ls -d "$H"/tools/python-3*/bin/python3 | head -1); \
+    "$PY" -m compileall -q -j0 "$H/hermes-agent" "$H"/tools/python-3*/lib >/dev/null 2>&1 || true; \
+    python3 -m compileall -q -j0 "$H/hermes-agent" /usr/local/bin >/dev/null 2>&1 || true; \
+    "$PY" -I -c 'import sys; sys.path.insert(0, "/root/.hermes/hermes-agent"); from hermes_cli.main_web_build import _record_bytecode_fingerprint as r; r()' || true; \
+    for d in cache logs cron state runtime kanban platforms plugins plugin-update-checks source-checks sessions memories pairing audio_cache \
+             image_cache hooks telemetry backups scripts skills pending_messages; do mkdir -p "$H/$d"; chown -R "$AGENT_UID:$AGENT_UID" "$H/$d"; done; \
+    for d in "$H"/installs/*/; do for s in leases locks bootstrap inputs; do mkdir -p "$d$s"; chown -R "$AGENT_UID:$AGENT_UID" "$d$s"; done; \
+      [ ! -e "$d.install.lock" ] || chown "$AGENT_UID:$AGENT_UID" "$d.install.lock"; done; \
+    find "$H" -maxdepth 1 -type f -exec chown "$AGENT_UID:$AGENT_UID" {} +; \
+    mkdir -p /root/.local /root/.config /root/.npm /root/.ssh /root/.cache; \
+    chown -R "$AGENT_UID:$AGENT_UID" /root/.local /root/.config /root/.npm /root/.ssh /root/.cache; \
+    chown "$AGENT_UID:$AGENT_UID" /root "$H" /root/.bashrc /root/.profile; chmod 700 /root
+
 # The image's own skills, hashed at build time: start_hermes.sh compares a learned (persisted) skill against this list on a
 # new container, instead of hashing the live tree, which already holds learned copies after a restart. It runs after the LAST step that writes
 # there: skills copied after it (design-guide, frontend-design, ascii-art until 2026-11-28) were missing from the list, so the persisted

@@ -38,8 +38,8 @@ services:
     #   - cap_drop ALL + cap_add: only what start_hermes.sh and the agent's tools use. Gone from Docker's default set:
     #     MKNOD, SETFCAP, SETPCAP, SYS_CHROOT, AUDIT_WRITE, FSETID, NET_BIND_SERVICE (nothing here listens below 1024).
     #     NET_RAW stays: SKILL_network_diagnostics.md needs real tcpdump/nmap; drop it where a person never uses those.
-    #   Not done, on purpose: read_only (the agent installs packages and writes all over /root), a non-root user (the whole
-    #   image is built around /root/.hermes), a seccomp/AppArmor profile (the default one stays).
+    #   Not done, on purpose: read_only (the agent installs packages and writes all over /root), a seccomp/AppArmor profile (the
+    #   default one stays). A non-root user is per guest: guests/nonroot.override.yml when guests/<name>/nonroot exists (S7).
     security_opt:
       - no-new-privileges:true
     cap_drop:

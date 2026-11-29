@@ -77,6 +77,31 @@ else:
         check("nothing else of the hermes service changed (volumes, ports, environment)",
               all(h.get(k) == h0.get(k) for k in ("volumes", "ports", "environment", "image", "container_name")))
         check("no other service is touched", all(both["services"][n] == base["services"][n] for n in base["services"] if n != "hermes"))
+    with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f:
+        f.write(ENV)
+    nr = render(["stacks/docker-compose.stack.yml", "stacks/hardening.override.yml", "stacks/nonroot.override.yml"], f.name)
+    os.unlink(f.name)
+    if both and nr:
+        h3 = nr["services"]["hermes"]
+        check("S7: the nonroot override sets the agent's uid and nothing else",
+              h3.get("user") == "10001:10001" and {k: v for k, v in h3.items() if k != "user"} == {k: v for k, v in both["services"]["hermes"].items() if k != "user"})
+        check("S7: the web container gets DAC_READ_SEARCH (it serves files the agent writes at 0600)", "DAC_READ_SEARCH" in (nr["services"]["web"].get("cap_add") or []))
+        check("S7: no other service is touched by it", all(nr["services"][n] == both["services"][n] for n in both["services"] if n not in ("hermes", "web")))
+    else:
+        check("S7: template + hardening + nonroot render", False)
+
+# S7: the image's AGENT_UID and the override's uid are the same number
+import re  # noqa: E402
+df = open(os.path.join(ROOT, "Dockerfile.hermes-agent")).read()
+m = re.search(r"^ARG AGENT_UID=(\d+)$", df, re.M)
+ov = re.search(r'user: "(\d+):(\d+)"', open(os.path.join(ROOT, "stacks/nonroot.override.yml")).read())
+check("S7: Dockerfile AGENT_UID matches stacks/nonroot.override.yml", bool(m and ov) and m.group(1) == ov.group(1) == ov.group(2))
+nr_script = os.path.join(HERE, "stack_nonroot.sh")
+for name in ("hernik", "../herand", "Herand", "x; rm -rf /"):
+    r = subprocess.run(["bash", nr_script, "on", name, "--dry-run"], capture_output=True, text=True, timeout=30, cwd=ROOT)
+    check(f"S7: stack_nonroot.sh refuses {name!r}", r.returncode == 2)
+r = subprocess.run(["bash", nr_script, "sideways"], capture_output=True, text=True, timeout=30, cwd=ROOT)
+check("S7: stack_nonroot.sh prints its usage on an unknown action", r.returncode == 2 and "status" in r.stderr)
 
 # the script must never touch a real person's stack
 script = os.path.join(HERE, "hardening_trial_stack.sh")
