@@ -3,6 +3,25 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 6681731 — 2026-11-29
+
+Image 5847bc949a37. Replaces 7d8011f. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Compaction room and a lighter fixed prompt. The router tells Hermes a 106,496-token window on a cloud-only stack (ROUTER_CLOUD_WINDOW; 81,920, the home model's, elsewhere): Hermes floors its trigger at 75% of a window under 512k and at 64,000, so with 81,920 the trigger stayed at 64k whatever HERMES_COMPRESSION_THRESHOLD said (0.7 changed nothing), and a compacted conversation, which keeps ~41-53k, compacted again every 2-3 minutes (28 times in one on 28/11); now ~79.9k, about twice the room. Largest prompts answered so far: super 99k, ultra 94k, mimo 91k, deepseek-v4.1-flash 76k, deepseek-v4-flash 64k; a refusal fails over. manage_connections is deferred behind tool_search again (~3.9k chars, no call in 30 days on any stack; Hermes defers it by default). Eval rows' sz gets ntools and the six heaviest tool schemas by name, to choose the next deferrals from data (`6681731`)
+- Router: Hermes's own calls with no tools (compaction summaries, titles, memory reviews) go first to nemotron-3-ultra (AUX_FIRST), not to the stack's best conversation model. Measured over 15 days of every stack's eval log, compactions (aux, 15k+ prompt tokens): ultra median 5.5 s / p90 22 s, super 11.8 s / 90 s, deepseek-v4-flash 19.8 s / 108 s; one conversation on 28/11 spent ~39 min in 28 compactions on super. A stack's gateways.json "aux_order" replaces the list ([] keeps the conversation order); gateways_sync passes it through. Same key rules: a model without the stack's key is skipped, the rest of the order stays as fallback (`8da4f92`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Places: the games image build context lets in place-steam-autostart and its .desktop (the .dockerignore is an allow list; the build failed without them) (`ddcde71`)
+- Places: a place can have its own RAM limit and swap (place.py mem NAME 12g --swap 4g, in .settings.json, applied live with docker update) instead of the one PLACE_MEM for all, after a games place with a launcher hit 9g and the OOM killer took Steam's UI; and whether the desktop opens Steam by itself is the place's choice (place.py steam NAME auto|no, default no; place-steam-autostart runs steam -silent from the session's autostart when PLACE_STEAM=auto). Selftest covers both (`931b191`)
+- Shader preparation seen again: since the caches moved to the place's hostcache folder (2026-11-26) fossilize_replay runs on .../SteamLibrary_steamapps_shadercache-<hash>/<appid>/, which the detectors (place_control watch_prep, host_control /host/state) did not match, so no preparation was logged, shown at the door or counted as not ready; both accept the suffix now, and the gate selftest covers the hostcache path (`cca0d88`)
+
+**Docs and tests**
+
+- Changelog: 7d8011f deployed (`8710ff6`)
+
 ## 7d8011f — 2026-11-28
 
 Image 495d99eb3da4. Replaces 23a4ac8. Some stacks were awake and update when idle.
