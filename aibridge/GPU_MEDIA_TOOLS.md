@@ -10,7 +10,7 @@ Host names, addresses and tokens stay in untracked files (`ops/gateways.json`, `
 
 `gpu-host/run_services.sh` starts the services of one GPU host as containers (restart policy from `GPU_RESTART` in `host.env`, default `no`: they stay off until
 needed). A stack never talks to a host directly from the agent's shell: it calls a `gateway` verb, which reads its own `gateways.json` entry.
-Every service runs without capabilities, without privilege escalation and with a process cap. The ones that run as a user (imggen, vidgen,
+Every service runs without capabilities, without privilege escalation and with a process cap. The ones that run as a user (transcoder, imggen, vidgen,
 vidpost, mosher, llm) take `GPU_SVC_UID`/`GPU_SVC_GID` from `host.env`: a host account of their own without login, so a process that broke
 out of one lands in an account that owns nothing. Unset, they run as uid 1000, which on a desktop host is the operator's own account. With it
 set, their read-only trees (ComfyUI, models) are read through "other" permissions, and the llm prompt cache folder becomes 1733 (the service

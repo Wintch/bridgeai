@@ -114,9 +114,10 @@ run() {
 # UPSCALE_TOKEN / TRANSCODE_TOKEN (host.env; recommended, these ports are reachable from the LAN): the service then requires
 # "Authorization: Bearer <token>"; register the same token for the stacks with
 #   python3 ops/gateways_host_service.py HOST upscale 8600 --token-stdin   (and: HOST transcode 8610 --token-stdin), then gateways_sync.
-# Both run without capabilities, without privilege escalation and with a process and memory cap.
+# Both run without capabilities, without privilege escalation and with a process and memory cap; transcoder also as the service user
+# (GPU_SVC_UID below: its work files go to a fresh mkdtemp under /tmp, and the NVIDIA device nodes are open to every uid).
 HARDEN=(--cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --log-opt max-size=1m --log-opt max-file=2)
-# GPU_SVC_UID / GPU_SVC_GID (host.env): the uid:gid the services that run as a user (imggen, vidgen, vidpost, mosher, llm) run as. Set it
+# GPU_SVC_UID / GPU_SVC_GID (host.env): the uid:gid the services that run as a user (transcoder, imggen, vidgen, vidpost, mosher, llm) run as. Set it
 # to a host account of its own without login (e.g. gpu-svc, 2900): unset, they run as 1000, which on a desktop host is the operator's own
 # account, so a process that broke out of one of them would land in it. Their read-only mounts (ComfyUI, models) are read through
 # "other" permissions then (o+r files, o+x folders inside the mounted trees; Docker itself resolves the path above them).
@@ -130,7 +131,7 @@ fi
 SVC=(--user "$SVC_UID:$SVC_GID")
 # UPSCALE_MEM / TRANSCODE_MEM (host.env): the containers' RAM caps, lower on a host that also runs the stacks (16 GB shared).
 sel upscaler   && run upscaler   --gpus all "${HARDEN[@]}" --memory "${UPSCALE_MEM:-12g}" -p 8600:8600 ${UPSCALE_TOKEN:+-e UPSCALE_TOKEN="$UPSCALE_TOKEN"} upscaler:latest
-sel transcoder && run transcoder --gpus all "${HARDEN[@]}" --memory "${TRANSCODE_MEM:-8g}" -e NVIDIA_DRIVER_CAPABILITIES=video,compute,utility -p 8610:8610 ${TRANSCODE_TOKEN:+-e TRANSCODE_TOKEN="$TRANSCODE_TOKEN"} transcoder:latest
+sel transcoder && run transcoder --gpus all "${HARDEN[@]}" "${SVC[@]}" --memory "${TRANSCODE_MEM:-8g}" -e NVIDIA_DRIVER_CAPABILITIES=video,compute,utility -p 8610:8610 ${TRANSCODE_TOKEN:+-e TRANSCODE_TOKEN="$TRANSCODE_TOKEN"} transcoder:latest
 [ -n "${UPSCALE_TOKEN:-}" ] || ! sel upscaler || echo "upscaler: no UPSCALE_TOKEN in host.env: anyone on the LAN can use it" >&2
 [ -n "${TRANSCODE_TOKEN:-}" ] || ! sel transcoder || echo "transcoder: no TRANSCODE_TOKEN in host.env: anyone on the LAN can use it" >&2
 # The /work tmpfs of imggen, vidgen, vidpost and mosher is owned by the service user (SVC_UID/SVC_GID): Docker mounts a fresh tmpfs on every
