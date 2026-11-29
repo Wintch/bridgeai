@@ -224,6 +224,18 @@ if docker ps --format '{{.Names}}' | grep -qx guest-prueba; then   # up to 60 s:
   g=fail; for i in $(seq 1 20); do docker exec guest-prueba curl -sf -m3 http://localhost:8642/health >/dev/null 2>&1 && { g=ok; break; }; sleep 3; done
   [ "$g" = ok ] && echo "CHECK guest ok answers /health" || echo "CHECK guest fail no /health in 60 s"
 fi
+# container escape (operator, 29/11): every running bot container against the hardening profile (ops/container_hardening.py: no new privileges,
+# pids limit, only the 7 capabilities), and whether its process runs as root (S7: root inside is root on the host after an escape;
+# one line for all, failing until S7 is done)
+cs=$(docker ps --format '{{.Names}}' | grep -E '^(aibridge-hermes-agent|stack-[a-z0-9]+-hermes|guest-prueba)$')
+bad=""; root=""
+for c in $cs; do
+  python3 ops/container_hardening.py "$c" >/dev/null 2>&1 || bad="$bad $c"
+  [ "$(docker exec "$c" sh -c 'id -u' 2>/dev/null)" = 0 ] && root="$root $c"
+done
+n=$(echo $cs | wc -w)
+[ -z "$bad" ] && echo "CHECK isolation ok $n running bot container(s) match the hardening profile" || echo "CHECK isolation fail off the profile:$bad"
+[ -z "$root" ] && echo "CHECK agents_nonroot ok none of $n runs as root" || echo "CHECK agents_nonroot fail $(echo $root | wc -w) of $n run as root (S7, least privilege):$root"
 # what bots suggest for the design guide (SKILL_design_guide.md section 8): counted here, read with ops/design_suggestions.py
 n=$(cat stacks/*/workdir/.guia-sugerencias.jsonl 2>/dev/null | grep -c . ); f=$(ls stacks/*/workdir/.guia-sugerencias.jsonl 2>/dev/null | wc -l)
 echo "CHECK design_suggestions ok $n waiting from $f stack(s) (ops/design_suggestions.py)"
