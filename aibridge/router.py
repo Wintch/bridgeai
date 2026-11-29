@@ -1373,6 +1373,26 @@ def note_rejection(url, err):
     e = body.get("error") if isinstance(body, dict) else None
     msg = e.get("message") if isinstance(e, dict) else (body.get("message") if isinstance(body, dict) else None)
     log(route="rechazo", host=urllib.parse.urlparse(url).hostname, code=err.code, why=error_reason(msg) or None)
+    return msg if isinstance(msg, str) else ""
+
+
+# N14: the real window of each cloud model, learned from its own refusals. The window the router announces is one number for every
+# model (CLOUD_WINDOW), but they do not all take that much: in real use the largest prompts accepted went from ~99k (super) down to ~64k
+# (deepseek-v4-flash), and a model that refuses a long prompt cost a failed call on every request of that size, compaction included.
+# When a model refuses a prompt as too long, the router keeps the estimated size and skips that model for prompts at least that big
+# (it goes on to the next one at once); smaller prompts still go to it. Kept in memory: a new router process learns again.
+TOO_LONG_RE = re.compile(r"context|too long|too many tokens|maximum (?:input |prompt )?(?:length|tokens)|token limit|exceeds? (?:the )?(?:max|limit)", re.I)
+_too_long = {}                                     # model name -> smallest estimated prompt (tokens) it refused as too long
+
+
+def too_long_for(name, est):
+    lim = _too_long.get(name)
+    return lim is not None and est >= lim
+
+
+def learn_too_long(name, est):
+    if est > 0:
+        _too_long[name] = min(_too_long.get(name, est), est)
 
 
 def cooling(b):
@@ -3013,9 +3033,13 @@ class Handler(BaseHTTPRequestHandler):
         with _lock:
             session = None if aux or is_subagent(msgs) else _turns.get(k, {}).get("session")
         mode, chain = cloud_chain(session, msgs, aux)
+        est = est_tokens({"messages": out, "tools": base.get("tools")})
         for name, url, model, var in chain:
             kv = key(var)
             if not kv:
+                continue
+            if too_long_for(name, est):                # N14: it refused a prompt this big before: straight to the next one
+                tried.append(f"{name}: prompt ~{est // 1000}k over its window (~{_too_long[name] // 1000}k)")
                 continue
             with _lock:
                 notice_due = bool(k) and not _turns.get(k, {}).get("noticed") and reason != DIRECT
@@ -3025,6 +3049,8 @@ class Handler(BaseHTTPRequestHandler):
                               with_provider_prefs(url, with_output_cap(url, aux_no_reasoning(url, model, dict(base, model=model, messages=out), aux))),
                               {"Authorization": f"Bearer {kv}"}, notice, k, idle=IDLE_CLOUD)
             note_health(name, ok)
+            if isinstance(ok, str) and ok.endswith(" too long"):
+                learn_too_long(name, est)
             if refuses_key(var, ok) and kv == own_key(var):
                 _own_failed[(var, kv)] = time.time()   # set aside, and the person is told: no other key takes its place
             evaluate(self.meter, name, ok, len(tried), mode, session, k, aux, msgs, sub=child_key(msgs) if is_subagent(msgs) else None)
@@ -3109,7 +3135,8 @@ class Handler(BaseHTTPRequestHandler):
             if e.code == 429:
                 learn_limit(url, headers, e)
             elif 400 <= e.code < 500:
-                note_rejection(url, e)
+                if TOO_LONG_RE.search(note_rejection(url, e) or ""):
+                    return f"HTTP {e.code} too long"
             return f"HTTP {e.code}"
         except Exception as e:
             return type(e).__name__

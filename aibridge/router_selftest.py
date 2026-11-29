@@ -538,6 +538,33 @@ for _label, _entry in (("nemotron", ("NVIDIA nemotron-3-ultra", "https://integra
         check("aux cloud call to a model with no known switch: nothing added", res[(True, False, False)], (None, None))
 r.CLOUD, r.key, r.cloud_chain = _cl_sv
 
+# N14: a model that refuses a prompt as too long is skipped for prompts that big, at once; smaller ones still go to it
+class TooLong(Fake):
+    def forward(self, url, body, headers, notice, turn=None, **kw):
+        self.calls = getattr(self, "calls", []) + [body["model"]]
+        self.meter = None
+        return "HTTP 400 too long" if body["model"] == "small:free" else True
+
+
+_cl_sv = r.CLOUD, r.key, r.cloud_chain, r.note_health, r.evaluate
+r.key = lambda var: "k"
+r.note_health = lambda *a, **k: None
+r.evaluate = lambda *a, **k: None
+r.cloud_chain = lambda session, msgs, aux=False: ("direct", [("Small", "https://th.example/v1", "small:free", "X_KEY"), ("Big", "https://nv.example/v1", "big", "Y_KEY")])
+r._too_long.clear()
+_big = [{"role": "user", "content": "x" * 70000}]
+h = TooLong(); h.scrub = type("S", (), {"runs": 0})(); h.cloud({}, _big, r.DIRECT, None, True, 0)
+check("N14: the first long prompt goes to the small model, is refused as too long, and the next model answers", h.calls, ["small:free", "big"])
+check("N14: the refused size is learned", 15000 < r._too_long.get("Small", 0) < 25000, True)
+h = TooLong(); h.scrub = type("S", (), {"runs": 0})(); h.cloud({}, _big, r.DIRECT, None, True, 0)
+check("N14: the next prompt that big skips the small model straight away", h.calls, ["big"])
+h = TooLong(); h.scrub = type("S", (), {"runs": 0})(); h.cloud({}, [{"role": "user", "content": "hola"}], r.DIRECT, None, True, 0)
+check("N14: a short prompt still goes to it first", h.calls[0], "small:free")
+check("N14: what reads as too long", [bool(r.TOO_LONG_RE.search(t)) for t in ("This model's maximum context length is 65536 tokens", "prompt is too long",
+      "Input exceeds the max allowed tokens", "Invalid API key", "tool_choice not supported")], [True, True, True, False, False])
+r._too_long.clear()
+r.CLOUD, r.key, r.cloud_chain, r.note_health, r.evaluate = _cl_sv
+
 # an image with no home model: the vision chain order, thinking off for the NVIDIA reasoning models, a short idle window,
 # and a hung first model falling through to the next one inside Hermes's 120 s
 class Pic(Fake):

@@ -445,6 +445,9 @@ Cloud model choice:
   Hermes floors its compaction trigger at 75% of a window under 512k and at 64,000 tokens, so with 81,920 the trigger was 64k whatever
   `HERMES_COMPRESSION_THRESHOLD` said; a compacted conversation keeps ~41-53k, so it compacted every few minutes. 106,496 gives ~79.9k.
   Each eval row's `sz` also carries `ntools` and the six heaviest tool schemas (`top`, names and sizes only) to pick what to defer next.
+- Not every cloud model takes that much (largest prompts accepted in real use: ~99k super down to ~64k deepseek-v4-flash). When a model refuses a
+  prompt as too long, the router keeps the estimated size and skips that model for prompts at least that big, so the next model answers at
+  once instead of after a failed call (compaction included); smaller prompts still go to it. Learned in memory, again after a restart.
 - `cloud_mode: explore` starts each new conversation (identified by a hash of its first message) on the least used entry of `CANDIDATES` and keeps it (`.router-explore.json`). Titles, memory
   reviews and subagents are not part of it. Paid-token models are never an experiment. Conversations can change model mid-way.
 - `subagent_spread: true` (off by default) gives each delegated subagent (`delegate_task`) a model of its own: the child is identified by the hash of its own first message (its goal), takes the least used
