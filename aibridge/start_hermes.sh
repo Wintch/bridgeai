@@ -1011,6 +1011,29 @@ if command -v paquetes >/dev/null 2>&1; then
   if [ "$FIRST_BOOT" = 1 ]; then paquetes apply --first-boot; else paquetes apply; fi 2>&1 | sed 's/^/[start_hermes] /' >&2 || true
 fi
 
+# A conversation that goes on keeps the system prompt it started with (Hermes replays the stored one to keep the provider's prompt
+# cache), so a change to the SOUL, the skills list or the packs reached only conversations started after it. patches/fresh_session.py
+# replaces old conversations, but only Telegram ones and only after 600 s idle, the same idle time an on-demand stack goes to sleep at;
+# a web chat (Open WebUI: one stored session per conversation) is never replaced. So claude-design, retired on 2026-11-28, was still
+# offered days later on four stacks. When what builds the prompt changed since the last boot (SOUL.md, the skills block of config.yaml
+# = skills.disabled, the image's skill list), `hermes sessions refresh-prompts` asks every continuing conversation, on any platform,
+# to rebuild its prompt once on its next turn: history and session kept, one prompt-cache miss each. Only on a change (nothing on an
+# ordinary wake); a brand-new stack has nothing to refresh; a failure never stops the boot and leaves the stamp unwritten, so the
+# next boot tries again. Before the gateway starts, so the first turn after an update already gets the new prompt.
+PROMPT_VIEW_STAMP="$PERSIST_DIR/.prompt-view"
+_pv=$( { cat "$HOME/.hermes/SOUL.md"
+         awk '/^skills:/ { s = 1; print; next } /^[^ #]/ { s = 0 } s' "$HOME/.hermes/config.yaml"
+         cat /app/image-skills.json "$PERSIST_DIR/.image-skills.json"; } 2>/dev/null | sha256sum | cut -c1-16)
+if [ "$_pv" != "$(cat "$PROMPT_VIEW_STAMP" 2>/dev/null)" ]; then
+  if [ "$FIRST_BOOT" = 1 ] || timeout 60 hermes sessions refresh-prompts >/dev/null 2>&1; then
+    printf '%s\n' "$_pv" > "$PROMPT_VIEW_STAMP" 2>/dev/null || true
+    [ "$FIRST_BOOT" = 1 ] || echo "[start_hermes] prompt sources changed: continuing conversations rebuild their system prompt on their next turn" >&2
+  else
+    echo "[start_hermes] WARNING: hermes sessions refresh-prompts failed; tried again at the next boot" >&2
+  fi
+fi
+unset _pv
+
 # Stamp what the sets above (and a first boot) produced; written to $PERSIST_DIR right away so it matches the
 # config.yaml the 30 s sync-out will save. Always rewritten: the MCP check may have changed config.yaml.
 if [ "$SET_FAILED" = 0 ]; then
