@@ -561,13 +561,18 @@ def main(argv):
             print("      gpu host asleep: not checked (--wake to wake it)")
     if a.chat and conf.get("AIBRIDGE_HOST"):
         # The guest may be asleep (the waker manages it): start it under its recreate lock (the waker then leaves it alone), wait for /health;
-        # once the lock is let go the waker puts it back to sleep.
-        script = r'''cd ~/aibridge && exec 9>ops/wake/guest-prueba.recreate.lock && flock -w 120 9 &&
-{ [ "$(docker inspect -f '{{.State.Running}}' guest-prueba 2>/dev/null)" = true ] || { docker start guest-prueba >/dev/null; for i in $(seq 1 60); do docker exec guest-prueba curl -sf -m3 http://localhost:8642/health >/dev/null 2>&1 && break; sleep 3; done; }; } &&
+        # once the lock is let go the waker puts it back to sleep. /health is waited for even when the guest looks running: right after a
+        # deploy it may be a boot the waker is putting back to sleep, and a chat sent then failed in 21 ms (2026-11-30). If it stops while
+        # we wait, it is started again. After /health, Hermes answers 503 runtime_draining until the API adapter is attached to the
+        # runtime (a few more seconds): that answer is retried every 3 s, up to 60 s, like any client would.
+        script = r'''cd ~/aibridge && exec 9>ops/wake/guest-prueba.recreate.lock && flock -w 120 9 || { echo "CHECK chat fail the guest's recreate lock stayed busy for 120 s"; exit 0; }
+up=0; for i in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Running}}' guest-prueba 2>/dev/null)" = true ] || docker start guest-prueba >/dev/null; docker exec guest-prueba curl -sf -m3 http://localhost:8642/health >/dev/null 2>&1 && { up=1; break; }; sleep 3; done
+[ "$up" = 1 ] || { echo "CHECK chat fail the guest did not answer /health in 180 s"; exit 0; }
 cd ~/aibridge/guests/prueba && K=$(grep -i "API key" credentials.txt | head -1 | sed "s/.*: *//" | tr -d " ") && U=$(grep -oE "http://[0-9.]+:[0-9]+/v1" credentials.txt | head -1) &&
-s=$(date +%s%N); r=$(curl -s -m120 -H "Authorization: Bearer $K" -H "Content-Type: application/json" -d '{"model":"hermes-agent","messages":[{"role":"user","content":"Respondé solo: ok"}]}' "$U/chat/completions"); t=$(( ($(date +%s%N)-s)/1000000 ))
-echo "$r" | grep -q '"content"' && echo "CHECK chat ok answered in ${t} ms" || echo "CHECK chat fail no answer in ${t} ms"'''
-        rc, out, err = ssh(conf["AIBRIDGE_HOST"], script, timeout=150)
+w=0; while :; do s=$(date +%s%N); r=$(curl -s -m120 -H "Authorization: Bearer $K" -H "Content-Type: application/json" -d '{"model":"hermes-agent","messages":[{"role":"user","content":"Respondé solo: ok"}]}' "$U/chat/completions"); t=$(( ($(date +%s%N)-s)/1000000 ))
+echo "$r" | grep -q runtime_draining && [ "$w" -lt 20 ] || break; w=$((w+1)); sleep 3; done
+echo "$r" | grep -q '"content"' && echo "CHECK chat ok answered in ${t} ms (after ${w} retry(ies) while the runtime was attaching)" || echo "CHECK chat fail no answer in ${t} ms: $(echo "$r" | grep -oE '\"code\": *\"[a-z_]+\"' | head -1)"'''
+        rc, out, err = ssh(conf["AIBRIDGE_HOST"], script, timeout=520)   # lock 120 s + boot 180 s + attach retries 60 s + chat 120 s
         parse_lines(out, p, "guest")
 
     try:

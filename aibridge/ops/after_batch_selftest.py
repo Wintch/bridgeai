@@ -77,6 +77,14 @@ os.remove(DB)
 check("S11: no history yet is ok", run_hs(), "CHECK secrets_in_history.hernik ok no history yet (2 secret(s) in gateways.json)")
 check("S11: the loop runs it per stack in a throwaway container with read-only mounts and no network",
       all(x in ab.DOCKER_HOST_SCRIPT for x in ("secrets_in_history", "--network none", ":/p:ro", ":/g:ro", "<<'HSPY'")), True)
+# ---- the guest chat check waits for /health even when the guest looks running (a boot the waker is putting to sleep), restarts it if it stops
+import inspect
+src = inspect.getsource(ab.main)
+gs = src[src.index("guest-prueba.recreate.lock"):src.index("parse_lines(out, p, \"guest\")")]
+check("guest chat: /health is always waited for, and a stopped guest is started again inside the wait loop",
+      ("for i in $(seq 1 60); do [ \"$(docker inspect" in gs and "|| docker start guest-prueba" in gs and "{ up=1; break; }" in gs), True)
+check("guest chat: a guest that never answers /health and a busy lock are named, not reported as 'no answer in N ms'",
+      ("did not answer /health" in gs and "lock stayed busy" in gs), True)
 if fails:
     print("after_batch_selftest: FAIL\n  " + "\n  ".join(fails))
     sys.exit(1)
