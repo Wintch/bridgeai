@@ -240,6 +240,9 @@ done
 n=$(echo $cs | wc -w)
 [ -z "$bad" ] && echo "CHECK isolation ok $n running bot container(s) match the hardening profile" || echo "CHECK isolation fail off the profile:$bad"
 [ -z "$root" ] && echo "CHECK agents_nonroot ok none of $n runs as root" || echo "CHECK agents_nonroot fail $(echo $root | wc -w) of $n run as root (S7, least privilege):$root"
+# body-size limits of the web path per stack (ops/body_limits.py): nginx, the photo box Open WebUI's database stores, Hermes's transport and
+# request caps; a cap below the outer layer's needs the translated 413 (12 photos in one chat lost 11 messages, 2026-11-30)
+[ -f ops/body_limits.py ] && python3 ops/body_limits.py --live 2>/dev/null
 # what bots suggest for the design guide (SKILL_design_guide.md section 8): counted here, read with ops/design_suggestions.py
 n=$(cat stacks/*/workdir/.guia-sugerencias.jsonl 2>/dev/null | grep -c . ); f=$(ls stacks/*/workdir/.guia-sugerencias.jsonl 2>/dev/null | wc -l)
 echo "CHECK design_suggestions ok $n waiting from $f stack(s) (ops/design_suggestions.py)"

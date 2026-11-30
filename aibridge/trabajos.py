@@ -484,6 +484,8 @@ def finish(tid, exit_code, outputs=None, reason="", tail="", state=None, notifie
         why, told = clean(reason, 160), (False if notified is None else bool(notified))
         if e.get("stopped") and st in ("fallo", "cortado"):
             st, why, told = "cortado", "stopped by the person", True     # the person asked for this stop: the process dying is not news
+        elif e.get("agent_kill") and st in ("fallo", "cortado") and _signal_end(exit_code, reason):
+            st, why, told = "cancelado", "stopped by the agent", True    # the bot killed its own process: not a failure to report
         e.pop("run_s", None)                            # an entry settled earlier (cut by a reconcile) gets its receipt again from the real end
         e.pop("censored", None)
         e.update(state=st, ended=now, exit_code=exit_code, outputs=[clean(o, 200, generic=False) for o in (outputs or [])][:10],
@@ -608,6 +610,92 @@ def stopped_by_person(pids, now=None):
     return mutate(go, now)
 
 
+# ------------------------------------------------------------------------------------------------- the agent's own kills
+# A process the bot itself stops (process_manage kill, or kill / pkill / killall / fuser -k in the terminal) ends by a signal, which read as a
+# failure: "⚠️ Ошибка: python3 http.server ... exit code 143" right after the bot killed its own preview server (2026-11-30). The jobs plugin
+# records each such kill here; the entry it hit then ends as `cancelado`, never told.
+KILL_EXITS = (143, -15, 137, -9, 130, -2, 129, -1)     # SIGTERM, SIGKILL, SIGINT, SIGHUP as a shell (128+n) or Python (-n) reports them
+AGENT_KILL_GRACE_S = 300                               # an end already recorded this long before the kill call returned is the kill's own
+_KILL_CMD = re.compile(r"(?:^|[;&|(`\s])(kill|pkill|killall|fuser)\b([^;&|\n]*)")
+_KILL_NOISE = {"kill", "pkill", "killall", "fuser", "xargs", "lsof", "sudo", "true", "echo", "sleep", "grep", "ps", "aux", "tcp", "udp", "null"}
+
+
+def _signal_end(code, reason=""):
+    return code in KILL_EXITS or "signal" in (reason or "").lower()
+
+
+def kill_targets(command):
+    """(pids, words) a terminal command kills, or ((), ()) when it kills nothing: the pids and the patterns / names / ports after each
+    kill, pkill, killall or fuser of the command line. Only those arguments, never the rest of a compound command."""
+    pids, words = [], []
+    for _, args in _KILL_CMD.findall(command or ""):
+        try:
+            toks = shlex.split(args)
+        except ValueError:
+            toks = args.split()
+        for t in toks:
+            t = t.strip("'\"()$`")
+            if not t or t.startswith("-") and not re.search(r"[:=]\d{2,}", t) or t.lower() in _KILL_NOISE:
+                continue                               # a flag (-9, -15, -f, -TERM), unless it names a port (-i:8000)
+            if ">" in t or "<" in t:
+                continue                               # a redirection (2>/dev/null)
+            if " " in t:
+                words.append(t)                        # a quoted pkill -f pattern, matched as it is
+                continue
+            nums = re.findall(r"(?<![\w.])\d{2,7}(?![\w.])", t)
+            if t.isdigit():
+                pids.append(int(t))
+            if nums and not t.isdigit():
+                words += nums                          # -i:8000, 8000/tcp: a port named in the job's command
+            elif not t.isdigit() and not t.startswith("-") and len(t) >= 3:
+                words.append(t)
+    return tuple(pids), tuple(words)
+
+
+def _hits(e, pids, words, procs):
+    if e.get("pid") and e["pid"] in pids:
+        return True
+    hp = e.get("hermes_proc") or ""
+    if hp and any(len(p) >= 4 and hp.startswith(p) for p in procs):
+        return True
+    cmd = e.get("full") or e.get("command") or ""
+    for w in words:
+        if (" " in w and w in cmd) or re.search(r"(?<![\w.-])" + re.escape(w) + r"(?![\w-])", cmd):
+            return True
+    return False
+
+
+def killed_by_agent(procs=(), pids=(), words=(), confirmed=False, now=None):
+    """The bot stopped these processes itself. procs: Hermes process ids (a prefix of 4+ characters matches, as process_manage accepts);
+    pids, words: from kill_targets(). A running entry they hit is flagged (agent_kill); with `confirmed` (process_manage answered
+    "killed") it ends at once as cancelado. A flagged entry that later ends by a signal is cancelado too (reconcile, finish), and a failure
+    or cut not yet told that ended by a signal shortly before this call is turned into one. Returns the ids it touched."""
+    procs = tuple(str(p) for p in procs if p)
+    pids = tuple(int(p) for p in pids if str(p).isdigit())
+    words = tuple(w for w in words if w)
+    if not (procs or pids or words):
+        return []
+    now = int(now or time.time())
+
+    def go(d):
+        hit = []
+        for e in d["entries"]:
+            if not _hits(e, pids, words, procs):
+                continue
+            st = e.get("state")
+            if st == "corriendo":
+                e["agent_kill"] = now
+                if confirmed:
+                    e.update(state="cancelado", ended=now, exit_code=-15, reason="stopped by the agent", notified=True)
+                hit.append(e["id"])
+            elif st in ("fallo", "cortado") and not e.get("notified") and now - (e.get("ended") or 0) <= AGENT_KILL_GRACE_S \
+                    and _signal_end(e.get("exit_code"), e.get("reason")):
+                e.update(state="cancelado", reason="stopped by the agent", notified=True, agent_kill=now)
+                hit.append(e["id"])
+        return hit
+    return mutate(go, now)
+
+
 def _registry_end(registry, proc_id):
     """(exited?, exit_code, tail) of a process Hermes still knows, else None."""
     try:
@@ -650,6 +738,12 @@ def reconcile(registry=None, now=None, proc=None, data=None):
             if known is not None:
                 exited, code, tail = known
                 if exited:
+                    if e.get("agent_kill") and _signal_end(code):
+                        # the bot killed its own process (process_manage or a terminal kill, recorded by the jobs plugin): not news
+                        e.update(state="cancelado", ended=now, exit_code=code, tail=clean(tail, 160) or e.get("tail", ""), notified=True,
+                                 reason="stopped by the agent")
+                        changed = True
+                        continue
                     if code not in (0, None) and _ended_on_request(tail):
                         # ffmpeg exits 255 when something asks it to stop (SIGTERM/SIGINT) and says so: a recording the person (or the bot, on their word)
                         # ended is a result, not a failure, and its file is usually delivered in the same turn.
@@ -680,6 +774,8 @@ def reconcile(registry=None, now=None, proc=None, data=None):
                     continue
                 if hp:
                     e.update(state="listo", ended=now, exit_code=None, tail=e.get("tail") or "terminó (sin detalle)", notified=True)
+                elif e.get("agent_kill"):
+                    e.update(state="cancelado", ended=now, reason="stopped by the agent", notified=True)
                 else:
                     e.update(state="cortado", ended=now, reason="the process ended without writing its result", notified=False,
                              tail="" if _stale_wait(e) else e.get("tail", ""))

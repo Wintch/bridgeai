@@ -46,6 +46,9 @@ rec = Rec()
 ea.notify = rec
 DOCKER = {}                                         # brain -> (running, started)
 ea.docker_state = lambda brain: DOCKER.get(brain, (False, None))
+REAL_OWUI = ea.owui_rejections
+OWUI = {}                                           # Open WebUI container -> its events (the real reader is tested on fake log lines below)
+ea.owui_rejections = lambda container, since: list(OWUI.get(container, []))
 SCHEMA = """
 create table turns(stack, ts real, session, source, model, seconds real, tools int, tool_errors int, failed int, empty int, unique(stack, ts, session));
 create table errors(stack, ts real, provider, model, code, unique(stack, ts, provider, model, code));
@@ -590,6 +593,31 @@ apart = [ea.parse_line(line("wrong_lang", 600, k="ru", src="router"), NOW), ea.p
 check("two replies minutes apart still count twice", ea.score(apart, NOW)[2].get("wrong_lang") == 2, ea.score(apart, NOW))
 check("a router line alone (plugin off) and a plugin line alone each count",
       ea.score(both[:1], NOW)[2].get("wrong_lang") == 1 and ea.score(both[1:], NOW)[2].get("wrong_lang") == 1)
+
+# web chat messages Open WebUI could not hand to the bot (the 413 of a chat with too many photos): read from its log, counts only
+import calendar, time as _t
+def iso(ts):
+    return _t.strftime("%Y-%m-%dT%H:%M:%S", _t.gmtime(ts)) + ".123456789Z "
+LOG = [iso(NOW - 600) + "2026-11-29 20:24:00.894 | WARNING  | open_webui.events:publish_model_provider_request_failed:1239 - Upstream openai-compatible request failed: HTTP 413 (upstream text)",
+       iso(NOW - 600) + "2026-11-29 20:24:00.915 | ERROR    | open_webui.main:process_chat:1688 - Error processing chat payload: secret words of the person",
+       iso(NOW - 300) + "INFO something else entirely",
+       iso(NOW - 120) + "ERROR | open_webui.main:process_chat:1688 - Error processing chat payload: Server Connection Error",
+       "no timestamp: Error processing chat payload"]
+got = REAL_OWUI("stack-x-open-webui", NOW - 3600, run=lambda c, since: LOG)
+check("the log reader: one event per lost message, the code of the refusal just before it, nothing else",
+      [(e.cat, e.k, e.n) for e in got] == [("rejected", "http413", 1), ("rejected", "payload", 1)] and got[0].ts == int(NOW - 600), got)
+check("nothing of the log line is kept", all(set(e._asdict()) == set(ea.Event._fields) and "secret" not in repr(e) for e in got))
+check("a broken docker / no container reads as nothing", REAL_OWUI("x", NOW, run=lambda c, since: []) == [])
+sc, pts, cnt = ea.score([got[0]], NOW)
+check("ONE refused message alerts alone", sc >= ea.THRESHOLD and cnt.get("rejected") == 1, (sc, cnt))
+txt = ea.signals_text(pts, cnt, [got[0]], NOW, ea.WINDOW_MIN)
+check("the alert says what happened, with the code, and nothing from the chat", "refused before reaching the bot x1 (HTTP 413)" in txt and "secret" not in txt, txt)
+OWUI["stack-w-open-webui"] = got
+info = ea.gather({"name": "w", "brain": "stack-w-hermes", "web": ["stack-w-open-webui", "stack-w-web"], "workdir": os.path.join(TMP, "nowork")}, NOW)
+check("gather reads the stack's Open WebUI container named in stacks.json", sum(1 for e in info["events"] if e.cat == "rejected") == 2)
+info = ea.gather({"name": "v", "brain": "stack-v-hermes", "workdir": os.path.join(TMP, "nowork")}, NOW)
+check("a stack with no web container has no such signal", not any(e.cat == "rejected" for e in info["events"]))
+del OWUI["stack-w-open-webui"]
 
 print("early_alert selftest: " + ("FAILED: " + "; ".join(fails) if fails else "all ok"))
 shutil.rmtree(TMP, ignore_errors=True)

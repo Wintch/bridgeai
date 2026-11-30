@@ -338,6 +338,21 @@ def scrub_text(text, session_id=None, turn_id=None, model=None):
         return text
 
 
+WEB_VISTA_LINE = ("[Standing preference of this person (web_vista=pedido): website previews (`gateway web vista`) ONLY when they ask for one. "
+                  "After a site edit, say in words what changed and ask before publishing; do not send preview pictures unasked.]")
+
+
+def prefs_line(prefs=None):
+    """A standing preference the model must keep on every turn, because a compaction or a new chat drops what the person said once:
+    today only web_vista=pedido (`gateway pref vista`). '' otherwise or on any error."""
+    try:
+        with open(prefs or os.environ.get("AIBRIDGE_PREFS", "/workdir/.prefs.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return WEB_VISTA_LINE if isinstance(d, dict) and d.get("web_vista") == "pedido" else ""
+    except (OSError, ValueError):
+        return ""
+
+
 def pre_llm_call(session_id=None, platform=None, user_message=None, parent_session_id=None, **kwargs):
     note_person_script(session_id, kwargs.get("turn_id"), user_message, kwargs.get("conversation_history"))   # every platform: the scrub runs on all
     if (platform or "") in SKIP_PLATFORMS or parent_session_id:
@@ -353,6 +368,9 @@ def pre_llm_call(session_id=None, platform=None, user_message=None, parent_sessi
             parts.append(text)
     except Exception as exc:
         logger.warning("aibridge-jobs: no ledger block this turn: %r", exc)
+    pl = prefs_line()
+    if pl:
+        parts.append(pl)
     line = language_line(session_id, user_message)
     if line:
         parts.append(line)                                # last: the model reads it right before it writes
@@ -384,7 +402,34 @@ def _label(command):
     return " ".join(out)[:80]
 
 
+def agent_kill(tool_name, args, result):
+    """Record that the bot stopped a process itself, so its end is never reported as a failure (trabajos.killed_by_agent): a
+    process_manage kill (confirmed when it answered "killed"), or kill / pkill / killall / fuser in a foreground terminal command."""
+    mod = _ledger()
+    if mod is None or not hasattr(mod, "killed_by_agent") or not isinstance(args, dict):
+        return
+    if tool_name == "process_manage" and str(args.get("action") or "") == "kill":
+        try:
+            res = json.loads(result) if isinstance(result, (str, bytes)) else (result or {})
+        except ValueError:
+            res = {}
+        status = res.get("status") if isinstance(res, dict) else None
+        if status not in ("killed", "already_exited"):
+            return                                        # refused, not found, or survivors left: nothing ended by the bot's hand
+        proc = res.get("session_id") or args.get("session_id")
+        mod.killed_by_agent(procs=[str(proc)] if proc else [], confirmed=status == "killed")
+    elif tool_name == "terminal" and not args.get("background"):
+        pids, words = mod.kill_targets(str(args.get("command") or ""))
+        if pids or words:
+            mod.killed_by_agent(pids=pids, words=words)
+
+
 def post_tool_call(tool_name=None, args=None, result=None, session_id=None, **kwargs):
+    try:
+        if tool_name in ("process_manage", "terminal") and not (isinstance(args, dict) and args.get("background")):
+            agent_kill(tool_name, args, result)
+    except Exception as exc:
+        logger.warning("aibridge-jobs: own kill not recorded: %r", exc)
     try:
         if tool_name != "terminal" or not isinstance(args, dict) or not args.get("background"):
             return

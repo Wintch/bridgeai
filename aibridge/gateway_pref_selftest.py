@@ -1513,5 +1513,22 @@ gw.CONF = f"{wt}/none.json"
 check("web: no site configured says so", web()[0], 2)
 gw.CONF, gw.web_get, gw.WEB_WAIT, gw.WEB_POLL = _conf_was, _get, _wait, _poll
 
+# `gateway pref vista`: when the website previews are made (web_vista; a person's "only when I ask" was lost across chats, 2026-11-30)
+json.dump({"lang": "ru"}, open(f"{tmp}/prefs.json", "w"))
+check("vista: unset shows the default, in the person's language", pref("vista"), (0, gw.WEB_VISTA_MSG["ru"]["show"].format(v=gw.WEB_VISTA_MSG["ru"]["siempre"])))
+check("vista: looking stores nothing", "web_vista" in json.load(open(f"{tmp}/prefs.json")), False)
+check("vista: Russian words set it", pref("vista", "по", "запросу"), (0, gw.WEB_VISTA_MSG["ru"]["set"]["pedido"]))
+check("vista: stored as pedido, the language kept", json.load(open(f"{tmp}/prefs.json")), {"lang": "ru", "web_vista": "pedido"})
+check("vista: a word it does not know is refused and changes nothing", (pref("vista", "maybe")[0], json.load(open(f"{tmp}/prefs.json"))["web_vista"]), (1, "pedido"))
+json.dump({"lang": "es", "web_vista": "pedido"}, open(f"{tmp}/prefs.json", "w"))
+check("vista: Spanish 'siempre' sets it back", (pref("vista", "siempre"), json.load(open(f"{tmp}/prefs.json"))["web_vista"]), ((0, gw.WEB_VISTA_MSG["es"]["set"]["siempre"]), "siempre"))
+check("vista: English 'on-request'", (pref("preview", "on-request")[0], json.load(open(f"{tmp}/prefs.json"))["web_vista"]), (0, "pedido"))
+check("vista: the plain pref listing carries it", json.loads(pref()[1])["web_vista"], "pedido")
+check("web estado line: on request, run no vista by yourself", "SOLO CUANDO LA PERSONA LAS PIDE" in gw.web_vista_line() and "No corras `gateway web vista`" in gw.web_vista_line(), True)
+json.dump({"web_preview": "solo   cuando pido\n"}, open(f"{tmp}/prefs.json", "w"))
+check("web estado line: default after every change, and the older free-text note is quoted",
+      gw.web_vista_line().startswith("Vistas previas: después de cada cambio") and "«solo cuando pido»" in gw.web_vista_line(), True)
+check("vista: anything but pedido reads as siempre", gw.web_vista_current({"web_vista": "x"}), "siempre")
+
 print("\n".join(fails) or "gateway_pref_selftest: all checks passed")
 sys.exit(1 if fails else 0)

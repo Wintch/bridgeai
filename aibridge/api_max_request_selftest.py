@@ -9,7 +9,11 @@ _st_signal.signal(_st_signal.SIGTERM, lambda *_: _st_sys.exit(143))
 here = os.path.dirname(os.path.abspath(__file__))
 tmp = tempfile.mkdtemp()
 LINE = "MAX_REQUEST_BYTES = 10_000_000  # 10 MB — accommodates long agent conversations with tool calls\n"
-STAND_IN = "import os\nMAX_STORED_RESPONSES = 100\n" + LINE + "CHAT = 10.0\n"
+TOO = '_error_response("Request body too large.", 413, code="body_too_large")'
+STAND_IN = ("import os, json\nMAX_STORED_RESPONSES = 100\n" + LINE + "CHAT = 10.0\n"
+            "def _error_response(message, status, code=None):\n    return (status, code, message)\n"
+            "def early():\n    if True:\n        return " + TOO + "\n"
+            "def late():\n    return " + TOO + "\n")
 src = os.path.join(tmp, "api_server.py")
 open(src, "w").write(STAND_IN)
 
@@ -23,12 +27,16 @@ r = subprocess.run([sys.executable, "-I", patch, src], capture_output=True, text
 check("the patch applies once", r.returncode == 0 and "patched" in r.stdout)
 r2 = subprocess.run([sys.executable, "-I", patch, src], capture_output=True, text=True)
 check("applying it again is a no-op", r2.returncode == 0 and "already patched" in r2.stdout and open(src).read().count("aibridge-patch: api_max_request") == 1)
-bad = os.path.join(tmp, "other.py"); open(bad, "w").write("import os\nMAX_REQUEST_BYTES = 5\n")
+bad = os.path.join(tmp, "other.py"); open(bad, "w").write("import os\nMAX_REQUEST_BYTES = 5\n" + TOO + TOO)
 r3 = subprocess.run([sys.executable, "-I", patch, bad], capture_output=True, text=True)
 check("a Hermes whose line changed fails the build loudly", r3.returncode != 0 and "expected 1 match, found 0" in (r3.stderr + r3.stdout))
 dup = os.path.join(tmp, "dup.py"); open(dup, "w").write(STAND_IN + LINE)
 r4 = subprocess.run([sys.executable, "-I", patch, dup], capture_output=True, text=True)
 check("two matches fail too", r4.returncode != 0 and "found 2" in (r4.stderr + r4.stdout))
+one413 = os.path.join(tmp, "one413.py"); open(one413, "w").write(STAND_IN.replace("def late():\n    return " + TOO, "def late():\n    return None"))
+r5 = subprocess.run([sys.executable, "-I", patch, one413], capture_output=True, text=True)
+check("a Hermes with only one of the two 413 answers fails loudly", r5.returncode != 0 and "expected 2 matches, found 1" in (r5.stderr + r5.stdout))
+check("no English 413 text is left", "Request body too large" not in open(src).read() and open(src).read().count("_aibridge_too_large_response()") == 3)
 check("the patched file still compiles", subprocess.run([sys.executable, "-m", "py_compile", src]).returncode == 0)
 
 def cap(value):
@@ -46,6 +54,31 @@ check("a fraction above 1 works", cap("1.5") == "1500000")
 check("not a number falls back", cap("lots") == "32000000")
 check("below 1 falls back", cap("0") == "32000000" and cap("-4") == "32000000")
 check("the 7.2 MB photo of the 413 fits (base64 + history)", int(cap(None)) > 7_176_157 * 4 // 3 + 1_000_000)
+
+# --- the 413 the person sees: their language, and what to do -------------------------------------------------------------------
+def answer(prefs=None, gw=None):
+    env = dict(os.environ, AIBRIDGE_PREFS=os.path.join(tmp, "prefs.json"), GATEWAYS_CONFIG=os.path.join(tmp, "gw.json"))
+    for name, val in (("prefs.json", prefs), ("gw.json", gw)):
+        path = os.path.join(tmp, name)
+        if val is None:
+            if os.path.exists(path): os.remove(path)
+        else:
+            open(path, "w").write(val)
+    out = subprocess.run([sys.executable, "-I", "-c", "import importlib.util as u,json;s=u.spec_from_file_location('m',%r);m=u.module_from_spec(s);s.loader.exec_module(m);"
+                          "print(json.dumps([m.early(), m.late()]))" % src], capture_output=True, text=True, env=env)
+    return json.loads(out.stdout) if out.returncode == 0 else out.stderr
+
+import json
+a = answer('{"lang": "ru"}', '{"lang": "es"}')
+check("the person's /idioma wins: Russian", isinstance(a, list) and a[0][0] == 413 and a[0][1] == "body_too_large" and "новый чат" in a[0][2] and a[0] == a[1])
+a = answer('{"lang": "auto"}', '{"lang": "en"}')
+check("auto falls to the stack's language", isinstance(a, list) and "Open a new chat" in a[0][2])
+a = answer(None, '{"lang": "ru"}')
+check("no prefs file: the stack's language", isinstance(a, list) and "новый чат" in a[0][2])
+a = answer("not json", "[1, 2]")
+check("broken files: Spanish, still a 413", isinstance(a, list) and a[0][0] == 413 and "Abrí un chat nuevo" in a[0][2] and "archivos quedan guardados" in a[0][2])
+a = answer(None, None)
+check("nothing set: Spanish", isinstance(a, list) and "chat nuevo" in a[1][2])
 
 print("\n".join(fails) or "api_max_request_selftest: all ok")
 sys.exit(1 if fails else 0)

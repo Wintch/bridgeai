@@ -165,6 +165,13 @@ COPY patches/api_max_request.py /tmp/api_max_request.py
 RUN python3 /tmp/api_max_request.py /root/.hermes/hermes-agent/gateway/platforms/api_server.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/api_server.py \
     && rm /tmp/api_max_request.py
+# A web chat's earlier photos never travel again: only the last user message keeps its inline images, the earlier ones become a line naming
+# their file under /openwebui-uploads, BEFORE the request cap applies (Open WebUI resends every photo of a chat in every request; 12 photos
+# lost 11 messages to 413). After api_max_request.py: it anchors on that patch's line.
+COPY patches/api_old_images.py /tmp/api_old_images.py
+RUN python3 /tmp/api_old_images.py /root/.hermes/hermes-agent/gateway/platforms/api_server.py /root/.hermes/hermes-agent/gateway/platforms/api_server_openai_routes.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/api_server.py /root/.hermes/hermes-agent/gateway/platforms/api_server_openai_routes.py \
+    && rm /tmp/api_old_images.py
 # A parked MCP server (first connection failed) is probed again every 5 min at most, as on v0.21.6: v0.23 backs off up to an hour, and our
 # media MCP servers sit on a GPU host that sleeps when idle, so after it wakes the tools could stay missing that long.
 COPY patches/mcp_parked_probe_cap.py /tmp/mcp_parked_probe_cap.py

@@ -37,7 +37,8 @@ KEEP means no upstream equivalent was seen. PARTIAL means upstream covers part. 
 
 | Patch | Verdict | Note |
 |---|---|---|
-| api_max_request | KEEP | Upstream keeps a fixed 10 MB cap (`MAX_REQUEST_BYTES`); ours reads an env var. Anchor risk: that one line. |
+| api_max_request | KEEP | Upstream keeps a fixed 10 MB cap (`MAX_REQUEST_BYTES`); ours reads an env var and translates the two 413 answers. Anchor risk: that one line and the 413 text. |
+| api_old_images | KEEP | Upstream forwards every inline image of the request history; ours keeps only the last user message's (transport cap for chat completions, fingerprint of the first message as sent). Anchor risk: the body-limit middleware, the handler's body parse and the `first_user` line. |
 | approvals_no_ask_bridge | KEEP | Upstream approval hooks are observer-only; `approvals.unattended_mode` and the stale-card fix may overlap. |
 | background_failure_notice, persist_background_jobs | KEEP / PARTIAL | Upstream tracks trailing `&` processes and keeps background subagents across stopped turns; anchor risk (process registry). |
 | browser_exec_hint | KEEP | Tool description may have moved. |

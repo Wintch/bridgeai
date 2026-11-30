@@ -77,10 +77,12 @@
                                               thing runs (home, cloud, server), in their /idioma language
   gateway ayuda [--menu|--lang] [es|ru|en]    the bot's /help (--menu: its Telegram "/" menu; --lang: the language): the
                                               commands a person uses, in their language; /commands keeps Hermes's full list
-  gateway pref [lang|voice|avisos|verbosidad [VALUE]]   the person's reply language (es|ru|en|auto), voice, daily job-check
-                                              notices (noche|diario|nuevo|no) and how much the system tells them
-                                              (critico|normal|detallado, NOTICES.md), kept in /workdir/.prefs.json; behind the bot
-                                              commands /idioma, /voz and /avisos (jobpush.py reads "avisos")
+  gateway pref [lang|voice|avisos|verbosidad|vista [VALUE]]   the person's reply language (es|ru|en|auto), voice, daily job-check
+                                              notices (noche|diario|nuevo|no), how much the system tells them
+                                              (critico|normal|detallado, NOTICES.md) and when their website previews are made
+                                              (vista pedido|siempre: `web_vista`, read by `gateway web estado` and the jobs plugin),
+                                              kept in /workdir/.prefs.json; behind the bot commands /idioma, /voz and /avisos
+                                              (jobpush.py reads "avisos")
   gateway video [--audio-only] FILE [QUESTION]  what a video shows and says: 6 frames + the audio transcript, read by
                                               the local LLM in one call (a small model cannot do these steps alone);
                                               --audio-only: only the transcript of its sound (no frames, no model)
@@ -3068,6 +3070,47 @@ def avisos_current(p):
     return "no"
 
 
+# When the website previews (`gateway web vista`) are made: "siempre" after every change (SKILL_website.md's default), or "pedido" only when
+# the person asks. A person said "previews only when I ask" and the rule was lost at the next chat / compaction (2026-11-30): it is a
+# stored preference now, shown by `gateway web estado` and in the jobs plugin's line of every turn.
+WEB_VISTA_ALIASES = {
+    "pedido": ("pedido", "a pedido", "cuando pida", "cuando las pida", "solo si pido", "solo cuando pida", "no", "nunca",
+               "on request", "on-request", "request", "when i ask", "only when i ask", "ask", "never", "off",
+               "по запросу", "запрос", "когда попрошу", "только по запросу", "нет", "никогда"),
+    "siempre": ("siempre", "si", "sí", "always", "every time", "yes", "on", "всегда", "да", "каждый раз"),
+}
+WEB_VISTA_MSG = {
+    "es": {"show": "Vistas previas del sitio: {v}. Opciones: pedido (solo cuando las pidas), siempre (después de cada cambio). Ejemplo: /settings vista pedido",
+           "pedido": "solo cuando las pidas", "siempre": "después de cada cambio, antes de publicar",
+           "set": {"pedido": "Listo: hago vistas previas del sitio solo cuando me las pidas; antes de publicar te cuento el cambio en palabras.",
+                   "siempre": "Listo: después de cada cambio te muestro la vista previa antes de publicar."},
+           "bad": "No entendí. Opciones: pedido, siempre."},
+    "ru": {"show": "Превью сайта: {v}. Варианты: по запросу (только когда попросите), всегда (после каждого изменения). Пример: /settings vista по запросу",
+           "pedido": "только когда попросите", "siempre": "после каждого изменения, до публикации",
+           "set": {"pedido": "Готово: превью сайта делаю только по вашей просьбе; перед публикацией опишу изменение словами.",
+                   "siempre": "Готово: после каждого изменения показываю превью до публикации."},
+           "bad": "Не понял. Варианты: по запросу, всегда."},
+    "en": {"show": "Website previews: {v}. Options: on request (only when you ask), always (after every change). Example: /settings vista on-request",
+           "pedido": "only when you ask", "siempre": "after every change, before publishing",
+           "set": {"pedido": "Done: I make website previews only when you ask; before publishing I describe the change in words.",
+                   "siempre": "Done: after every change I show you the preview before publishing."},
+           "bad": "I did not understand. Options: on-request, always."},
+}
+
+
+def web_vista_current(p):
+    """pedido|siempre: the person's stored choice, "siempre" (the skill's default) when there is none."""
+    return "pedido" if p.get("web_vista") == "pedido" else "siempre"
+
+
+def web_vista_value(words):
+    w = re.sub(r"\s+", " ", " ".join(words).strip().lower().replace("ё", "е"))
+    for key, names in WEB_VISTA_ALIASES.items():
+        if w in (n.replace("ё", "е") for n in names):
+            return key
+    return None
+
+
 def avisos_value(words):
     """noche|diario|nuevo|no for what the person typed after /avisos (any of the three languages), else None."""
     w = re.sub(r"\s+", " ", " ".join(words).strip().lower().replace("í", "i").replace("ё", "е"))
@@ -3213,8 +3256,21 @@ def cmd_pref(argv):
         avisos_cron(val)
         print(m["avisos_set"][val])
         return 0
+    if what in ("vista", "web_vista", "preview", "previews", "vistas", "превью"):
+        vm = WEB_VISTA_MSG[p.get("lang") if p.get("lang") in WEB_VISTA_MSG else ui_lang()]
+        if len(argv) < 2:
+            print(vm["show"].format(v=vm[web_vista_current(p)]))
+            return 0
+        val = web_vista_value(argv[1:])
+        if val is None:
+            print(vm["bad"])
+            return 1
+        p["web_vista"] = val
+        save_prefs(p)
+        print(vm["set"][val])
+        return 0
     print(json.dumps({"lang": p.get("lang", "auto"), "voice": p.get("voice", "auto"), "voices": voice_choices(), "stt": stt_lang_pref(),
-                      "avisos": avisos_current(p)}))
+                      "avisos": avisos_current(p), "web_vista": web_vista_current(p)}))
     return 0
 
 
@@ -10056,6 +10112,22 @@ def web_volver(w, argv, ahead, dirty):
     return web_push(w, "volver")
 
 
+def web_vista_line():
+    """The person's preview preference, as `estado` prints it for the model (pref `web_vista`, `gateway pref vista`)."""
+    p = prefs()
+    if web_vista_current(p) == "pedido":
+        line = ("Vistas previas: SOLO CUANDO LA PERSONA LAS PIDE (web_vista=pedido, su preferencia guardada). No corras `gateway web vista` "
+                "por tu cuenta: después de un cambio decile en palabras qué cambió y preguntá si publicás (en un sitio con VISTA PREVIA, "
+                "`publicar` igual da el enlace de la vista previa).")
+    else:
+        line = ("Vistas previas: después de cada cambio, antes de publicar (web_vista=siempre). Si la persona dice que las quiere solo "
+                "cuando las pida: gateway pref vista pedido.")
+    old = p.get("web_preview")
+    if isinstance(old, str) and old.strip():
+        line += " Lo que dijo antes sobre las vistas: «" + re.sub(r"\s+", " ", old.strip())[:200] + "»."
+    return line
+
+
 def cmd_web(argv):
     """`gateway web estado|publicar MENSAJE [--borrar]|verificar|deshacer [COMMIT]|descartar|avif FOTO NOMBRE|reemplazar VIEJA FOTO|vista [PAGINA]
     [--publicado]|variante guardar|usar|lista|borrar NOMBRE|volver FECHA|COMMIT [--borrar] [--directo]`."""
@@ -10072,6 +10144,7 @@ def cmd_web(argv):
         ahead, behind, dirty = web_ready(w)
         if sub == "estado":
             print(f"Carpeta de trabajo: {w['dir']} (rama {br}); " + (f"VISTA PREVIA: {w['url']}/ ; producción: {w['prod_url']}/" if w["preview"] else f"sitio: {w['url']}/"))
+            print(web_vista_line())
             if w["preview"]:
                 web_git(w, "fetch", "-q", "origin", w["prod_branch"], check=False)
                 waiting = web_git(w, "rev-list", "--count", f"origin/{w['prod_branch']}..origin/{br}", check=False).strip() or "?"

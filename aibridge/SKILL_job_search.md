@@ -27,6 +27,7 @@ with `skill_view("job-search", "references/<file>")`:
 | The nightly/daily summary, `/settings alerts`, stars, `fuera-de-zona`, "it stopped arriving", `jobpush.py --pending` | `references/daily-check.md` |
 | Argentine portals (ZonaJobs, Bumeran, Computrabajo), LinkedIn, URL recipes, a site that "can't be reached" | `references/argentine-portals-linkedin.md` |
 | A tailored CV or cover letter (PDF), sending files | `references/cv-pdf-delivery.md` |
+| Open calls, contests, magazines, residencies, galleries: BEFORE recommending any (residency, fee, AI policy, deadline, direct link) | `references/open-calls-submissions.md` |
 | `doctor` warnings (Playwright, extractor), Node, Chromium, PDF fallback | `references/environment.md` |
 
 ## Always start like this
@@ -101,6 +102,7 @@ One night of triage once took 29 minutes and ~140 calls: 57 pages opened one by 
 - **What `--revisar` could not open goes in a short separate part, "could not check"** (with what failed), never in the table, and
   never as "check yourself whether it is still open": checking is your job.
 - **A posting that hits the person's exclusions (3D, AI, ...) is not shown at all**, not even flagged; count it in the dropped line.
+- **Open calls / submissions: the checklist of `references/open-calls-submissions.md` first**, read from the call's own page; a call that fails it is not recommended.
 - **"I checked", "verified", "revisé a mano", "проверил" only when a tool result of this turn shows it.** Otherwise say what it is:
   "from search results, not opened yet". A claim of a check that did not happen is a false statement.
 

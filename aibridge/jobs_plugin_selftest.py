@@ -18,6 +18,7 @@ TMP = tempfile.mkdtemp(prefix="jobs-plugin-selftest-")
 os.environ["TRABAJOS_DIR"] = os.path.join(TMP, "ledger")
 os.environ["TRABAJOS_MODULE"] = os.path.join(HERE, "trabajos.py")
 os.environ["GATEWAY_LOG"] = os.path.join(TMP, "gateway-log.jsonl")      # the ETA reads the gateway log: a file of this test, never the real one
+os.environ["AIBRIDGE_PREFS"] = os.path.join(TMP, "prefs.json")          # the standing-preference line reads it: a file of this test
 os.environ["AIBRIDGE_LANG_GUARD"] = "0"   # the reply-language line is tested in reply_lang_selftest.py; here the ledger block alone is the context
 spec = importlib.util.spec_from_file_location("jobs_plugin", os.path.join(HERE, "hermes_plugins", "aibridge-jobs", "__init__.py"))
 p = importlib.util.module_from_spec(spec)
@@ -261,6 +262,45 @@ check("plugin.yaml names it and enable line is in start_hermes.sh",
       and "plugin_enable aibridge-jobs" in open(os.path.join(HERE, "start_hermes.sh")).read())
 check("the Dockerfile copies the plugin and installs trabajos", "COPY hermes_plugins/aibridge-jobs /root/.hermes/plugins/aibridge-jobs" in open(os.path.join(HERE, "Dockerfile.hermes-agent")).read()
       and "COPY trabajos.py /usr/local/bin/trabajos" in open(os.path.join(HERE, "Dockerfile.hermes-agent")).read())
+
+# --- the bot kills its own process: no failure notice (2026-11-30: "⚠️ Ошибка: python3 http.server ... exit code 143 / -15") -------------
+reset()
+start_res = lambda proc, pid: json.dumps({"output": "Background process started", "session_id": proc, "pid": pid, "exit_code": 0, "error": None})
+p.post_tool_call(tool_name="terminal", args={"command": "cd /workdir/web && python3 -m http.server 8000", "background": True}, result=start_res("proc_srv1abc", 5101))
+p.post_tool_call(tool_name="terminal", args={"command": "python3 -m http.server 8001", "background": True}, result=start_res("proc_srv2abc", 5102))
+p.post_tool_call(tool_name="terminal", args={"command": "yt-dlp URL", "background": True}, result=start_res("proc_dl9abc", 5103))
+ids = {e["hermes_proc"]: e["id"] for e in t.load()["entries"]}
+p.post_tool_call(tool_name="process_manage", args={"action": "kill", "session_id": "proc_srv1"},
+                 result=json.dumps({"status": "killed", "session_id": "proc_srv1abc", "completion_reason": "killed"}))
+check("process_manage kill answered 'killed': the entry is cancelado at once, never told", (lambda e: e["state"] == "cancelado" and e["notified"])(
+      next(e for e in t.load()["entries"] if e["id"] == ids["proc_srv1abc"])))
+p.post_tool_call(tool_name="process_manage", args={"action": "kill", "session_id": "proc_dl9"}, result=json.dumps({"status": "error", "error": "Kill incomplete"}))
+p.post_tool_call(tool_name="process_manage", args={"action": "poll", "session_id": "proc_dl9"}, result=json.dumps({"status": "running"}))
+check("a refused kill or another action flags nothing", not next(e for e in t.load()["entries"] if e["id"] == ids["proc_dl9abc"]).get("agent_kill"))
+p.post_tool_call(tool_name="terminal", args={"command": "pkill -f 'http.server 8001'; sleep 1"}, result=json.dumps({"output": "", "exit_code": 0}))
+class SessK:
+    def __init__(self, code): self.exited, self.exit_code, self.output_buffer = True, code, "Terminated"
+class RegK:
+    def get(self, pid):
+        return {"proc_srv2abc": SessK(143), "proc_dl9abc": SessK(-15)}.get(pid)
+p.block(registry=RegK())
+st = {e["hermes_proc"]: e for e in t.load()["entries"]}
+check("a terminal pkill of its own server, then exit 143: cancelado, never told", st["proc_srv2abc"]["state"] == "cancelado" and st["proc_srv2abc"]["notified"])
+check("a job the bot did not kill that died by -15 is still a failure to tell", st["proc_dl9abc"]["state"] == "fallo" and not st["proc_dl9abc"]["notified"])
+out = p.transform_llm_output(response_text="Готово.", platform="api_server", turn_id="k1")
+check("the notice names only that real failure, not the killed servers", isinstance(out, str) and "yt-dlp" in out and "http.server" not in out, repr(out))
+
+# --- a standing preference rides on every turn (web_vista=pedido: previews only when the person asks) ------------------------------------
+pp = os.environ["AIBRIDGE_PREFS"]
+check("no prefs file: no preference line", p.prefs_line() == "")
+json.dump({"lang": "ru", "web_vista": "pedido"}, open(pp, "w"))
+got = p.pre_llm_call(session_id="sv", platform="api_server", user_message="поменяй фото")
+check("web_vista=pedido: the turn carries the line", got is not None and p.WEB_VISTA_LINE in got["context"])
+json.dump({"web_vista": "siempre"}, open(pp, "w"))
+check("web_vista=siempre: no line (the skill's default)", p.prefs_line() == "")
+open(pp, "w").write("{broken")
+check("a broken prefs file: no line, no error", p.prefs_line() == "")
+os.remove(pp)
 
 print()
 if fails:

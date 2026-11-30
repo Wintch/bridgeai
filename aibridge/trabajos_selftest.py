@@ -963,6 +963,42 @@ check("registrar names what is missing", rc == 2 and "--etiqueta" in err, err)
 rc, out, err = run("registrar", "--origen", "programado", "--agenda", "a7", "--etiqueta", "x", "--estado", "listo", "--inicio", "ayer", "--fin", str(NOW - 98))
 check("registrar refuses a time it cannot read", rc == 2 and "ISO" in err, err)
 
+# --- the bot's own kills are not failures (2026-11-30: "⚠️ Ошибка: python3 http.server ... exit code 143" after it killed its preview server)
+check("kill_targets: pids, a pkill pattern, a port; never a flag or the rest of a compound command",
+      t.kill_targets("kill -9 4321; python3 -m http.server 9000") == ((4321,), ())
+      and t.kill_targets("pkill -f 'http.server 8000' && echo done") == ((), ("http.server 8000",))
+      and t.kill_targets("kill $(lsof -t -i:8123) 2>/dev/null || true") == ((), ("8123",))
+      and t.kill_targets("fuser -k 8765/tcp") == ((), ("8765",)) and t.kill_targets("kill -15 77 88") == ((77, 88), ())
+      and t.kill_targets("ls -la; echo killer") == ((), ()) and t.kill_targets("killall ffmpeg") == ((), ("ffmpeg",)), t.kill_targets("kill -15 77 88"))
+fresh()
+for pid in (700, 701, 702, 703, 704, 705):
+    fake_proc(pid, 1)
+k1 = t.start("python3 http.server", "other", "python3 -m http.server 8000", pid=700, hermes_proc="proc_k1abcdef", now=NOW, proc=t.PROC)
+k2 = t.start("python3 http.server", "other", "cd /workdir/web && python3 -m http.server 8123", pid=701, hermes_proc="proc_k2abcdef", now=NOW, proc=t.PROC)
+k3 = t.start("node server.js", "other", "node server.js", pid=702, hermes_proc="proc_k3abcdef", now=NOW, proc=t.PROC)
+k4 = t.start("yt-dlp", "download", "yt-dlp URL", pid=703, hermes_proc="proc_k4abcdef", now=NOW, proc=t.PROC)
+check("process_manage kill (answered killed, by an id prefix): cancelado at once, never told",
+      t.killed_by_agent(procs=["proc_k1a"], confirmed=True, now=NOW + 10) == [k1] and entry(k1)["state"] == "cancelado" and entry(k1)["notified"] is True)
+check("a terminal kill by port flags the job it hit, nothing else",
+      t.killed_by_agent(**dict(zip(("pids", "words"), t.kill_targets("kill $(lsof -t -i:8123) 2>/dev/null || true"))), now=NOW + 10) == [k2] and entry(k2)["state"] == "corriendo" and entry(k2).get("agent_kill") == NOW + 10
+      and not entry(k3).get("agent_kill") and not entry(k4).get("agent_kill"))
+t.killed_by_agent(pids=(702,), now=NOW + 10)
+t.reconcile(Reg({"proc_k2abcdef": Sess(True, 143, "Terminated"), "proc_k3abcdef": Sess(True, 1, "Error: listen EADDRINUSE"), "proc_k4abcdef": Sess(True, -15, "")}), now=NOW + 20, proc=t.PROC)
+check("flagged, then ended by SIGTERM (143): cancelado, never told", entry(k2)["state"] == "cancelado" and entry(k2)["notified"] is True and entry(k2)["exit_code"] == 143)
+check("flagged but it failed on its own (exit 1): still a failure to tell", entry(k3)["state"] == "fallo" and entry(k3)["notified"] is False)
+check("NOT killed by the bot, ended by -15: still a failure to tell", entry(k4)["state"] == "fallo" and entry(k4)["notified"] is False)
+check("the notice names only the real failures", sorted(t.aviso_peek(t.load(), "ru", now=NOW + 30)["ids"]) == sorted([k3, k4]))
+k5 = t.start("gateway makevideo", "video", "gateway makevideo --secs 5 a.png out.mp4", pid=704, now=NOW, proc=t.PROC)
+t.killed_by_agent(pids=(704,), now=NOW + 40)
+t.finish(k5, 143, reason="stopped by a signal", now=NOW + 41)
+check("a job that records its own end, killed by the bot: its end is cancelado", entry(k5)["state"] == "cancelado" and entry(k5)["notified"] is True)
+k6 = t.start("python3 http.server", "other", "python3 -m http.server 8555", pid=705, hermes_proc="proc_k6abcdef", now=NOW, proc=t.PROC)
+t.reconcile(Reg({"proc_k6abcdef": Sess(True, -15, "")}), now=NOW + 50, proc=t.PROC)
+check("the end seen first (fallo -15), the kill recorded right after: turned into cancelado",
+      entry(k6)["state"] == "fallo" and t.killed_by_agent(words=("8555",), now=NOW + 55) == [k6] and entry(k6)["state"] == "cancelado" and entry(k6)["notified"] is True)
+check("an old failure is never rewritten by a later kill", t.killed_by_agent(words=("yt-dlp",), now=NOW + 3600) == [] and entry(k4)["state"] == "fallo")
+check("nothing to match: nothing touched", t.killed_by_agent(now=NOW) == [] and t.killed_by_agent(procs=["pr"], now=NOW) == [])
+
 print()
 if fails:
     print(f"{len(fails)} FAILED: {fails}")

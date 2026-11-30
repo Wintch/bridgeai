@@ -227,6 +227,8 @@ def cmd_settings(args=""):
         return _run(["gateway", "pref", "stt"] + rest.split()[:1], 20)
     if verb in ("alerts", "avisos", "alertas", "уведомления"):
         return _run(["gateway", "pref", "avisos"] + rest.split()[:3], 20)
+    if verb in ("preview", "previews", "vista", "vistas", "превью"):     # the website's previews: only when asked, or after every change
+        return _run(["gateway", "pref", "vista"] + rest.split()[:3], 20)
     if verb in ("packs", "pack", "paquetes", "paquete", "пакеты"):
         return cmd_packs(rest)
     if verb in ("feedback", "data", "share", "compartir", "datos", "отзыв", "отзывы", "данные"):
