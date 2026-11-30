@@ -49,6 +49,34 @@ check("no door configured: no check", p.rows, [])
 lines = ab.prompt_budget_lines()
 check("the prompt budget summary is printed (ops/prompt_budget.py): its last line has the SOUL margin and the tightest model",
       lines[-1].startswith("prompt budget: worst-case SOUL") and "margin" in lines[-1] and "tightest model" in lines[-1], True)
+
+# ---- S11: secrets of the bot's own gateways.json in its history (counts only, never a value)
+import json, sqlite3, subprocess, tempfile
+tmp = tempfile.mkdtemp()
+G, DB = os.path.join(tmp, "gateways.json"), os.path.join(tmp, "state.db")
+TOK, KEY = "gate-tok-" + "x7" * 12, "fake-key-" + "q9" * 10
+json.dump({"lugar": {"url": "http://172.16.0.9:8095", "token": TOK}, "vidpost": [{"token": KEY}], "web": {"repo": "a-very-long-repository-name"},
+           "x": {"api_key": "$FROM_ENV_VARIABLE_NAME"}, "y": {"password": "short"}}, open(G, "w"))
+def hist(*rows):
+    if os.path.exists(DB):
+        os.remove(DB)
+    db = sqlite3.connect(DB); db.execute("create table messages (content text, tool_calls text)")
+    db.executemany("insert into messages values (?, ?)", rows); db.commit(); db.close()
+def run_hs():
+    env = dict(os.environ, HS_GATEWAYS=G, HS_DB=DB)
+    return subprocess.run([sys.executable, "-I", "-", "hernik"], input=ab.HISTORY_SECRETS_PY, capture_output=True, text=True, env=env).stdout.strip()
+hist(("hola", None), ("the repo is a-very-long-repository-name", None))
+out = run_hs()
+check("S11: a clean history is ok; only token/key/password fields count (a repo name, a $VAR reference and a short value do not)",
+      out, "CHECK secrets_in_history.hernik ok none of 2 secret(s) from its gateways.json in the history")
+hist(("hola", None), ("calling the gate", json.dumps([{"function": {"arguments": json.dumps({"code": f"T='{TOK}'"})}}])), (f"key {KEY} and {TOK}", None))
+out = run_hs()
+check("S11: a token inside a tool call's code and one in a message are found, counted, never printed",
+      (out.startswith("CHECK secrets_in_history.hernik fail 2 of 2 secret(s)") and "in 2 message(s)" in out, TOK in out or KEY in out), (True, False))
+os.remove(DB)
+check("S11: no history yet is ok", run_hs(), "CHECK secrets_in_history.hernik ok no history yet (2 secret(s) in gateways.json)")
+check("S11: the loop runs it per stack in a throwaway container with read-only mounts and no network",
+      all(x in ab.DOCKER_HOST_SCRIPT for x in ("secrets_in_history", "--network none", ":/p:ro", ":/g:ro", "<<'HSPY'")), True)
 if fails:
     print("after_batch_selftest: FAIL\n  " + "\n  ".join(fails))
     sys.exit(1)

@@ -248,6 +248,57 @@ n=$(cat stacks/*/workdir/.guia-sugerencias.jsonl 2>/dev/null | grep -c . ); f=$(
 echo "CHECK design_suggestions ok $n waiting from $f stack(s) (ops/design_suggestions.py)"
 '''
 
+# S11: a secret the bot can read (a token, key or password in its own gateways.json) must never show up in its history: a bot that
+# printed the file or copied a token into its code sent it to the model provider with the turn. Run inside a throwaway
+# container of the agent image per stack (the files are root's; mounts read-only, no network). Prints counts only, never a value or
+# an excerpt. A fail stays until the secret is rotated (pendientes G1) and the old value is no longer the one in gateways.json.
+HISTORY_SECRETS_PY = r'''
+import json, os, re, sqlite3, sys
+name = sys.argv[1]
+G = os.environ.get("HS_GATEWAYS", "/g/gateways.json")
+DB = os.environ.get("HS_DB", "/p/state.db")
+KEY = re.compile(r"token|secret|passw|api_?key|apikey|^key$|_key$|bearer|auth", re.I)
+secrets = set()
+def walk(x, key=""):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            walk(v, k)
+    elif isinstance(x, list):
+        for v in x:
+            walk(v, key)
+    elif isinstance(x, str) and KEY.search(key) and len(x) >= 16 and not re.search(r"\s|^\$|^<|^\{", x):
+        secrets.add(x)
+try:
+    walk(json.load(open(G)))
+except (OSError, ValueError) as e:
+    print(f"CHECK secrets_in_history.{name} fail gateways.json unreadable ({type(e).__name__})"); sys.exit()
+if not os.path.exists(DB):
+    print(f"CHECK secrets_in_history.{name} ok no history yet ({len(secrets)} secret(s) in gateways.json)"); sys.exit()
+found, rows = set(), 0
+try:
+    db = sqlite3.connect(f"file:{DB}?immutable=1", uri=True)
+    for content, calls in db.execute("select content, tool_calls from messages"):
+        text = (content or "") + "\n" + (calls or "")
+        hit = [s for s in secrets if s in text]
+        if hit:
+            found.update(hit); rows += 1
+except sqlite3.Error as e:
+    print(f"CHECK secrets_in_history.{name} fail history unreadable ({type(e).__name__})"); sys.exit()
+if found:
+    print(f"CHECK secrets_in_history.{name} fail {len(found)} of {len(secrets)} secret(s) from its gateways.json appear in {rows} "
+          f"message(s): they reached the model provider; rotate them (pendientes G1)")
+else:
+    print(f"CHECK secrets_in_history.{name} ok none of {len(secrets)} secret(s) from its gateways.json in the history")
+'''
+DOCKER_HOST_SCRIPT += r'''
+for n in $(python3 -c 'import json; print(" ".join(s["name"] for s in json.load(open("ops/wake/stacks.json"))["stacks"]))'); do
+  if [ "$n" = hernik ]; then p=hermes-config; g=gateways-hernik; else p=stacks/$n/persist; g=stacks/$n/gateways; fi
+  [ -f "$g/gateways.json" ] && [ -d "$p" ] || continue
+  docker run --rm -i --network none --entrypoint python3 -v "$PWD/$p:/p:ro" -v "$PWD/$g:/g:ro" aibridge-hermes-agent:latest - "$n" <<'HSPY'
+''' + HISTORY_SECRETS_PY + r'''HSPY
+done
+'''
+
 GPU_SCRIPT = r'''
 st=$(systemctl --user is-active bridgeai-gate 2>/dev/null); [ "$st" = active ] && echo "CHECK gate ok active" || echo "CHECK gate fail $st"
 f=$(systemctl --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | tr '\n' ' '); [ -z "$f" ] && echo "CHECK system_units ok none failed" || echo "CHECK system_units fail $f"
