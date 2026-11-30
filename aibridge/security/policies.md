@@ -21,11 +21,11 @@ change the rule here first, then act.
 | A secret was pasted in a chat, log or commit | SEC-POL-10 |
 | An AI agent says "done" / reads alerts or web pages | SEC-POL-11 |
 | Publishing a repo or a document | SEC-POL-12 |
-| Configuring a monitoring agent: where do exclusions, levels and thresholds live | SEC-POL-13 |
-| Publishing a shared monitoring configuration to many agents | SEC-POL-14 |
-| About to run a test, scan or one-off command on a customer's server | SEC-POL-15 |
-| An AI assistant or a script handles a password or token | SEC-POL-16 |
-| A new security or pentest tool (especially an offensive or AI one) is proposed | SEC-POL-17 |
+| Configuring a monitoring agent: where do exclusions, levels and thresholds live | SEC-POL-19 |
+| Publishing a shared monitoring configuration to many agents | SEC-POL-20 |
+| About to run a test, scan or one-off command on a customer's server | SEC-POL-21 |
+| An AI assistant or a script handles a password or token | SEC-POL-22 |
+| A new security or pentest tool (especially an offensive or AI one) is proposed | SEC-POL-23 |
 
 ## Rules
 
@@ -113,20 +113,20 @@ change the rule here first, then act.
 - **How:** a pre-commit/pre-push scan with generic secret patterns plus a private list of forbidden strings kept outside the repo; scan the history before the first public push.
 - **Don't:** rely on `.gitignore` alone for secret files; keep them outside the working tree (SEC-POL-5).
 
-### SEC-POL-13: What is monitored, excluded or tolerated must not be readable from the monitored machine
+### SEC-POL-19: What is monitored, excluded or tolerated must not be readable from the monitored machine
 - **Rule:** the criteria of monitoring (exclusions, rule levels, thresholds, what counts as noise) live on the server, in rules the endpoint never receives. The endpoint gets the minimum it needs to collect.
 - **Why:** anyone who can read the agent's configuration (an intruder with root, or the customer's own administrator) learns where you do not look and plants something exactly there, for example a file nested deeper than the scanner's recursion limit. They also infer that other machines on the network have the same gaps. Everything an agent receives is readable by root on that machine. The same principle is built into other products: Microsoft Defender has a setting to hide its exclusions from local administrators (`HideExclusionsFromLocalAdmins`, required by DISA STIG V-278658), and NIST SP 800-53 (AU-9, SC-28) asks to protect audit information and information at rest from the people it audits.
 - **How:**
   - Collect broadly on the agent; classify, lower or silence on the server with anchored rules (SEC-DET-17). In Wazuh, decoders and rules run only on the manager, and an agent-side `<ignore>` has the same effect as a level-0 manager rule while also revealing itself.
   - Prefer deleting stale data over excluding the directory that holds it.
   - Limits must alert loudly and stay open (SEC-DET-15), not be absorbed silently.
-  - Publish configs through the process of SEC-POL-14.
+  - Publish configs through the process of SEC-POL-20.
 - **What cannot be hidden:** root on the machine can always see what the agent traverses (open files, process list, traces). Only the criteria can be hidden: the rules, the levels and the exceptions. Likewise, against an attacker with root the server's inventory is not independent truth, because the agent feeds it. Do not promise more than this to anyone.
 - **Verify:** on a monitored host, as root, read everything the agent received from the server (for Wazuh, the shared-config directory under the agent's install path) as an attacker would: it contains no exclusions, no names of other customers or hosts, and no rule IDs, levels or explanations.
 - **Don't:** keep "temporary" exclusions on the agent; put the reason for an exclusion in a comment.
 - **See also:** SEC-SIEM-12 (the same principle applied to Wazuh: what lives on the manager, what the agent receives)
 
-### SEC-POL-14: Publish shared monitoring configuration through one script that strips and refuses
+### SEC-POL-20: Publish shared monitoring configuration through one script that strips and refuses
 - **Rule:** a configuration that is distributed to many agents (a group config) is published only by a script that removes comments, refuses forbidden words, backs up the current version, validates with the product's own verifier, and shows a diff unless told to apply. The commented source stays in the private repository.
 - **Why:** a group config travels verbatim to every agent of the group, so comments in it (names of other customers, rule IDs and levels, an explanation of what is not watched) and any per-agent block inside it reach every agent. The vendor also tells each agent the name of its groups (the shared config is labeled with the group name), so the group name is visible too.
 - **How:**
@@ -148,7 +148,7 @@ change the rule here first, then act.
 - **Don't:** edit the file on the manager by hand; paste a commented config into a ticket or chat that agents' owners can read.
 - **See also:** SEC-SIEM-12 (what the agent gets and what stays on the manager), SEC-SIEM-10 (a publish re-baselines every agent in the group)
 
-### SEC-POL-15: A customer's machine is used only for that customer's service
+### SEC-POL-21: A customer's machine is used only for that customer's service
 - **Rule:** servers that belong to a customer are used only to run, monitor and diagnose the service you provide to that customer. Never as a test point for your own infrastructure, as a vantage point for an external check, as a scanner source, or for any unrelated one-off command, however harmless ("one read-only `curl`").
 - **Why:** every command leaves a trace on the customer's machine: SSH and `sudo` entries, outbound connections, events from your own monitoring agent. The customer, or whoever reads those logs, can read that trace as misuse of access, and an unrelated command is enough to lose the work. Deleting the trace afterwards is worse than the command.
 - **How:**
@@ -158,7 +158,7 @@ change the rule here first, then act.
 - **Verify:** the private notes list, per customer host, only service-related actions; the list of your own external test points names none of them.
 - **Don't:** reuse a customer's server because it is "already open in a terminal"; clean the logs to hide a mistake.
 
-### SEC-POL-16: Secrets never travel in a command line or in output that an assistant records
+### SEC-POL-22: Secrets never travel in a command line or in output that an assistant records
 - **Rule:** extends SEC-POL-5. A secret value never appears in a command, an environment prefix, a URL, a prompt to an AI assistant, or in output an assistant can capture. Use files, keys, hidden prompts and redaction.
 - **Why:** AI coding assistants store the commands you approve with "don't ask again" literally, in a settings file inside the project (and in session transcripts); over a thousand such files with secrets have been found in public repositories. In one audit, 12 stored approvals contained passwords, and the same values were in dozens of transcripts. Separately, a helper agent that was told to "inspect" configuration files printed three API token secrets and a basic-auth credential into the session transcript. Nothing reached a repository in either case, but each secret then counted as exposed (SEC-POL-10).
 - **How:**
@@ -169,7 +169,7 @@ change the rule here first, then act.
 - **Verify:** the search above returns nothing; a dry run of the helper's instruction on a file with a fake secret prints only `<redacted>`.
 - **Don't:** copy a value into a note "to remember it"; ask an assistant to `cat` a credentials file; treat an exposed value as safe because the transcript is private.
 
-### SEC-POL-17: Evaluate a third-party offensive or security tool by reading, not running, before it gets near your network
+### SEC-POL-23: Evaluate a third-party offensive or security tool by reading, not running, before it gets near your network
 - **Rule:** before installing or running a tool that attacks, scans or controls systems (especially an autonomous or AI-driven one) or a fork of one, review it read-only: what it is for, who published it and how it reached you, what it sends out, how its safety limits really work, and what it executes. Decide to install, install only inside a fenced lab, or not at all.
 - **Why:** these tools run shells, hold credentials and talk to remote services by design, so a backdoor in them is as strong as the tool. Popular copies of removed or renamed projects, forks created recently with rewritten history, and dependencies redirected to a fork by the same publisher are where problems hide. Limits written in a prompt are not limits.
 - **How:** read raw files from the hosting site, without cloning, building or executing anything, and check:

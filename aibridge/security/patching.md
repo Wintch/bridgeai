@@ -27,9 +27,9 @@ Patch in two separable steps: install packages without rebooting (fast, low risk
 | Docker image scan | `trivy image` on the built image, `--ignore-unfixed` | SEC-PATCH-17 |
 | Rebuilt image still shows old OS packages | Cached apt layer; change the refresh build ARG | SEC-PATCH-18 |
 | Patch window finished | Write down what, where, when, what is still pending | SEC-PATCH-20 |
-| `/etc/letsencrypt/keys` or `csr` holds thousands of files | Clean by exact name with a root-only backup | SEC-PATCH-21 |
-| certbot retries a certificate that another system now serves | Disable autorenew or delete the lineage after checking who serves the name | SEC-PATCH-22 |
-| Rebooting a web guest with dozens of PHP-FPM pools or other slow starters | Pre/post snapshot, wait for I/O pressure, reset-failed and restart what timed out | SEC-PATCH-23 |
+| `/etc/letsencrypt/keys` or `csr` holds thousands of files | Clean by exact name with a root-only backup | SEC-PATCH-26 |
+| certbot retries a certificate that another system now serves | Disable autorenew or delete the lineage after checking who serves the name | SEC-PATCH-27 |
+| Rebooting a web guest with dozens of PHP-FPM pools or other slow starters | Pre/post snapshot, wait for I/O pressure, reset-failed and restart what timed out | SEC-PATCH-28 |
 
 ## Rules
 
@@ -288,7 +288,7 @@ Patch in two separable steps: install packages without rebooting (fast, low risk
 - **Verify:** A reader can answer "is machine X exposed to CVE Y today?" from the record alone.
 - **Don't:** Write only "patched". Do not store secrets, internal addresses or credentials in a shared record; reference machines by role or ID.
 
-### SEC-PATCH-21: certbot older than 2.3.0 piles up keys and requests; clean them by exact name
+### SEC-PATCH-26: certbot older than 2.3.0 piles up keys and requests; clean them by exact name
 - **Rule:** on hosts with certbot older than 2.3.0, `/etc/letsencrypt/keys/` and `/etc/letsencrypt/csr/` grow with every issuance or renewal attempt. Clean them with a script that matches the exact file-name pattern, keeps a root-only backup, and touches nothing else.
 - **Why:** before 2.3.0 certbot saved a private key and a request for each attempt, even a failed one, and never read them again; the 2.3.0 changelog says those directories "may be safely deleted". The distro packages of Ubuntu 20.04 (0.40) and 22.04 (1.21) behave the old way, and upgrading certbot does not remove what is already there. A long-running server can reach tens of thousands of files, enough to fill a file-integrity quota (SEC-DET-15), bloat backups and leave thousands of unused private keys on disk.
 - **How:** a script with three modes: status (read only), dry run (lists what it would delete), apply.
@@ -309,9 +309,9 @@ Patch in two separable steps: install packages without rebooting (fast, low risk
 - **Don't:** delete by age (an intruder with root can set timestamps, and age does not separate certbot's files from others); run `rm -rf` on the directories; run it while the file-integrity agent will be restarted soon (SEC-DET-16): a bulk deletion generates tens of thousands of "deleted" events and one avalanche alert, so announce it.
 - **See also:** SEC-SIEM-9 (the same cleanup seen from the file-integrity side: flood planning, trap rule, avalanche rules)
 
-### SEC-PATCH-22: Find out why renewals keep running: expired certificates that another system serves
+### SEC-PATCH-27: Find out why renewals keep running: expired certificates that another system serves
 - **Rule:** when certbot attempts renewals constantly, look at why. A typical cause is a certificate that expired long ago whose public name is now served by another system (a CDN or an edge proxy), so the local one is retried forever and always fails.
-- **Why:** every retry is a failed challenge and, on old certbot, a new key and request pair (SEC-PATCH-21); it can also hit the issuer's rate limits and hides real renewal failures in the noise.
+- **Why:** every retry is a failed challenge and, on old certbot, a new key and request pair (SEC-PATCH-26); it can also hit the issuer's rate limits and hides real renewal failures in the noise.
 - **How:**
   ```bash
   certbot certificates                                   # look for expired / INVALID lineages
@@ -325,7 +325,7 @@ Patch in two separable steps: install packages without rebooting (fast, low risk
 - **Don't:** disable renewal for a certificate that a local service still presents; delete a lineage before checking who serves the name.
 - **See also:** SEC-SIEM-9 (lineages served elsewhere get `autorenew = False`)
 
-### SEC-PATCH-23: Reboot a service-heavy guest with a before/after snapshot, and expect start timeouts on a busy disk
+### SEC-PATCH-28: Reboot a service-heavy guest with a before/after snapshot, and expect start timeouts on a busy disk
 - **Rule:** before rebooting a guest that starts many services at once (dozens of PHP-FPM pools, several vhosts, monitoring and security agents) on shared, busy storage, save a snapshot of what runs. After boot, wait for disk pressure to settle, compare, and repair what timed out.
 - **Why:** on a saturated disk the cold start of many pools takes longer than systemd's default start timeout, so some units fail with `timeout` although nothing is wrong with them. A failed start can leave an orphan child of the old unit (a security agent's file-integrity process stayed running) that blocks the restart, and "the machine answers ping" says nothing about the sites.
 - **How:**
@@ -364,12 +364,12 @@ Patch in two separable steps: install packages without rebooting (fast, low risk
 8) Verify: exit code, `dpkg --audit` empty, nothing pending (SEC-PATCH-5).
 9) Roll the rest one at a time with post-checks; stop on first failure (SEC-PATCH-9).
 10) Check what still runs old code; restart or reboot on schedule (SEC-PATCH-13, SEC-PATCH-14).
-11) After rebooting a service-heavy guest: post snapshot equals pre snapshot; timed-out units reset and restarted (SEC-PATCH-23).
+11) After rebooting a service-heavy guest: post snapshot equals pre snapshot; timed-out units reset and restarted (SEC-PATCH-28).
 12) Rebuild and rescan images; accept at zero fixable criticals (SEC-PATCH-17, SEC-PATCH-18).
 13) Re-run the scanner the next day, after the CVE database updates (SEC-PATCH-15).
 14) Remove pause files and temporary units; delete scanner images and outputs.
 15) Write the record (SEC-PATCH-20).
-16) On hosts with old certbot: check `keys/` and `csr/` counts and the renewal timers (SEC-PATCH-21, SEC-PATCH-22).
+16) On hosts with old certbot: check `keys/` and `csr/` counts and the renewal timers (SEC-PATCH-26, SEC-PATCH-27).
 
 ## Glossary
 

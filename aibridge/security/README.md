@@ -16,15 +16,15 @@ It is written in a fixed shape so a person or an AI assistant can find the right
 | A CVE is announced, or it is in CISA KEV | [patching.md](patching.md) |
 | A scanner (Vuls, Trivy, WPScan) reported findings | [patching.md](patching.md) |
 | Planning a patch window or a reboot of a host/hypervisor | [patching.md](patching.md) |
-| `/etc/letsencrypt/keys` or `csr` holds thousands of files; certbot retries a certificate another system serves | [patching.md](patching.md) (SEC-PATCH-21, 22) |
-| Rebooting a guest with dozens of PHP-FPM pools; services failed with `timeout` after boot | [patching.md](patching.md) (SEC-PATCH-23) |
+| `/etc/letsencrypt/keys` or `csr` holds thousands of files; certbot retries a certificate another system serves | [patching.md](patching.md) (SEC-PATCH-26, 22) |
+| Rebooting a guest with dozens of PHP-FPM pools; services failed with `timeout` after boot | [patching.md](patching.md) (SEC-PATCH-28) |
 | Creating, storing or rotating a password, token or key | [policies.md](policies.md) (SEC-POL-3 to 6) |
-| Writing a monitoring agent's configuration, or publishing a shared one to many agents | [policies.md](policies.md) (SEC-POL-13, 14) |
+| Writing a monitoring agent's configuration, or publishing a shared one to many agents | [policies.md](policies.md) (SEC-POL-19, 14) |
 | Giving or removing access for someone outside the team | [policies.md](policies.md) (SEC-POL-1, 2, 9) |
 | A secret was pasted in a chat, log or commit | [policies.md](policies.md) (SEC-POL-10) |
-| A password or token is about to go into a command line, or an assistant read a credentials file | [policies.md](policies.md) (SEC-POL-16) |
-| About to run a test, scan or one-off command on a customer's server | [policies.md](policies.md) (SEC-POL-15) |
-| A security or pentest tool (offensive, AI-driven, or a fork) is proposed | [policies.md](policies.md) (SEC-POL-17) |
+| A password or token is about to go into a command line, or an assistant read a credentials file | [policies.md](policies.md) (SEC-POL-22) |
+| About to run a test, scan or one-off command on a customer's server | [policies.md](policies.md) (SEC-POL-21) |
+| A security or pentest tool (offensive, AI-driven, or a fork) is proposed | [policies.md](policies.md) (SEC-POL-23) |
 | A bot or AI agent must edit a site, or reports "done" | [policies.md](policies.md) (SEC-POL-7, 11) |
 | Hardening SSH, fail2ban does not ban, slow login brute force, banning behind Cloudflare, tarpit, mini-WAF | [hardening-ssh-fail2ban-waf.md](hardening-ssh-fail2ban-waf.md) |
 | Password SSH only from one country; a WAF jail locked out real users; an admin/API URL restricted by source behind proxies | [hardening-ssh-fail2ban-waf.md](hardening-ssh-fail2ban-waf.md) (SEC-HARD-12 to 14) |

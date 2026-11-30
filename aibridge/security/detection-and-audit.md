@@ -191,7 +191,7 @@ Detection starts with truth sources you can trust (the journal, not a script tha
 
 ### SEC-DET-15: A full file-integrity database silently stops reporting new files
 - **Rule:** monitor the occupancy of the file-integrity (FIM) database of every agent from the server side (files tracked divided by the configured file limit), with escalating steps (80 % Warning, 95 % High, and a "full" state for the vendor's 100 % event), and keep those alerts open as long as the condition lasts.
-- **Why:** checked in the Wazuh 4.14 source: once an agent's database reaches `file_limit` (default 100,000), a new file produces no event at all, not even in real time; only a local agent log line remains. There is no "evict the oldest": the new thing is rejected. The built-in "limit reached" alert (rule 233, level 12) fires once per transition and again after each agent restart, with earlier warnings at 80 % (rule 231) and 90 % (rule 232). If the alert pipeline closes it after a minute, nobody sees that the host has been blind since. Quota is eaten by whatever is large and boring: a certificate tool's leftovers can be most of the 100,000 entries (SEC-PATCH-21), and the web tree that matters is then no longer guaranteed to be tracked.
+- **Why:** checked in the Wazuh 4.14 source: once an agent's database reaches `file_limit` (default 100,000), a new file produces no event at all, not even in real time; only a local agent log line remains. There is no "evict the oldest": the new thing is rejected. The built-in "limit reached" alert (rule 233, level 12) fires once per transition and again after each agent restart, with earlier warnings at 80 % (rule 231) and 90 % (rule 232). If the alert pipeline closes it after a minute, nobody sees that the host has been blind since. Quota is eaten by whatever is large and boring: a certificate tool's leftovers can be most of the 100,000 entries (SEC-PATCH-26), and the web tree that matters is then no longer guaranteed to be tracked.
 - **How:**
   1. From the manager's per-agent database (table `fim_entry`) count entries per agent, and for the tree that matters (for example `select count(*) from fim_entry where full_path like '/var/www/%'`). Divide by the agent's `file_limit` and send the percentage to the monitoring system every ~10 minutes.
   2. Triggers: Warning at 80 %, High at 95 %, "full" (the vendor's 100 % event, rule 233, passed on as a state) and "last scan did not finish in 26 hours" (from the scan table). They are states: the problem stays open while the condition holds; the integration must not auto-close it.
@@ -205,16 +205,16 @@ Detection starts with truth sources you can trust (the journal, not a script tha
 - **Rule:** treat each publication of a group configuration as a restart of file-integrity monitoring on every agent of the group: whatever is planted at that moment becomes the new baseline with no event. Batch all changes into one scheduled, off-hours publication, and run an absorption check right after.
 - **Why:** checked in the 4.14 source: the agent's FIM database is volatile, so after a restart it is rebuilt as a baseline without generating events, and `scan_on_start=no` does not change that. Each publication also rescans every agent of the group, which costs the hosts performance if done in daytime. A restart may also fire the "agent stopped" alert on each host (SEC-DET-19), but a configuration-driven restart can happen without it, so verify by configuration hash (SEC-SIEM-10).
 - **How:**
-  - Collect all pending config changes, publish once, at night, with the publisher script of SEC-POL-14; announce it to whoever watches alerts.
+  - Collect all pending config changes, publish once, at night, with the publisher script of SEC-POL-20; announce it to whoever watches alerts.
   - Absorption check (server side, hourly and right after every publication): keep the manager's inventory of paths under the sensitive trees (executable-type files, web-server override files), and after any agent restart compare it with the previous snapshot. A new executable-type file that has no matching "added" event is an alert.
   - Limits to state honestly: the inventory is fed by the agent itself, so against an attacker with root on the host it is not independent truth; it works against attackers without root and it lets you notice absorption caused by your own restarts.
   - After deleting a very large number of files to free quota, do not restart the agent or publish until the next scheduled scan: by the code, that second pass registers the files rejected while the database was full, and those do generate events. Restarting earlier would absorb them. (Expected from the source; confirm the first time.)
 - **Verify:** after a publication, the absorption check ran and reported zero unexplained new files; the number of publications per week is known.
 - **Don't:** publish "just one small change" during the day; assume a quiet restart is harmless on a host that may already hold something planted.
-- **See also:** SEC-SIEM-10 (verification with the agent's configuration hash; a configuration-driven restart may emit no "agent stopped" alert), SEC-POL-14 (the publisher script)
+- **See also:** SEC-SIEM-10 (verification with the agent's configuration hash; a configuration-driven restart may emit no "agent stopped" alert), SEC-POL-20 (the publisher script)
 
 ### SEC-DET-17: Delete stale data instead of excluding directories, and classify on the server
-- **Rule:** when a directory floods the FIM with noise or quota, delete the stale data. If something must be tolerated, do it with an anchored rule on the manager; the agent collects broadly and decides nothing (SEC-POL-13).
+- **Rule:** when a directory floods the FIM with noise or quota, delete the stale data. If something must be tolerated, do it with an anchored rule on the manager; the agent collects broadly and decides nothing (SEC-POL-19).
 - **Why:** two agent-side filters hide more than they seem (checked in the 4.14 source):
   - `<ignore type="sregex">` is an unanchored, case-insensitive substring match and also applies in real time. Excluding `node_modules` makes `<web-root>/<site>/uploads/node_modules/shell.php` invisible, and anyone who reads the config knows it.
   - `restrict` is already case-insensitive (uppercase extension variants are redundant), but it only lets through the listed names: `.htaccess`, `.user.ini`, `.inc`, `php.ini` and extensionless files never reach the rules, and a one-line `.htaccess` that maps another extension to the PHP handler turns an image upload into code.
@@ -222,7 +222,7 @@ Detection starts with truth sources you can trust (the journal, not a script tha
   - Replace "allow-list of PHP extensions" with "everything except media extensions" (a negated `restrict`), after measuring the volume, so the manager sees everything and rules classify it.
   - Move noise reduction to manager rules anchored to the real path, for example `^/var/www/[^/]+/(web/)?wp-content/cache/`, never to a bare substring. Measure how much the cache really changes before silencing it.
   - Add a high-level rule for `.htaccess` and `.user.ini` created or changed in upload directories.
-  - For quota problems, find the biggest directories in the database and clean the cause (SEC-PATCH-21), then re-measure occupancy (SEC-DET-15).
+  - For quota problems, find the biggest directories in the database and clean the cause (SEC-PATCH-26), then re-measure occupancy (SEC-DET-15).
   - Roll the whole change as one publication (SEC-DET-16), then run the absorption check.
 - **Verify:** from the agent's received config, none of the exclusions can be read; a test file named like an excluded substring inside an uploads directory still produces an alert.
 - **Don't:** add `<ignore>` lines "temporarily"; copy the vendor's example exclusions into the agent without anchoring them.
@@ -243,7 +243,7 @@ Detection starts with truth sources you can trust (the journal, not a script tha
   - Raise `fs.inotify.max_user_watches` on hosts with large trees, and look at the agent's local log after the first scan of a new tree.
   - Before enabling real-time monitoring on upload directories of a new site, run `find <docroot>/<uploads> -name '*.php'` to see which plugins store PHP there.
 - **Verify:** plant a test file deeper than N, a burst of empty files, and a stray file in the tool-owned directory on a test agent; each raises its alert.
-- **Don't:** publish the thresholds to the agent or in comments (SEC-POL-13).
+- **Don't:** publish the thresholds to the agent or in comments (SEC-POL-19).
 - **See also:** SEC-SIEM-7 (depth rule as a child of "new script"), SEC-SIEM-9 (avalanche and trap rules)
 
 ### SEC-DET-19: A stopped or disconnected agent is a detection event

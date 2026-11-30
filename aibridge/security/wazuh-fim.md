@@ -38,7 +38,7 @@ related: [README.md, detection-and-audit.md, policies.md, patching.md, firewall-
 - **How:**
   - **Data list:** security events, file hashes of watched paths, web access and error logs, the package inventory. The inventory module also collects running processes, open ports, network interfaces and hardware unless you turn those off in the group configuration: turn off what you do not need and disclose the rest.
   - **Package:** pin the repository signing key by fingerprint, install an exact version, remove the repository afterwards and hold the package (`apt-mark hold`). An agent must never be newer than its manager: upgrade the manager first, then re-run the installer with the new pinned version. A held package has dpkg status `hold ok installed`; test installation with `dpkg-query -W -f='${db:Status-Abbrev}' wazuh-agent` equal to `ii` or `hi`, not with a text match on `installed`.
-  - **Enrollment without the enrollment port:** register the agent on the manager (`manage_agents`), keep the key in a root-only file (SEC-POL-5), render the installer from that file so the key never appears in a command line (SEC-POL-16), and never open the enrollment port to the internet. Delete the rendered installer with `shred` after use; it contains the key. If the only way in is a cloud run-command service, the installer and key stay in the owner's command history: rotate by removing the agent on the manager (`manage_agents -r <id>`) and registering again.
+  - **Enrollment without the enrollment port:** register the agent on the manager (`manage_agents`), keep the key in a root-only file (SEC-POL-5), render the installer from that file so the key never appears in a command line (SEC-POL-22), and never open the enrollment port to the internet. Delete the rendered installer with `shred` after use; it contains the key. If the only way in is a cloud run-command service, the installer and key stay in the owner's command history: rotate by removing the agent on the manager (`manage_agents -r <id>`) and registering again.
   - **Network:** open only the agent-to-manager port, to the owner's egress addresses, on every firewall in the path (SEC-FW-13), with a timed rollback (SEC-FW-1). Before installing, test from the host that the port answers. Look up the host's egress address with an external echo service: a local address behind NAT is private and useless in an allowlist.
   - **Removal:** the installer writes an ownership marker; the revert step refuses to touch the package or `/var/ossec` when the marker is missing unless forced, so it cannot delete a different installation. Also delete the agent on the manager.
   - **Shell gotcha in installers:** with `set -o pipefail`, `producer | grep -q <text>` can report failure because `grep` exits at the first match and the producer dies of SIGPIPE. Capture the output in a variable first.
@@ -172,7 +172,7 @@ related: [README.md, detection-and-audit.md, policies.md, patching.md, firewall-
   - **Avalanche rules:** `frequency="300" timeframe="600" ignore="600"` over the added-file event and `frequency="1000" timeframe="600" ignore="3600"` over the deleted-file event, level 10: one summary per burst. `frequency` counts per agent; `ignore` is per rule (not per agent), so two agents bursting inside the ignore window alert once.
 - **Verify:** cleaned directory counts, config test passes, the monitor shows one avalanche alert and not tens of thousands, and the scheduled scan after the cleanup completes.
 - **Don't:** add `<ignore>` to the directory; delete by modification time; restart the agent in between.
-- **See also:** SEC-PATCH-21 (the certbot cleanup script), SEC-PATCH-22 (why renewals keep running), SEC-DET-17 and SEC-DET-18 (delete stale data; trap and avalanche rules)
+- **See also:** SEC-PATCH-26 (the certbot cleanup script), SEC-PATCH-27 (why renewals keep running), SEC-DET-17 and SEC-DET-18 (delete stale data; trap and avalanche rules)
 
 ### SEC-SIEM-10: A group-configuration publish re-baselines every agent in the group, silently
 - **Rule:** publishing a group's shared configuration restarts the FIM of every agent in that group; the agent's database is volatile, so it rebuilds a baseline without events, and anything planted at that moment is absorbed. Publish rarely, all changes in one night, and run a comparison afterwards.
@@ -185,7 +185,7 @@ related: [README.md, detection-and-audit.md, policies.md, patching.md, firewall-
 - **Verify:** after a publish: for each agent in scope, `sudo /var/ossec/bin/agent_control -i <id> | grep -E 'Configuration hash|Syscheck last started'` shows a new hash and a FIM start at the publish time; agents outside the scope keep their old hash and start time; every agent returns to `Active`; the absorption comparison reports nothing; the scan completes.
   - To limit the blast radius, give a single agent its own neutral group (for example `a<agent-id>`) assigned after the common group: publishing that group restarts only that agent.
 - **Don't:** publish "a small tweak" in the middle of the day on production agents; assume that disabling the start-up scan protects the baseline.
-- **See also:** SEC-DET-16 (the same rule in the detection doc), SEC-POL-14 (the publisher script)
+- **See also:** SEC-DET-16 (the same rule in the detection doc), SEC-POL-20 (the publisher script)
 
 ### SEC-SIEM-11: Change manager rules in a fixed sequence: back up, validate, restart, confirm nothing re-baselined
 - **Rule:** before restarting the manager for a rule change, back up the rules file and validate with `wazuh-analysisd -t`; read its exit code and its WARNING lines. After the restart, confirm that all agents are back and that no agent's configuration hash or FIM start time changed: restarting the manager does not touch the agents' FIM.
@@ -217,7 +217,7 @@ related: [README.md, detection-and-audit.md, policies.md, patching.md, firewall-
   - Limits that fail silently must alert loudly and stay open (SEC-SIEM-8, SEC-SIEM-13).
 - **Verify:** read the shared file as root on a monitored host: it has no comments, no names and no reasoning; every exception exists as a manager rule.
 - **Don't:** put reasons in the agent configuration "for the next admin"; publish `<agent_config name=>` blocks; add a new agent-side exclusion as the default response to noise.
-- **See also:** SEC-POL-13 (what must not be readable from the monitored machine), SEC-POL-14 (publisher script), SEC-DET-17 (delete stale data, classify on the server)
+- **See also:** SEC-POL-19 (what must not be readable from the monitored machine), SEC-POL-20 (publisher script), SEC-DET-17 (delete stale data, classify on the server)
 
 ### SEC-SIEM-13: Limits and agent loss are states; make them stay open and give them the right level
 - **Rule:** "agent stopped", "agent disconnected" and "database full" describe a state that persists. Raise each as a state in the monitor, with a level chosen for how often it happens legitimately, and test that a new agent is covered.
