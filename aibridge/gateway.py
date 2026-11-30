@@ -188,9 +188,6 @@
                                               the person's Telegram channel (pack difusion): draft a post; the OWNER approves in their own
                                               chat with a one-time code the model never receives (there is no publish command here);
                                               edit and delete only posts this bot published, also with the owner's approval (aibridge/canal.py)
-  gateway confirmar ACCION "RESUMEN" [--espera S]   ask the person's yes for a risky step through the CONFIRMER (another bot, outside this
-                                              one): they get ✅/❌ there; exit 0 only on ✅, spent at once. You can ask, never answer. Actions:
-                                              the confirmer's list (web_produccion, prueba); a rerun with the same text waits on the same request
   gateway web [estado]                        the person's website (a git repo whose webhook publishes each push): clone
                                               or update /workdir/web/<repo>, what is changed and not published, the last
                                               commits, whether the site answers
@@ -201,6 +198,8 @@
                                               its own address; this moves what the person approved to production (fast-forward) and checks the public
                                               site. With a confirmer it asks the person's ✅ on the confirmer's own bot for that exact version and
                                               waits; without one it needs the person's /produccion first, else it refuses and says what to ask
+  gateway web confirmar ["TEXT"] [--espera S]  a TEST of the person's confirmer (another bot, outside this one): they get ✅/❌ for a request
+                                              that does nothing; exit 0 only on ✅. Works without a site. You can ask, never answer
   gateway web verificar                       whether the last publish is what the live site serves now
   gateway web deshacer [COMMIT]               revert Hermes's own last publish (or that commit), push, check live
   gateway web descartar                       drop what is not published (kept in a hermes-guardado-* branch)
@@ -9133,19 +9132,21 @@ def confirm_ask(action, summary, wait=None, say=print, sleep=time.sleep):
         sleep(CONFIRM_POLL)
 
 
-def cmd_confirmar(argv):
-    """`gateway confirmar ACCION "RESUMEN" [--espera S]`: ask the person's yes through the confirmer and wait; exit 0 only on ✅ (spent at once)."""
+def web_confirm_test(argv):
+    """`gateway web confirmar ["TEXT"] [--espera S]`: the confirmer's "prueba" action (does nothing), to check the whole circuit on a stack, site
+    or not; exit 0 only on ✅ (spent at once). A verb of its own would cost the agent's prompt a capabilities line for an operator's check."""
     wait = None
     if "--espera" in argv:
         i = argv.index("--espera")
         try:
             wait = max(0, min(600, int(argv[i + 1])))
         except (IndexError, ValueError):
-            return usage_hint("confirmar", "--espera", ("--espera",))
+            return usage_hint("web", "confirmar", ("confirmar",))
         argv = argv[:i] + argv[i + 2:]
-    if len(argv) != 2 or not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", argv[0]) or not argv[1].strip():
-        return usage_hint("confirmar", argv[0] if argv else None)
-    outcome, msg = confirm_ask(argv[0], argv[1].strip()[:400], wait=wait)
+    if len(argv) > 1:
+        return usage_hint("web", "confirmar", ("confirmar",))
+    text = (argv[0] if argv else "").strip() or "Prueba del circuito de confirmación"
+    outcome, msg = confirm_ask("prueba", text[:400], wait=wait)
     if outcome == "none":
         print("Este bot no tiene confirmador todavía (lo configura el operador).")
         return 2
@@ -10193,6 +10194,8 @@ def web_volver(w, argv, ahead, dirty):
 def cmd_web(argv):
     """`gateway web estado|publicar MENSAJE [--borrar]|verificar|deshacer [COMMIT]|descartar|avif FOTO NOMBRE|reemplazar VIEJA FOTO|vista [PAGINA]
     [--publicado]|variante guardar|usar|lista|borrar NOMBRE|volver FECHA|COMMIT [--borrar] [--directo]`."""
+    if argv[:1] == ["confirmar"]:
+        return web_confirm_test(argv[1:])
     w = web_conf()
     if not w:
         print("Esta persona no tiene un sitio web configurado (\"web\" en gateways.json lo pone el operador).")
@@ -10356,7 +10359,7 @@ def cmd_web(argv):
                 raise WebError("ese cambio no se puede deshacer limpio: cambios posteriores tocan los mismos archivos. No se "
                                "publicó nada; preguntale a la persona qué quiere que quede")
             return web_push(w, "deshacer")
-        raise WebError("uso: gateway web estado|publicar \"mensaje\" [--borrar]|produccion --confirmado|verificar|deshacer [COMMIT]|descartar|avif FOTO NOMBRE|reemplazar VIEJA FOTO|vista [PAGINA] [--publicado]|variante guardar|usar|lista|borrar NOMBRE|volver FECHA|COMMIT")
+        raise WebError("uso: gateway web estado|publicar \"mensaje\" [--borrar]|produccion|confirmar|verificar|deshacer [COMMIT]|descartar|avif FOTO NOMBRE|reemplazar VIEJA FOTO|vista [PAGINA] [--publicado]|variante guardar|usar|lista|borrar NOMBRE|volver FECHA|COMMIT")
     except WebError as e:
         log(gateway="web", action=sub, ok=False)
         print(f"ERROR: {e}")
@@ -12688,7 +12691,7 @@ def main():
         return cmd_help(sys.argv[2:])
     cmds = {"status": cmd_status, "vehiculos": cmd_vehiculos, "estado": cmd_estado, "ayuda": cmd_ayuda, "transcode": cmd_transcode, "upscale": cmd_upscale, "image": cmd_image, "prompt-of": cmd_prompt_of, "maquina": cmd_maquina, "lugar": cmd_lugar, "escritorio": cmd_escritorio, "makevideo": cmd_makevideo, "enhance": cmd_enhance, "mosh": cmd_mosh, "claude": cmd_claude,
             "transcribe": cmd_transcribe, "bench": cmd_bench, "speak": cmd_speak, "pref": cmd_pref,
-            "video": cmd_video, "zabbix": cmd_zabbix, "bajar": cmd_bajar, "mapa": cmd_mapa, "dato": cmd_dato, "servicios": cmd_servicios, "proxmox": cmd_proxmox, "lan": cmd_lan, "qr": cmd_qr, "web": cmd_web, "virus": cmd_virus, "enlaces": cmd_enlaces, "links": cmd_enlaces, "ссылки": cmd_enlaces, "song": cmd_song, "sysadmin": cmd_sysadmin, "electricidad": cmd_electricidad, "tareas": cmd_tareas, "ocio": cmd_ocio, "agenda": cmd_agenda, "aviso": cmd_aviso, "canal": cmd_canal, "confirmar": cmd_confirmar, "gpu": cmd_gpu, "modelos": cmd_modelos, "models": cmd_modelos}
+            "video": cmd_video, "zabbix": cmd_zabbix, "bajar": cmd_bajar, "mapa": cmd_mapa, "dato": cmd_dato, "servicios": cmd_servicios, "proxmox": cmd_proxmox, "lan": cmd_lan, "qr": cmd_qr, "web": cmd_web, "virus": cmd_virus, "enlaces": cmd_enlaces, "links": cmd_enlaces, "ссылки": cmd_enlaces, "song": cmd_song, "sysadmin": cmd_sysadmin, "electricidad": cmd_electricidad, "tareas": cmd_tareas, "ocio": cmd_ocio, "agenda": cmd_agenda, "aviso": cmd_aviso, "canal": cmd_canal, "gpu": cmd_gpu, "modelos": cmd_modelos, "models": cmd_modelos}
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:
         return usage_hint(None, sys.argv[1] if len(sys.argv) > 1 else None)
     known = known_issue_for(sys.argv[1], sys.argv[2:])

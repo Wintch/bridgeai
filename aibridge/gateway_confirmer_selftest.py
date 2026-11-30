@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline checks of the stack side of the confirmer (SEC-POL-13): `gateway confirmar` and `gateway web produccion` against the REAL confirmer
+"""Offline checks of the stack side of the confirmer (SEC-POL-13): `gateway web confirmar` and `gateway web produccion` against the REAL confirmer
 service (ops/confirmer/confirmer.py) with a fake Telegram Bot API, all on 127.0.0.1. Approved publishes, denied and expired do not, a request
 not tapped yet is reused by a rerun (no second message), an approval is spent once, the approval file is ignored when a confirmer is
 configured, the weak path is used (and logged) only without one or for a web-only person, and an unreachable confirmer publishes nothing.
@@ -221,21 +221,27 @@ check("replay: pointing the state file at a spent approval publishes nothing", (
 code, d = gw.gate_call({"url": CURL, "token": TOKEN}, "POST", f"/request/{consumed['id']}/consume")
 check("replay: the confirmer refuses to consume a spent approval again", (code, d.get("status")), (409, "consumed"))
 
-# ---- gateway confirmar
+# ---- gateway web confirmar (the circuit test, action "prueba")
 nsent = len(sent)
 tap_soon(True, 0.2)
 gw.CONFIRM_WAIT = 10
-rc, out = run("confirmar", "prueba", "probar el circuito")
-check("confirmar: ✅ is exit 0 and APROBADO", (rc, out.startswith("Le pedí") and "APROBADO" in out, len(sent)), (0, True, nsent + 1))
+rc, out = run("web", "confirmar", "probar el circuito")
+check("web confirmar: ✅ is exit 0 and APROBADO", (rc, out.startswith("Le pedí") and "APROBADO" in out, len(sent)), (0, True, nsent + 1))
 tap_soon(False, 0.2)
-rc, out = run("confirmar", "prueba", "otra prueba")
-check("confirmar: ❌ is exit 1", (rc, "NO APROBADO" in out), (1, True))
-rc, out = run("confirmar", "prueba", "sin respuesta", "--espera", "0")
-check("confirmar: no tap within --espera is exit 1 and says to run it again", (rc, "corré lo mismo de nuevo" in out), (1, True))
-rc, out = run("confirmar", "rm_rf", "borrar todo")
-check("confirmar: an action outside the confirmer's catalogue is refused by the confirmer", (rc, "no aceptó" in out), (1, True))
-rc, out = run("confirmar", "prueba")
-check("confirmar: missing text is a usage line", rc, 2)
+rc, out = run("web", "confirmar", "otra prueba")
+check("web confirmar: ❌ is exit 1", (rc, "NO APROBADO" in out), (1, True))
+rc, out = run("web", "confirmar", "sin respuesta", "--espera", "0")
+check("web confirmar: no tap within --espera is exit 1 and says to run it again", (rc, "corré lo mismo de nuevo" in out), (1, True))
+outcome, msg = gw.confirm_ask("rm_rf", "borrar todo", wait=0)
+check("an action outside the confirmer's catalogue is refused by the confirmer", (outcome, "no aceptó" in msg), ("error", True))
+rc, out = run("web", "confirmar", "a", "b")
+check("web confirmar: two texts is a usage line", rc, 2)
+setconf(confirmer=True)
+json.dump({"confirmer": json.load(open(gw.CONF))["confirmer"]}, open(gw.CONF, "w"))   # a stack with no site at all
+tap_soon(True, 0.2)
+rc, out = run("web", "confirmar")
+check("web confirmar works on a stack without a website", (rc, "APROBADO" in out), (0, True))
+setconf()
 
 # ---- web-only person: confirmer refuses, the weak path stays for them (logged)
 setconf(person="webby")
@@ -261,14 +267,14 @@ rc, out = run("web", "produccion")
 check("no confirmer, with the file: published, the file spent, logged as the weak path",
       (rc, rev("main") == rev("dev"), os.path.exists(gw.PROD_OK), any(l.get("confirm") == "weak-file" and l.get("why") == "no confirmer configured" for l in logs())),
       (0, True, False, True))
-rc, out = run("confirmar", "prueba", "x")
-check("confirmar without a confirmer: says so, exit 2", (rc, "no tiene confirmador" in out), (2, True))
+rc, out = run("web", "confirmar", "x")
+check("web confirmar without a confirmer: says so, exit 2", (rc, "no tiene confirmador" in out), (2, True))
 
 # ---- a stack token the confirmer no longer accepts: said at once, nothing published
 json.dump({"web": WEB, "confirmer": {"url": CURL, "token": "revoked-" + "r" * 30, "person": "owner"}}, open(gw.CONF, "w"))
 gw.CONFIRM_WAIT = 10
 t0 = time.time()
-rc, out = run("confirmar", "prueba", "x")
+rc, out = run("web", "confirmar", "x")
 check("a refused token: exit 1 at once, says the confirmer refused this bot", (rc, "no aceptó" in out and "401" in out, time.time() - t0 < 5), (1, True, True))
 svc.fails.clear()
 

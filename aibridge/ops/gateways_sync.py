@@ -257,7 +257,7 @@ def build(master, name):
         print(f"note: {name}: \"job_decide\" ignored (needs {{\"enabled\": true}})")
     cf = confirmer_build(master, name)
     if cf:
-        out["confirmer"] = cf                   # the person's yes from outside the container (gateway web produccion, gateway confirmar)
+        out["confirmer"] = cf                   # the person's yes from outside the container (gateway web produccion, gateway web confirmar)
     pu = public_urls(master, allowed)
     if pu:
         out["public_urls"] = pu                 # private address -> public address, for the links in the bot's answers (public_links.py)

@@ -52,7 +52,6 @@ Format: intent -> command | skill. Use the listed command before any other way; 
 - skill packs -> `paquetes list|on|off`
 - welcome guide PDF -> `manual --pdf`
 - feedback, what the administrator may see -> `opinion TEXT; opinion data [none|usage|all]`
-- their yes to a risky step -> `gateway confirmar ACT "TEXT"`
 - go to sleep -> `dormir`
 ### Packs (`paquetes list` says which are on)
 - base (always on): hermes-agent, untrusted-content, project-workspace, cron-policy, hub, web-interface, job-notify, browser-exec, blocked-page-recovery, downloads, youtube-content, audio-transcription, live-data, maps

@@ -36,7 +36,9 @@ On the stack side (`aibridge/gateway.py`):
 - `gateway web produccion` asks the confirmer for that exact commit. It waits up to 4 minutes (10 when `/produccion` starts it in the
   background) and pushes only after the confirmer says approved and the approval is consumed. A rerun with the same version reuses the
   open request, so the person gets no second message.
-- `gateway confirmar ACCION "RESUMEN"` does the same as a generic step. It exits 0 only on ✅.
+- `gateway web confirmar ["TEXT"]` sends a test request (action `prueba`, does nothing), even on a stack with no site. It exits 0 only on
+  ✅. It is not a verb of its own: a new verb costs a line in every agent's prompt (the capabilities index sits at the SOUL size limit).
+  A later risky action (desktop rebuild, personal data) calls `confirm_ask()` with its own catalogue entry.
 - **No confirmer in the stack's `gateways.json`:** the old file is used as before, and the gateway log records `confirm: weak-file`.
   Nothing breaks before the deploy.
 - **The confirmer is configured but does not answer:** nothing is published, and there is no fallback.
@@ -78,7 +80,7 @@ Use placeholders: `<confirmer-vm>` is the always-on wake service VM, `<docker-ho
    `systemd-analyze security bridgeai-confirmer`, `journalctl -u bridgeai-confirmer -n 20`.
 9. **Each person opens the confirmer bot and presses Start once.** A bot cannot write first. Until they do, a request fails with
    `person_not_started` and the gateway says so.
-10. **End-to-end test on the guest stack, never on a real person's stack:** `docker exec <guest container> gateway confirmar prueba "prueba"`.
+10. **End-to-end test on the guest stack, never on a real person's stack:** `docker exec <guest container> gateway web confirmar`.
     The guest's owner taps ✅ and the command exits 0. Tap ❌ and check for exit 1. Let one expire as well.
 
 ## Firewall lines (placeholders)
