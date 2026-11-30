@@ -330,7 +330,12 @@ actualizó)" when that is the cause; no estimate yet / paused are said as such. 
 
 **The web stream (`gpu-host/gate/stream_stats.py`).** Selkies has two transports (`SELKIES_ENABLE_DUAL_MODE`, the person switches in the page) and
 they are measured differently:
-- *WebRTC*: with `SELKIES_ENABLE_WEBRTC_STATISTICS=true` the page's own WebRTC statistics land in `/dev/shm/selkies-stats-video-<start>.csv` in the
+- **The WebRTC stats must stay off.** The file below exists only with `SELKIES_ENABLE_WEBRTC_STATISTICS=true`, and that setting is itself what made
+  the browser stream hitch about once a second (found 2026-11-30: the page calls `getStats` every second and sends it to the server; with it off the
+  stream runs a steady 60 FPS, in games and 3D apps). So it is off on every place and is switched on only for a short on-demand diagnostic. With it
+  off there is no file: the place's state carries `webrtc_fps: "not measured"` and nothing is recorded, which is the normal case. When a file does
+  show up, the gate's log says once per stream start that the stats are on and must be switched off after the diagnostic.
+- *WebRTC* (only during such a diagnostic): with `SELKIES_ENABLE_WEBRTC_STATISTICS=true` the page's own WebRTC statistics land in `/dev/shm/selkies-stats-video-<start>.csv` in the
   container (about a row a second, ~1150 columns, UTC). /dev/shm is gone when the place restarts, so the gate reads it while the place runs, with a short
   script run inside as the person's user; only finished minutes come back. Columns are matched by prefix and suffix (`inbound-rtp-<id>.framesPerSecond`),
   never by the id; the generic `inbound-rtp.*` columns are stale. Per minute: received fps min and median, seconds under `PLACE_STREAM_LOW_FPS` (55)
@@ -349,7 +354,8 @@ they are measured differently:
   freeze and no lost packet; *bad* from 5 %, a run of 10 s, 3 freezes or 50 lost packets; *some stutter* between. WebSocket: *ok* under 6 stalls an
   hour, *bad* from 30. **Blame** with the game's figures: the stream not ok and the game fine (under 20 % of its minutes under the floor) =
   `stream`; both = `game`; only the game = `game (stream fine)`; no game figures = `unknown`. Tonight's 6 minutes (fps median 57, min 52, 9 s
-  under 55, worst run 5 s, jitter 2-6 ms, RTT up to 47 ms, 0 lost) are *some stutter*.
+  under 55, worst run 5 s, jitter 2-6 ms, RTT up to 47 ms, 0 lost) are *some stutter*; they were taken with the stats on, so that stutter
+  includes the stats' own once-a-second hitch.
 - `/place/state` and `/place/diag` carry `stream`: the last 5 minutes (last quarter hour), their low seconds and median fps, `transport: websocket`
   with the stalls so far when a WebSocket page is open, and `last_session` (one line and its verdict). A minute with 10 s under the floor
   (`PLACE_STREAM_STUTTER_S`), a freeze or a lost packet, and every finished session, go into the gate's log.

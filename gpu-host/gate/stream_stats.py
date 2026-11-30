@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
-"""stream_stats: a per-minute summary of each place's browser stream (Selkies WebRTC statistics), so a stutter is on record even when nobody
-looks at the stats at that moment.
+"""stream_stats: a per-minute summary of each place's browser stream, so a stutter is on record even when nobody looks at that moment.
 
-Source, inside a place: with SELKIES_ENABLE_WEBRTC_STATISTICS=true Selkies writes /dev/shm/selkies-stats-video-YYYY-MM-DD:HH:MM:SS.csv (one per
-stream start, about a row a second, ~1150 columns, the time as 30/November/2026:05:22:54 in UTC). /dev/shm is the container's own memory: the host
-cannot see it and it is gone when the place restarts, so the gate runs this same file inside the running place (`docker exec`, the person's user,
-like its other in-place reads) and gets back only the finished minutes as numbers.
+WARNING, read first: the WebRTC part reads a file that exists only when the place runs with SELKIES_ENABLE_WEBRTC_STATISTICS=true, and that
+setting itself breaks the stream. With it on, the Selkies page calls getStats every second and sends the result to the server, and the picture
+stalls about once a second, in games and in 3D apps alike (found 2026-11-30: with it off the browser stream runs a steady 60 FPS by the page's own
+meter; it had been set by hand on a games place on 2026-11-28). So it stays OFF on every place; switch it on only for a short on-demand diagnostic
+and off again. With it off there is no stats file: the place's state says the WebRTC frame rate is "not measured", nothing is recorded for it,
+and that is the normal case. When a stats file does show up, the gate says once per stream start in its log that the stats are on and must be
+switched off after the diagnostic. The WebSocket part (Selkies' own backpressure stalls from `docker logs`) needs no client stats.
+
+Source, inside a place (only with the stats on): Selkies writes /dev/shm/selkies-stats-video-YYYY-MM-DD:HH:MM:SS.csv (one per stream start, about
+a row a second, ~1150 columns, the time as 30/November/2026:05:22:54 in UTC). /dev/shm is the container's own memory: the host cannot see it and
+it is gone when the place restarts, so the gate runs this same file inside the running place (`docker exec`, the person's user, like its other
+in-place reads) and gets back only the finished minutes as numbers.
 
 Columns are matched by prefix and suffix, never by the connection id in the name (`inbound-rtp-IT01V2320175118.framesPerSecond`): the generic
 `inbound-rtp.*` columns are mostly empty or stale. Per row the inbound connection with a frame rate is the video one. Per minute:
   fps_min, fps_med, low_s (seconds under PLACE_STREAM_LOW_FPS, 55), jit_med_ms, jit_max_ms, rtt_med_ms, rtt_max_ms (candidate-pair),
   qlr (the sender's qualityLimitationReason most seen: none, cpu, bandwidth, other) and, only when they moved, the deltas of the cumulative
   counters: freezes, freeze_s, dropped, lost, nack, pli, keyframes, jb_ms (jitter buffer delay per emitted frame).
-Measured 2026-11-30: over 6 minutes the counters did not move while the frame rate and jitter did, so the gauges carry the minute and a counter
-shows up only when it really changes (a counter that goes back restarted from 0 and counts its new value; a new connection counts from its
-first value on).
+Measured 2026-11-30 (with the stats on, so the stream carried their own once-a-second hitch): over 6 minutes the counters did not move while the
+frame rate and jitter did, so the gauges carry the minute and a counter shows up only when it really changes (a counter that goes back restarted
+from 0 and counts its new value; a new connection counts from its first value on).
 
 The rows go into the host's history (places-history.jsonl, shader_stats.History: 30 days, numbers only, keyed by place and minute); the place's
 state shows the last minutes. Stdlib only, Python 3.8+ (the in-place copy runs on the image's python3).
@@ -443,6 +450,12 @@ def tick(places, name):
     mins = got.get("minutes") if isinstance(got, dict) and isinstance(got.get("minutes"), list) else []
     stream = got.get("stream") if isinstance(got, dict) and isinstance(got.get("stream"), int) else None
     events, limit = [], float(os.environ.get("PLACE_STREAM_STUTTER_S", "10"))
+    if isinstance(got, dict) and "minutes" in got:      # the place answered: None = no stats file (the normal case, stats off)
+        csv_seen = places.__dict__.setdefault("_stream_csv", {})
+        if stream and csv_seen.get(name) != stream:
+            events.append("stream: client WebRTC statistics are on in this place (SELKIES_ENABLE_WEBRTC_STATISTICS=true): they make the picture "
+                          "hitch every second; switch them off after the diagnostic")
+        csv_seen[name] = stream
     for m in sorted(filter(None, map(clean, mins[:240])), key=lambda m: m["min"]):
         if m["min"] <= seen[name]:
             continue
@@ -520,6 +533,8 @@ def status(places, name):
         for m in mins:
             m["min_utc"] = time.strftime("%H:%M", time.gmtime(m["min"]))
         out = {"minutes": mins, "low_s": sum(m.get("low_s", 0) for m in mins), "fps_med": median([m["fps_med"] for m in mins]), "low_fps": low_fps()}
+    if not rows and name in (places.__dict__.get("_stream_csv") or {}) and places.__dict__["_stream_csv"][name] is None:
+        out["webrtc_fps"] = "not measured"             # no stats file: the client stats are off, as they should be (see the top of this file)
     h = places.__dict__.get("_place_history")
     o = ((places.__dict__.get("_stream_ws") or {}).get(name) or {}).get("open")
     if o:
