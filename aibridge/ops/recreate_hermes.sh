@@ -100,6 +100,12 @@ for l in open("/p/.env",errors="replace"):
 print(json.dumps(d))'
 }
 before="$(persisted)"; echo "before : $before"; before_env="$(envnames)"
+# S11: the credential proxy first, when the stack has one: created if missing, recreated by compose when its env file changed (a no-op
+# otherwise); the bot's gateways.json already points at it (ops/gateways_sync.py), so the agent must not come up without it
+if printf '%s\n' "${COMPOSE[@]}" | grep -q 'credproxy.override.yml'; then
+  "${COMPOSE[@]}" up -d --no-deps credproxy > /tmp/recreate-$NAME-credproxy.log 2>&1 \
+    || { echo "FAIL: $NAME: the credential proxy did not start, see /tmp/recreate-$NAME-credproxy.log" >&2; exit 1; }
+fi
 t=$SECONDS; "${COMPOSE[@]}" up -d --no-deps --force-recreate "$SVC" > /tmp/recreate-$NAME.log 2>&1; up_rc=$?; T_UP=$((SECONDS - t))
 grep -v "variable is not set" /tmp/recreate-$NAME.log | tail -2
 if [ $up_rc -ne 0 ]; then echo "FAIL: $NAME: docker compose up failed (rc $up_rc), see /tmp/recreate-$NAME.log" >&2; exit 1; fi

@@ -2,7 +2,7 @@
 """Offline checks of the gateway's side of the credential proxy (S11 part 2): the real service port, and port_reach reading the proxy's
 502/504 instead of a TCP connect; and ops/gateways_sync.py writing the bot's copy, the env file and the template.
 Run: python3 -I gateway_credproxy_selftest.py"""
-import http.server, importlib.util, json, os, stat, subprocess, sys, tempfile, threading
+import glob, http.server, importlib.util, json, os, stat, subprocess, sys, tempfile, threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 fails = []
@@ -37,7 +37,19 @@ def via_fake(url, *a, **k):   # "credproxy" resolves only inside a stack: point 
     return real_urlopen(url, *a, **k)
 gw.urllib.request.urlopen = via_fake
 got = {k: gw.port_reach(f"http://credproxy:8080/s/{k}") for k in ("ok", "up", "refused", "dark")}
-check("port_reach through the proxy: 502 refused, 504 filtered, any other answer open", got == {"ok": "open", "up": "open", "refused": "refused", "dark": "filtered"}, got)
+check("port_reach through the proxy: 502 unknown (refused and 'No route to host' look alike), 504 filtered, any other answer open",
+      got == {"ok": "open", "up": "open", "refused": "unknown", "dark": "filtered"}, got)
+# gpu_wake must still wake a sleeping host whose gate the proxy answers with 502 (it stopped at "gate_down" before, 30/11)
+calls = []
+saved = (gw.port_reach, gw.wake_call, gw.idle_run_now)
+gw.port_reach = lambda url, timeout=None: "unknown"
+gw.idle_run_now = lambda: False
+def fake_wake(url, why, timeout=None):
+    calls.append(url); return False
+gw.wake_call = fake_wake
+gw.gpu_wake({"url": "http://credproxy:8080/s/gate1", "wake_url": "http://wake.example/despertar?maquina=x"}, "x", "image")
+check("gpu_wake asks the wake service when the proxied gate answers 502", calls == ["http://wake.example/despertar?maquina=x"], calls)
+gw.port_reach, gw.wake_call, gw.idle_run_now = saved
 gw.urllib.request.urlopen = real_urlopen
 srv.shutdown()
 
@@ -47,6 +59,11 @@ REAL = "realtoken-" + "q" * 20
 json.dump({"hosts": {"g": {"addr": "172.16.0.9", "image": 8660, "image_token": REAL}},
            "stacks": {"t1": {"gpu": ["g"], "credproxy": True}}}, open(os.path.join(work, "ops", "gateways.json"), "w"))
 sync = os.path.join(HERE, "ops", "gateways_sync.py")
+r0 = subprocess.run([sys.executable, "-I", sync], cwd=work, capture_output=True, text=True)
+check("refused while the stack's agent runs as root (no S7 marker): nothing written",
+      r0.returncode != 0 and "unprivileged" in r0.stderr and not os.path.exists(os.path.join(work, "stacks", "t1", "credproxy", "credproxy.env"))
+      and not os.path.exists(os.path.join(work, "stacks", "t1", "gateways", "gateways.json")), r0.stdout + r0.stderr)
+open(os.path.join(work, "stacks", "t1", "nonroot"), "w").close()
 r1 = subprocess.run([sys.executable, "-I", sync], cwd=work, capture_output=True, text=True)
 gj = open(os.path.join(work, "stacks", "t1", "gateways", "gateways.json")).read()
 cpd = os.path.join(work, "stacks", "t1", "credproxy")
@@ -60,5 +77,13 @@ tok1 = open(os.path.join(cpd, "stack.token")).read()
 subprocess.run([sys.executable, "-I", sync], cwd=work, capture_output=True, text=True)
 check("the stack's proxy token survives a second sync (the bot's copy stays valid)", open(os.path.join(cpd, "stack.token")).read() == tok1
       and mode(os.path.join(cpd, "stack.token")) == "0o600")
+check("no proxy container yet: the sync says to recreate the stack", "recreate the stack now" in r1.stdout, r1.stdout)
+m = json.load(open(os.path.join(work, "ops", "gateways.json")))
+del m["stacks"]["t1"]["credproxy"]
+json.dump(m, open(os.path.join(work, "ops", "gateways.json"), "w"))
+r2 = subprocess.run([sys.executable, "-I", sync], cwd=work, capture_output=True, text=True)
+offs = glob.glob(os.path.join(work, "stacks", "t1", "credproxy.off-*"))
+check("credproxy turned off: the folder with the real tokens is moved aside, so no recreate adds the proxy again",
+      not os.path.exists(os.path.join(cpd, "credproxy.env")) and len(offs) == 1 and "credproxy off" in r2.stdout, r2.stdout + r2.stderr)
 print("\n".join(fails) or "gateway_credproxy_selftest: all ok")
 sys.exit(1 if fails else 0)

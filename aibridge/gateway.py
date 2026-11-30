@@ -714,7 +714,7 @@ def gpu_wake(g, host, kind):
         GATE["asleep"].add(host)
         return False
     reach = port_reach(g["url"], timeout=2)
-    if reach != "filtered":
+    if reach not in ("filtered", "unknown"):     # unknown: through the credential proxy a refused port and a sleeping host look alike
         # the machine answers on the gate's port (refused: the gate is not running; open: it answers, but not /healthz): it is awake and its
         # gate is broken. Waking it would only add a wait: the old fallback at once, and the operator sees it in the log.
         log(gateway="gpu_wake", host=host, kind=kind, ok=False, error="gate_down", seconds=0.0)
@@ -910,14 +910,16 @@ def port_reach(url, timeout=None):
     """"open", "refused" (the machine answers, nothing listens yet: a stopped service the gate can start) or "filtered" (no answer
     at all within TIMEOUT: a firewall, or a machine that is off) for the TCP port of URL, from this container.
     Through the stack's credential proxy (S11: url http://credproxy:8080/s/<id>) the proxy is always there, so its answer is read
-    instead: 502 at once = refused, 504 after its 3 s connect timeout = filtered, anything else = open."""
+    instead: 504 after its 3 s connect timeout = filtered, any answer but 502 = open, and 502 = "unknown": nginx answers 502 both for a
+    refused port and for "No route to host", which a sleeping machine gives at once after the kernel gave up on its address (seen live on
+    30/11: the same sleeping host answered 504 on one route and 502 on the next). A caller that wakes on "filtered" wakes on "unknown" too."""
     u = urllib.parse.urlparse(url)
     if u.hostname == "credproxy":
         try:
             with urllib.request.urlopen(url.rstrip("/") + "/healthz", timeout=(GATE_REACH_TIMEOUT if timeout is None else timeout) + 4):
                 return "open"
         except urllib.error.HTTPError as e:
-            return {502: "refused", 504: "filtered"}.get(e.code, "open")
+            return {502: "unknown", 504: "filtered"}.get(e.code, "open")
         except (OSError, ValueError):
             return "filtered"
     try:
@@ -7375,7 +7377,8 @@ def lg_stats(st):
 
 
 def lg_way_in(h):
-    ip = h["url"].split("//", 1)[-1].rsplit(":", 1)[0]
+    # through the credential proxy (S11) the url names "credproxy": the machine's own LAN address is kept in upstream_host
+    ip = h.get("upstream_host") or h["url"].split("//", 1)[-1].rsplit(":", 1)[0]
     return f"Para entrar: abrí Moonlight, agregá el equipo {ip} si todavía no está, y elegí «Desktop»."
 
 

@@ -285,6 +285,11 @@ def credproxy_write(name, cfg):
     spec = importlib.util.spec_from_file_location("credproxy", os.path.join(os.path.dirname(os.path.abspath(__file__)), "credproxy.py"))
     cp = importlib.util.module_from_spec(spec); spec.loader.exec_module(cp)
     root = os.path.dirname(stack_dir(name))
+    if not os.path.exists(os.path.join(root, "nonroot")):
+        # an agent running as root keeps NET_RAW (Docker's default set; a cap_drop in an override loses to the cap_add of
+        # hardening.override.yml) and could ARP-spoof the proxy's gateway on the shared bridge and read the real tokens it sends in clear
+        # http: the proxy only protects a stack whose agent runs unprivileged (S7, ops/stack_nonroot.sh on)
+        raise ValueError("credproxy needs the stack's agent unprivileged first (S7: ops/stack_nonroot.sh on); nothing written")
     cpd = os.path.join(root, "credproxy")
     os.makedirs(os.path.join(cpd, "templates"), mode=0o755, exist_ok=True)
     tokf = os.path.join(cpd, "stack.token")
@@ -299,7 +304,11 @@ def credproxy_write(name, cfg):
             f.write(token + "\n")
         os.replace(tokf + ".tmp", tokf)
     agent, routes = cp.split(cfg, token)
+    left = cp.leftover_secrets(agent)
+    if left:
+        raise ValueError(f"credproxy cannot carry {', '.join(left)} (only url+token entries): the bot's copy would still hold it; nothing written")
     envp = os.path.join(cpd, "credproxy.env")
+    before = _digest(envp, os.path.join(cpd, "templates", "default.conf.template"))
     fd = os.open(envp + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(cp.env_file(routes, token))
@@ -310,7 +319,52 @@ def credproxy_write(name, cfg):
     os.chmod(tpl + ".tmp", 0o644)
     os.replace(tpl + ".tmp", tpl)
     print(f"{name}: credproxy: {len(routes)} route(s); the bot's copy holds no service token")
+    if _digest(envp, tpl) != before:
+        _credproxy_restart(name)
     return agent
+
+
+def _digest(*paths):
+    import hashlib
+    h = hashlib.sha256()
+    for p in paths:
+        try:
+            h.update(open(p, "rb").read())
+        except OSError:
+            h.update(b"-")
+    return h.hexdigest()
+
+
+def credproxy_container(name):
+    """The proxy's container name: compose project "guest-<g>" for a guest, "stack-<name>" for a stack (ops/recreate_hermes.sh)."""
+    return ("guest-" + name[len(GUEST_PREFIX):] if name.startswith(GUEST_PREFIX) else "stack-" + name) + "-credproxy-1"
+
+
+def _credproxy_restart(name):
+    """nginx reads the env file and the template only when it starts, while the bot reads its copy at every call: when they changed, the
+    running proxy is restarted at once (a second of 502 at most), so the two never point at different upstreams. No container yet: the
+    stack's next recreate (ops/recreate_hermes.sh) creates it; until then the bot's GPU calls fail, so say it."""
+    import subprocess
+    c = credproxy_container(name)
+    try:
+        if subprocess.run(["docker", "inspect", "-f", "{{.Id}}", c], capture_output=True, timeout=20).returncode != 0:
+            print(f"note: {name}: no proxy container {c} yet: recreate the stack now (ops/recreate_hermes.sh) or its GPU calls fail")
+            return
+        r = subprocess.run(["docker", "restart", "-t", "5", c], capture_output=True, text=True, timeout=60)
+        print(f"{name}: credproxy restarted with the new routes" if r.returncode == 0 else f"note: {name}: docker restart {c} failed: {r.stderr.strip()[-200:]}")
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"note: {name}: could not restart {c} ({type(e).__name__}): restart it by hand")
+
+
+def credproxy_off(name):
+    """A stack no longer marked "credproxy": its real tokens must not stay in credproxy.env, and the recreate scripts add the proxy while
+    that file exists: the folder is moved aside (kept, one rename from undone) and the stack's next recreate runs without the proxy."""
+    import time
+    cpd = os.path.join(os.path.dirname(stack_dir(name)), "credproxy")
+    if os.path.exists(os.path.join(cpd, "credproxy.env")):
+        dst = cpd + ".off-" + time.strftime("%Y%m%d-%H%M%S")
+        os.replace(cpd, dst)
+        print(f"{name}: credproxy off: {cpd} moved to {dst}; recreate the stack to drop the proxy container")
 
 
 def summary(cfg):
@@ -363,6 +417,8 @@ def main():
             os.makedirs(d, exist_ok=True)
             if master["stacks"][name].get("credproxy") is True:
                 cfg = credproxy_write(name, cfg)
+            elif name != "hernik":
+                credproxy_off(name)
             tmp = os.path.join(d, ".gateways.json.tmp")
             with open(tmp, "w") as f:
                 json.dump(cfg, f, indent=1)

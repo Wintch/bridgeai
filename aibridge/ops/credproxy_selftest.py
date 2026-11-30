@@ -26,7 +26,10 @@ agent, routes = cp.split(cfg, ST)
 blob = repr(agent)
 check("no real token is left in the bot's copy", REAL not in blob and "z" * 64 not in blob, blob[:200])
 check("every url+token entry points at the proxy with the stack token, keeps its real port and says proxied",
-      agent["image"][0] == {"name": "aishur", "url": cp.PROXY_BASE + routes[0]["id"], "token": ST, "port": 8660, "proxied": True}, agent["image"][0])
+      agent["image"][0] == {"name": "aishur", "url": cp.PROXY_BASE + routes[0]["id"], "token": ST, "port": 8660, "proxied": True,
+                            "upstream_host": "172.16.0.9"}, agent["image"][0])
+check("the entry's path stays in the bot's url and the upstream is scheme://host:port (zbx_endpoint sees the same path)",
+      agent["zabbix"]["url"] == cp.PROXY_BASE + routes[2]["id"] + "/api" and routes[2]["url"] == "https://zbx.example:8443", (agent["zabbix"], routes[2]))
 check("a dict entry (gates.aishur) and an https one with a path (zabbix) too", agent["gates"]["aishur"]["port"] == 8700
       and agent["zabbix"]["port"] == 8443 and agent["zabbix"]["url"].startswith(cp.PROXY_BASE), (agent["gates"], agent["zabbix"]))
 check("entries without a token stay as they are (a wake url, a site url)", agent["escritorio"] == cfg["escritorio"] and agent["web"] == cfg["web"])
@@ -34,12 +37,19 @@ check("the input is not changed", cfg["image"][0]["token"] == REAL)
 check("route ids are stable and distinct", cp.split(cfg, ST)[1] == routes and len({r["id"] for r in routes}) == 3, routes)
 env = cp.env_file(routes, ST)
 check("the env file has the stack token and each real url and token", f"STACK_TOKEN={ST}" in env and REAL in env
-      and "UP_" + routes[2]["id"] + "_URL=https://zbx.example:8443/api" in env, env)
+      and "UP_" + routes[2]["id"] + "_URL=https://zbx.example:8443" in env, env)
 tpl = cp.template(routes)
 check("the template holds no secret, only names", REAL not in tpl and ST not in tpl and "${UP_" + routes[0]["id"] + "_TOKEN}" in tpl)
 check("a request without the stack token gets 403; the real token replaces the header", "return 403" in tpl
-      and 'proxy_set_header Authorization "Bearer ${UP_' in tpl and '"Bearer ${STACK_TOKEN}" 1' in tpl)
-check("health GETs pass without a token; nothing else does", "limit_except GET HEAD { deny all; }" in tpl and "(healthz|health)$" in tpl)
+      and 'proxy_set_header Authorization "Bearer ${UP_' in tpl and '"~^Bearer ${STACK_TOKEN}$" 1' in tpl)
+check("https upstreams verify the certificate and send SNI; http ones carry no ssl lines", tpl.count("proxy_ssl_verify on;") == 2
+      and tpl.count("proxy_ssl_server_name on;") == 2)
+leak = {"maquinas": {"url": "https://mq.example", "key": "k" * 20}, "image": [{"url": "http://h:1", "token": "goodtoken1"}]}
+check("a credential the proxy does not carry is found (maquinas key)", cp.leftover_secrets(cp.split(leak, ST)[0]) == ["maquinas.key"])
+check("a clean copy has none", cp.leftover_secrets(agent) == [])
+check("the map bucket fits a real stack token (default 64 made nginx refuse to start, 30/11)",
+      "map_hash_bucket_size 256;" in tpl and len("Bearer " + cp.new_token()) + 16 < 256)
+check("health GETs pass without a token; nothing else does", "limit_except GET HEAD { deny all; }" in tpl and "(?:healthz|health))$" in tpl)
 check("bodies stream and long jobs are not cut", all(x in tpl for x in ("proxy_request_buffering off", "proxy_buffering off",
       "client_max_body_size 0", "proxy_read_timeout 3600s", "proxy_connect_timeout 3s")))
 for bad in ({"t": {"url": "http://h:1", "token": 'a"; return 200; #xxxxxxxx'}}, {"t": {"url": "http://h:1/$x", "token": "goodtoken1"}},

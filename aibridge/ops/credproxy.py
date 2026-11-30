@@ -28,6 +28,8 @@ PROXY_BASE = "http://credproxy:8080/s/"
 SAFE_TOKEN = re.compile(r"^[A-Za-z0-9._~+/=:-]{8,512}$")          # what nginx may quote and envsubst may fill: no quote, $, space, ;
 SAFE_URL = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$")
 HEALTH = re.compile(r"/(healthz|health)$")
+# Credentials the proxy cannot carry (it swaps only "token"): a stack whose copy still holds one is refused, never told "no token".
+OTHER_SECRET = ("key", "pass", "password", "secret", "api_key", "apikey", "token")
 
 
 def route_id(path):
@@ -49,9 +51,12 @@ def split(cfg, stack_token):
                     raise ValueError(f"{path}: url or token with characters nginx cannot take safely (fix the entry; nothing written)")
                 u = urllib.parse.urlparse(url)
                 rid = route_id(path)
-                routes.append({"id": rid, "url": url.rstrip("/"), "token": tok, "where": path,
+                # the upstream is scheme://host:port only; the entry's own path stays in the bot's url, so a caller that checks or adds a
+                # path suffix (zbx_endpoint: ".../api_jsonrpc.php") sees the same path as before
+                routes.append({"id": rid, "url": f"{u.scheme}://{u.netloc}", "token": tok, "where": path, "tls": u.scheme == "https",
                                "port": u.port or (443 if u.scheme == "https" else 80)})
-                x["url"], x["token"], x["port"], x["proxied"] = PROXY_BASE + rid, stack_token, routes[-1]["port"], True
+                x["url"], x["token"], x["port"], x["proxied"] = PROXY_BASE + rid + u.path.rstrip("/"), stack_token, routes[-1]["port"], True
+                x["upstream_host"] = u.hostname      # not a secret (the LAN address): what a person types in Moonlight (lg_way_in)
                 return
             for k, v in x.items():
                 walk(v, f"{path}.{k}" if path else str(k))
@@ -60,6 +65,26 @@ def split(cfg, stack_token):
                 walk(v, f"{path}.{i}")
     walk(agent, "")
     return agent, routes
+
+
+def leftover_secrets(agent):
+    """Paths in the bot's copy that still hold a credential the proxy does not carry (a "key", "pass"... or a token on an entry that was
+    not proxied, e.g. the machine-power account "maquinas" with key or user/pass). Empty when the copy is clean."""
+    out = []
+
+    def walk(x, path):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                p = f"{path}.{k}" if path else str(k)
+                if k.lower() in OTHER_SECRET and isinstance(v, str) and v and not (k == "token" and x.get("proxied") is True):
+                    out.append(p)
+                else:
+                    walk(v, p)
+        elif isinstance(x, list):
+            for i, v in enumerate(x):
+                walk(v, f"{path}.{i}")
+    walk(agent, "")
+    return out
 
 
 def env_file(routes, stack_token):
@@ -76,7 +101,10 @@ def env_file(routes, stack_token):
 def template(routes):
     """The nginx server block (default.conf.template): no secrets, only ${...} names that nginx's entrypoint fills from the env."""
     out = ["# Written by ops/gateways_sync.py (credproxy, S11): no secrets here; the values come from credproxy.env at start.",
-           "map $http_authorization $credproxy_ok { default 0; \"Bearer ${STACK_TOKEN}\" 1; }",
+           # a regex key: nginx matches plain map strings ignoring case, a "~" regex is case-sensitive (the stack token is [A-Za-z0-9_-] after
+           # "cp-", nothing to escape). A long plain key also overflowed the default 64-byte map bucket (nginx refused to start, 30/11).
+           "map_hash_bucket_size 256;",
+           "map $http_authorization $credproxy_ok { default 0; \"~^Bearer ${STACK_TOKEN}$\" 1; }",
            "server {",
            "    listen 8080;",
            "    server_tokens off;",
@@ -92,15 +120,18 @@ def template(routes):
            "    location = /healthz { return 200 \"ok credproxy\\n\"; }"]
     for r in routes:
         rid = r["id"]
-        out += [f"    location ~ ^/s/{rid}/(healthz|health)$ {{",
+        # https upstreams: verify the certificate and send SNI, as the gateway's own urllib did (nginx's defaults are off for both)
+        tls = (["        proxy_ssl_server_name on;", "        proxy_ssl_verify on;",
+                "        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;"] if r.get("tls") else [])
+        out += [f"    location ~ ^/s/{rid}/((?:[^?]*/)?(?:healthz|health))$ {{",
                 "        limit_except GET HEAD { deny all; }",
                 f"        proxy_pass ${{UP_{rid}_URL}}/$1;",
-                "        proxy_set_header Authorization \"\";",
+                "        proxy_set_header Authorization \"\";"] + tls + [
                 "    }",
                 f"    location /s/{rid}/ {{",
                 "        if ($credproxy_ok = 0) { return 403; }",
                 f"        proxy_pass ${{UP_{rid}_URL}}/;",
-                f"        proxy_set_header Authorization \"Bearer ${{UP_{rid}_TOKEN}}\";",
+                f"        proxy_set_header Authorization \"Bearer ${{UP_{rid}_TOKEN}}\";"] + tls + [
                 "    }",
                 f"    location = /s/{rid} {{ return 301 /s/{rid}/; }}"]
     out += ["    location / { return 404; }", "}"]

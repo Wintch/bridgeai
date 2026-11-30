@@ -191,7 +191,7 @@ cd ~/aibridge || exit 1
 exec 9>ops/wake/guest-prueba.recreate.lock; flock -w 600 9 || { echo "guest-prueba: another recreate holds its lock"; exit 1; }
 printf 'services:\n  hermes:\n    image: aibridge-hermes-agent:build-$rev\n' > guests/prueba/image.override.yml
 NR=; [ -e guests/prueba/nonroot ] && NR="-f guests/nonroot.override.yml"   # S7: the guest runs as the unprivileged uid (ops/stack_nonroot.sh)
-[ -e guests/prueba/credproxy/credproxy.env ] && NR="$NR -f guests/credproxy.override.yml"   # S11: the credential proxy (ops/credproxy.py)
+[ -e guests/prueba/credproxy/credproxy.env ] && NR="\$NR -f guests/credproxy.override.yml"   # S11: the credential proxy (ops/credproxy.py)
 docker compose -p guest-prueba -f guests/docker-compose.guest.yml -f guests/prueba/image.override.yml \$NR --env-file guests/prueba/.env up -d 2>&1 | tail -1 || exit 1
 [ "\$(docker inspect -f '{{.Config.Image}}' guest-prueba)" = aibridge-hermes-agent:build-$rev ] || { echo "guest-prueba is not on build-$rev"; exit 1; }
 ok=0; for i in \$(seq 1 60); do docker exec guest-prueba sh -c 'curl -fsS -m 3 http://127.0.0.1:8642/health' >/dev/null 2>&1 && { ok=1; break; }; sleep 5; done
