@@ -6,7 +6,7 @@ upstream source, so treat them as leads to confirm on the target tag.
 
 ## What can break
 
-- **Patches.** `aibridge/patches/` holds 39 build-time patches, each anchored on exact upstream text. A patch aborts the build when its anchor does
+- **Patches.** `aibridge/patches/` holds 44 build-time patches, each anchored on exact upstream text. A patch aborts the build when its anchor does
   not match exactly once, so a failed build names the broken patch. A passing build proves only that the anchor matched, not that the behaviour survived;
   only some patches have a selftest.
 - **Plugins.** `aibridge-controls`, `aibridge-feedback` and `aibridge-handoff` use the plugin API. Check that the hook names they use
@@ -66,3 +66,32 @@ KEEP means no upstream equivalent was seen. PARTIAL means upstream covers part. 
 - The Hermes Webapp and dashboard exposed per person (tied to Nous sign-in, need an auth and privacy review); unreviewed community plugins and skills.
 - A web UI whose licence is NOASSERTION (no code reuse in an MIT repo).
 - A live `install.sh` without a hash.
+
+## Scan of v0.23.5 (2026-11-30)
+
+Target: v0.23.5, commit `a428f534` (2026-11-27), the latest stable; both v0.23.6 release candidates were abandoned. 1,262 commits since
+v0.23.4, mostly the plugin catalog, the desktop app, the dashboard and profile/plugin binding. Upstream defers its curated notes to v0.24.0.
+
+- **Cost of the bump.** All 44 patches apply (dry run of every patch step of `Dockerfile.hermes-agent`, in order, on a copy of the tagged
+  tree; the same run on v0.23.4 applies 44/44, which checks the method). The real probe build passed too. `install.sh` is byte-identical
+  (same `HERMES_INSTALL_SHA256`), `pyproject.toml` and `uv.lock` are unchanged, the state schema stays at 33 and the config version at 54,
+  so the bump is the `--commit` line and a rollback is the previous image tag. The files our patches touch changed in five places only,
+  none inside a patched block.
+- **Probe** (local image `aibridge-hermes-probe:0.23.5` in the staging daemon, no network, no keys, next to the deployed v0.23.4 image):
+  `/health` 200 with version 0.23.5, the four aibridge plugins enabled, the same startup warnings, `admission_auto_resume_realcode_test.py`
+  all ok, an API turn runs up to the provider error as before, `ops/image_smoke.sh` 36 ok / 1 FAIL on both (the same known `gs` check).
+- **Upstream gains for us.** Idle chats can now compact in the background on every route (`compression.idle_compact_after_seconds`, with a
+  per-channel override); it is off by default. It could later replace `patches/idle_compact.py` and the waker's hold before a stop. Also
+  `cron.plugin_api` (a plugin schedules one named job and reads where cron delivers) and `MessageEvent.turn_origin` (a plugin can tell a
+  background process's completion turn from a person's turn). No new advisory: the only published one (GHSA-p22p-9ph6-gmrh) was fixed in
+  v0.23.2.
+- **Not in v0.23.5** (our patches and plans stay): Open WebUI status events (the API server still sends only its own named
+  `hermes.tool.progress` SSE event), old images in requests (`api_server.py` is unchanged, fixed 10 MB cap), Telegram (adapter unchanged),
+  approvals, skill-index size, MCP parking, memory across compaction, web push.
+- **Risks.** Small. A gateway start waits at most 30 s for an owed default/left-core plugin (none is owed here: the probe started as fast as
+  v0.23.4). Prompt-cache keep-alives now also run on the 5-minute tier, only for priced routes with a cache.
+- **Coming on main** (617 commits after v0.23.5): `busy_own_commands` and `help_menu` no longer apply; platforms keep moving out of core
+  into default-installed plugins (Feishu already is); a detached fork's approval is denied without asking.
+- **Write safety.** `runaway_text_cap` is already write-safe. A probe that cuts or empties the last target of each patch and checks that
+  a failed run changes no file found one more multi-file patch, `approval_your_turn`: a miss in `run_turn_progress.py` left the three
+  locale files patched. It now checks every anchor before writing anything, and its selftest covers this case.

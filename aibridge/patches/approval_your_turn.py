@@ -47,24 +47,33 @@ TYPING_NEW = """        await asyncio.sleep(0.3)
 """
 
 
-def patch_file(path, old, new, what):
+def patched_text(path, old, new, what):
+    """The file's new text, or None when it is already patched. Aborts on a missed anchor; writes nothing."""
     src = open(path, encoding="utf-8").read()
     if new in src:
-        return False
+        return None
     n = src.count(old)
     if n != 1:
         sys.exit(f"patch failed: {what}: expected 1 match, found {n}")
+    return src.replace(old, new, 1)
+
+
+def write_atomic(path, text):
     tmp = path + ".aibridge-tmp"
-    open(tmp, "w", encoding="utf-8").write(src.replace(old, new, 1))
+    open(tmp, "w", encoding="utf-8").write(text)
     os.replace(tmp, path)
-    return True
 
 
 def main(root):
-    changed = 0
-    for lang, (old, new) in HEADERS.items():
-        changed += patch_file(os.path.join(root, "locales", f"{lang}.yaml"), old, new, f"{lang} approval header")
-    changed += patch_file(os.path.join(root, "gateway", "run_turn_progress.py"), TYPING_OLD, TYPING_NEW, "progress typing restore")
+    # Every anchor is checked before any file is written: a miss in the last file used to leave the three locales
+    # already patched (found by the v0.23.5 scan's write-safety probe, 2026-11-30).
+    jobs = [(os.path.join(root, "locales", f"{lang}.yaml"), old, new, f"{lang} approval header")
+            for lang, (old, new) in HEADERS.items()]
+    jobs.append((os.path.join(root, "gateway", "run_turn_progress.py"), TYPING_OLD, TYPING_NEW, "progress typing restore"))
+    pending = [(path, patched_text(path, old, new, what)) for path, old, new, what in jobs]
+    changed = [(path, text) for path, text in pending if text is not None]
+    for path, text in changed:
+        write_atomic(path, text)
     print(f"approval_your_turn: {'applied' if changed else 'already applied'}")
 
 

@@ -83,5 +83,17 @@ open(os.path.join(bad, "locales", "en.yaml"), "w").write("nothing\n")
 r = subprocess.run([sys.executable, patch, bad], capture_output=True, text=True)
 check("a changed Hermes fails the build loudly", r.returncode != 0 and "patch failed" in r.stderr, r.stderr)
 
+# A miss in the LAST file (run_turn_progress.py) must leave the locales untouched: every anchor is checked before any write.
+late = tempfile.mkdtemp(prefix="ayt-late-", dir=root); os.makedirs(os.path.join(late, "locales")); os.makedirs(os.path.join(late, "gateway"))
+for lang, (old, _new) in P.HEADERS.items():
+    open(os.path.join(late, "locales", f"{lang}.yaml"), "w", encoding="utf-8").write("gateway:\n  exec_approval:\n" + old)
+open(os.path.join(late, "gateway", "run_turn_progress.py"), "w").write("# moved upstream\n")
+before = {f: open(os.path.join(late, "locales", f), encoding="utf-8").read() for f in os.listdir(os.path.join(late, "locales"))}
+r = subprocess.run([sys.executable, patch, late], capture_output=True, text=True)
+after = {f: open(os.path.join(late, "locales", f), encoding="utf-8").read() for f in os.listdir(os.path.join(late, "locales"))}
+check("a miss in the last file writes nothing (locales untouched, no temp files)",
+      r.returncode != 0 and before == after and not [f for f in os.listdir(os.path.join(late, "locales")) if f.endswith(".aibridge-tmp")],
+      r.stderr)
+
 print("\n".join(fails) or "approval_your_turn_selftest: all ok")
 sys.exit(1 if fails else 0)
