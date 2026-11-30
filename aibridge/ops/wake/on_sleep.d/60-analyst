@@ -3,4 +3,5 @@
 # Does nothing unless the stack is listed in ops/analyst/analyst.json. A failure is only logged by the waker.
 cd "$(dirname "$0")/../../.." || exit 0
 [ -f ops/analyst/analyst.json ] || exit 0
+case "${WAKE_NAME:-}" in guest-*) exit 0;; esac   # a guest (guests/<name>) is not a stack the analyst knows: its name was refused (rc 2) at every sleep
 exec python3 ops/analyst/analyst.py --stack "${WAKE_NAME:?}"
