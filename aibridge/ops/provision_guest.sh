@@ -66,11 +66,16 @@ fi
 
 [ -d "$DIR/gateways" ] || { mkdir -p "$DIR/gateways" && chmod 755 "$DIR/gateways"; }   # a guest made before the mount existed
 "${COMPOSE[@]}" config -q
+# The waker puts a brain started outside it back to sleep at once (ops/wake/stacks_add.py --guest), unless its recreate lock is held: hold it
+# until the API answers, then let go (the guest goes back to sleep when nobody uses it; a Telegram message wakes it).
+mkdir -p ops/wake; exec 9>"ops/wake/guest-$NAME.recreate.lock"
+flock -w 300 9 || { echo "another recreate of guest-$NAME is running: try again later" >&2; exit 3; }
 "${COMPOSE[@]}" up -d 2>&1 | tail -2
 # Read the .env, do not run it (a value with ; $(...) or backticks would execute): see ops/lib/envfile.sh
 . ops/lib/envfile.sh; load_env "$ENVF"
 echo -n "waiting for the API"; for i in $(seq 1 60); do
   [ "$(curl -s -m2 -o /dev/null -w %{http_code} "http://$LAN_IP:$API_PORT/health")" = 200 ] && { echo " up after ~$((i*3))s"; break; }; echo -n .; sleep 3; done
+exec 9>&-   # the checks are over: the waker may judge it now
 
 cat > "$DIR/credentials.txt" <<CRED
 Hermes instance for: $NAME

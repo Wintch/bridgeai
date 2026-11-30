@@ -186,6 +186,8 @@ stage_guest() {
   ssh "$AIBRIDGE_HOST" "bash -s" <<EOS || { echo "guest stage FAILED" >&2; exit 1; }
 set -o pipefail
 cd ~/aibridge || exit 1
+# held until this stage's checks end: otherwise the waker puts a guest started outside it back to sleep at once (it manages guest-prueba)
+exec 9>ops/wake/guest-prueba.recreate.lock; flock -w 600 9 || { echo "guest-prueba: another recreate holds its lock"; exit 1; }
 printf 'services:\n  hermes:\n    image: aibridge-hermes-agent:build-$rev\n' > guests/prueba/image.override.yml
 NR=; [ -e guests/prueba/nonroot ] && NR="-f guests/nonroot.override.yml"   # S7: the guest runs as the unprivileged uid (ops/stack_nonroot.sh)
 docker compose -p guest-prueba -f guests/docker-compose.guest.yml -f guests/prueba/image.override.yml \$NR --env-file guests/prueba/.env up -d 2>&1 | tail -1 || exit 1
@@ -195,6 +197,7 @@ ok=0; for i in \$(seq 1 60); do docker exec guest-prueba sh -c 'curl -fsS -m 3 h
 docker inspect -f 'guest-prueba {{.State.Status}} {{.Config.Image}}' guest-prueba
 EOS
   echo "guest prueba runs build-$rev and answers /health. Try it as a person: a normal chat, a document (PDF in and out), an image or video, a QR."
+  echo "If the waker manages it (guest-prueba in stacks.json) it goes back to sleep now; a Telegram message wakes it on build-$rev."
   echo "The deploy stage puts the guest back on latest; by hand:"
   echo "  ssh \$AIBRIDGE_HOST 'cd ~/aibridge && rm guests/prueba/image.override.yml && NR=; [ ! -e guests/prueba/nonroot ] || NR=1; docker compose -p guest-prueba -f guests/docker-compose.guest.yml \${NR:+-f guests/nonroot.override.yml} --env-file guests/prueba/.env up -d'"
 }
@@ -315,9 +318,11 @@ stage_deploy() {
     ops/redeploy_router.sh "$@"; local rc=$?
   # The guest always follows latest, also when an earlier failed deploy already removed the override (2026-11-15).
   t=$SECONDS
+  # A guest the waker manages (guest-prueba in stacks.json) was already handled by redeploy_router.sh like any stack (recreated if asleep,
+  # an update note if awake): only the override goes. Starting it here would only make the waker stop it again.
   ssh "$AIBRIDGE_HOST" "cd ~/aibridge && rm -f guests/prueba/image.override.yml \
-    && NR= && { [ ! -e guests/prueba/nonroot ] || NR='-f guests/nonroot.override.yml'; } \
-    && docker compose -p guest-prueba -f guests/docker-compose.guest.yml \$NR --env-file guests/prueba/.env up -d 2>&1 | tail -1" || true
+    && { grep -q '\"guest-prueba\"' ops/wake/stacks.json 2>/dev/null || { NR= && { [ ! -e guests/prueba/nonroot ] || NR='-f guests/nonroot.override.yml'; } \
+    && docker compose -p guest-prueba -f guests/docker-compose.guest.yml \$NR --env-file guests/prueba/.env up -d 2>&1 | tail -1; }; }" || true
   python3 ops/deploy_log.py phase "$phases" guest $((SECONDS - t)) || true
   [ $rc -eq 3 ] && echo "awake stacks were skipped: the waker applies their update when they are idle (ops/wake/*.update_pending)"
   grep -q ' name=load ' "$phases" && delivery=tar   # the registry did not answer and the tar was loaded instead

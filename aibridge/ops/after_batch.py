@@ -221,8 +221,10 @@ for s in json.load(open("ops/wake/stacks.json"))["stacks"]:
         print(f"CHECK inactive.{n} ok used {(time.time() - h) / 86400:.0f} days ago")
 PY
 if docker ps --format '{{.Names}}' | grep -qx guest-prueba; then   # up to 60 s: a deploy may have just recreated it
+  exec 8>ops/wake/guest-prueba.recreate.lock; flock -w 90 8   # the waker must not put it back to sleep mid-check (it may manage the guest)
   g=fail; for i in $(seq 1 20); do docker exec guest-prueba curl -sf -m3 http://localhost:8642/health >/dev/null 2>&1 && { g=ok; break; }; sleep 3; done
   [ "$g" = ok ] && echo "CHECK guest ok answers /health" || echo "CHECK guest fail no /health in 60 s"
+  exec 8>&-
 fi
 # container escape (operator, 29/11): every running bot container against the hardening profile (ops/container_hardening.py: no new privileges,
 # pids limit, only the 7 capabilities), and whether its process runs as root (S7: root inside is root on the host after an escape;
@@ -475,7 +477,11 @@ def main(argv):
         else:
             print("      gpu host asleep: not checked (--wake to wake it)")
     if a.chat and conf.get("AIBRIDGE_HOST"):
-        script = r'''cd ~/aibridge/guests/prueba && K=$(grep -i "API key" credentials.txt | head -1 | sed "s/.*: *//" | tr -d " ") && U=$(grep -oE "http://[0-9.]+:[0-9]+/v1" credentials.txt | head -1) &&
+        # The guest may be asleep (the waker manages it): start it under its recreate lock (the waker then leaves it alone), wait for /health;
+        # once the lock is let go the waker puts it back to sleep.
+        script = r'''cd ~/aibridge && exec 9>ops/wake/guest-prueba.recreate.lock && flock -w 120 9 &&
+{ [ "$(docker inspect -f '{{.State.Running}}' guest-prueba 2>/dev/null)" = true ] || { docker start guest-prueba >/dev/null; for i in $(seq 1 60); do docker exec guest-prueba curl -sf -m3 http://localhost:8642/health >/dev/null 2>&1 && break; sleep 3; done; }; } &&
+cd ~/aibridge/guests/prueba && K=$(grep -i "API key" credentials.txt | head -1 | sed "s/.*: *//" | tr -d " ") && U=$(grep -oE "http://[0-9.]+:[0-9]+/v1" credentials.txt | head -1) &&
 s=$(date +%s%N); r=$(curl -s -m120 -H "Authorization: Bearer $K" -H "Content-Type: application/json" -d '{"model":"hermes-agent","messages":[{"role":"user","content":"Respondé solo: ok"}]}' "$U/chat/completions"); t=$(( ($(date +%s%N)-s)/1000000 ))
 echo "$r" | grep -q '"content"' && echo "CHECK chat ok answered in ${t} ms" || echo "CHECK chat fail no answer in ${t} ms"'''
         rc, out, err = ssh(conf["AIBRIDGE_HOST"], script, timeout=150)

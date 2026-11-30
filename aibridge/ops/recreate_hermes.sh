@@ -15,10 +15,15 @@
 # Rebuild the image first (docker compose build hermes-agent) and test it on guests/prueba (ops/provision_guest.sh prueba).
 set -uo pipefail
 cd "$(dirname "$0")/.."
-NAME="${1:?usage: ops/recreate_hermes.sh hernik|<stack name>}"
+NAME="${1:?usage: ops/recreate_hermes.sh hernik|<stack name>|guest-<name>}"
 if [ "$NAME" = hernik ]; then
   C=aibridge-hermes-agent; PERSIST="$PWD/hermes-config"; SVC=hermes-agent
   COMPOSE=(docker compose)
+elif [[ "$NAME" == guest-* ]]; then   # a guest the waker manages (ops/wake/stacks_add.py --guest): guests/<name>, latest (a pipeline guest stage's image.override.yml is left out)
+  G="${NAME#guest-}"; C="$NAME"; PERSIST="$PWD/guests/$G/persist"; SVC=hermes
+  [ -f "guests/$G/.env" ] || { echo "no guest guests/$G" >&2; exit 2; }
+  COMPOSE=(docker compose -p "$NAME" -f guests/docker-compose.guest.yml --env-file "guests/$G/.env")
+  [ -e "guests/$G/nonroot" ] && COMPOSE+=(-f guests/nonroot.override.yml)
 else
   C="stack-$NAME-hermes"; PERSIST="$PWD/stacks/$NAME/persist"; SVC=hermes
   COMPOSE=(docker compose -p "stack-$NAME" -f stacks/docker-compose.stack.yml -f stacks/hardening.override.yml --env-file "stacks/$NAME/.env")
@@ -26,7 +31,7 @@ else
 fi
 [ -d "$PERSIST" ] || { echo "no persist dir $PERSIST" >&2; exit 2; }
 CANARY_IMG=""
-if [ "$NAME" != hernik ] && [ -e "ops/wake/$NAME.canary" ]; then
+if [ "$NAME" != hernik ] && [[ "$NAME" != guest-* ]] && [ -e "ops/wake/$NAME.canary" ]; then
   OVR="stacks/$NAME/canary.override.yml"
   [ -f "$OVR" ] || { echo "ops/wake/$NAME.canary exists but $OVR does not: finish or end the canary (ops/pipeline.sh canary-undo $NAME)" >&2; exit 2; }
   CANARY_IMG="$(sed -n 's/^    image: *//p' "$OVR" | head -1)"
