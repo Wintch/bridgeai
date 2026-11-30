@@ -569,7 +569,7 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                'Si la máquina descansa, solo <b>Encender</b> desde esta página la despierta; el bot no puede.']],
                              ['Atajos',
                               ['<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> modo juego: pantalla completa, mouse atrapado y todas las teclas al juego. '
-                               'Arregla el mouse en juegos en primera persona.',
+                               'Hace falta en juegos en primera persona, que necesitan el mouse atrapado.',
                                '<kbd>Esc</kbd> tres veces seguidas, o <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> de nuevo: salir del modo juego.',
                                '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> solo pantalla completa · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> joystick '
                                'en pantalla.']],
@@ -578,7 +578,8 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                'los dos sentidos.',
                                'La primera vez el navegador pide permiso para ver el portapapeles: aceptalo. Anda en Chrome, Edge y Brave.']],
                              ['Navegador y joystick',
-                              ['Chrome, Edge o Brave. En Firefox el mouse anda peor en los juegos.',
+                              ['Chrome, Edge o Brave andan en cualquier modo. En Firefox, si aparece «cannot decode H.264», elegí el modo <b>WebSocket</b> en el menú del '
+                               'costado (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>).',
                                'Joystick: uno conectado por ahora no anda en el navegador. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> muestra uno en '
                                'pantalla, todavía en prueba.']],
                              ['Tu escritorio',
@@ -658,8 +659,8 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                'Красная полоса — больше 85%. «Открытых рабочих столов» — сколько их, без имён.',
                                'Если машина отдыхает, разбудить её может только <b>Включить</b> на этой странице; бот не может.']],
                              ['Клавиши',
-                              ['<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> игровой режим: полный экран, мышь захвачена, все клавиши идут в игру. Чинит мышь '
-                               'в играх от первого лица.',
+                              ['<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> игровой режим: полный экран, мышь захвачена, все клавиши идут в игру. Нужен в '
+                               'играх от первого лица: им нужна захваченная мышь.',
                                '<kbd>Esc</kbd> три раза подряд или снова <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>: выйти из игрового режима.',
                                '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> только полный экран · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> джойстик на '
                                'экране.']],
@@ -668,7 +669,8 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                'столом, в обе стороны.',
                                'В первый раз браузер спросит доступ к буферу обмена — разреши. Работает в Chrome, Edge и Brave.']],
                              ['Браузер и джойстик',
-                              ['Chrome, Edge или Brave. В Firefox мышь в играх работает хуже.',
+                              ['Chrome, Edge и Brave работают в любом режиме. В Firefox, если появится «cannot decode H.264», выбери режим <b>WebSocket</b> в боковом '
+                               'меню (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>).',
                                'Джойстик: подключённый в браузере пока не работает. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> показывает джойстик на '
                                'экране, пока в проверке.']],
                              ['Твой рабочий стол',
@@ -748,8 +750,8 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                'A red bar is over 85%. “Desktops open” counts them, with no names.',
                                'When the machine is resting, only <b>Switch on</b> on this page wakes it; the bot cannot.']],
                              ['Shortcuts',
-                              ['<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> game mode: fullscreen, mouse captured, every key goes to the game. It fixes the '
-                               'mouse in first-person games.',
+                              ['<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> game mode: fullscreen, mouse captured, every key goes to the game. First-person '
+                               'games need it: they need the mouse captured.',
                                '<kbd>Esc</kbd> three times in a row, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> again: leave game mode.',
                                '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> fullscreen only · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> on-screen '
                                'gamepad.']],
@@ -758,7 +760,8 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                'both ways.',
                                'The first time, the browser asks to see the clipboard: allow it. Works in Chrome, Edge and Brave.']],
                              ['Browser and gamepad',
-                              ['Chrome, Edge or Brave. In Firefox the mouse works worse in games.',
+                              ['Chrome, Edge or Brave work in any mode. In Firefox, if “cannot decode H.264” shows up, pick the <b>WebSocket</b> mode in the side menu '
+                               '(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>).',
                                'Gamepad: a plugged-in pad does not work in the browser yet. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> shows one on screen, '
                                'still being tested.']],
                              ['Your desktop',
