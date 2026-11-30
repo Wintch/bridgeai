@@ -14,6 +14,14 @@ Registry: one JSON file per job in /workdir/jobs/ (the bind-mounted dir, so it s
    "started": 1791150000,                   # epoch seconds (set by the writer; used for duration)
    "timeout_min": 120}                      # optional, default 120: reports "not finished" and drops it
 
+`gateway aviso` (the promise "te aviso...", backed) writes the same files with "aviso": "v<N>" and "lang", and two more kinds:
+  {"trabajo": "t12", ...}                   # done when that work-ledger entry (/workdir/.trabajos/ledger.json) has finished
+  {"watch": "llegada", "lat": .., "lon": .., "radius_m": 300, "place": "..", "since": <track time at creation>, ...}
+                                            # the first live-location point (/workdir/.location-track.jsonl) newer than `since`
+                                            # within radius_m of the place; no new point for TRACK_STALE_S = the person stopped
+                                            # sharing it: said once, and the watch ends
+Their messages follow the person's language (es/ru/en).
+
 A job is reported once, then its file is deleted. Unreadable files are renamed *.bad and reported (and removed after 7
 days). A file younger than 3 seconds is left for the next run: the agent may still be writing it.
 """
@@ -27,6 +35,29 @@ import time
 
 REGISTRY = os.environ.get("JOBWATCH_DIR", "/workdir/jobs")
 GATEWAY = os.environ.get("JOBWATCH_GATEWAY", "gateway")
+TRACK = os.environ.get("AIBRIDGE_LOCATION_TRACK", "/workdir/.location-track.jsonl")
+LEDGER = os.path.join(os.environ.get("TRABAJOS_DIR", "/workdir/.trabajos"), "ledger.json")
+TRACK_STALE_S = 30 * 60
+TXT = {
+    "es": {"done": "✅ {title} terminó (tardó {mins}).", "failed": "❌ {title} falló (tras {mins}).", "cut": "⚠️ {title} se cortó sin terminar (tras {mins}).",
+           "cancelled": "{title}: se canceló.", "gone": "{title}: ya no figura en el registro de trabajos, dejo de vigilarlo.",
+           "timeout": "⚠️ {title}: no terminó tras {max} min, dejo de vigilarlo.",
+           "arrived": "📍 Estás a {d} de {place} ({hm}).", "arrived_text": "📍 {title} (estás a {d} de {place}, {hm}).",
+           "far_timeout": "⚠️ Dejé de vigilar tu llegada a {place}: pasaron {max} min.",
+           "stale": "⚠️ Hace {mins} que no recibo tu ubicación en vivo: dejo de vigilar tu llegada a {place}. Si querés, compartila de nuevo y pedímelo."},
+    "ru": {"done": "✅ {title}: готово (заняло {mins}).", "failed": "❌ {title}: ошибка (через {mins}).", "cut": "⚠️ {title}: прервалось, не закончив (через {mins}).",
+           "cancelled": "{title}: отменено.", "gone": "{title}: больше нет в журнале задач, перестаю следить.",
+           "timeout": "⚠️ {title}: не закончилось за {max} мин, перестаю следить.",
+           "arrived": "📍 До {place} {d} ({hm}).", "arrived_text": "📍 {title} (до {place} {d}, {hm}).",
+           "far_timeout": "⚠️ Перестал следить за прибытием в {place}: прошло {max} мин.",
+           "stale": "⚠️ {mins} нет вашей live-локации: перестаю следить за прибытием в {place}. Включите трансляцию снова и попросите ещё раз."},
+    "en": {"done": "✅ {title} is done (took {mins}).", "failed": "❌ {title} failed (after {mins}).", "cut": "⚠️ {title} was cut off before finishing (after {mins}).",
+           "cancelled": "{title}: cancelled.", "gone": "{title}: no longer in the job ledger, not watching it any more.",
+           "timeout": "⚠️ {title}: not done after {max} min, not watching it any more.",
+           "arrived": "📍 You are {d} from {place} ({hm}).", "arrived_text": "📍 {title} (you are {d} from {place}, {hm}).",
+           "far_timeout": "⚠️ Stopped watching your arrival at {place}: {max} min went by.",
+           "stale": "⚠️ No live location from you for {mins}: stopped watching your arrival at {place}. Share it again and ask me if you want."},
+}
 
 
 def pid_gone(pid: int) -> bool:
@@ -138,6 +169,107 @@ def watch_escritorio(path: str, job: dict) -> bool:
     return False
 
 
+def txt(job, key, **kw):
+    lang = job.get("lang") if job.get("lang") in TXT else "es"
+    return TXT[lang][key].format(**kw)
+
+
+def ledger_state(tid):
+    """The state of a work-ledger entry ("corriendo", "listo", ...), or None when the ledger has no such entry. Read without the lock:
+    trabajos replaces the file atomically."""
+    try:
+        with open(LEDGER, encoding="utf-8") as f:
+            entries = json.load(f).get("entries") or []
+    except FileNotFoundError:
+        return None
+    for e in entries:
+        if isinstance(e, dict) and e.get("id") == tid:
+            return str(e.get("state") or "")
+    return None
+
+
+def km(a_lat, a_lon, b_lat, b_lon):
+    import math
+    p = math.pi / 180
+    h = math.sin((b_lat - a_lat) * p / 2) ** 2 + math.cos(a_lat * p) * math.cos(b_lat * p) * math.sin((b_lon - a_lon) * p / 2) ** 2
+    return 12742 * math.asin(math.sqrt(h))
+
+
+def track_points(since):
+    """The live-location points newer than `since`, oldest first: [(t, lat, lon, time text)]. Only the file's tail is read."""
+    try:
+        with open(TRACK, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 256 * 1024))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+            t = float(r["t"])
+            if t > since:
+                out.append((t, float(r["lat"]), float(r["lon"]), str(r.get("time") or "")))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def dist_text(m):
+    return f"{m:.0f} m" if m < 1000 else f"{m / 1000:.1f} km"
+
+
+def watch_llegada(path: str, job: dict) -> bool:
+    """`gateway aviso llegada`: the first track point after `since` inside the radius is reported once; then the file goes."""
+    started = num(job.get("started"), os.path.getmtime(path))
+    lat, lon, radius = float(job["lat"]), float(job["lon"]), num(job.get("radius_m"), 300)
+    place = str(job.get("place") or f"{lat:.5f},{lon:.5f}")[:60]
+    since = num(job.get("since"), started)
+    pts = track_points(since)
+    for t, plat, plon, when in pts:
+        d = km(plat, plon, lat, lon) * 1000
+        if d <= radius:
+            hm = time.strftime("%H:%M", time.localtime(t))
+            title = str(job.get("title") or "").strip()[:120]
+            report(txt(job, "arrived_text" if title else "arrived", title=title, d=dist_text(d), place=place, hm=hm))
+            os.remove(path)
+            return True
+    last = pts[-1][0] if pts else since
+    if time.time() - started > num(job.get("timeout_min"), 120) * 60:
+        report(txt(job, "far_timeout", place=place, max=f"{num(job.get('timeout_min'), 120):g}"))
+    elif time.time() - max(last, started) > TRACK_STALE_S:
+        report(txt(job, "stale", place=place, mins=minutes(last)))
+    else:
+        return False
+    os.remove(path)
+    return True
+
+
+def watch_aviso_fin(path: str, job: dict) -> bool:
+    """`gateway aviso fin`: done when ANY of pid / done_file / the ledger entry says so; the person's language; once."""
+    started = num(job.get("started"), os.path.getmtime(path))
+    timeout_min = num(job.get("timeout_min"), 120)
+    title = str(job.get("title") or os.path.basename(path))[:120]
+    state = None
+    if job.get("trabajo"):
+        state = ledger_state(str(job["trabajo"]))
+    plain = {k: job[k] for k in ("pid", "done_file") if job.get(k)}
+    done = bool(plain) and is_done(plain)
+    if state is None and job.get("trabajo") and not plain:
+        report(txt(job, "gone", title=title))
+    elif state in ("fallo", "cortado", "cancelado"):
+        report(txt(job, {"fallo": "failed", "cortado": "cut", "cancelado": "cancelled"}[state], title=title, mins=minutes(started)))
+    elif done or state == "listo":
+        report(txt(job, "done", title=title, mins=minutes(started)) + (f"\n{job['output']}" if job.get("output") else ""))
+    elif time.time() - started > timeout_min * 60:
+        report(txt(job, "timeout", title=title, max=f"{timeout_min:g}"))
+    else:
+        return False
+    os.remove(path)
+    return True
+
+
 def check(path: str) -> bool:
     """Handle one job file; True when it was reported (and removed)."""
     if time.time() - os.path.getmtime(path) < 3:
@@ -146,6 +278,10 @@ def check(path: str) -> bool:
         job = json.load(f)
     if isinstance(job, dict) and job.get("watch") == "escritorio":
         return watch_escritorio(path, job)
+    if isinstance(job, dict) and job.get("watch") == "llegada":
+        return watch_llegada(path, job)
+    if isinstance(job, dict) and job.get("aviso"):
+        return watch_aviso_fin(path, job)
     assert isinstance(job, dict) and (job.get("pid") or job.get("done_file") or job.get("check_cmd"))
     started = num(job.get("started"), os.path.getmtime(path))   # a writer that forgot it: the file's own age
     timeout_min = num(job.get("timeout_min"), 120)

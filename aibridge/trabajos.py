@@ -1261,10 +1261,64 @@ def superseded(d):
     return out
 
 
-def build_context(d, now=None, scan=None, etas=None):
-    """The block put in front of a model turn, or "". `scan(text)` is True for a piece Hermes's injection scanner would block:
-    that piece is dropped. Labels, reasons and paths are text from outside: cleaned, capped, quoted."""
+# ------------------------------------------------------------------------------------------------------- avisos (promises)
+# What will write to the person on their own (`gateway aviso`): one-shot and repeating reminders of the agenda, and the job files that
+# jobwatch reads. They go in the block below, so after a compaction the model still knows what it promised, and that nothing else was.
+JOBS_DIR = os.environ.get("AIBRIDGE_JOBS_DIR", "/workdir/jobs")
+AGENDA_FILE = os.environ.get("AGENDA_FILE", "/workdir/.agenda.json")
+AVISOS_SHOWN = 8
+
+
+def avisos(now=None):
+    """[{"id", "kind", "label", "until"}] of every live aviso (agenda reminders not paused, job files), soonest first. Never raises."""
     now = int(now or time.time())
+    out = []
+    try:
+        with open(AGENDA_FILE, encoding="utf-8") as f:
+            entries = json.load(f).get("entries") or []
+    except (OSError, ValueError, AttributeError):
+        entries = []
+    for e in entries:
+        if not isinstance(e, dict) or e.get("type") != "recordatorio" or e.get("paused"):
+            continue
+        due = e.get("due") if isinstance(e.get("due"), int) else None
+        if due and due < now - 3600:                     # long past and the runner has not paused it: not a promise any more
+            continue
+        out.append({"id": str(e.get("id")), "kind": "reminder" if due else "repeating reminder", "label": (e.get("params") or {}).get("text") or e.get("label"),
+                    "until": due, "schedule": None if due else e.get("schedule")})
+    try:
+        names = sorted(n for n in os.listdir(JOBS_DIR) if n.endswith(".json"))
+    except OSError:
+        names = []
+    for n in names:
+        try:
+            with open(os.path.join(JOBS_DIR, n), encoding="utf-8") as f:
+                job = json.load(f)
+            job = job if isinstance(job, dict) else {}
+        except (OSError, ValueError):
+            job = {}
+        try:
+            until = int(job.get("started") or 0) + int(job.get("timeout_min") or 120) * 60
+        except (TypeError, ValueError):
+            until = None
+        if until is not None and until < now:
+            continue
+        kind = {"llegada": "on arrival", "escritorio": "desktop close notice"}.get(job.get("watch"), "on job end")
+        label = job.get("title") or job.get("place") or n[:-5]
+        if kind == "on arrival":
+            label = f'within {job.get("radius_m")} m of {job.get("place")}' + (f': {job.get("title")}' if job.get("title") else "")
+        out.append({"id": str(job.get("aviso") or n[:-5]), "kind": kind, "label": label, "until": until})
+    out.sort(key=lambda a: a["until"] or float("inf"))      # the soonest first: those are the ones a cut list must keep
+    return out
+
+
+def build_context(d, now=None, scan=None, etas=None, notices=None):
+    """The block put in front of a model turn, or "". `scan(text)` is True for a piece Hermes's injection scanner would block:
+    that piece is dropped. Labels, reasons and paths are text from outside: cleaned, capped, quoted. `notices`: the live avisos
+    (avisos(); read from disk when None)."""
+    now = int(now or time.time())
+    if notices is None:
+        notices = avisos(now)
     es = d["entries"]
     run = [e for e in es if e.get("state") == "corriendo"]
     pend = sorted((e for e in es if e.get("state") == "pendiente"), key=lambda e: e.get("order") or 0)
@@ -1275,7 +1329,7 @@ def build_context(d, now=None, scan=None, etas=None):
     recent.sort(key=lambda e: (rank[e["state"]], -(e.get("ended") or 0)))
     extra = max(0, sum(1 for e in recent if e["state"] == "listo") - CONTEXT_DONE_SHOWN)     # thirty pictures made today are not thirty lines in every turn
     recent = [e for e in recent if e["state"] != "listo"] + [e for e in recent if e["state"] == "listo"][:CONTEXT_DONE_SHOWN]
-    if not (run or pend or recent):
+    if not (run or pend or recent or notices):
         return ""
 
     def q(text, cap, generic=True):
@@ -1308,6 +1362,16 @@ def build_context(d, now=None, scan=None, etas=None):
         if held:
             sections.append((f"Pending but ON HOLD: the person stopped work at {_local_stamp(stopped_at)}; do not start these without asking them:",
                              [f'- {e["id"]} "{q(e.get("label"), 60, False)}"' for e in held]))
+        if notices:
+            shown_n = []
+            for a in notices[:AVISOS_SHOWN]:
+                when = (f" at {_local_stamp(a['until'])}" if a["kind"] == "reminder" else f" ({q(a.get('schedule'), 30)})" if a["kind"] == "repeating reminder"
+                        else f", watched until {_local_stamp(a['until'])}" if a.get("until") else "")
+                shown_n.append(f'- {q(a["id"], 30)} {a["kind"]}{when}: "{q(a.get("label"), 80, False)}"')
+            if len(notices) > AVISOS_SHOWN:
+                shown_n.append(f"(+{len(notices) - AVISOS_SHOWN} more: gateway aviso lista)")
+            sections.append(("Avisos set (the ONLY things that will write to the person on their own; any other promise to write later is "
+                             "not backed: create one with gateway aviso, or do not promise):", shown_n))
         if recent:
             lines = []
             for e in recent:

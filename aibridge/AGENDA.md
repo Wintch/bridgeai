@@ -52,6 +52,7 @@ reaches a shell or a model. A new type is a row in `AGENDA_TYPES` (its params), 
 | `paused` | bot; runner after a `once` run | a paused entry is not run |
 | `once` | bot | run once, then the runner sets `paused: true` (cron schedules only) |
 | `tz` | bot | the cron's time zone: the stack's `HERMES_TZ`, else America/Argentina/Buenos_Aires |
+| `via`, `due` | bot (`gateway aviso hora|en` only) | `"aviso"` and the epoch second the one-shot reminder is due: how `gateway aviso lista` and the jobs block show it; the runner ignores both |
 | `last_run` | runner | epoch seconds of the last run's start (`null` = never) |
 | `last_state` | runner | `corriendo`, `listo`, `fallo` or `omitido` (skipped: another run of that type held its lock) |
 

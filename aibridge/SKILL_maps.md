@@ -1,7 +1,7 @@
 ---
 name: maps
 description: "Places, routes and map pictures with checked coordinates: `gateway mapa buscar|cerca|puntos|ruta|donde`. Use it for any where-is, how-do-I-get-there or mark-it-on-a-map request instead of web search coordinates or a hand-made HTML map."
-version: 1.0.0
+version: 1.1.0
 author: operator
 license: MIT
 platforms: [linux]
@@ -65,7 +65,7 @@ The person shares a live location and asks where to get off or how long is left.
 
 - **Their track is the truth about where they are.** Read the last points of `/workdir/.location-track.jsonl` (each has the time of the update). If they say they are on the right bus, in the right direction or at a corner, believe it; never tell them to get off, or that they are going the wrong way, from your own coordinates or from a line description. If the track and what they say disagree, say both and ask.
 - **Every stop or destination is looked up, never recalled:** `gateway mapa buscar "Street 1234, Town"` (or the crossing), and check that the match is where they said. Then `gateway mapa ruta` from their latest point for the distance; ETA from their speed on the track, as a range ("about 8 to 12 min"), and say how old their last point is when it is over 3 minutes.
-- **You answer only when they write.** Do not promise "I will tell you when we get close" or any push: nothing runs between their messages. Say it once, and offer to answer on their next pin or a "where am I?".
+- **Between their messages only an aviso runs.** "Avisame cuando esté cerca" is `gateway aviso llegada "<stop, looked up>" --radio M` (skill `job-notify`: radius by speed, about 2 km on a bus, checked every 5 min); say "te aviso" only with the id it printed. If it refuses (no live location, web chat), say so once and offer to answer on their next pin or a "where am I?".
 - Do not list a line's branches, stops or frequencies from memory (see the rule above); the link opens the real thing.
 
 ## Venues and events nearby

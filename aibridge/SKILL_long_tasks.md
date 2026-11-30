@@ -1,7 +1,7 @@
 ---
 name: long-tasks
 description: "How to run a task that takes more than about 5 minutes (deep research over many pages, a big download, a long render, comparing many offers, a batch of files) without leaving the person waiting in silence: a plan with steps and times first, the long part in the background so the chat stays free, progress at each step, and the end with where to check (tarda mucho, cuánto falta, en qué andás, seguís con eso, долго, сколько ещё, что ты делаешь, how long, are you still on it)."
-version: 1.1.0
+version: 1.2.0
 author: operator
 license: MIT
 platforms: [linux]
@@ -26,7 +26,7 @@ When a task will take more than about 5 minutes, send the plan first, then start
 Example (Spanish): `🗂️ Voy a: 1) buscar en 6 portales (~4 min) 2) filtrar por lo que pediste (~2 min) 3) armarte la lista (~1 min).
 Total ~7 min. Te la dejo acá y en tareas/ofertas.md. Mientras tanto podés seguir escribiéndome.`
 
-Never give a time you do not believe. A step whose length you cannot know (a server that queues you) says so: "depende de la cola, te aviso".
+Never give a time you do not believe. A step whose length you cannot know (a server that queues you) says so: "depende de la cola"; add "te aviso" only with something behind it (next section, skill `job-notify`).
 
 ## 2. Run the long part outside the chat turn
 
@@ -36,7 +36,8 @@ Never give a time you do not believe. A step whose length you cannot know (a ser
   needs in `context` (it knows nothing of this chat), including the person's language and where to save files. Several independent
   parts: several tasks with the same `group`, so the results come back together. Never wait or poll for it.
 - A command (download, render, conversion, a script over many files): start it with background=true and notify_on_complete=true,
-  answer at once ("lo dejé corriendo, te aviso al terminar"), and end the turn. The system tells you when it finishes.
+  answer at once ("lo dejé corriendo, te aviso al terminar"), and end the turn. The system tells you when it finishes. Work you did
+  not start in this turn (a ledger job, a file that will appear): `gateway aviso fin` first, then "te aviso" with its id.
 - Several long jobs: queue them in the work ledger (`trabajos plan`) and start them, following the rule "Background work ledger".
 - **Web chat (no Telegram): nothing comes back by itself.** There `delegate_task` runs INSIDE this turn (the person waits; the
   tasks of one call run in parallel, so split independent parts into several tasks of ONE call), and a background=true command

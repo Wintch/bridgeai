@@ -357,7 +357,7 @@ def _announced_action_nudge(kind):  # aibridge-patch: announced_action_retry
     said = "announced an action" if kind == "announce" else "said that work was done"
     return (f"Your previous reply {said}, but no tool ran in this turn, so nothing was actually done and the turn would end "
             "with the person waiting. Do it now with the tool and answer from its result, or tell the person plainly what "
-            "could not be done. Do not promise later work unless a background job is actually started.")
+            "could not be done. Do not promise later work unless a background job is actually started or an aviso is set (gateway aviso, its id).")
 
 
 '''

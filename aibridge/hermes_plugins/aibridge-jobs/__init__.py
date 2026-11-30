@@ -150,8 +150,8 @@ def block(now=None, scan=None, registry=None):
     if mod is None:
         return ""
     d = _data(mod)
-    if d is None:
-        return ""
+    if d is None:                                   # no ledger yet: the avisos (gateway aviso) are still worth a block
+        return mod.build_context(mod._empty(), now=now, scan=scan) if hasattr(mod, "avisos") else ""
     if any(e.get("state") == "corriendo" for e in d["entries"]):
         mod.reconcile(registry, now=now, data=d)
         d = _data(mod)

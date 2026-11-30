@@ -1,7 +1,7 @@
 ## Capabilities index (generated; what the image can do, not what this bot has switched on)
 Format: intent -> command | skill. Use the listed command before any other way; the skill says how. Not listed: say so, do not improvise.
 ### Look up
-- weather, dollar, inflation, holidays, wiki, planes, news, cinema -> `gateway dato clima|dolar|economia|feriados|wiki|aviones|noticias|pelis` | live-data
+- weather, dollar, holidays, wiki, planes, news, cinema -> `gateway dato clima|dolar|economia|feriados|wiki|aviones|noticias|pelis` | live-data
 - places, routes, "around me" -> `gateway mapa buscar|cerca|puntos|ruta|donde` | maps
 - alerts, how a server is doing -> `gateway zabbix hosts|problems|host|item|events|focus; zabbix (same)`
 - Proxmox, backups, LAN machines (read-only) -> `gateway proxmox; gateway lan` | proxmox
@@ -10,9 +10,9 @@ Format: intent -> command | skill. Use the listed command before any other way; 
 ### Read media and files
 - speech to text -> `gateway transcribe FILE [es|ru|en]` | audio-transcription
 - which song plays in a clip -> `gateway song FILE (never gateway video for this)` | audio-identify
-- what a video shows and says (--audio-only: sound only) -> `gateway video FILE "question" [--audio-only]` | video-understanding
+- what a video shows and says -> `gateway video FILE "question" [--audio-only]` | video-understanding
 - read or make a QR code or barcode -> `gateway qr FILE|LINK; gateway qr crear TEXT` | codes
-- electrical sums (AEA clause); plans from a survey -> `gateway electricidad current|drop|size|rule; electricidad-plan` | electricidad
+- electrical sums; plans from a survey -> `gateway electricidad current|drop|size|rule; electricidad-plan` | electricidad
 - cars in Argentina: law, fines, tolls, papers, trips -> `gateway vehiculos rule|search|fine|trip; vehiculos` | vehiculos
 - is a downloaded file known malware -> `gateway virus --deep FILE` | file-check
 - the words that made a picture or video -> `gateway prompt-of FILE`
@@ -35,13 +35,14 @@ Format: intent -> command | skill. Use the listed command before any other way; 
 - find a sent or downloaded file; delete with record -> `archivo buscar|lista|borrar (else find /workdir -iname)`
 - background jobs: list, queue, start the next -> `trabajos lista [--todo]|plan LABEL -- gateway ...|siguiente|cancelar`
 - job offers -> `buscar-empleos "query"; browse-page URL` | job-search
-- does a link open (check before showing/saving); re-check a tracker -> `gateway enlaces URL...|--file PATH (= gateway links)` | job-search
+- does a link open (check before showing/saving) -> `gateway enlaces URL...|--file PATH (= gateway links)` | job-search
 - the person's Telegram channel posts -> `gateway canal borrador|lista|ver (the owner approves)` | canal
 - hand a task to another of the person's bots -> `gateway tareas listar|ver|nueva|comentar` | tareas
 - queue idle-time work: sketches, tests, variants -> `gateway ocio agregar|listar|nuevos` | ocio
-- repeating task, reminder -> `gateway agenda add TYPE "CRON"|list|pause|remove` | cron-policy
+- repeating task -> `gateway agenda add TYPE "CRON"|list|pause|remove` | cron-policy
+- reminder; promise to write later -> `gateway aviso hora|en|fin|llegada|lista|borrar` | job-notify
 - the feed prepared for the person -> `hub status|feed|show|read` | hub
-- the person's remote machine (state, credit, screenshot) -> `gateway maquina lista|captura|saldo` | machines
+- the person's remote machine -> `gateway maquina lista|captura|saldo` | machines
 - game PC: game, screen, clip; desktop -> `gateway lugar correr NAME|estado|pantalla|clip; gateway escritorio abrir|cerrar|subir|bajar` | lugar
 - a task for Claude Code on another machine -> `gateway claude TASK`
 ### The person and this bot
