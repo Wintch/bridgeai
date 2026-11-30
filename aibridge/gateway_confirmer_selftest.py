@@ -264,6 +264,14 @@ check("no confirmer, with the file: published, the file spent, logged as the wea
 rc, out = run("confirmar", "prueba", "x")
 check("confirmar without a confirmer: says so, exit 2", (rc, "no tiene confirmador" in out), (2, True))
 
+# ---- a stack token the confirmer no longer accepts: said at once, nothing published
+json.dump({"web": WEB, "confirmer": {"url": CURL, "token": "revoked-" + "r" * 30, "person": "owner"}}, open(gw.CONF, "w"))
+gw.CONFIRM_WAIT = 10
+t0 = time.time()
+rc, out = run("confirmar", "prueba", "x")
+check("a refused token: exit 1 at once, says the confirmer refused this bot", (rc, "no aceptó" in out and "401" in out, time.time() - t0 < 5), (1, True, True))
+svc.fails.clear()
+
 # ---- an unreachable confirmer publishes nothing (no fallback to the file)
 setconf(url="http://127.0.0.1:9")
 change("nuevo nueve")

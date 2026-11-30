@@ -9120,6 +9120,8 @@ def confirm_ask(action, summary, wait=None, say=print, sleep=time.sleep):
                 log(gateway="confirmar", action=action, outcome="approved")
                 return "approved", "la persona tocó ✅"
             return "error", "la aprobación ya se había usado o venció: hace falta un pedido nuevo"
+        if code in (401, 403):
+            return "error", f"el confirmador rechazó a este bot (HTTP {code}): el operador tiene que revisar su token o la lista de direcciones; no se hizo nada"
         if st in ("denied", "expired", "consumed") or code == 404:
             _confirm_state(drop=action)
             log(gateway="confirmar", action=action, outcome=st or "gone")
