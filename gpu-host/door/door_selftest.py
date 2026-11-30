@@ -201,6 +201,16 @@ for _l in door.GUIDE:
           "cannot decode H.264" in _g and "<b>WebSocket</b>" in _g and "Firefox" in _g and "<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>" in _g, _g[-2500:])
     check(f"{_l}: no line says the mouse is worse in Firefox or that game mode fixes the mouse",
           not any(w in _g.lower() for w in ("mouse anda peor", "мышь в играх работает хуже", "mouse works worse", "arregla el mouse", "чинит мышь", "fixes the mouse")))
+# ---- playing through the browser: Turbo, WebRTC, 60 FPS in every language; the Moonlight pointer only with a Moonlight guide
+_play = {"es": ("Para jugar", "lo más parejo es Moonlight"), "ru": ("Для игр", "ровнее всего Moonlight"), "en": ("For games", "Moonlight is the smoothest")}
+check("every language has a playing section", set(_play) == set(door.GUIDE))
+for _l, (_t, _mlw) in _play.items():
+    _no, _yes = door.guide_html(_l, {}, "web"), door.guide_html(_l, {"moonlight": "1.2.3.4:5"}, "web")
+    check(f"{_l}: the browser guide tells Turbo (with the menu key), WebRTC and the 60 FPS cap",
+          f"<h2>{_t}</h2>" in _no and "<b>Turbo</b>" in _no and "<b>WebRTC</b>" in _no and "60 FPS" in _no
+          and "<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>" in _no, _no[-2500:])
+    check(f"{_l}: the Moonlight pointer only for a person with a Moonlight guide, and no 'ml:' marker leaks",
+          _mlw not in _no and _mlw in _yes and "ml:" not in _no and "ml:" not in _yes and "<b>Turbo</b>" in _yes, _yes[-2500:])
 check("the guide needs a session", req("GET", "/_door/guide")[0] == 303)
 _css = door.PAGE + door.SHARED_CSS + door.GUIDE_CSS + door.CARD_CSS
 check("the phone layout keeps the room for the mountains, and the end row's form button has no extra top margin",

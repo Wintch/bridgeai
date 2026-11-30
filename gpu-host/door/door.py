@@ -590,6 +590,7 @@ for _l, _g in (("es", "Guía"), ("ru", "Инструкция"), ("en", "Guide"))
 # The how-to on the door: one guide per way in (the browser, Moonlight), each a flow drawn in plain HTML (nothing loaded from outside) and short
 # lists. Per person, only what they have: door.json may carry "games": true (or "quake" for a Quake-only place) and "moonlight": "ADDRESS:PORT"
 # (what they type in Moonlight; no Moonlight guide without it). "full|quake-only" lines pick the second form for a Quake-only place; {ml} is the address.
+# An "ml:" line is shown only to a person who has the Moonlight guide.
 K = lambda *keys: "+".join(f"<kbd>{k}</kbd>" for k in keys)
 GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
         'web': {'flow': ['Encender', 'Entrar al escritorio', 'Jugar con <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>', 'Apagar el escritorio'],
@@ -617,6 +618,14 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                '<kbd>Esc</kbd> tres veces seguidas, o <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> de nuevo: salir del modo juego.',
                                '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> solo pantalla completa · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> joystick '
                                'en pantalla.']],
+                             ['Para jugar',
+                              ['ml:Para jugar, lo más parejo es Moonlight: mirá la pestaña <b>Moonlight</b>. En el navegador también se puede, así:',
+                               'En el menú del costado del escritorio (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), prendé el modo <b>Turbo</b>: '
+                               'sin él, un juego puede verse a saltos.',
+                               'Si la imagen se congela cada tanto, sobre todo por WiFi o desde afuera, elegí el modo de conexión <b>WebRTC</b> en el '
+                               'mismo menú, si aparece: no frena la imagen por un paquete perdido. En una red de casa sin problemas andan los dos.',
+                               'El escritorio se ve a 60 cuadros por segundo: limitá el juego a 60 FPS (en sus opciones de video) y la imagen va más '
+                               'pareja.']],
                              ['Copiar y pegar',
                               ['Copiá y pegá como siempre (<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>) entre tu equipo y el escritorio, en '
                                'los dos sentidos.',
@@ -708,6 +717,13 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                '<kbd>Esc</kbd> три раза подряд или снова <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>: выйти из игрового режима.',
                                '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> только полный экран · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> джойстик на '
                                'экране.']],
+                             ['Для игр',
+                              ['ml:Для игр ровнее всего Moonlight: смотри вкладку <b>Moonlight</b>. В браузере тоже можно, вот так:',
+                               'В боковом меню рабочего стола (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>) включи режим <b>Turbo</b>: без него игра '
+                               'может идти рывками.',
+                               'Если картинка иногда замирает, особенно по WiFi или не из дома, выбери в том же меню режим соединения <b>WebRTC</b>, '
+                               'если он есть: он не держит картинку из-за потерянного пакета. В нормальной домашней сети работают оба.',
+                               'Рабочий стол идёт с 60 кадрами в секунду: ограничь игру до 60 FPS (в её настройках видео), и картинка будет ровнее.']],
                              ['Копировать и вставлять',
                               ['Копируй и вставляй как обычно (<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>) между своим компьютером и рабочим '
                                'столом, в обе стороны.',
@@ -799,6 +815,13 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                '<kbd>Esc</kbd> three times in a row, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> again: leave game mode.',
                                '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> fullscreen only · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> on-screen '
                                'gamepad.']],
+                             ['For games',
+                              ['ml:For games, Moonlight is the smoothest: see the <b>Moonlight</b> tab. The browser works too, like this:',
+                               "In the desktop's side menu (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), switch on <b>Turbo</b> mode: without it, a "
+                               'game can look uneven.',
+                               'If the picture freezes now and then, above all over WiFi or from outside, pick the <b>WebRTC</b> connection mode in the '
+                               'same menu, if it is there: a lost packet does not hold the picture. On a clean home network both work.',
+                               'The desktop streams at 60 frames per second: cap the game at 60 FPS (in its video options) for the most even picture.']],
                              ['Copy and paste',
                               ['Copy and paste as usual (<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>) between your computer and the desktop, '
                                'both ways.',
@@ -992,7 +1015,9 @@ def guide_html(lang, person, way="web"):
     way = way if way in guide_ways(p) else "web"
     ml = html.escape(str(p.get("moonlight") or ""))
     pick = lambda ln: ln.split("|")[1 if p.get("games") == "quake" else 0] if "|" in ln else ln
-    sec = lambda title, lines: f"<section><h2>{title}</h2><ul>" + "".join(f"<li>{pick(ln).format(ml=ml)}</li>" for ln in lines) + "</ul>"
+    # "ml:" lines point at the Moonlight tab: only for a person who has that guide (the same test as guide_ways).
+    shown = lambda lines: [ln[3:] if ln.startswith("ml:") else ln for ln in lines if not ln.startswith("ml:") or "moonlight" in guide_ways(p)]
+    sec = lambda title, lines: f"<section><h2>{title}</h2><ul>" + "".join(f"<li>{pick(ln).format(ml=ml)}</li>" for ln in shown(lines)) + "</ul>"
     first, *rest = g[way]["sections"]
     out = proton_html(lang) if p.get("games") and p.get("games") != "quake" else ""      # the game lookup on top: it is what people come back for
     out += "<ol class=flow>" + "".join(f"<li>{s}</li>" for s in g[way]["flow"]) + "</ol>"
