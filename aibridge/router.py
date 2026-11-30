@@ -1506,11 +1506,12 @@ def asks_cloud(said):
 
 
 # Hermes retired timed session resets (conversations end only on /new), so a chat from yesterday keeps all its context and
-# its old system prompt. After IDLE_HOURS without a message the router asks once whether to continue or start fresh with
-# /new (which also picks up new skills and prompt). The hour comes from the "[Sat 2026-10-17 22:29:48 -03]" stamp Hermes puts on
-# each message; a message without a stamp (web chat, system-injected) is never held. 0 turns it off.
-# A message that carries an attachment is never held either (a video sent after a 5 h pause got only the question,
-# which looked like the bot ignored the video): the file is already saved and the model must see it. A voice message is like text.
+# its old system prompt. After IDLE_HOURS without a message the router notes once that /new starts fresh
+# (and picks up new skills and prompt). The hour comes from the "[Sat 2026-10-17 22:29:48 -03]" stamp Hermes puts on
+# each message; a message without a stamp (web chat, system-injected) gets no note. 0 turns it off.
+# The note never holds the message: it goes in front of the turn's answer like the release notice (turn_notice), and the model
+# answers as usual. It used to be a question that replaced the answer until the person wrote "seguir"; an urgent request waited
+# 6 minutes behind it (chat review 2026-11-24). A message with an attachment gets no note at all (the file is the point).
 IDLE_HOURS = float(os.environ.get("ROUTER_IDLE_ASK_HOURS", "5"))
 IDLE_MARK = "🕓"
 # The host's waker (ops/wake/waker.py, warm stacks) needs to know when a person last used an AWAKE stack: while the brain is up it does not
@@ -1905,13 +1906,13 @@ def wrong_language(text, expected):
 
 
 def idle_gap_hours(msgs):
-    """Hours since the person's previous message, when the last message is theirs, new, and the router has not asked yet."""
+    """Hours since the person's previous message, when the last message is theirs, new, and the router has not noted the gap yet."""
     if IDLE_HOURS <= 0 or not msgs or msgs[-1].get("role") != "user" or is_subagent(msgs):
         return None
     if has_attachment(msgs[-1]):
-        return None                                    # the file is saved: answer it, do not hold it behind a question
+        return None                                    # the file is the point: no note in front of its answer
     if len(msgs) > 1 and msgs[-2].get("role") == "assistant" and text_of(msgs[-2]).startswith(IDLE_MARK):
-        return None                                    # already asked about this gap: the answer is this message
+        return None                                    # already noted this gap (or, before, asked about it: this is the answer)
     now = stamp(msgs[-1])
     before = next((t for t in (stamp(m) for m in reversed(msgs[:-1]) if m.get("role") == "user") if t), None)
     if now is None or before is None:
@@ -1926,22 +1927,40 @@ def idle_gap_hours(msgs):
 
 
 def idle_text(hours, said):
+    """The one-paragraph note that goes in front of the answer (no blank line inside: strip_idle cuts at the first one)."""
     h = f"{hours:.0f}"
     if re.search(r"[а-яё]", said, re.I):
-        return (f"{IDLE_MARK} Прошло {h} ч с вашего прошлого сообщения. Если это другая тема, напишите /new: начнём с чистого листа, "
-                "это дешевле, и подхватятся последние улучшения (память и навыки сохраняются). Если продолжаем то же самое, "
-                "ответьте «продолжай». Ваше сообщение ждёт.")
-    return (f"{IDLE_MARK} Pasaron {h} h desde tu último mensaje. Si lo de ahora es otro tema, escribí /new: arranca limpio, "
-            "gasta menos y toma las últimas mejoras (tu memoria y tus skills se mantienen). Si seguimos con lo mismo, "
-            "contestá \"seguir\". Tu mensaje queda esperando.")
+        return (f"{IDLE_MARK} Прошло {h} ч с вашего прошлого сообщения. Если дальше будет другая тема, /new начнёт с чистого листа: "
+                "это дешевле, и подхватятся последние улучшения (память и навыки сохраняются).")
+    return (f"{IDLE_MARK} Pasaron {h} h desde tu último mensaje. Si lo próximo es otro tema, /new arranca limpio, "
+            "gasta menos y toma las últimas mejoras (tu memoria y tus skills se mantienen).")
+
+
+def _cut_idle(text):
+    """An assistant text that starts with the idle note: the text after the note's paragraph ("" when it was only the note)."""
+    _, sep, rest = text.partition("\n\n")
+    return rest.lstrip("\n") if sep else ""
 
 
 def strip_idle(msgs):
-    """Without the router's own idle question (and the plain "seguir" that answered it): the model never sees them."""
+    """Without the router's own idle note in front of an answer (the answer stays): the model never sees it. An older reply that
+    was only the note (the question of before) is dropped with the plain "seguir" that answered it."""
     out, drop_next = [], False
     for m in msgs:
         role, t = m.get("role"), text_of(m)
         if role == "assistant" and t.startswith(IDLE_MARK):
+            rest = _cut_idle(t)
+            if rest.strip() or m.get("tool_calls"):
+                c = m.get("content")
+                if isinstance(c, str):
+                    m = dict(m, content=_cut_idle(c))
+                elif isinstance(c, list):
+                    i = next((j for j, p in enumerate(c) if isinstance(p, dict) and isinstance(p.get("text"), str)), None)
+                    if i is not None:
+                        m = dict(m, content=c[:i] + [dict(c[i], text=_cut_idle(c[i]["text"]))] + c[i + 1:])
+                out.append(m)
+                drop_next = False
+                continue
             drop_next = True
             continue
         if drop_next and role == "user":
@@ -1994,6 +2013,16 @@ def person_verbose():
         if d.get("verbosity") in ("critical", "normal", "detailed"):   # `gateway pref verbosidad` (NOTICES.md); wins over the older flag
             return d["verbosity"] == "detailed"
         return d.get("verbose") is True
+    except (OSError, ValueError):
+        return False
+
+
+def person_quiet():
+    """The person chose the critical level (`gateway pref verbosidad critico`): no machinery notes, only answers and real problems."""
+    try:
+        with open(PREFS) as f:
+            d = json.load(f)
+        return isinstance(d, dict) and d.get("verbosity") == "critical"
     except (OSError, ValueError):
         return False
 
@@ -2147,15 +2176,23 @@ def ledger_check(k, msgs):
                 _turns[k]["ledger"] = led
 
 
+def idle_attach(k, note):
+    """The idle note (idle_text) goes in front of this turn's final answer, once."""
+    if k and note:
+        with _lock:
+            if k in _turns and not _turns[k].get("noticed"):
+                _turns[k]["idle"] = note
+
+
 def turn_notice(k, cloud_line=None):
-    """What goes in front of this turn's final answer: the release notice (once per person), the night job summary
-    (web chat), the cut/failed jobs and the cloud line."""
+    """What goes in front of this turn's final answer: the idle note (first, so strip_idle finds it), the release notice
+    (once per person), the night job summary (web chat), the cut/failed jobs and the cloud line."""
     with _lock:
         rec = _turns.get(k) or {}
-    rel, night, led = rec.get("release"), rec.get("night"), rec.get("ledger")
+    rel, night, led, idle = rec.get("release"), rec.get("night"), rec.get("ledger"), rec.get("idle")
     # The night summary is framed (🌙 in front, a rule after it): glued to the answer it read as part of it, e.g. "1 new, none fits"
     # right before a list of offers the person had just asked for (hereug, 29/11).
-    parts = [x for x in ((rel[1] + "\n\n") if rel else None, ("🌙 " + night[1] + "\n\n———\n\n") if night else None,
+    parts = [x for x in ((idle + "\n\n") if idle else None, (rel[1] + "\n\n") if rel else None, ("🌙 " + night[1] + "\n\n———\n\n") if night else None,
                          (led[1] + "\n\n") if led else None, cloud_line) if x]
     return "".join(parts) or None
 
@@ -2794,9 +2831,9 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
         if not aux:                                    # a real person's turn on an awake stack: the waker's warm clock (see LAST_HUMAN).
-            try:                                       # Before the idle question too: a message answered with it is still the person
-                if human_turn(strip_notices(strip_idle(msgs))):   # being there (else the waker could send its own note, or
-                    touch_human()                                   # refresh the stack, while they read the question).
+            try:                                       # Before the idle note is decided: the person is there (else the waker could
+                if human_turn(strip_notices(strip_idle(msgs))):   # send its own note, or refresh the stack, while the answer
+                    touch_human()                                   # is on its way).
             except Exception:                          # a bookkeeping failure must never cost the person their answer
                 pass
         ctl = None if aux else web_control(msgs)
@@ -2804,9 +2841,10 @@ class Handler(BaseHTTPRequestHandler):
             log(route="control", reason=ctl[0])
             return self.assistant(ctl[1], bool(body.get("stream")))
         gap = None if aux else idle_gap_hours(msgs)
-        if gap is not None:                            # a long pause: ask once whether to continue or start fresh
+        self.idle_note = None
+        if gap is not None and not person_quiet():     # a long pause: a note in front of the answer, never instead of it
             log(route="idle", hours=round(gap, 1))
-            return self.assistant(idle_text(gap, person_text(msgs[-1])), bool(body.get("stream")))
+            self.idle_note = idle_text(gap, person_text(msgs[-1]))
         msgs = body["messages"] = strip_notices(strip_idle(msgs))
         if not aux:
             try:
@@ -2827,12 +2865,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.vision(body, DIRECT, t0)
             k, first = (None, False) if aux else direct_turn(msgs)
             if first and not aux:
+                idle_attach(k, self.idle_note)
                 early_turn(msgs, k)
             if not aux:
                 turn_clock(k, msgs)
             return self.cloud(body, msgs, DIRECT, k, aux, t0, first)
         route, reason, k, first = ("local", "auxiliar", None, False) if aux else decide(msgs, est_tokens(body))
         if first and not aux:
+            idle_attach(k, self.idle_note)
             early_turn(msgs, k)
         if not aux:
             turn_clock(k, msgs)
@@ -2891,6 +2931,7 @@ class Handler(BaseHTTPRequestHandler):
         cannot take gets a plain "busy, try again" (Hermes's own calls and subagents get a 503, since nobody reads those)."""
         k, first = (None, False) if aux else direct_turn(msgs, "local", SUBMARINE)
         if first and not aux:
+            idle_attach(k, getattr(self, "idle_note", None))
             early_turn(msgs, k)
         if not aux:
             turn_clock(k, msgs)
@@ -3257,6 +3298,7 @@ class Handler(BaseHTTPRequestHandler):
                 if turn in _turns:
                     _turns[turn]["noticed"] = True
                     rel, _turns[turn]["release"] = _turns[turn].get("release"), None
+                    _turns[turn]["idle"] = None
                     night, _turns[turn]["night"] = _turns[turn].get("night"), None
                     if night:
                         night_ack(night[0])

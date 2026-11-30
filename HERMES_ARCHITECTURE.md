@@ -252,7 +252,7 @@ Warm stacks ("siempreviva"; pure decisions in `ops/wake/warm.py`, tests in `ops/
   the idle rule. Its brain stays up; its web tier too, but only when the person used the web in that period. After 24 h without use the normal idle rules apply again (cold, on demand).
 - What counts as the person: a Telegram message that woke the stack, a web navigation or send (wake reasons `telegram` and `web`), an authenticated UI request while the web is up, and a turn the
   person started while the brain was awake. While the brain is awake the waker cannot see Telegram, so `router.py` writes the epoch (a number only: no message text, no ids) to `/workdir/.last_human` on every request whose last message is
-  a real user message (not a subagent, a cron, injected `[SYSTEM...]` text, or the router's own idle question). The waker reads it from the host side of the bind mount
+  a real user message (not a subagent, a cron, injected `[SYSTEM...]` text, or the "seguir" that answered the router's older idle question). The waker reads it from the host side of the bind mount
   (`stacks/<name>/workdir/.last_human`; the main stack sets `"workdir"` in `stacks.json`) and keeps `last_human = max(its own wake times, the file)`. Crons, tasks, night jobs and hooks are not the
   person, and a brain a cron woke is not warm until the person uses it. A last-use stamp far in the future is ignored (the agent can write that file).
 - A warm stack is still stopped by `/dormir` (which also ends its warm period until the person's next use), the critical-memory watchdog, the daily refresh and eviction.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Integration smoke test of the router as shipped in the image: idle question, release notice, subagent, streaming,
+"""Integration smoke test of the router as shipped in the image: idle note, release notice, subagent, streaming,
 the "no" to the cloud, /btw, cloud_direct, local_only (submarine mode) and a hung cloud model.
 
 Runs in a throwaway container, so it touches no person's data and needs no model or key (the home model is a fake):
@@ -124,28 +124,30 @@ open(f"{tmp}/release.txt", "w", encoding="utf-8").write("id: t2\nes: AVISO-DOS\n
 a = ask([user(1, "otra")], stream=True)
 check("release notice in a stream", a, "AVISO-DOS\n\nRESPUESTA-LOCAL")
 
-# 3. nine idle hours: the router asks, the model is not called
+# 3. nine idle hours: the model answers at once and the note goes in front of the answer (never instead of it)
 n = len(seen)
 old = [user(9, "pregunta vieja"), {"role": "assistant", "content": "respuesta vieja"}]
 q = ask(old + [user(0, "buenas!")])
-check("idle question", q.startswith("🕓 Pasaron 9 h"), True)
-check("idle question did not reach the model", len(seen), n)
-check("idle question in Russian", ask(old + [user(0, "привет")]).startswith("🕓 Прошло 9 ч"), True)
+check("idle note in front of the answer", (q.startswith("🕓 Pasaron 9 h"), q.endswith("\n\nRESPUESTA-LOCAL")), (True, True))
+check("idle: the model answered the message at once", len(seen), n + 1)
+check("idle note in Russian", ask(old + [user(0, "привет")]).startswith("🕓 Прошло 9 ч"), True)
 
-# 4. "seguir": the model answers the pending message and never sees the question or the "seguir"
+# 4. the next turn: the model never sees the note, but sees its own answer; no second note
 a = ask(old + [user(0, "buenas!"), {"role": "assistant", "content": q}, user(0, "seguir")])
-check("seguir gets an answer", a, "RESPUESTA-LOCAL")
+check("next turn answered without a note", a, "RESPUESTA-LOCAL")
 sent = [m.get("content") if isinstance(m.get("content"), str) else "" for m in seen[-1]]
-check("model never saw the question", any(c.startswith("🕓") for c in sent), False)
-check("model never saw the seguir", any(c.endswith("seguir") for c in sent), False)
-check("model saw the pending message", any(c.endswith("buenas!") for c in sent), True)
+check("model never saw the note", any("🕓" in c for c in sent), False)
+check("model saw its own earlier answer", "RESPUESTA-LOCAL" in sent, True)
+check("model saw the next message", any(c.endswith("seguir") for c in sent), True)
 
-# 5. the same through a stream, and a real new message after the question
-a = ask(old + [user(0, "buenas!"), {"role": "assistant", "content": q}, user(0, "seguir")], stream=True)
-check("seguir in a stream", a, "RESPUESTA-LOCAL")
-a = ask(old + [user(0, "buenas!"), {"role": "assistant", "content": q}, user(0, "otra cosa: qué hora es")])
-sent = [m.get("content") if isinstance(m.get("content"), str) else "" for m in seen[-1]]
-check("a real answer after the question goes through", (a, any(c.endswith("qué hora es") for c in sent)), ("RESPUESTA-LOCAL", True))
+# 5. the note through a stream
+a = ask([user(9, "vieja"), {"role": "assistant", "content": "r"}, user(0, "urgente: ayuda")], stream=True)
+check("idle note in a stream", (a.startswith("🕓 Pasaron 9 h"), a.endswith("\n\nRESPUESTA-LOCAL")), (True, True))
+
+# 5b. a person at the critical level gets the answer only
+json.dump({"verbose": True, "verbosity": "critical"}, open(f"{tmp}/prefs.json", "w"))
+check("critical level: no idle note", ask([user(9, "vieja2"), {"role": "assistant", "content": "r"}, user(0, "rápido")]), "RESPUESTA-LOCAL")
+json.dump({"verbose": True}, open(f"{tmp}/prefs.json", "w"))
 
 # 6. a delegated subagent is never held, and a recent message is not asked about
 sub = ask([user(9, "tarea")] + [user(0, "sigue")], system="Platform: subagent")

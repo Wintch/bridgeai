@@ -33,6 +33,7 @@ makes. No file means `normal`; a file the waker cannot read or parse means `crit
 | 🕐 Hay otro Hermes encendiéndose | waker, queued wake | no | yes | yes |
 | ✅ Listo para trabajar | waker, after the boot | no | yes | yes |
 | Inactivity note of a warm stack | waker `send_idle_notice` | no | yes | yes |
+| 🕓 Pasaron N h … /new (one paragraph in front of the answer to the first message after 5 h; never instead of it) | router (`idle_text`) | no | yes | yes |
 | ⏰ The cron asks to run every N min | waker `plan_cron` | no | yes | yes |
 | Update coming / back after the update | waker update notes | no | no | yes |
 | Release notice (what changed) | router | no | no | yes |
