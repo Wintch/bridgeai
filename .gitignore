@@ -82,3 +82,4 @@ aibridge/ops/synth_results/
 # This installation only (addresses, hosts, accounts, current state): kept out of the public repo
 CURRENT_INSTALLATION.md
 local-notes/
+aibridge/ops/bot_inventory_reviewed.json

@@ -297,6 +297,18 @@ for n in $(python3 -c 'import json; print(" ".join(s["name"] for s in json.load(
   docker run --rm -i --network none --entrypoint python3 -v "$PWD/$p:/p:ro" -v "$PWD/$g:/g:ro" aibridge-hermes-agent:latest - "$n" <<'HSPY'
 ''' + HISTORY_SECRETS_PY + r'''HSPY
 done
+# S10: what is inside each bot (ops/bot_inventory.py): skills against the image's own list, memories, workdir scripts and third-party trees;
+# content_guard over the memories and the skills that are not the image's. Counts and file names only, never content.
+if [ -f ops/bot_inventory.py ]; then
+  invd=$(mktemp -d)
+  for n in $(python3 -c 'import json; print(" ".join(s["name"] for s in json.load(open("ops/wake/stacks.json"))["stacks"]))'); do
+    if [ "$n" = hernik ]; then p=hermes-config; w=user1-workdir; else p=stacks/$n/persist; w=stacks/$n/workdir; fi
+    [ -d "$p" ] || continue
+    docker run --rm --network none --entrypoint python3 -v "$PWD/$p:/p:ro" -v "$PWD/$w:/w:ro" -v "$PWD/ops/bot_inventory.py:/inv.py:ro" \
+      aibridge-hermes-agent:latest -I /inv.py "$n" --json > "$invd/$n.json" 2>/dev/null || : > "$invd/$n.json"
+  done
+  python3 -I ops/bot_inventory.py --aggregate "$invd"; rm -rf "$invd"
+fi
 '''
 
 GPU_SCRIPT = r'''
