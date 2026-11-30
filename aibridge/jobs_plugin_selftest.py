@@ -224,6 +224,38 @@ ctx = Ctx()
 p.register(ctx)
 check("the plugin registers its three hooks", ctx.hooks == {"pre_llm_call": p.pre_llm_call, "post_tool_call": p.post_tool_call,
                                                           "transform_llm_output": p.transform_llm_output})
+check("a Hermes without hold_stream still gets the output hook (registered without it)", ctx.hooks.get("transform_llm_output") is p.transform_llm_output)
+
+
+class HoldCtx:
+    def __init__(self):
+        self.hold = None
+
+    def register_hook(self, name, fn, hold_stream=False):
+        if name == "transform_llm_output":
+            self.hold = hold_stream
+
+
+def held_with(prefs_obj, env=None):
+    pf = os.path.join(tempfile.mkdtemp(), "prefs.json")
+    if prefs_obj is not None:
+        json.dump(prefs_obj, open(pf, "w"))
+    old = {k: os.environ.get(k) for k in ("AIBRIDGE_PREFS", "AIBRIDGE_HOLD_STREAM")}
+    os.environ["AIBRIDGE_PREFS"] = pf
+    os.environ.pop("AIBRIDGE_HOLD_STREAM", None)
+    if env is not None:
+        os.environ["AIBRIDGE_HOLD_STREAM"] = env
+    try:
+        c = HoldCtx(); p.register(c); return c.hold
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+check("normal, critical, no prefs file and a broken one hold the stream (final answer only)",
+      [held_with({"verbosity": "normal"}), held_with({"verbosity": "critical"}), held_with(None), held_with([1])] == [True, True, True, True])
+check("detailed (or the old verbose: true) keeps live streaming", [held_with({"verbosity": "detailed"}), held_with({"verbose": True})] == [False, False])
+check("AIBRIDGE_HOLD_STREAM forces it either way", [held_with({"verbosity": "detailed"}, "1"), held_with({"verbosity": "normal"}, "0")] == [True, False])
 check("plugin.yaml names it and enable line is in start_hermes.sh",
       "name: aibridge-jobs" in open(os.path.join(HERE, "hermes_plugins", "aibridge-jobs", "plugin.yaml")).read()
       and "plugin_enable aibridge-jobs" in open(os.path.join(HERE, "start_hermes.sh")).read())

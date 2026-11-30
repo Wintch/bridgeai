@@ -531,7 +531,30 @@ def transform_llm_output(response_text=None, session_id=None, platform=None, tur
         return None
 
 
+def hold_stream_wanted(prefs=None):
+    """Whether this stack's replies reach the person only as the final, rewritten answer (Hermes hold_stream on transform_llm_output): yes
+    unless the person's verbosity is "detailed" (`gateway pref verbosidad`, /workdir/.prefs.json, read as start_hermes.sh does). Held, the
+    web chat no longer shows text the model writes before a tool call (an English reasoning line reached a web-only person, 2026-11-24) and
+    an answer the scrub or the link filter changed is shown once instead of twice ("[Response transformed after streaming]"); Telegram gets
+    the final text instead of live edits. The cost: no live streaming, the answer appears when complete. Read at boot (the plugin registers
+    once): a verbosity change applies at the next boot, like the mid-turn narration. AIBRIDGE_HOLD_STREAM=1/0 forces it."""
+    forced = os.environ.get("AIBRIDGE_HOLD_STREAM", "").strip()
+    if forced in ("0", "1"):
+        return forced == "1"
+    try:
+        d = json.load(open(prefs or os.environ.get("AIBRIDGE_PREFS", "/workdir/.prefs.json")))
+        v = d.get("verbosity") if isinstance(d, dict) else None
+        verb = v if v in ("critical", "normal", "detailed") else ("detailed" if isinstance(d, dict) and d.get("verbose") is True else "normal")
+    except (OSError, ValueError):
+        verb = "normal"
+    return verb != "detailed"
+
+
 def register(ctx):
     ctx.register_hook("pre_llm_call", pre_llm_call)
     ctx.register_hook("post_tool_call", post_tool_call)
-    ctx.register_hook("transform_llm_output", transform_llm_output)
+    hold = hold_stream_wanted()
+    try:
+        ctx.register_hook("transform_llm_output", transform_llm_output, hold_stream=hold)
+    except TypeError:                                     # a Hermes without hold_stream: streamed as before
+        ctx.register_hook("transform_llm_output", transform_llm_output)
