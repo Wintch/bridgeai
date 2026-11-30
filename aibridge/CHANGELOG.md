@@ -3,6 +3,23 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 5538e78 — 2026-11-30
+
+Image 825a58dd4769. Replaces d930673. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Job check: a requirement ("remote", "relocation"...) counts when the posting's page title has it, not only its body. Since the check reads the posting block instead of the whole page, a board that writes "Remote" only in the title ("Graphic Designer - Remote") had its posting dropped as sin-requisito ("mentions none of: remote...") while the title said the opposite, and the night summary then said none of the new offers passed the person's filters. Selftest: the body alone fails, the title brings the term, a title without it still fails (`ed9d9b7`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- after_batch --chat: the guest check waits for the guest to really take a turn. After a deploy it failed "no answer in 21 ms" while the guest worked: the check skipped the /health wait when the container looked running, and right after /health Hermes answers 503 runtime_draining (retryable) until the API adapter is attached to the runtime. Now /health is always waited for (a guest that stops meanwhile is started again), runtime_draining is retried every 3 s for up to 60 s, a busy lock or a guest that never answers /health is named, and a failure shows the API's error code. Measured from a cold start: 4 retries, then the answer in 7 s (`5538e78`)
+- vuln-watch: a failed run is retried every 20 min, up to 4 times in 2 h (Restart=on-failure), instead of waiting for the next night; a run that found the Zabbix API not answering at 05:46 left the unit failed for 11 h. Each failed try still triggers OnFailure (measured on systemd 257: 3 restarts, 4 triggers), and notify.py sends one message per quiet period for the same unit key (`219c105`)
+
+**Docs and tests**
+
+- Changelog: deploy of d930673 (page guard on decoded JSON, three Spanish false positives of the content guard, secrets_in_history check) (`2108e81`)
+
 ## d930673 — 2026-11-30
 
 Image 62ee9af552a4. Replaces e417ab5. Some stacks were awake and update when idle.

@@ -163,7 +163,7 @@ done
 # until the deploy check calls it late). 2. what runs: every awake router announces the context window its stack should have (106,496 on a
 # cloud-only stack, 81,920 with a home model; router.py context_window), asked fresh from inside the brain.
 python3 - "$(docker image inspect -f '{{.Id}}' aibridge-hermes-agent:latest 2>/dev/null)" <<'PY'
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 latest = sys.argv[1].replace("sha256:", "")
 try:
     conf = json.load(open("ops/gateways.json")).get("stacks", {})
@@ -187,12 +187,17 @@ for s in json.load(open("ops/wake/stacks.json"))["stacks"]:
         continue
     e = conf.get(n) if isinstance(conf.get(n), dict) else {}
     want = 106496 if e.get("cloud_direct") is True and e.get("local_only") is not True else 81920
-    r = subprocess.run(["docker", "exec", brain, "curl", "-s", "-m4", "-H", "Cache-Control: no-cache", "http://127.0.0.1:8650/v1/models"],
-                       capture_output=True, text=True)
-    try:
-        got = json.loads(r.stdout)["data"][0]["context_length"]
-    except (ValueError, KeyError, IndexError, TypeError):
-        got = None
+    got = None
+    for attempt in range(10):   # a brain booted a moment ago (a deploy's recreate) has its router up a few seconds later
+        r = subprocess.run(["docker", "exec", brain, "curl", "-s", "-m4", "-H", "Cache-Control: no-cache", "http://127.0.0.1:8650/v1/models"],
+                           capture_output=True, text=True)
+        try:
+            got = json.loads(r.stdout)["data"][0]["context_length"]
+            break
+        except (ValueError, KeyError, IndexError, TypeError):
+            if brain not in set(subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True).stdout.split()):
+                break   # went to sleep meanwhile: nothing to ask
+            time.sleep(3)
     if got is None:
         if brain in set(subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True).stdout.split()):
             print(f"CHECK window.{n} fail the router did not answer /v1/models")
