@@ -98,5 +98,29 @@ with contextlib.redirect_stdout(buf):
 check("all clean, nothing new: CIERRE OK, exit 0, nothing sent", rc == 0 and "CIERRE OK" in buf.getvalue() and not sent, buf.getvalue())
 c.subprocess.run = real_run
 
+# ---- --sleep-later: the close does not wait; a detached watcher records the sleep, tells the desktop, and the next close prints it
+import json
+told = []
+conf = {"WAKE_URL": "http://w:8090/despertar", "BUILD_DIR": tmp}
+rec = c.sleep_watch(conf, ["pve4", "aishur"], 25, wait=lambda: ({"pve4": False, "aishur": False}, 3.5), notify=lambda cf, t: told.append(t))
+check("the watcher records the result in BUILD_DIR/out/sleep-watch.json", json.load(open(os.path.join(tmp, "out", "sleep-watch.json")))["line"]
+      == "pve4 dormida, aishur dormida (esperé 3.5 min)", rec)
+check("asleep: a 💤 notice", told == ["💤 cierre: pve4 dormida, aishur dormida (esperé 3.5 min)"], told)
+c.sleep_watch(conf, ["pve4"], 25, wait=lambda: ({"pve4": True}, 25.0), notify=lambda cf, t: told.append(t))
+check("still awake after the wait: a ⚠️ notice naming it", told[-1] == "⚠️ cierre: pve4 sigue(n) despierta(s) después de 25 min", told)
+spawned = []
+os.environ.update(WAKE_URL="http://w:8090/despertar", CLOSE_NOTIFY_CMD="")
+c.subprocess.run = lambda *a, **k: R(AB.replace("1 NEW failure(s)", "0 NEW failure(s)").replace("  NEW (probably this batch): image.hereug\n", ""), 0) \
+    if "after_batch.py" in " ".join(a[0]) else real_run(*a, **k)
+c.wait_asleep = lambda *a, **k: (_ for _ in ()).throw(AssertionError("--sleep-later must not wait"))
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    rc = c.main(["--deploy-rc", "0", "--sleep-later", "--wait-min", "25"], spawn=spawned.append)
+out = buf.getvalue()
+check("--sleep-later: the watcher is started once with the wait, the close does not wait", spawned == [25.0] and "lo vigila un proceso aparte" in out, (spawned, out))
+check("the next close prints the previous sleep first", "0. Sueño del cierre anterior" in out and "pve4 sigue despierta" not in out
+      and "pve4 despierta (esperé 25 min)" in out, out)
+c.subprocess.run = real_run
+
 print("\n".join(fails) or "closing_selftest: all ok")
 sys.exit(1 if fails else 0)

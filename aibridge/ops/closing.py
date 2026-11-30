@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The close of a round (K4), run by `ops/pipeline.sh deploy` at its end, or by hand:
-  python3 ops/closing.py [--deploy-rc N] [--wait-min M] [--no-wait]
+  python3 ops/closing.py [--deploy-rc N] [--wait-min M] [--no-wait] [--sleep-later]
+  python3 ops/closing.py --sleep-watch [--wait-min M]     (started by --sleep-later; not by hand)
 
 One block, the operator's closing checklist (2026-11-28) minus what needs a person:
   1. repos: uncommitted files and commits not pushed, for this repo and the others in CLOSE_REPOS;
@@ -8,6 +9,10 @@ One block, the operator's closing checklist (2026-11-28) minus what needs a pers
   3. ops/after_batch.py (read-only checks): NEW failures (something to tell people) apart from the known ones;
   4. sleep: waits up to M minutes (default 25) until the machines in CLOSE_MACHINES (default pve4,aishur) are asleep, read from the wake
      service's /estado on the always-on host (WAKE_URL), never by ssh into them: a login counts as activity and keeps a host up.
+     With --sleep-later (what ops/pipeline.sh uses) the close does not wait: it reports the rest at once and a detached watcher
+     (--sleep-watch) waits for the sleep, writes BUILD_DIR/out/sleep-watch.json, shows a desktop notice on the operator's machine
+     (notify-send, when there is a session) and sends one line to CLOSE_NOTIFY_CMD when set. The next close prints that result first.
+     The wait was 11-22 min of every deploy (2026-11-30) while the deploy's own work took about 4.
 Ends with "CIERRE OK" or what is pending. With NEW failures, the block also goes to CLOSE_NOTIFY_CMD on stdin (a command that sends it
 to the operator's ops bot; nothing is sent when it is unset). Exit 1 only when something NEW failed; a machine still awake after the wait
 or an unpushed commit is said, not failed.
@@ -17,6 +22,7 @@ Settings: the environment or BUILD_DIR/after_batch.env (KEY=VALUE, read, never r
 CLOSE_NOTIFY_CMD.
 """
 import argparse
+import shutil
 import json
 import os
 import re
@@ -105,14 +111,76 @@ def wait_asleep(wake_url, machines, minutes, every=30, fetch=None, sleep=time.sl
     return state, round((now() - t0) / 60, 1)
 
 
-def main(argv=None):
+def sleep_line(state, took):
+    return ", ".join(f"{m} " + {True: "despierta", False: "dormida", None: "sin dato"}[v] for m, v in state.items()) + (f" (esperé {took:g} min)" if took else "")
+
+
+def watch_path(conf):
+    return os.path.join(conf.get("BUILD_DIR") or os.environ.get("BUILD_DIR", "/mnt/nvme/bridgeai-build"), "out", "sleep-watch.json")
+
+
+def sleep_watch(conf, machines, minutes, wait=None, notify=None, clock=time.time):
+    """The detached half of --sleep-later: wait, record, tell. Returns the record."""
+    wait = wait or (lambda: wait_asleep(conf["WAKE_URL"], machines, minutes))
+    start = clock()
+    state, took = wait()
+    rec = {"started": int(start), "ended": int(clock()), "minutes": took, "state": state, "line": sleep_line(state, took)}
+    path = watch_path(conf)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            json.dump(rec, f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+    awake = [m for m, v in state.items() if v]
+    text = (f"⚠️ cierre: {', '.join(awake)} sigue(n) despierta(s) después de {took:g} min" if awake else f"💤 cierre: {rec['line']}")
+    (notify or default_notify)(conf, text)
+    return rec
+
+
+def default_notify(conf, text):
+    if shutil.which("notify-send") and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        subprocess.run(["notify-send", "bridgeai", text], timeout=10, check=False)
+    if conf.get("CLOSE_NOTIFY_CMD"):
+        try:
+            subprocess.run(shlex.split(conf["CLOSE_NOTIFY_CMD"]), input=text, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def spawn_watcher(minutes):
+    """Start --sleep-watch detached: its own session, no inherited descriptors (the pipeline's lane lock stays the pipeline's)."""
+    log = os.path.join(os.environ.get("BUILD_DIR", "/mnt/nvme/bridgeai-build"), "logs", "sleep-watch.log")
+    try:
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        out = open(log, "a")
+    except OSError:
+        out = subprocess.DEVNULL
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "--sleep-watch", "--wait-min", f"{minutes:g}"], stdin=subprocess.DEVNULL,
+                     stdout=out, stderr=out, start_new_session=True, close_fds=True)
+
+
+def main(argv=None, spawn=None):
     ap = argparse.ArgumentParser(description="the close of a round (K4)")
     ap.add_argument("--deploy-rc", type=int)
     ap.add_argument("--wait-min", type=float, default=25)
     ap.add_argument("--no-wait", action="store_true")
+    ap.add_argument("--sleep-later", action="store_true")
+    ap.add_argument("--sleep-watch", action="store_true")
     a = ap.parse_args(argv)
     conf = load_conf()
+    machines = [m.strip() for m in conf.get("CLOSE_MACHINES", "pve4,aishur").split(",") if m.strip()]
+    if a.sleep_watch:
+        if conf.get("WAKE_URL"):
+            sleep_watch(conf, machines, a.wait_min)
+        return 0
     lines, pending = ["== CIERRE =="], []
+    try:
+        prev = json.load(open(watch_path(conf)))
+        lines.append(f"0. Sueño del cierre anterior ({time.strftime('%d/%m %H:%M', time.localtime(prev['ended']))}): {prev['line']}")
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     repos = [REPO] + [os.path.expanduser(p) for p in conf.get("CLOSE_REPOS", "").split(":") if p.strip()]
     lines.append("1. Repos:")
     for r in repos:
@@ -132,8 +200,10 @@ def main(argv=None):
         lines.append("   NUEVAS (hay que avisar): " + ", ".join(new))
     if still:
         lines.append("   conocidas: " + ", ".join(still))
-    machines = [m.strip() for m in conf.get("CLOSE_MACHINES", "pve4,aishur").split(",") if m.strip()]
-    if conf.get("WAKE_URL"):
+    if conf.get("WAKE_URL") and a.sleep_later and not a.no_wait:
+        (spawn or spawn_watcher)(a.wait_min)
+        lines.append(f"4. Sueño: lo vigila un proceso aparte hasta {a.wait_min:g} min (aviso en el escritorio y en el próximo cierre)")
+    elif conf.get("WAKE_URL"):
         minutes = 0 if a.no_wait else a.wait_min
         if minutes:
             print(f"(espero hasta {minutes:g} min a que se duerman {', '.join(machines)}, mirando el despertador; Ctrl-C corta solo la espera)", flush=True)
@@ -143,8 +213,7 @@ def main(argv=None):
             state, took = machines_awake(conf["WAKE_URL"], machines), None
         awake = [m for m, v in state.items() if v]
         unknown = [m for m, v in state.items() if v is None]
-        lines.append("4. Sueño: " + ", ".join(f"{m} " + {True: "despierta", False: "dormida", None: "sin dato"}[v] for m, v in state.items())
-                     + (f" (esperé {took:g} min)" if took else ""))
+        lines.append("4. Sueño: " + sleep_line(state, took))
         if awake:
             pending.append("máquinas despiertas")
     else:

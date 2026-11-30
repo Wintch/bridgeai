@@ -228,7 +228,9 @@ record_build() {   # prev rev rc [deploy id] [phases file] [delivery]
 # service (never an ssh into them). CLOSE=0 skips it, CLOSE_WAIT_MIN (25) bounds the wait; it never changes the deploy's own rc.
 closing() {
   [ "${CLOSE:-1}" = 0 ] && return 0
-  BUILD_DIR="$BUILD_DIR" python3 ops/closing.py --deploy-rc "$1" --wait-min "${CLOSE_WAIT_MIN:-25}" || echo "(el cierre encontró fallas NUEVAS: arriba)"
+  # CLOSE_WAIT=1 waits here as before; by default the sleep is watched by a detached process (closing.py --sleep-later)
+  BUILD_DIR="$BUILD_DIR" python3 ops/closing.py --deploy-rc "$1" --wait-min "${CLOSE_WAIT_MIN:-25}" $([ "${CLOSE_WAIT:-0}" = 1 ] || echo --sleep-later) \
+    || echo "(el cierre encontró fallas NUEVAS: arriba)"
 }
 
 stage_deploy_hosts() {
