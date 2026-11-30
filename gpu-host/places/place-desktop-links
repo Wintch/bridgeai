@@ -15,6 +15,7 @@ import glob, hashlib, json, os, re, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
 STEAM_ROOTS = [os.path.join(HOME, ".steam", "debian-installation"), os.path.join(HOME, ".local", "share", "Steam"), os.path.join(HOME, ".steam", "steam")]
+APPS = "/usr/share/applications"
 SYSTEM = ["steam.desktop", "heroic.desktop", "quake3-demo.desktop", "kill-game.desktop", "place-apagar.desktop"]
 NOT_GAMES = re.compile(r"^(Proton|Steam Linux Runtime|Steamworks Common)|Redistributable", re.I)
 PREFIX = "bridgeai-"
@@ -75,14 +76,28 @@ def entry(name, exec_line, icon, comment=""):
             f"Name={clean(name)}\nExec={exec_line}\nIcon={icon}\nTerminal=false\n" + (f"Comment={clean(comment)}\n" if comment else ""))
 
 
+def steam_installed():
+    """Steam's client is in the person's home (its bootstrap ran once): steam.sh in one of the roots."""
+    return any(os.path.isfile(os.path.join(r, "steam.sh")) for r in STEAM_ROOTS)
+
+
+def steam_launcher(text):
+    """Debian's steam-installer names its launcher "Install Steam" even once Steam is installed (T4, 2026-11-29): there it becomes "Steam"
+    (the same launcher, which then just opens Steam). Before the first run it keeps the installer's name, which is what it does then."""
+    if not steam_installed():
+        return text
+    lines = [l for l in text.splitlines() if not re.match(r"Name\[[^\]]*\]=", l)]   # translated names would still say "install"
+    return "\n".join("Name=Steam" if l.startswith("Name=") else l for l in lines) + "\n"
+
+
 def wanted():
     out = {}
     GAMES.clear()
-    apps = "/usr/share/applications"
-    for f in SYSTEM + [os.path.basename(p) for p in glob.glob(os.path.join(apps, "*[Rr]esolve*.desktop"))]:
-        src = os.path.join(apps, f)
+    for f in SYSTEM + [os.path.basename(p) for p in glob.glob(os.path.join(APPS, "*[Rr]esolve*.desktop"))]:
+        src = os.path.join(APPS, f)
         if os.path.isfile(src):
-            out[PREFIX + f] = open(src, encoding="utf-8", errors="replace").read()
+            text = open(src, encoding="utf-8", errors="replace").read()
+            out[PREFIX + f] = steam_launcher(text) if f == "steam.desktop" else text
     for lib in steam_libraries():
         for acf in glob.glob(os.path.join(lib, "steamapps", "appmanifest_*.acf")):
             try:

@@ -41,8 +41,18 @@ open(os.path.join(hd, "installed.json"), "w").write('{"Fortnite": {"title": "Som
 desk = os.path.join(home, "Desktop")
 os.makedirs(desk)
 open(os.path.join(desk, "mine.desktop"), "w").write("[Desktop Entry]\nName=Mine\n")
+apps = os.path.join(home, "usr-share-applications")
+os.makedirs(apps)
+pdl.APPS = apps
+open(os.path.join(apps, "steam.desktop"), "w").write("[Desktop Entry]\nExec=/usr/local/bin/steam %U\nIcon=steam\nName=Install Steam\nName[es]=Instalar Steam\nType=Application\n")
+first = pdl.wanted().get("bridgeai-steam.desktop", "")
+check("before Steam's first run its launcher keeps the installer's name", "Name=Install Steam" in first, first)
+open(os.path.join(root, "steam.sh"), "w").write("#!/bin/sh\n")
 n, c = pdl.sync()
 files = sorted(os.listdir(desk))
+st = open(os.path.join(desk, "bridgeai-steam.desktop")).read()
+check("once Steam is installed its launcher is called Steam (no 'Install Steam', no translated install name)",
+      "Name=Steam\n" in st and "Install" not in st and "Instalar" not in st and "Exec=/usr/local/bin/steam %U" in st, st)
 check("one icon per installed game, in every Steam library", "bridgeai-steam-12210.desktop" in files and "bridgeai-steam-612880.desktop" in files, files)
 check("Proton, redistributables and half-downloaded games get no icon", not any(x in " ".join(files) for x in ("1493710", "228980", "999")), files)
 g = open(os.path.join(desk, "bridgeai-steam-12210.desktop")).read()

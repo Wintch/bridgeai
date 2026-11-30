@@ -13,6 +13,10 @@ HOME = os.path.expanduser("~")
 CHOICE = os.path.join(HOME, ".config", "bridgeai", "desktop")
 APPLIED = os.path.join(HOME, ".config", "bridgeai", "desktop.applied")
 STYLES = ("moderno", "clasico")
+# Bumped whenever apply() draws something new: desktop.applied holds "<style> <LOOK>", so a session whose stamp came from an older version applies
+# the look once more. Without it the machine's name on the background (LOOK 2) never reached a place whose stamp an earlier version had written
+# ("moderno" = "moderno": nothing to do; T5, 2026-11-29: no wallpaper.svg in any place).
+LOOK = 2
 MODERN = {("xsettings", "/Net/ThemeName"): "Arc-Dark", ("xsettings", "/Net/IconThemeName"): "Papirus-Dark", ("xfwm4", "/general/theme"): "Arc-Dark"}
 CLASSIC_FALLBACK = {("xsettings", "/Net/ThemeName"): "Greybird-dark", ("xsettings", "/Net/IconThemeName"): "elementary-xfce", ("xfwm4", "/general/theme"): "Default"}
 GRADIENT = ((0.07, 0.10, 0.20, 1.0), (0.18, 0.12, 0.30, 1.0))      # top and bottom of the modern background (kept for a nameless container)
@@ -219,7 +223,11 @@ def apply(style):
     plank(False)                                     # a dock left by an earlier version is closed
     os.makedirs(os.path.dirname(APPLIED), exist_ok=True)
     with open(APPLIED, "w") as f:
-        f.write(style + "\n")
+        f.write(stamp(style) + "\n")
+
+
+def stamp(style):
+    return f"{style} {LOOK}"
 
 
 def machine_info_changed():
@@ -249,7 +257,7 @@ def main(argv):
                 load_widget()
                 main.widget_done = True
             style = choice()
-            if style != applied() or not watch or machine_info_changed():
+            if stamp(style) != applied() or not watch or machine_info_changed():
                 apply(style)
         except Exception as e:
             print(f"place-desktop-style: {e}", file=sys.stderr)
