@@ -241,7 +241,10 @@ try:
     check("no first picture or source copy is left after the refusals", left(), [])
 
     check("ComfyUI is alive right after a job", s.comfy_alive(), True)
-    time.sleep(5)
+    for _ in range(80):                                       # the idle window is 2 s, checked every 0.5 s: poll instead of a fixed 5 s
+        if not s.comfy_alive():
+            break
+        time.sleep(0.1)
     check("ComfyUI is stopped after the idle window (VRAM and RAM go back)", s.comfy_alive(), False)
     check("the next request starts it again", s.req({"prompt": "again"})[0], 200)
 finally:

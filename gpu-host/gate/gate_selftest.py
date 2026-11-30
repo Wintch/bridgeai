@@ -69,6 +69,7 @@ if _a[:1] in (["stop"], ["start"]):
 def run(st):
     a = sys.argv[1:]
     if a[:2] == ["ps", "-a"]:
+        st["ps"] = st.get("ps", 0) + 1                      # Gate.advance() counts the ticks by these
         print("\\n".join(n + "\\t" + s for n, s in st["containers"].items()) + "\\n" + "other\\trunning"); return 0
     if len(a) == 2 and a[0] in ("start", "stop"):
         st["calls"].append("docker " + a[0] + " " + a[1])
@@ -193,6 +194,9 @@ class Gate:
         for n, p in self.ports.items():
             e["GATE_PORT_" + n.upper().replace("-", "_")] = str(p)
         e.update(extra or {})
+        self.clock, self.shift = os.path.join(env.d, f"clock-{self.port}"), 0.0
+        open(self.clock, "w").write("0")
+        e["GATE_TEST_CLOCK"] = self.clock                    # advance() moves the gate's clock instead of sleeping
         self.log = tempfile.NamedTemporaryFile("w+", delete=False)
         self.p = subprocess.Popen([sys.executable, "-I", GATE_PY], env=e, stdout=self.log, stderr=subprocess.STDOUT)
         if wait:
@@ -234,6 +238,20 @@ class Gate:
     def state(self):
         return self.j("/state")[1]
 
+    def advance(self, s, ticks=1):
+        """The gate's clock jumps `s` seconds forward (GATE_TEST_CLOCK) instead of a real sleep through an idle time or an expiry.
+        Ticks are counted by their `docker ps` calls (two per tick; the test sends no request meanwhile). The jump waits for the tick
+        in progress to end: it may have read a service's /status before the test changed it, and must not judge that with the new
+        time. Then `ticks` whole ticks run on the new time. ticks=0: only the jump, no waiting."""
+        ps = lambda: self.env.st().get("ps", 0)
+        n = ps()
+        if ticks:
+            wait_until(lambda: ps() >= n + 2, 10)
+        self.shift += s
+        open(self.clock + ".tmp", "w").write(repr(self.shift)); os.replace(self.clock + ".tmp", self.clock)
+        if ticks:
+            n = ps(); wait_until(lambda: ps() >= n + 2 * ticks + 2, 10)
+
     def logtext(self):
         self.log.flush(); return open(self.log.name).read()
 
@@ -262,7 +280,7 @@ class FakeService:
                 self.send_response(503 if self.path == "/healthz" and not me.healthy else 200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
         self.srv = ThreadingHTTPServer(("127.0.0.1", port), H)
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()   # shutdown() waits one poll
 
 
 def need_override_scenario():
@@ -415,9 +433,10 @@ def main_scenario():
     check("off unknown port", g.j("/off", {"stack": "stackB", "port": 9})[0], 404)
 
     # --- idle: a wake without done is a job in flight
-    time.sleep(3.2)
+    g.advance(3.2)
     check("in-flight job is never idle-stopped", env.running("transcoder"), True)
     g.j("/done", {"lease": lease_tr})
+    g.advance(2)
     check("idle stop after done", wait_until(lambda: not env.running("transcoder"), 6), True)
     check("limit restored to what was found", wait_until(lambda: env.st()["limit"] == 200), True)
     led = env.ledger()
@@ -435,9 +454,10 @@ def main_scenario():
     check("wake imggen 202", (code, w["eta_s"]), (202, 150))
     g.j("/done", {"lease": w["lease"]})
     svc.state = "running"
-    time.sleep(3.2)
+    g.advance(3.2)
     check("running job keeps the service", env.running("imggen"), True)
     svc.state = "idle"
+    g.advance(2)
     check("idle then stops", wait_until(lambda: not env.running("imggen"), 6), True)
     check("limit restored again", wait_until(lambda: env.st()["limit"] == 200), True)
 
@@ -446,7 +466,7 @@ def main_scenario():
     lease_b = w["lease"]
     check("batch wake 202", code, 202)
     check("batch done 1", g.j("/done", {"lease": lease_b}), (200, {"done": 1, "closed": False}))
-    time.sleep(3.2)
+    g.advance(3.2)
     check("batch lease holds past idle", env.running("transcoder"), True)
     check("batch mode in state", g.state()["services"]["transcoder"]["mode"], "batch")
     check("batch idle_left unknown", g.state()["services"]["transcoder"]["idle_left_s"], None)
@@ -476,10 +496,13 @@ def main_scenario():
     g.j("/done", {"lease": wi["lease"]})
     check("release close=false", g.j("/release", {"lease": wi["lease"], "close": False}), (200, {"stopped": []}))
     check("still up after close=false", env.running("upscaler"), True)
+    g.advance(2)
     check("then the idle rule stops it", wait_until(lambda: not env.running("upscaler"), 6), True)
 
     # --- a service started by hand follows the idle rule
     env.mod_container("tts-hq", "running")
+    wait_until(lambda: "found tts-hq running without a lease" in g.logtext())   # adopted: its idle clock starts now
+    g.advance(2)
     check("hand-started service is stopped when idle", wait_until(lambda: not env.running("tts-hq"), 6), True)
     wait_until(lambda: [x for x in env.ledger() if x["service"] == "tts-hq"], 3)
     check("hand-started run in ledger", [x["stop_reason"] for x in env.ledger() if x["service"] == "tts-hq"], ["idle"])
@@ -571,6 +594,7 @@ def ttl_scenario():
     g = Gate(env, extra={"GATE_BATCH_TTL_S": "1", "GATE_IDLE_S": "1"})
     code, w = g.wake("transcoder", mode="batch", batch="b", jobs=None)
     check("ttl: batch started", code, 202)
+    g.advance(2.5)
     check("ttl: a silent batch lease is dropped and the service idles out", wait_until(lambda: not env.running("transcoder"), 8), True)
     wait_until(lambda: env.ledger(), 3)
     check("ttl: ledger idle", [x["stop_reason"] for x in env.ledger()], ["idle"])
@@ -700,12 +724,13 @@ def inflight_scenario():
     code, w2 = g.wake("llm")
     check("inflight: same lease", w2["lease"], w["lease"])
     g.j("/done", {"lease": w["lease"]})
-    time.sleep(3.5)
+    g.advance(3.5)
     check("inflight: one job still running keeps the service", env.running("llm"), True)
     g.j("/done", {"lease": w["lease"]})
     g.j("/done", {"lease": w["lease"]})                      # an extra done never goes below zero
     code, w3 = g.wake("llm")
     g.j("/done", {"lease": w3["lease"]})
+    g.advance(2)
     check("inflight: all done, idle stop", wait_until(lambda: not env.running("llm"), 6), True)
     g.stop()
 
@@ -719,9 +744,10 @@ def busy_stop_scenario():
     fk.state = "running"
     check("busy stop: batch closes", g.j("/done", {"lease": w["lease"]}), (200, {"done": 1, "closed": True}))
     check("busy stop: service left running", env.running("imggen"), True)
-    time.sleep(2.5)
+    g.advance(2.5)
     check("busy stop: idle rule keeps a working service", env.running("imggen"), True)
     fk.state = "idle"
+    g.advance(2)
     check("busy stop: then the idle rule stops it", wait_until(lambda: not env.running("imggen"), 6), True)
     wait_until(lambda: env.ledger(), 3)                     # the ledger line is written just after the stop returns
     check("busy stop: ledger idle", [x["stop_reason"] for x in env.ledger()], ["idle"])
@@ -731,6 +757,7 @@ def busy_stop_scenario():
     code, w = g.wake("imggen", mode="batch", batch="c", jobs=None)
     check("busy stop: release close leaves it too", g.j("/release", {"lease": w["lease"], "close": True}), (200, {"stopped": []}))
     fk.state = "idle"
+    g.advance(2)
     check("busy stop: idle again, stops", wait_until(lambda: not env.running("imggen"), 6), True)
     fk.srv.shutdown(); g.stop()
 
@@ -854,13 +881,20 @@ def socket_scenario():
     """Idle or half-sent connections are dropped, and a flood is capped, so the gate keeps answering."""
     env = Env()
     g = Gate(env, extra={"GATE_SOCKET_TIMEOUT_S": "1", "GATE_MAX_CONNS": "4"})
+
+    def healthy():
+        try:
+            return g.req("/healthz", token=None) == (200, "ok gate")
+        except OSError:                                       # a slot not freed yet: the connection is dropped
+            return False
     socks = [socket.create_connection(("127.0.0.1", g.port)) for _ in range(3)]
-    check("socket: healthz answers with idle peers connected", g.req("/healthz", token=None), (200, "ok gate"))
+    # retried for less than the 1 s socket timeout (so it is still with the idle peers): the thread of the start probe's connection may
+    # hold its slot for a moment (3 idle + it = the cap of 4); under load this dropped the first try now and then
+    check("socket: healthz answers with idle peers connected", wait_until(healthy, 0.8), True)
     half = socket.create_connection(("127.0.0.1", g.port))
     half.sendall(b"POST /wake HTTP/1.0\r\nAuthorization: Bearer " + TOKEN.encode() + b"\r\nContent-Length: 100\r\n\r\n{\"port\"")
-    time.sleep(2.0)
-    for sk in socks + [half]:
-        sk.settimeout(2)
+    for sk in socks + [half]:                                # recv waits for the gate's 1 s timeout to close each one
+        sk.settimeout(3)
         try:
             data = sk.recv(100)
         except OSError:
@@ -879,10 +913,9 @@ def socket_scenario():
         except OSError:
             pass
     check("socket: connections over the cap are closed at once", dead >= 8, True)
-    time.sleep(1.5)
     for sk in flood:
         sk.close()
-    check("socket: healthy again after the flood", wait_until(lambda: g.req("/healthz", token=None) == (200, "ok gate"), 5), True)
+    check("socket: healthy again after the flood", wait_until(healthy, 5), True)
     g.stop()
 
 RESOLVE = "/opt/resolve/bin/resolve"
@@ -914,7 +947,7 @@ def ext_scenario():
     env.drop_proc(5003)
     check("ext: clear again", g.state()["blocked"], None)
     # calls in flight (lease A has 2 wakes, lease B 1): the idle clock does not run, a beat keeps them
-    time.sleep(3.0)
+    g.advance(3.0)
     check("ext: in-flight calls are not idle", (g.j("/beat", {"lease": la}), g.j("/beat", {"lease": w2["lease"]})), ((200, {"close": None}), (200, {"close": None})))
     check("ext: still running, nothing closed", (g.state()["services"]["resolve"]["running"], g.state()["services"]["resolve"]["close"]), (True, None))
     check("ext: beat unknown lease", g.j("/beat", {"lease": "nope"}), (404, {"why": "unknown_lease"}))
@@ -922,6 +955,7 @@ def ext_scenario():
     for lid in (la, la, w2["lease"]):
         g.j("/done", {"lease": lid})
     # idle: a close request, seen by /beat and /state; the process stays until the client closes it
+    g.advance(2)
     seen = wait_until(lambda: g.state()["services"]["resolve"]["close"] == "idle", 8)
     check("ext: idle close request appears", seen, True)
     check("ext: idle close request seen by /beat", g.j("/beat", {"lease": la}), (200, {"close": "idle"}))
@@ -961,14 +995,15 @@ def beat_idle_scenario():
     env.fake_proc(5101, RESOLVE, ":99")
     wait_until(lambda: g.state()["services"]["resolve"]["running"])
     g.j("/done", {"lease": la})                               # inflight 0: nothing is "in flight", only beats show life
-    end = time.time() + 4.5
     ok = True
-    while time.time() < end:
-        ok = ok and g.j("/beat", {"lease": la}) == (200, {"close": None})
+    for _ in range(6):                                        # 4.2 s of the gate's time in 2.4 s: a beat every 0.4 s + 0.3 s jumped (idle 1.5)
+        g.advance(0.3, ticks=0)
         time.sleep(0.4)
+        ok = ok and g.j("/beat", {"lease": la}) == (200, {"close": None})
     st = g.state()["services"]["resolve"]
     check("beat: beats with inflight 0 prevent the idle close", (ok, st["running"], st["close"]), (True, True, None))
     check("beat: idle clock was refreshed", st["idle_left_s"] > 0, True)
+    g.advance(2)
     check("beat: idle close comes once the beats stop", wait_until(lambda: g.state()["services"]["resolve"]["close"] == "idle", 8), True)
     # G2: a wake while the idle close is pending withdraws it and attaches (200), nothing is waited for
     t0 = time.time()
@@ -1153,8 +1188,7 @@ def host_scenario():
                                                                   env.calls("sudo")), (400, 400, []))
     code, d = g.j("/host/power", {"action": "suspend"}, token=HOST_TOKEN)
     check("host: suspend answers at once and runs three seconds later", (code, d["ok"], env.calls("sudo")), (200, True, []))
-    time.sleep(4)
-    check("host: then the fixed command ran, nothing else", env.calls("sudo"), ["sudo -n systemctl suspend"])
+    check("host: then the fixed command ran, nothing else", (wait_until(lambda: env.calls("sudo"), 6), env.calls("sudo")), (True, ["sudo -n systemctl suspend"]))
     st = g.j("/host/state", token=HOST_TOKEN)[1]
     check("host: the state carries a thermal block with a level", st["thermal"]["level"] in ("ok", "warm", "hot", "unknown"), True)
     code, hist = g.j("/host/thermal?minutes=30", token=HOST_TOKEN)
@@ -1685,8 +1719,9 @@ def ext_timeout_unit():
     env = Env()
     keep = {k: os.environ.get(k) for k in ("PATH", "STUB_STATE", "HOME")}
     os.environ.update(PATH=env.bin + os.pathsep + os.environ.get("PATH", ""), STUB_STATE=env.sp, HOME=env.d)
-    saved = G.SERVICES["resolve"]
+    saved, real_time = G.SERVICES["resolve"], G.time
     try:
+        clock = G.time = FakeTime(real_time, real_time.time())     # the fake clock moves instead of a sleep
         G.SERVICES["resolve"] = (saved[0], saved[1], 1)
         cfg = G.Config({"GATE_TOKEN": "x", "GATE_ENV_FILE": os.path.join(env.d, "none.env"), "GATE_STATE_DIR": env.state_dir,
                         "GATE_POWER_PROFILES": env.profiles, "GATE_PROC_DIR": env.proc})
@@ -1696,12 +1731,12 @@ def ext_timeout_unit():
         check("timeout: granted", (code, out["go"], env.st()["limit"]), (202, True, 120))
         gate.tick()
         check("timeout: still waiting within twice the budget", "resolve" in gate.starting, True)
-        time.sleep(2.2)
+        clock.t += 2.2
         gate.tick()
         check("timeout: grant dropped, no lease left", (gate.starting, gate.leases), ({}, {}))
         check("timeout: limit restored", env.st()["limit"], 200)
     finally:
-        G.SERVICES["resolve"] = saved
+        G.SERVICES["resolve"], G.time = saved, real_time
         for k, v in keep.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -1774,6 +1809,7 @@ def bench_scenario():
     g = Gate(env, extra={"GATE_BENCH_TTL_S": "1"})
     code, b = g.j("/bench/start", {"stack": "bench", "watts": 105})
     check("bench ttl: started", (code, env.st()["limit"]), (200, 105))
+    g.advance(1.5)
     check("bench ttl: expires and restores", wait_until(lambda: g.state()["bench"] is None and env.st()["limit"] == 160, 8), True)
     check("bench ttl: logged", "bench expired" in g.logtext(), True)
     g.stop()
@@ -1830,7 +1866,7 @@ def run_services_scenario():
     rs = os.path.join(root, "gpu-host", "run_services.sh")
     base = {k: v for k, v in os.environ.items() if not k.startswith(("GATE_", "GPU_", "LLM"))}
     base.update(PATH=env.bin + os.pathsep + os.environ.get("PATH", ""), STUB_STATE=env.sp, HOME=env.d,
-                XDG_CONFIG_HOME=os.path.join(env.d, "cfg"), GATE_STATE_DIR=env.state_dir)
+                XDG_CONFIG_HOME=os.path.join(env.d, "cfg"), GATE_STATE_DIR=env.state_dir, RUN_SERVICES_SETTLE_S="0")
 
     def run(*args):
         env.mod(calls=[])
