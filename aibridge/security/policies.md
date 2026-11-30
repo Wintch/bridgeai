@@ -1,8 +1,8 @@
 ---
 title: Security policies (access, credentials, secrets, AI agents)
 scope: every server, account, token and script the team operates, including AI assistants acting on them
-when_to_use: creating or rotating a credential; giving someone access; writing a script that uses a secret; a secret leaked; an AI agent reports a change
-related: [README.md, patching.md, hardening-ssh-fail2ban-waf.md, publishing-without-leaks.md, static-sites-deploy-keys.md]
+when_to_use: creating or rotating a credential; giving someone access; writing a script that uses a secret or an AI assistant that runs commands; a secret leaked; an AI agent reports a change; about to run something on a customer's server; evaluating a third-party security or pentest tool
+related: [README.md, patching.md, hardening-ssh-fail2ban-waf.md, publishing-without-leaks.md, static-sites-deploy-keys.md, wazuh-fim.md, detection-and-audit.md]
 ---
 # Security policies
 
@@ -27,6 +27,11 @@ change the rule here first, then act.
 | Setting up an agent's container | SEC-POL-16 |
 | Choosing how to install, run or build on a component | SEC-POL-17 |
 | Leaving a security baseline item "not done" | SEC-POL-18 |
+| Configuring a monitoring agent: where do exclusions, levels and thresholds live | SEC-POL-19 |
+| Publishing a shared monitoring configuration to many agents | SEC-POL-20 |
+| About to run a test, scan or one-off command on a customer's server | SEC-POL-21 |
+| An AI assistant or a script handles a password or token | SEC-POL-22 |
+| A new security or pentest tool (especially an offensive or AI one) is proposed | SEC-POL-23 |
 
 ## Rules
 
@@ -146,3 +151,71 @@ change the rule here first, then act.
 - **How:** check the reason before writing it: measure what the change would really break (a throwaway container, SEC-CONT-4) instead of reasoning about it. Search the code for deviation comments (`Not done`, `on purpose`, `omit only if`) when reviewing, and compare them with the register.
 - **Don't:** accept a deviation whose reason is a guess ("probably needs root", "too many paths"); write "unknown cost, to measure by <date>" instead, and measure it.
 
+### SEC-POL-19: What is monitored, excluded or tolerated must not be readable from the monitored machine
+- **Rule:** the criteria of monitoring (exclusions, rule levels, thresholds, what counts as noise) live on the server, in rules the endpoint never receives. The endpoint gets the minimum it needs to collect.
+- **Why:** anyone who can read the agent's configuration (an intruder with root, or the customer's own administrator) learns where you do not look and plants something exactly there, for example a file nested deeper than the scanner's recursion limit. They also infer that other machines on the network have the same gaps. Everything an agent receives is readable by root on that machine. The same principle is built into other products: Microsoft Defender has a setting to hide its exclusions from local administrators (`HideExclusionsFromLocalAdmins`, required by DISA STIG V-278658), and NIST SP 800-53 (AU-9, SC-28) asks to protect audit information and information at rest from the people it audits.
+- **How:**
+  - Collect broadly on the agent; classify, lower or silence on the server with anchored rules (SEC-DET-17). In Wazuh, decoders and rules run only on the manager, and an agent-side `<ignore>` has the same effect as a level-0 manager rule while also revealing itself.
+  - Prefer deleting stale data over excluding the directory that holds it.
+  - Limits must alert loudly and stay open (SEC-DET-15), not be absorbed silently.
+  - Publish configs through the process of SEC-POL-20.
+- **What cannot be hidden:** root on the machine can always see what the agent traverses (open files, process list, traces). Only the criteria can be hidden: the rules, the levels and the exceptions. Likewise, against an attacker with root the server's inventory is not independent truth, because the agent feeds it. Do not promise more than this to anyone.
+- **Verify:** on a monitored host, as root, read everything the agent received from the server (for Wazuh, the shared-config directory under the agent's install path) as an attacker would: it contains no exclusions, no names of other customers or hosts, and no rule IDs, levels or explanations.
+- **Don't:** keep "temporary" exclusions on the agent; put the reason for an exclusion in a comment.
+- **See also:** SEC-SIEM-12 (the same principle applied to Wazuh: what lives on the manager, what the agent receives)
+
+### SEC-POL-20: Publish shared monitoring configuration through one script that strips and refuses
+- **Rule:** a configuration that is distributed to many agents (a group config) is published only by a script that removes comments, refuses forbidden words, backs up the current version, validates with the product's own verifier, and shows a diff unless told to apply. The commented source stays in the private repository.
+- **Why:** a group config travels verbatim to every agent of the group, so comments in it (names of other customers, rule IDs and levels, an explanation of what is not watched) and any per-agent block inside it reach every agent. The vendor also tells each agent the name of its groups (the shared config is labeled with the group name), so the group name is visible too.
+- **How:**
+  ```python
+  # outline of the publisher (python3)
+  clean = strip_comments_and_blank_lines(open("agent.conf.<agent-group>").read())
+  if FORBIDDEN.search(clean): sys.exit("forbidden word present: not published")   # list kept outside the shared repo (SEC-POL-12)
+  current = ssh(manager, "cat <shared-dir>/<agent-group>/agent.conf")
+  if current == clean: print("no change")
+  elif "--apply" not in sys.argv: print(diff)                                   # default is a dry run
+  else: ssh(manager, "cp -p current <backup-dir>/<agent-group>.<timestamp>; verify-agent-conf -f new && install -m 660 new current")
+  ```
+  - Group names are neutral and say nothing about the customer (`<agent-group>`, not the customer's name).
+  - No per-agent `agent_config name=...` blocks in a shared group. A single-host tweak goes in its own neutral-named group assigned after the shared one, and carries only performance values (scan rate, event rate), never exclusions.
+  - Every customer gets the same detection config; differences between machines are performance only.
+  - Batch publications (SEC-DET-16): each one restarts the FIM of the whole group.
+- **Rollback:** copy the timestamped backup back into the group directory (same ownership and mode); agents pick it up on the next sync.
+- **Verify:** the script's dry run on the current config reports no change; the verifier passes; grep the published file for customer, host and rule words: zero hits.
+- **Don't:** edit the file on the manager by hand; paste a commented config into a ticket or chat that agents' owners can read.
+- **See also:** SEC-SIEM-12 (what the agent gets and what stays on the manager), SEC-SIEM-10 (a publish re-baselines every agent in the group)
+
+### SEC-POL-21: A customer's machine is used only for that customer's service
+- **Rule:** servers that belong to a customer are used only to run, monitor and diagnose the service you provide to that customer. Never as a test point for your own infrastructure, as a vantage point for an external check, as a scanner source, or for any unrelated one-off command, however harmless ("one read-only `curl`").
+- **Why:** every command leaves a trace on the customer's machine: SSH and `sudo` entries, outbound connections, events from your own monitoring agent. The customer, or whoever reads those logs, can read that trace as misuse of access, and an unrelated command is enough to lose the work. Deleting the trace afterwards is worse than the command.
+- **How:**
+  - Before running anything on a customer host, ask: is this for that customer's service? If not, run it elsewhere.
+  - For an outside point of view of your own systems use your own resources: a small rented server of your own, or a phone on mobile data. Public web tools hand your URL to a third party; prefer your own probe.
+  - If it happens anyway: do not touch the logs; write down what was run, when and why it should not have been, and tell the person who decides.
+- **Verify:** the private notes list, per customer host, only service-related actions; the list of your own external test points names none of them.
+- **Don't:** reuse a customer's server because it is "already open in a terminal"; clean the logs to hide a mistake.
+
+### SEC-POL-22: Secrets never travel in a command line or in output that an assistant records
+- **Rule:** extends SEC-POL-5. A secret value never appears in a command, an environment prefix, a URL, a prompt to an AI assistant, or in output an assistant can capture. Use files, keys, hidden prompts and redaction.
+- **Why:** AI coding assistants store the commands you approve with "don't ask again" literally, in a settings file inside the project (and in session transcripts); over a thousand such files with secrets have been found in public repositories. In one audit, 12 stored approvals contained passwords, and the same values were in dozens of transcripts. Separately, a helper agent that was told to "inspect" configuration files printed three API token secrets and a basic-auth credential into the session transcript. Nothing reached a repository in either case, but each secret then counted as exposed (SEC-POL-10).
+- **How:**
+  - Commands: `sshpass -f <file>`, SSH keys, `SSH_ASKPASS` with a temporary helper, `read -rs` into a variable on the target, variables loaded from a `600` file; never `-p <value>`, `--password`, `PGPASSWORD=<value> cmd` or `Authorization: Bearer <value>` typed out.
+  - Settings of the assistant: periodically search its project-local settings and transcripts for stored approvals that contain secrets (`grep -rEn 'sshpass -p|--password|Bearer [A-Za-z0-9]' <settings-dirs>`), delete them, and rotate what they held. Keep the assistant's local settings out of version control.
+  - Helper agents and scripts that read files which may hold secrets (env files, cloud credentials, `*.conf`): redact on the way out (`sed -E 's/(=|:)[[:space:]]*.*/\1 <redacted>/'` as a baseline, adapt to the format), or grep for the key names only (`grep -c`), or say in the instruction that values must not be printed and give them a pre-redacted copy.
+  - Record where a secret lives, never what it is, in notes and memory files.
+- **Verify:** the search above returns nothing; a dry run of the helper's instruction on a file with a fake secret prints only `<redacted>`.
+- **Don't:** copy a value into a note "to remember it"; ask an assistant to `cat` a credentials file; treat an exposed value as safe because the transcript is private.
+
+### SEC-POL-23: Evaluate a third-party offensive or security tool by reading, not running, before it gets near your network
+- **Rule:** before installing or running a tool that attacks, scans or controls systems (especially an autonomous or AI-driven one) or a fork of one, review it read-only: what it is for, who published it and how it reached you, what it sends out, how its safety limits really work, and what it executes. Decide to install, install only inside a fenced lab, or not at all.
+- **Why:** these tools run shells, hold credentials and talk to remote services by design, so a backdoor in them is as strong as the tool. Popular copies of removed or renamed projects, forks created recently with rewritten history, and dependencies redirected to a fork by the same publisher are where problems hide. Limits written in a prompt are not limits.
+- **How:** read raw files from the hosting site, without cloning, building or executing anything, and check:
+  - **Provenance:** is the original project still there; is the copy a translation or a fork; creation date, stars and forks against age, history rewrites; the publisher's other repositories.
+  - **Dependencies redirected:** look for `replace` directives (Go), forked package sources and install scripts that fetch from elsewhere. Compare a forked core library with its public upstream; the part that runs the shells, applies permission hooks and holds API keys deserves a diff.
+  - **Behaviour:** all outbound destinations; telemetry; auto-update; browser extensions and their permissions; what it stores in clear (prompts, responses, passwords of test accounts).
+  - **Safety limits:** is scope enforced by the network or only by prompt text; is there a human-approval default; is there a switch for passive-only; are rate limits and budgets on by default; does everything it finds go to the model provider unredacted.
+  - **Outcome:** (a) do not run, and take only what you can use without running it (for example the list of vulnerabilities it exploits to check your own servers, and the scanner signatures it generates to confirm that your WAF and bans react); (b) if it is ever run, build from source, never from release archives; inside an isolated machine with no route to your LAN; an **egress firewall that allows only the in-scope targets** (the real scope lives in the network); a local model where possible; approval required for every action; only your own infrastructure, or customers' systems with written consent for that test; and warn yourself that your own bans will react to its source address.
+  - For self-assessment of your perimeter, classic deterministic tools from a machine outside the network with an explicit scope (`nmap`, `nuclei` with intrusive tags excluded and a rate limit, `wpscan` without an API token for customers' sites) give the same result without sending data to a third party.
+- **Verify:** a short written verdict names what was and was not reviewed (for example "the forked core library was not compared") and the conditions for any trial.
+- **Don't:** run it "just to see"; trust stars and forks as evidence of safety; run a pentest tool against a customer's or anyone else's systems without written permission; put its output (which contains your findings) in a public place.
