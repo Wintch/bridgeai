@@ -625,6 +625,20 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                'Si la imagen se congela cada tanto, sobre todo por WiFi o desde afuera, elegí el modo de conexión <b>WebRTC</b> en el '
                                'menú del costado del escritorio (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), si aparece: no frena la imagen por un '
                                'paquete perdido. En una red de casa sin problemas andan los dos.']],
+                             ['Revisá tu equipo una vez',
+                              ['Una vez por equipo y navegador: abrí el menú del costado (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>) y mirá los cuatro '
+                               'indicadores. Verde es lo mejor.',
+                               '<b>1 Encoder</b>: el escritorio codifica la imagen con su placa de video. Si está blanco, avisale al admin o a tu bot: se '
+                               'arregla del lado del escritorio.',
+                               '<b>2 Capture</b>: el escritorio toma la pantalla directo de su placa de video, sin copias. Si está blanco, avisale al admin o '
+                               'a tu bot.',
+                               '<b>3 Decoder</b>: tu navegador decodifica el video con la placa de video de tu equipo. Blanco: anda igual, pero usa más el '
+                               'procesador de tu equipo; se arregla activando la decodificación por hardware en tu navegador: preguntale al admin cómo, según '
+                               'tu equipo.',
+                               '<b>4 Connection</b>: verde es WebRTC, blanco es WebSocket. Si tu navegador puede, elegí <b>WebRTC</b> en el mismo menú. En '
+                               'Firefox, si aparece «cannot decode H.264», quedate en <b>WebSocket</b>.',
+                               'Si algo se ve raro (cortes, demora, la imagen trabada), tocá <b>Copy stats</b> en ese menú y pegáselo al admin o a tu bot: '
+                               'lleva la demora, los cuadros perdidos o no mostrados y los congelamientos.']],
                              ['Copiar y pegar',
                               ['Copiá y pegá como siempre (<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>) entre tu equipo y el escritorio, en '
                                'los dos sentidos.',
@@ -723,6 +737,19 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                'Если картинка иногда замирает, особенно по WiFi или не из дома, выбери режим соединения <b>WebRTC</b> в боковом меню '
                                'рабочего стола (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), если он есть: он не держит картинку из-за потерянного '
                                'пакета. В нормальной домашней сети работают оба.']],
+                             ['Проверь свой компьютер один раз',
+                              ['Один раз для каждого компьютера и браузера: открой боковое меню (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>) и посмотри на '
+                               'четыре индикатора. Зелёный — лучший вариант.',
+                               '<b>1 Encoder</b>: рабочий стол кодирует картинку своей видеокартой. Если он белый, напиши админу или своему боту: это чинится '
+                               'на стороне рабочего стола.',
+                               '<b>2 Capture</b>: рабочий стол берёт экран прямо с видеокарты, без копий. Если он белый, напиши админу или своему боту.',
+                               '<b>3 Decoder</b>: твой браузер декодирует видео видеокартой твоего компьютера. Белый: всё работает, но больше нагружает '
+                               'процессор твоего компьютера; чинится включением аппаратного декодирования в браузере — спроси у админа, как это сделать на '
+                               'твоём компьютере.',
+                               '<b>4 Connection</b>: зелёный — WebRTC, белый — WebSocket. Если браузер умеет, выбери в том же меню <b>WebRTC</b>. В Firefox, '
+                               'если появится «cannot decode H.264», оставайся на <b>WebSocket</b>.',
+                               'Если что-то не так (рывки, задержка, картинка застыла), нажми в этом меню <b>Copy stats</b> и вставь это админу или своему '
+                               'боту: там задержка, потерянные или непоказанные кадры и замирания.']],
                              ['Копировать и вставлять',
                               ['Копируй и вставляй как обычно (<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>) между своим компьютером и рабочим '
                                'столом, в обе стороны.',
@@ -821,6 +848,19 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                "If the picture freezes now and then, above all over WiFi or from outside, pick the <b>WebRTC</b> connection mode in the "
                                "desktop's side menu (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), if it is there: a lost packet does not hold the "
                                'picture. On a clean home network both work.']],
+                             ['Check your setup once',
+                              ['Once per computer and browser: open the side menu (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>) and look at the four '
+                               'indicators. Green is best.',
+                               '<b>1 Encoder</b>: the desktop encodes the picture on its graphics card. If it is white, tell the admin or your bot: it is '
+                               "fixed on the desktop's side.",
+                               '<b>2 Capture</b>: the desktop takes the screen straight from its graphics card, with no copies. If it is white, tell the '
+                               'admin or your bot.',
+                               "<b>3 Decoder</b>: your browser decodes the video on your computer's graphics card. White: it works, but uses more of your "
+                               "computer's processor; it is fixed by turning on hardware decoding in your browser: ask the admin how for your computer.",
+                               '<b>4 Connection</b>: green is WebRTC, white is WebSocket. If your browser can, pick <b>WebRTC</b> in the same menu. In '
+                               'Firefox, if “cannot decode H.264” shows up, stay on <b>WebSocket</b>.',
+                               'If something looks off (stutter, delay, a stuck picture), press <b>Copy stats</b> in that menu and paste it to the admin or '
+                               'your bot: it carries the delay, the frames lost or not shown, and the freezes.']],
                              ['Copy and paste',
                               ['Copy and paste as usual (<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>) between your computer and the desktop, '
                                'both ways.',

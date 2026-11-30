@@ -224,6 +224,20 @@ for _l in door.GUIDE:
           "cannot decode H.264" in _g and "<b>WebSocket</b>" in _g and "Firefox" in _g and "<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>" in _g, _g[-2500:])
     check(f"{_l}: no line says the mouse is worse in Firefox or that game mode fixes the mouse",
           not any(w in _g.lower() for w in ("mouse anda peor", "мышь в играх работает хуже", "mouse works worse", "arregla el mouse", "чинит мышь", "fixes the mouse")))
+# ---- a once-per-setup check in the browser guide: Selkies' four indicators (what each means, what to do when white), Firefox, Copy stats
+_chk = {"es": "Revisá tu equipo una vez", "ru": "Проверь свой компьютер один раз", "en": "Check your setup once"}
+check("every language has the setup check", set(_chk) == set(door.GUIDE))
+for _l, _t in _chk.items():
+    _g = door.guide_html(_l, {}, "web")
+    _sec = _g[_g.find(f"<h2>{_t}</h2>"):][:4000]
+    _sec = _sec[:_sec.find("<h2>", 5)] if _sec.find("<h2>", 5) > 0 else _sec
+    _ix = [_sec.find(f"<b>{n}</b>") for n in ("1 Encoder", "2 Capture", "3 Decoder", "4 Connection")]
+    check(f"{_l}: the browser guide has the setup check with the menu key and the four indicators in order, each with what to do",
+          f"<h2>{_t}</h2>" in _g and "<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>" in _sec and -1 not in _ix and _ix == sorted(_ix), _sec[:1500])
+    check(f"{_l}: the check names WebRTC, Firefox's 'cannot decode H.264' with WebSocket, and Copy stats to send when something is off",
+          all(w in _sec for w in ("<b>WebRTC</b>", "<b>WebSocket</b>", "cannot decode H.264", "<b>Copy stats</b>", "Firefox")), _sec[:1500])
+    check(f"{_l}: the setup check is in the browser guide only, not in the Moonlight one",
+          f"<h2>{_t}</h2>" not in door.guide_html(_l, {"moonlight": "1.2.3.4:5"}, "moonlight"))
 check("the guide needs a session", req("GET", "/_door/guide")[0] == 303)
 _css = door.PAGE + door.SHARED_CSS + door.GUIDE_CSS + door.CARD_CSS
 check("the phone layout keeps the room for the mountains, and the end row's form button has no extra top margin",
