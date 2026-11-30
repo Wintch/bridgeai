@@ -4,8 +4,8 @@
 Hermes cuts a context file longer than context_file_max_chars (head 70% + tail 20%, the middle silently dropped; without an explicit
 value the cap is ~20000 chars for an ~80k-token model). The SOUL is the operator rules + the capabilities index + this bot's facts
 (+ up to 4 KB of per-bot rules, + whatever the person keeps above the marker), so start_hermes.sh pins the key higher and this test
-keeps the worst case well under the pin. Over 20000 only WARNS (the pin covers it); over the budget below FAILS: trim the SOUL or
-raise the pin together.
+keeps the worst case well under the pin. Over 20000 is only a note (the pin covers it); closer than WARN_MARGIN (1500) to the budget
+prints a WARN line (an early warning, not a failure); over the budget FAILS: trim the SOUL or raise the pin together.
 
 Also checks that the two rules about announced work and checked links are in the SOUL, and runs the pin block of start_hermes.sh
 against several config.yaml states."""
@@ -13,10 +13,14 @@ import importlib.util, os, re, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAIL = []
-BUDGET = 28000        # worst case must stay under this: the pin leaves 4000+ chars of room for the person's own top part
-DEFAULT_CAP = 20000   # what Hermes uses when the key is not set (about an 80k-token model)
-TAIL = 1500           # the generated "This bot now" block, rounded up from a real one (~500) to leave room for new facts
-EXTRA = 4096          # /etc/aibridge/soul_extra.md is cut at this size
+# The budget and its early warning live in ops/prompt_budget.py (one place; the report and ops/after_batch.py use them too):
+# BUDGET 28000 = worst case must stay under this (the pin leaves 4000+ chars of room for the person's own top part); WARN_MARGIN 1500 =
+# closer than this to BUDGET prints a WARN line (not a failure) that ops/run_selftests.sh shows; DEFAULT_CAP = what Hermes uses when the
+# key is not set; TAIL = the generated "This bot now" block, rounded up; EXTRA = /etc/aibridge/soul_extra.md is cut at this size.
+_pb = importlib.util.spec_from_file_location("prompt_budget", os.path.join(HERE, "ops", "prompt_budget.py"))
+pb = importlib.util.module_from_spec(_pb)
+_pb.loader.exec_module(pb)
+BUDGET, WARN_MARGIN, DEFAULT_CAP, TAIL, EXTRA = pb.BUDGET, pb.WARN_MARGIN, pb.DEFAULT_CAP, pb.TAIL, pb.EXTRA
 
 
 def check(name, ok, detail=""):
@@ -41,6 +45,12 @@ worst = worst_rules + "\n\n" + index + "\n" + tail
 n = len(worst)
 print(f"size: rules {len(worst_rules)} + index {len(index)} + tail {TAIL} = {n} chars (+{EXTRA} with a full per-bot extra: {n + EXTRA})")
 check(f"worst-case SOUL is under {BUDGET} chars", n < BUDGET, f"{n}")
+check("ops/prompt_budget.py computes the same worst case", pb.soul_worst()[2] == n, f"{pb.soul_worst()[2]} vs {n}")
+print(f"margin: {BUDGET - n} chars under the budget (WARN under {WARN_MARGIN})")
+if pb.soul_margin_warning(n):
+    print(pb.soul_margin_warning(n))
+check("the early warning fires just under the margin and not above it", pb.soul_margin_warning(BUDGET - WARN_MARGIN + 1) is not None
+      and pb.soul_margin_warning(BUDGET - WARN_MARGIN) is None and pb.soul_margin_warning(BUDGET + 10) is None)
 
 pin = re.search(r"^if \[ \"\$_cfm\" -lt (\d+) \]; then\n(  cfg_set context_file_max_chars (\d+))\nfi$", read("start_hermes.sh"), re.M)
 check("start_hermes.sh pins context_file_max_chars", pin is not None)
@@ -54,8 +64,8 @@ if pin:
     stamp_re = re.compile(re.search(r"BOOT_CFG_WANT=.*?grep -E '([^']+)'", read("start_hermes.sh")).group(1).replace("[[:space:]]", r"\s"))
     check("the boot-config stamp covers the pin line", any(stamp_re.match(l) for l in read("start_hermes.sh").splitlines() if "context_file_max_chars" in l and "cfg_set" in l and not l.lstrip().startswith("#")))
 if n > DEFAULT_CAP:
-    print(f"WARN the worst-case SOUL ({n}) is over Hermes's default cap ({DEFAULT_CAP}): it is whole only because start_hermes.sh pins "
-          "context_file_max_chars; keep that pin")
+    print(f"note: the worst-case SOUL ({n}) is over Hermes's default cap ({DEFAULT_CAP}): it is whole only because start_hermes.sh pins "
+          "context_file_max_chars (checked above); keep that pin")
 
 # the rules this test is also the guard of
 rules = soul

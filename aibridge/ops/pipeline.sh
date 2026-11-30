@@ -127,6 +127,7 @@ stage_smoke() {
   tar=$(pick_tar "${1:-}") || exit 1; new="aibridge-hermes-agent:build-$(rev_of "$tar")"
   ops/run_selftests.sh >"$LOGS/selftests-$(rev_of "$tar").log" 2>&1 || { echo "selftests FAILED (log: $LOGS/selftests-$(rev_of "$tar").log)" >&2; exit 1; }
   echo "selftests: ok"
+  grep -E '^  [^ ]+: WARN ' "$LOGS/selftests-$(rev_of "$tar").log" | sed 's/^  /selftests early warning: /' || true   # run_selftests.sh lists them
   ops/staging_local.sh up >/dev/null || exit 1
   staging_get "$tar" || { echo "could not bring $(basename "$tar") into staging" >&2; exit 1; }   # always: a -dirty tag names no content
   base="${BASELINE:-}"

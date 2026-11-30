@@ -109,7 +109,17 @@ for i in "${!tests[@]}"; do
   fi
   [ -n "$show" ] && grep -v '^ok ' "$work/$i.out" | tail -15 | sed 's/^/     /'
 done
-echo "selftests: ${#tests[@]} in $((SECONDS - t0)) s ($JOBS at a time, ${#serial[@]} alone after)${flaky:+, ${#flaky[@]} flaky (passed alone)}"
+# Early warnings: a test may print lines that start with "WARN " (a limit getting close: soul_size_selftest.py's SOUL margin,
+# ops/prompt_budget_selftest.py's fixed prompt per model). Not a failure: they are listed here, with the test's name, and counted in
+# the summary line (and in the remembered pass), so a limit is seen before a test fails on it. ops/pipeline.sh repeats them.
+nwarn=0
+for i in "${!tests[@]}"; do
+  w=$(grep '^WARN ' "$work/$i.out" 2>/dev/null) || continue
+  [ "$nwarn" = 0 ] && echo "early warnings (WARN lines, not failures):"
+  printf '%s\n' "$w" | sed "s|^|  $(basename "${tests[$i]##* }"): |"
+  nwarn=$((nwarn + $(printf '%s\n' "$w" | wc -l)))
+done
+echo "selftests: ${#tests[@]} in $((SECONDS - t0)) s ($JOBS at a time, ${#serial[@]} alone after)${flaky:+, ${#flaky[@]} flaky (passed alone)}, $nwarn WARN line(s)"
 command -v node >/dev/null || echo "note: node not found, buscar_empleos_selftest.cjs skipped"
 echo
 if [ "$(cfg_sum)" != "$cfg_before" ]; then
@@ -118,7 +128,7 @@ fi
 if [ ${#fail[@]} -gt 0 ]; then echo "${#fail[@]} of ${#tests[@]} selftests FAILED: ${fail[*]}"; exit 1; fi
 echo "all ${#tests[@]} selftests passed"
 if [ -n "$pass_key" ] && [ -z "$(git status --porcelain 2>/dev/null)" ] && [ "$(git rev-parse "HEAD^{tree}" 2>/dev/null)" = "$tree" ]; then   # same code, still clean: nothing changed while they ran
-  mkdir -p "$pass_dir" && echo "all ${#tests[@]} passed on $(date '+%Y-%m-%d %H:%M')" > "$pass_dir/$pass_key"
+  mkdir -p "$pass_dir" && echo "all ${#tests[@]} passed on $(date '+%Y-%m-%d %H:%M'), $nwarn WARN line(s)" > "$pass_dir/$pass_key"
   echo "$tree" > "$pass_dir/last-full-tree"   # the base of the docs-only shortcut above
   ls -t "$pass_dir" | tail -n +51 | sed "s|^|$pass_dir/|" | xargs -r rm -f   # keep the last 50
 fi
