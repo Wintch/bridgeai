@@ -52,6 +52,8 @@ aibridge/openwebui-data/
 web-outputs/
 telegram-outbox/
 aibridge/ops/key_state.json
+# web chat ratings per stack (ops/web_ratings.py): counts and hashes, per server
+aibridge/ops/web-ratings/
 aibridge/ops/hostcare/hostcare.json
 gpu-host/host.env
 
