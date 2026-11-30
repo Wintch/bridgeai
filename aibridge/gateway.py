@@ -492,7 +492,8 @@ GATE_SAYS = {
 GATE_SAYS["exclusive"] = ("GPU: busy. The GPU machine is still making a video or a picture (the video model needs the card to itself). If that was this "
                           "person's own earlier job and it is finished, `gateway gpu off` frees the card. Otherwise " + GATE_TRY_LATER)
 # what this command asked of the gates (reset by gate_finish); "alive"/"dead": gate URLs that answered / did not answer GET /healthz in this command
-GATE = {"leases": [], "refused": [], "error": None, "alive": set(), "dead": set(), "term": False, "filtered": []}
+# "woke": gate URLs this command already tried to wake (N7: once per command); "asleep": hosts that stayed asleep after that try
+GATE = {"leases": [], "refused": [], "error": None, "alive": set(), "dead": set(), "term": False, "filtered": [], "woke": set(), "asleep": set()}
 GATE_REACH_TIMEOUT = float(os.environ.get("GATEWAY_GATE_REACH_TIMEOUT", "3"))   # TCP check of a service port before a wake
 # What a bot says when it cannot do a GPU job at all (nothing set up for it, or its network cannot reach the machine): no promise,
 # no retry, and the two ways forward the operator chose: another bot that can (task board) or a machine connected for this bot.
@@ -617,6 +618,130 @@ def gate_alive(g):
     return u in GATE["alive"]
 
 
+# ---- N7: a GPU host that suspends itself when idle is woken the way the door and `escritorio abrir` do ----
+# The gate of a sleeping host does not answer. When its entry in "gates" carries a "wake_url" (the wake service's /despertar?maquina=HOST,
+# written by ops/gateways_sync.py from hosts.<h>.wake_url), the gateway calls it ONCE per command (motivo "<stack>:<kind>"), waits for the
+# gate's /healthz up to GPU_WAKE_WAIT[kind], then goes on with the normal /wake of the service (its own cold start). Without a wake_url, or
+# when the wake fails or times out, nothing changes: the host counts as down and the old fallback runs (Groq for speech, Edge for voices, the
+# next host, "off"). Only a machine that does not answer at all on the gate's port is asleep: one that refuses or answers is awake with its gate
+# down, and is not woken (no pointless wait). Several jobs of this stack at once wake it once: a small marker file under a lock says a wake is under way, and a
+# second caller only waits. An idle-time unit (pack ocio) never wakes a host (HERMES_ARCHITECTURE.md "Idle-time work": decided, never).
+GPU_WAKE_WAIT = {"stt": 45, "tts": 45, "llm": 60}    # seconds for the gate to answer after the wake; voice stays short (the STT/TTS provider cuts at 150 s)
+GPU_WAKE_WAIT_DEFAULT = 120                           # heavy jobs (image, video, enhance, upscale, transcode, mosh)
+GPU_WAKE_POLL = float(os.environ.get("GATEWAY_GPU_WAKE_POLL", "2"))
+GPU_WAKE_DIR = os.environ.get("GATEWAY_GPU_WAKE_DIR", "/tmp")    # per container: every process of this stack sees the same marker
+GPU_WAKE_SHARE_S = 180                                # a marker younger than this: another job of this stack already woke the host
+VOICE_DEADLINE_S = 140                                # a voice note's whole command (wake + start + job) stays under the provider's 150 s
+
+
+def voice_left(t_cmd, cap=120, floor=15):
+    """The timeout of a voice job's own request: CAP seconds, less when a wake or a cold start already used part of VOICE_DEADLINE_S (never under FLOOR)."""
+    return max(floor, min(cap, VOICE_DEADLINE_S - (time.time() - t_cmd)))
+
+
+def wake_call(url, motivo, timeout=10):
+    """One call to the wake service (the door's own /despertar?maquina=HOST, with a reason). True when it answered (no HTTP error); never raises."""
+    sep = "&" if "?" in url else "?"
+    try:
+        with urllib.request.urlopen(url + sep + "motivo=" + urllib.parse.quote(motivo), timeout=timeout) as r:
+            r.read(2000)
+        return True
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+
+
+def idle_run_now():
+    """Whether an idle-time unit (pack ocio) is running on this stack: a unit "en_curso" claimed less than 30 min ago in the ocio queue."""
+    q = os.path.join(os.environ.get("OCIO_DIR", os.path.join(os.environ.get("GATEWAY_WORKDIR", "/workdir"), "ocio")), "queue.json")
+    try:
+        items = json.load(open(q)).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        return False
+    now = time.time()
+    return any(isinstance(i, dict) and i.get("state") == "en_curso" and isinstance(i.get("claimed"), (int, float))
+               and now - i["claimed"] < 1800 for i in items)
+
+
+def _wake_marker(url):
+    return os.path.join(GPU_WAKE_DIR, ".gpu-wake-" + hashlib.sha256(url.encode()).hexdigest()[:16] + ".json")
+
+
+def _wake_claim(url):
+    """Under a lock: True when this caller should call the wake service URL (no fresh marker, one written now), False when another job of this
+    stack did it less than GPU_WAKE_SHARE_S ago (then only wait). The marker is per machine (its wake address), so two host entries of one
+    machine wake it once. Without a usable folder or flock it says True: at worst a second wake call."""
+    path = _wake_marker(url)
+    try:
+        import fcntl
+        with open(path + ".lock", "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            try:
+                ts = json.load(open(path)).get("ts")
+            except (OSError, ValueError, AttributeError):
+                ts = None
+            if isinstance(ts, (int, float)) and 0 <= time.time() - ts < GPU_WAKE_SHARE_S:
+                return False
+            with open(path + ".tmp", "w") as f:
+                json.dump({"ts": time.time()}, f)
+            os.replace(path + ".tmp", path)
+    except (OSError, ImportError):
+        pass
+    return True
+
+
+def _wake_unclaim(url):
+    """The wake call failed: drop the marker so the next job tries again instead of waiting on a wake that never went out."""
+    with contextlib.suppress(OSError):
+        os.unlink(_wake_marker(url))
+
+
+def gpu_wake(g, host, kind):
+    """The gate G of HOST did not answer: when it has a wake_url, wake the host (once per command) and wait for the gate. True when the gate
+    answers now (the caller goes on with /wake of the service); False changes nothing (the old fallback). One metadata line in the log."""
+    url = g.get("wake_url")
+    if not (isinstance(url, str) and url.startswith("http://")) or g["url"] in GATE["woke"]:
+        return False
+    GATE["woke"].add(g["url"])
+    kind = kind or "gpu"
+    if idle_run_now():
+        log(gateway="gpu_wake", host=host, kind=kind, ok=False, error="idle_time", seconds=0.0)
+        print("note: the GPU machine is asleep and idle-time work never wakes it: block this unit with that reason", file=sys.stderr, flush=True)
+        GATE["asleep"].add(host)
+        return False
+    reach = port_reach(g["url"], timeout=2)
+    if reach != "filtered":
+        # the machine answers on the gate's port (refused: the gate is not running; open: it answers, but not /healthz): it is awake and its
+        # gate is broken. Waking it would only add a wait: the old fallback at once, and the operator sees it in the log.
+        log(gateway="gpu_wake", host=host, kind=kind, ok=False, error="gate_down", seconds=0.0)
+        return False
+    wait = GPU_WAKE_WAIT.get(kind, GPU_WAKE_WAIT_DEFAULT)
+    t0 = time.time()
+    first = _wake_claim(url)
+    if first and not wake_call(url, f"{stack_name()}:{kind}", timeout=5):    # on the LAN it answers at once; a stack with no pinhole to it waits 5 s, not 10
+        _wake_unclaim(url)
+        log(gateway="gpu_wake", host=host, kind=kind, ok=False, error="wake_service", seconds=round(time.time() - t0, 1))
+        print("note: the GPU machine is asleep and the wake service did not answer: going on without it (tell the operator if it keeps happening)",
+              file=sys.stderr, flush=True)
+        GATE["asleep"].add(host)
+        return False
+    print(f"note: the GPU machine is asleep: {'waking it up' if first else 'it is already waking up'} (~20 s, waiting up to {wait} s)",
+          file=sys.stderr, flush=True)
+    end = t0 + wait
+    while True:
+        if healthy(g["url"], timeout=STATUS_TIMEOUT):
+            GATE["dead"].discard(g["url"])
+            GATE["alive"].add(g["url"])
+            log(gateway="gpu_wake", host=host, kind=kind, ok=True, seconds=round(time.time() - t0, 1), shared=not first)
+            return True
+        if time.time() >= end:
+            break
+        time.sleep(GPU_WAKE_POLL)
+    log(gateway="gpu_wake", host=host, kind=kind, ok=False, error="timeout", seconds=round(time.time() - t0, 1), shared=not first)
+    print(f"note: the GPU machine did not wake up within {wait} s: going on without it", file=sys.stderr, flush=True)
+    GATE["asleep"].add(host)
+    return False
+
+
 def gate_term_handler():
     """A killed command (a tool timeout sends SIGTERM) still runs main()'s finally, so the gates get their /done."""
     if GATE["term"]:
@@ -661,7 +786,7 @@ def gate_ready(h, kind=None, budget=None):
         return h["_up"] if "_up" in h else healthy(h["url"], path=path)
     if g is None or not port:
         return answered()
-    if not gate_alive(g):
+    if not gate_alive(g) and not gpu_wake(g, h.get("name"), kind):    # asleep: woken when the gate has a wake_url (N7)
         GATE["error"] = GATE["error"] or "unreachable"
         return answered()
     # No answer at all from the service's port is only a hint: a STOPPED service has no published-port rule, so a host firewall that
@@ -823,7 +948,7 @@ def gate_finish():
     """End of a command: POST /done for each lease it used, and count one job in an open batch (the batch ends by itself at its last job).
     Never raises: it runs in main()'s finally and must not change the command's own exit code."""
     leases, GATE["leases"], GATE["refused"], GATE["error"], GATE["filtered"] = GATE["leases"], [], [], None, []
-    GATE["alive"], GATE["dead"] = set(), set()
+    GATE["alive"], GATE["dead"], GATE["woke"], GATE["asleep"] = set(), set(), set(), set()
     try:
         for x in leases:
             gate_call(x["gate"], "POST", "/done", _done_body(x["lease"], x.get("wakes", 1)))
@@ -2856,6 +2981,7 @@ def cmd_transcribe(argv):
     A GPU host that answered /healthz but timed out is NOT a reason to go to Groq: the audio stays local.
     --out PATH writes the text there (Hermes command provider) instead of stdout."""
     voice = "--voice" in argv
+    t_cmd = time.time()
     out = None
     if "--out" in argv:
         i = argv.index("--out")
@@ -2885,11 +3011,11 @@ def cmd_transcribe(argv):
                     tried.append("groq:submarino" if submarine() else "groq:no_key")
                     continue
                 d = groq_stt(path, key, lang, prompt)
-            elif not gate_ready(h, "stt", GATE_VOICE_BUDGET if voice else None):   # wakes a stopped GPU host before any cloud step
-                tried.append(h["name"])
+            elif not gate_ready(h, "stt", GATE_VOICE_BUDGET if voice else None):   # wakes a stopped GPU host (and a sleeping machine) before any cloud step
+                tried.append(h["name"] + (":asleep" if h["name"] in GATE["asleep"] else ""))
                 continue
             else:
-                d = stt_call(h["url"], path, lang, timeout=120 if voice and not h.get("slow") and not long_audio else 1800, prompt=prompt)
+                d = stt_call(h["url"], path, lang, timeout=voice_left(t_cmd) if voice and not h.get("slow") and not long_audio else 1800, prompt=prompt)
         except Exception as e:
             tried.append(f"{h['name']}:{type(e).__name__}")
             if voice and h["name"] != "groq" and not h.get("slow") and is_timeout(e):
@@ -3226,17 +3352,18 @@ def cmd_speak(argv):
     if same_file(argv[0], out):
         sys.exit("TEXTFILE and OUT are the same file: pick another OUT")
     tried = []
+    t_cmd = time.time()
     voice_name = voice_for(text)
     for h in conf().get("tts", []):
-        if not gate_ready(h, "tts", GATE_VOICE_BUDGET):      # wakes a stopped GPU host before Edge (cloud)
-            tried.append(h["name"])
+        if not gate_ready(h, "tts", GATE_VOICE_BUDGET):      # wakes a stopped GPU host (and a sleeping machine) before Edge (cloud)
+            tried.append(h["name"] + (":asleep" if h["name"] in GATE["asleep"] else ""))
             continue
         t = time.time()
         try:
             req = urllib.request.Request(h["url"].rstrip("/") + "/v1/audio/speech", method="POST",
                                          data=json.dumps({"input": text, "voice": voice_name, "response_format": fmt}).encode(),
                                          headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=120) as r:
+            with urllib.request.urlopen(req, timeout=voice_left(t_cmd)) as r:
                 audio = r.read()   # http.client raises IncompleteRead if shorter than Content-Length
                 voice = r.headers.get("X-Voice")
             if not audio:
@@ -7655,11 +7782,7 @@ def es_wake_open(c, t0):
     if not (isinstance(url, str) and url.startswith("http://")):
         print(ES_ASLEEP)
         return None
-    sep = "&" if "?" in url else "?"
-    try:
-        with urllib.request.urlopen(url + sep + "motivo=" + urllib.parse.quote("escritorio-" + str(c.get("name") or "abrir")), timeout=10) as r:
-            r.read(2000)
-    except (urllib.error.URLError, OSError, ValueError):
+    if not wake_call(url, "escritorio-" + str(c.get("name") or "abrir")):
         print("La máquina del escritorio está dormida y no llego al servicio que la despierta. Avisale al administrador "
               "(o abrilo desde la puerta web, que la despierta sola).")
         return None

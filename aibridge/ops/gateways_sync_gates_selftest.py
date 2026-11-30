@@ -72,6 +72,11 @@ wm = {"hosts": {"g": {"addr": "10.0.0.7", "wake_url": "http://10.0.0.9:8090/desp
       "stacks": {"p": {"escritorio": {"host": "g", "token": "tk"}}, "q": {"escritorio": {"host": "b", "token": "tk"}}}}
 check("K5: the host's wake address goes with its desktop place (http only)", [gs.escritorio_build(wm, n).get("wake_url") for n in "pq"],
       ["http://10.0.0.9:8090/despertar?maquina=g", None])
+gwm = {"hosts": {"g": {"addr": "10.0.0.7", "gate_token": "gt", "wake_url": "http://10.0.0.9:8090/despertar?maquina=g"},
+                 "b": {"addr": "10.0.0.8", "gate_token": "gt", "wake_url": "file:///etc/x"}, "n": {"addr": "10.0.0.6", "gate_token": "gt"}},
+       "stacks": {"p": {"gpu": ["g", "b", "n"]}}}
+check("N7: the host's wake address goes with its GPU gate (http only; none without one)",
+      {k: v.get("wake_url") for k, v in gs.gates_build(gwm, "p").items()}, {"g": "http://10.0.0.9:8090/despertar?maquina=g", "b": None, "n": None})
 sm = gs.summary({"escritorio": {"url": "u", "token": "tk-p"}})
 check("the summary says there is a desk and never shows its token", (sm, "tk-p" in str(sm)), ({"escritorio": "desk"}, False))
 # escritorios: several places per stack (a machine per purpose), each with its own token

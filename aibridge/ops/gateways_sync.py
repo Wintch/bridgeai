@@ -63,7 +63,8 @@ def gates_build(master, name):
     """{host name: {"url", "token"}} for the hosts in this stack's "gpu" list whose master entry has a "gate_token" (the gate of
     gpu-host/gate; "gate_port" defaults to 8700). The gateway asks the gate to start a stopped service before a job. A stack that has
     a host only in its "voice" list gets no gate token: the gate has one token per host and cannot tell the services apart, and the
-    voice-proxy never wakes anything, so the token would only let that stack start the transcoder, the LLM or the video model."""
+    voice-proxy never wakes anything, so the token would only let that stack start the transcoder, the LLM or the video model.
+    The host's "wake_url" (the wake service's /despertar?maquina=HOST, http only) goes with its gate: a GPU job that finds the host asleep wakes it."""
     allowed = master.get("stacks", {}).get(name, {})
     out = {}
     for host in allowed.get("gpu", []):
@@ -75,6 +76,8 @@ def gates_build(master, name):
             print(f"note: {name}: host {host} has a gate_port but no gate_token: no gate is written for it")
         if h.get("gate_token") and isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536:
             out[host] = {"url": f"http://{h['addr']}:{port}", "token": h["gate_token"]}
+            if isinstance(h.get("wake_url"), str) and h["wake_url"].startswith("http://"):   # N7: a GPU job wakes a sleeping host the way the door does
+                out[host]["wake_url"] = h["wake_url"]
     return out
 
 
