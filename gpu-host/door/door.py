@@ -619,13 +619,12 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> solo pantalla completa · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> joystick '
                                'en pantalla.']],
                              ['Para jugar',
-                              ['ml:Para jugar, lo más parejo es Moonlight: mirá la pestaña <b>Moonlight</b>. En el navegador también se puede, así:',
-                               'En el menú del costado del escritorio (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), prendé el modo <b>Turbo</b>: '
-                               'sin él, un juego puede verse a saltos.',
+                              ['En el navegador se juega bien, a 60 cuadros por segundo, sin instalar nada.',
+                               'ml:Moonlight también anda bien: es una app que se instala, con la menor demora en una conexión floja, y se empareja una '
+                               'vez con un PIN (pestaña <b>Moonlight</b>).',
                                'Si la imagen se congela cada tanto, sobre todo por WiFi o desde afuera, elegí el modo de conexión <b>WebRTC</b> en el '
-                               'mismo menú, si aparece: no frena la imagen por un paquete perdido. En una red de casa sin problemas andan los dos.',
-                               'El escritorio se ve a 60 cuadros por segundo: limitá el juego a 60 FPS (en sus opciones de video) y la imagen va más '
-                               'pareja.']],
+                               'menú del costado del escritorio (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), si aparece: no frena la imagen por un '
+                               'paquete perdido. En una red de casa sin problemas andan los dos.']],
                              ['Copiar y pegar',
                               ['Copiá y pegá como siempre (<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>) entre tu equipo y el escritorio, en '
                                'los dos sentidos.',
@@ -718,12 +717,12 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> только полный экран · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> джойстик на '
                                'экране.']],
                              ['Для игр',
-                              ['ml:Для игр ровнее всего Moonlight: смотри вкладку <b>Moonlight</b>. В браузере тоже можно, вот так:',
-                               'В боковом меню рабочего стола (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>) включи режим <b>Turbo</b>: без него игра '
-                               'может идти рывками.',
-                               'Если картинка иногда замирает, особенно по WiFi или не из дома, выбери в том же меню режим соединения <b>WebRTC</b>, '
-                               'если он есть: он не держит картинку из-за потерянного пакета. В нормальной домашней сети работают оба.',
-                               'Рабочий стол идёт с 60 кадрами в секунду: ограничь игру до 60 FPS (в её настройках видео), и картинка будет ровнее.']],
+                              ['В браузере играть хорошо, 60 кадров в секунду, ничего не нужно устанавливать.',
+                               'ml:Moonlight тоже работает хорошо: это приложение, которое нужно установить, с наименьшей задержкой на слабом '
+                               'соединении; связывается один раз по PIN (вкладка <b>Moonlight</b>).',
+                               'Если картинка иногда замирает, особенно по WiFi или не из дома, выбери режим соединения <b>WebRTC</b> в боковом меню '
+                               'рабочего стола (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), если он есть: он не держит картинку из-за потерянного '
+                               'пакета. В нормальной домашней сети работают оба.']],
                              ['Копировать и вставлять',
                               ['Копируй и вставляй как обычно (<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>) между своим компьютером и рабочим '
                                'столом, в обе стороны.',
@@ -816,12 +815,12 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                '<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> fullscreen only · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> on-screen '
                                'gamepad.']],
                              ['For games',
-                              ['ml:For games, Moonlight is the smoothest: see the <b>Moonlight</b> tab. The browser works too, like this:',
-                               "In the desktop's side menu (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), switch on <b>Turbo</b> mode: without it, a "
-                               'game can look uneven.',
-                               'If the picture freezes now and then, above all over WiFi or from outside, pick the <b>WebRTC</b> connection mode in the '
-                               'same menu, if it is there: a lost packet does not hold the picture. On a clean home network both work.',
-                               'The desktop streams at 60 frames per second: cap the game at 60 FPS (in its video options) for the most even picture.']],
+                              ['Games play well in the browser, at 60 frames per second, with nothing to install.',
+                               'ml:Moonlight works well too: an app you install, with the lowest delay on a weak connection, paired once with a PIN '
+                               '(the <b>Moonlight</b> tab).',
+                               "If the picture freezes now and then, above all over WiFi or from outside, pick the <b>WebRTC</b> connection mode in the "
+                               "desktop's side menu (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), if it is there: a lost packet does not hold the "
+                               'picture. On a clean home network both work.']],
                              ['Copy and paste',
                               ['Copy and paste as usual (<kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd>) between your computer and the desktop, '
                                'both ways.',
