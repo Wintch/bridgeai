@@ -13,6 +13,11 @@ One block, the operator's closing checklist (2026-11-28) minus what needs a pers
      (--sleep-watch) waits for the sleep, writes BUILD_DIR/out/sleep-watch.json, shows a desktop notice on the operator's machine
      (notify-send, when there is a session) and sends one line to CLOSE_NOTIFY_CMD when set. The next close prints that result first.
      The wait was 11-22 min of every deploy (2026-11-30) while the deploy's own work took about 4.
+  5. the list (B22): item ids that commits since the last close name in parentheses ("(K4)", "(S2, SEC-POL-14)") but that the operator's
+     pending lists (local-notes/pendientes-*.md, the newest, and local-notes/bloqueantes.md; never in git) do not mark done ("hecho",
+     "resuelto" or ✅ in any row of that id). On 2026-11-30, 14 items were found done but unmarked by hand. Only those two files: other
+     notes (red-de-tareas, red.yaml) number their own nodes and the same id means something else there. CLOSE_NOTES overrides the folder
+     (default: the main checkout's local-notes, found through git even from a deploy worktree).
 Ends with "CIERRE OK" or what is pending. With NEW failures, the block also goes to CLOSE_NOTIFY_CMD on stdin (a command that sends it
 to the operator's ops bot; nothing is sent when it is unset). Exit 1 only when something NEW failed; a machine still awake after the wait
 or an unpushed commit is said, not failed.
@@ -109,6 +114,76 @@ def wait_asleep(wake_url, machines, minutes, every=30, fetch=None, sleep=time.sl
         sleep(every)
         state = machines_awake(wake_url, machines, fetch)
     return state, round((now() - t0) / 60, 1)
+
+
+ID_IN_PARENS = re.compile(r"\(([^()]{1,80})\)")
+ITEM_ID = re.compile(r"^[A-Z]{1,2}[0-9]{1,3}[a-z]?$")
+ROW_ID = re.compile(r"^\|\s*([A-Z]{1,2}[0-9]{1,3}[a-z]?)\s*\|")
+DONE = re.compile(r"hecho|resuelto|✅", re.I)
+
+
+def notes_dir(repo=None):
+    """CLOSE_NOTES, else <main checkout>/local-notes (a linked worktree's common git dir is the main checkout's .git)."""
+    if os.environ.get("CLOSE_NOTES"):
+        return os.environ["CLOSE_NOTES"]
+    try:
+        common = subprocess.run(["git", "-C", repo or REPO, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return os.path.join(os.path.dirname(common), "local-notes") if common else None
+
+
+def list_status(folder):
+    """{id: done?} from the newest pendientes-*.md and bloqueantes.md; an id is done when ANY of its rows says so."""
+    if not folder or not os.path.isdir(folder):
+        return None
+    files = sorted(f for f in os.listdir(folder) if re.match(r"^pendientes-\d{4}-\d{2}-\d{2}\.md$", f))[-1:] + ["bloqueantes.md"]
+    status = {}
+    for f in files:
+        try:
+            lines = open(os.path.join(folder, f), encoding="utf-8", errors="replace").read().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            m = ROW_ID.match(line)
+            if m:
+                status[m.group(1)] = status.get(m.group(1), False) or bool(DONE.search(line))
+    return status
+
+
+def commit_ids(repo, since):
+    """[(id, short hash)] named in parentheses by the commits of origin/main (HEAD if no remote) after `since` (epoch)."""
+    out = []
+    for ref in ("origin/main", "HEAD"):
+        iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(since))   # git reads an ISO date with its zone; "@epoch" it does not
+        r = subprocess.run(["git", "-C", repo, "log", ref, f"--since={iso}", "--format=%h%x09%s"],
+                           capture_output=True, text=True, timeout=30)
+        if r.returncode == 0:
+            break
+    for line in r.stdout.splitlines():
+        h, _, subject = line.partition("\t")
+        for group in ID_IN_PARENS.findall(subject):
+            for tok in re.split(r"[,/;]\s*|\s+", group.strip()):
+                if ITEM_ID.match(tok):
+                    out.append((tok, h))
+    return out
+
+
+def list_lag(repo, folder, since):
+    """Ids the commits since `since` name that the lists know but do not mark done: [(id, [hashes])]; None when there are no lists."""
+    status = list_status(folder)
+    if status is None:
+        return None
+    lag = {}
+    for i, h in commit_ids(repo, since):
+        if i in status and not status[i]:
+            lag.setdefault(i, []).append(h)
+    return sorted(lag.items())
+
+
+def last_close_path(conf):
+    return os.path.join(conf.get("BUILD_DIR") or os.environ.get("BUILD_DIR", "/mnt/nvme/bridgeai-build"), "out", "closing-last.json")
 
 
 def sleep_line(state, took):
@@ -218,6 +293,27 @@ def main(argv=None, spawn=None):
             pending.append("máquinas despiertas")
     else:
         lines.append("4. Sueño: sin WAKE_URL, no se miró")
+    try:
+        since = json.load(open(last_close_path(conf)))["at"]
+    except (OSError, ValueError, KeyError, TypeError):
+        since = time.time() - 3 * 86400   # no earlier close recorded: the last three days
+    lag = list_lag(REPO, notes_dir(), since)
+    if lag is None:
+        lines.append("5. Lista: no encontré local-notes (pendientes/bloqueantes): no se miró")
+    elif lag:
+        # a commit that names an item is progress, not proof it is finished: these are to look at, mark done or note the progress
+        lines.append(f"5. Lista: {len(lag)} ítem(s) con commits desde el último cierre y sin marcar hecho (revisar: terminado o avance): "
+                     + ", ".join(f"{i} ({' '.join(hs[:3])})" for i, hs in lag))
+        pending.append("lista para revisar")
+    else:
+        lines.append("5. Lista: al día con los commits desde el último cierre")
+    try:
+        os.makedirs(os.path.dirname(last_close_path(conf)), exist_ok=True)
+        with open(last_close_path(conf) + ".tmp", "w") as f:
+            json.dump({"at": int(time.time())}, f)
+        os.replace(last_close_path(conf) + ".tmp", last_close_path(conf))
+    except OSError:
+        pass
     lines.append("CIERRE OK" if not new and not pending else "CIERRE con pendientes: " + "; ".join(dict.fromkeys((["fallas NUEVAS"] if new else []) + pending)))
     block = "\n".join(lines)
     print(block)

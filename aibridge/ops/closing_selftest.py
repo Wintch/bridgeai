@@ -122,5 +122,26 @@ check("the next close prints the previous sleep first", "0. Sueño del cierre an
       and "pve4 despierta (esperé 25 min)" in out, out)
 c.subprocess.run = real_run
 
+# ---- B22: ids that commits name and the lists do not mark done
+nd = os.path.join(tmp, "notes"); os.makedirs(nd)
+open(os.path.join(nd, "pendientes-2026-01-01.md"), "w").write("| K4 | old file, ignored |\n")
+open(os.path.join(nd, "pendientes-2026-02-01.md"), "w").write(
+    "| K4 | **hecho (abc)** — closing |\n| S2 | detector |\n| S2 | S+C | 20 min |\n| N7 | gpu wake |\n| X9 | waits |\n")
+open(os.path.join(nd, "bloqueantes.md"), "w").write("| B27 | P | pipeline | ... | resuelto |\n| B28 | D | shared group | propuesto |\n")
+lr = os.path.join(tmp, "lagrepo"); os.makedirs(lr)
+G(lr, "init", "-q", "-b", "main")
+for msg in ("Closing by itself (K4)", "Page guard (S2, SEC-POL-14)", "GPU wake (N7)", "no id here", "Pipeline (B27) and (B28)",
+            "Model name H3 in text, not in parentheses", "(S10 step 1) words after", "Q9 (Q9) not in any list"):
+    open(os.path.join(lr, "f"), "a").write(msg + "\n"); G(lr, "add", "f"); G(lr, "commit", "-q", "-m", msg)
+st = c.list_status(nd)
+check("only the newest pendientes file and bloqueantes are read", "K4" in st and st["K4"] is True and st.get("X9") is False, st)
+lag = dict(c.list_lag(lr, nd, 0))
+check("commits naming an item not marked done are listed; done ones, ids in no list and ids outside parentheses are not",
+      sorted(lag) == ["B28", "N7", "S2"], lag)
+check("an id in a comma list inside parentheses counts; SEC-POL-14 is not an item id", "S2" in lag and not any(k.startswith("SEC") for k in lag), lag)
+check("'(S10 step 1)' names S10 (not in the lists here: ignored), nothing else", "S10" not in lag and "step" not in lag, lag)
+check("since: commits before it are left out", c.list_lag(lr, nd, 4102444800) == [], c.list_lag(lr, nd, 4102444800))
+check("no notes folder: None (said, not an empty list)", c.list_lag(lr, os.path.join(tmp, "none"), 0) is None)
+
 print("\n".join(fails) or "closing_selftest: all ok")
 sys.exit(1 if fails else 0)
