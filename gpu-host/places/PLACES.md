@@ -287,6 +287,57 @@ Measured idle memory was about the same for both, so memory is not the deciding 
 
   Anything everybody needs goes into the image.
 
+## Shaders and the web stream, measured by the gate (2026-11-30)
+
+The gate's clock (every minute, each running place) keeps two more records, next to the MangoHud frame rate (`fps` in `/place/diag`). Both go into one
+per-host file, `places-history.jsonl` next to the gate's other logs (`PLACE_HISTORY_FILE`), one JSON line per record, numbers and fixed words only
+(an appid, counts, times; never a path, a log line or a connection id), 30 days of a person's detail (`PLACE_LOG_DAYS`).
+
+**Shader pre-compile (`gpu-host/gate/shader_stats.py`).** Steam's own logs in the place's home: `logs/shader_log*.txt` (Fossilize replay: start,
+"Still replaying APPID (P%, x/T)" per DB segment, done, completed, destroyed; UTC) and `logs/content_log*.txt` (shader and game downloads with their
+sizes). Read from the host through O_NOFOLLOW directory fds (the home is search-only, a planted link is not followed); when the host may not enter,
+the same file runs inside the place as the person's user and only its JSON comes back, checked again.
+- One record per finished replay: game, start, length, pipelines (the sum of the segments' totals), segments, pipelines per second, cold or warm (a guess:
+  cold = the first finished replay of that game in that place), whether a shader download came before it, completed or interrupted; and, when the gate
+  saw it live, what was around it: the place's CPU limit and weight, places running, the card's use, whether a game was open, the driver.
+- A run slower than a third of its game's median (same cold/warm class, 3 runs or more) is kept and flagged as an outlier.
+- While a replay runs, `/place/state` and `/place/diag` carry `shaders`: `{"app", "pct", "done", "eta_s", "basis", "confidence", "cache", "pipelines_est"}`.
+  The pipelines left come from its own percentage (from 5 %) or the game's past runs; the speed from that game's past runs on this host (`basis:
+  history`), else the host's median over all games (`host-median`), else the run's own pace (`this-run`, which also wins past 25 %); `none` with a note
+  when there is nothing. `slow` is set when the run goes under a third of the usual speed; `paused` when no line came for 15 minutes.
+- Measured 2026-11-30: Wolfenstein II 3,811 pipelines in 27 s cold (141/s), 2-4 s warm; appid 10090 54,830 in 556 s cold (99/s); GTA IV 300,531 in
+  323 s, 320,422 in 1,044 s (the outlier), 365,342 in 255 s, 349,847 in 209 s.
+- After 30 days only the rates and sizes stay, per game with no place or time (`shaders-profile.json`), so estimates keep working.
+- `shader_stats.py table [--runs] [--place P]` prints the history per game; `shader_stats.py estimate --app N [--place P]` how long a replay would take here.
+
+**The web stream (`gpu-host/gate/stream_stats.py`).** Selkies has two transports (`SELKIES_ENABLE_DUAL_MODE`, the person switches in the page) and
+they are measured differently:
+- *WebRTC*: with `SELKIES_ENABLE_WEBRTC_STATISTICS=true` the page's own WebRTC statistics land in `/dev/shm/selkies-stats-video-<start>.csv` in the
+  container (about a row a second, ~1150 columns, UTC). /dev/shm is gone when the place restarts, so the gate reads it while the place runs, with a short
+  script run inside as the person's user; only finished minutes come back. Columns are matched by prefix and suffix (`inbound-rtp-<id>.framesPerSecond`),
+  never by the id; the generic `inbound-rtp.*` columns are stale. Per minute: received fps min and median, seconds under `PLACE_STREAM_LOW_FPS` (55)
+  and the longest run of them, jitter and round trip median and max, the sender's quality limitation, and the freezes, dropped frames and lost
+  packets only when those counters move (on 2026-11-30 they did not move in 6 minutes while fps and jitter did). One stats file is one session.
+- *WebSocket*: Selkies writes no statistics file and the page reports no frame rate to the server on this transport (Selkies 2.2.1: the `_f`/`_l`
+  reports go only over the WebRTC data channel, and its Prometheus `/api/metrics` is off unless `SELKIES_ENABLE_METRICS_HTTP=true`). What the server
+  does record is its own backpressure stalls in the container's log ("Backpressure TRIGGERED ... EffDesync:Nf ... path holding|delivered", the same
+  lines `diag/selkies-stalls.py` counts), which the gate reads with `docker logs` from the host: a session runs from "Client ... connected" to
+  "disconnected", with its stalls, stalls per hour, network ("holding") vs browser ("delivered") and frames behind. Its frame rate is "not measured".
+  Measuring it would need the page to send its decoded frame rate over the WebSocket too (a client change) and the metrics endpoint on.
+  A log session that overlaps a stats file is that WebRTC session's page, not a second session.
+- Each minute also carries the game the gate saw and MangoHud's frame rate for the same minute when there is a log, so a session can tell a stream
+  problem from a game problem.
+- **Verdict per session** (the thresholds in `stream_stats.py`): WebRTC *ok* under 1 % of the seconds under the floor, no run of 3 low seconds, no
+  freeze and no lost packet; *bad* from 5 %, a run of 10 s, 3 freezes or 50 lost packets; *some stutter* between. WebSocket: *ok* under 6 stalls an
+  hour, *bad* from 30. **Blame** with the game's figures: the stream not ok and the game fine (under 20 % of its minutes under the floor) =
+  `stream`; both = `game`; only the game = `game (stream fine)`; no game figures = `unknown`. Tonight's 6 minutes (fps median 57, min 52, 9 s
+  under 55, worst run 5 s, jitter 2-6 ms, RTT up to 47 ms, 0 lost) are *some stutter*.
+- `/place/state` and `/place/diag` carry `stream`: the last 5 minutes (last quarter hour), their low seconds and median fps, `transport: websocket`
+  with the stalls so far when a WebSocket page is open, and `last_session` (one line and its verdict). A minute with 10 s under the floor
+  (`PLACE_STREAM_STUTTER_S`), a freeze or a lost packet, and every finished session, go into the gate's log.
+- `stream_stats.py sessions [--hours 12] [--place P] [--json]`: "how did the stream go tonight", one line per session.
+- `PLACE_SHADER_STATS=0` and `PLACE_STREAM_STATS=0` turn either off.
+
 ## When the person is away: switch off, keep working, or freeze (design, 2026-11-26)
 
 What exists today:

@@ -20,6 +20,7 @@ import re
 import ssl
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -179,6 +180,19 @@ def container(name):
     return f"{name}doc"                          # place.py: the container, its hostname and its network interface
 
 
+def gate_module(mod):
+    """A module next to this file (shader_stats: Steam's shader pre-compile per game; stream_stats: the browser stream's minutes), loaded on
+    first use: python3 -I does not put the script's directory on sys.path."""
+    m = sys.modules.get(mod)
+    if m is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(mod, os.path.join(os.path.dirname(os.path.abspath(__file__)), mod + ".py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        m = sys.modules.setdefault(mod, m)
+    return m
+
+
 class Places:
     def __init__(self, root=None, state_path=None, run=None, now=None, idle_s=None, warn_s=None, busy_cpu=None, active_s=None):
         self.root = root or ROOT
@@ -288,6 +302,10 @@ class Places:
         for k in ("warned_at", "closed_at", "closed_reason", "opened_at", "desktop", "prep"):
             if st.get(k):
                 out[k] = st[k]
+        for k, mod in (("shaders", "shader_stats"), ("stream", "stream_stats")):    # shader pre-compile (progress, ETA); the stream's last minutes
+            v = gate_module(mod).status(self, name) if running else None
+            if v:
+                out[k] = v
         load = getattr(self, "last_load", None)
         if load and self.now() - load.get("ts", 0) <= 180:
             out["host"] = load
@@ -1046,6 +1064,8 @@ print("set" if ok else "failed")
         if gid and cs == "running":
             out["game"] = {"id": gid, "name": self.game_name(name, gid)}
         out["fps"] = self.fps(name, since) if cs == "running" else None   # MangoHud (games image, Vulkan games); None when not measured
+        out["shaders"] = gate_module("shader_stats").status(self, name) if cs == "running" else None   # Steam's shader pre-compile now
+        out["stream"] = gate_module("stream_stats").status(self, name) if cs == "running" else None    # the browser stream's last minutes
         return 200, out
 
     # ---- Steam preparing a game's shaders (fossilize_replay): which game, how far, and since when. People never see the word "shader"; the log
@@ -1687,6 +1707,11 @@ print(json.dumps(sorted(out, key=lambda g: g["name"].lower())))
                         self.cpu_events.append((name, ev))
             except Exception:                       # watching must never stop the clock
                 pass
+            for mod in ("shader_stats", "stream_stats"):   # shader pre-compile (after watch_prep's answer) and stream minutes, into the history
+                try:
+                    self.cpu_events += [(name, w) for w in gate_module(mod).tick(self, name)]
+                except Exception as e:
+                    self.cpu_events.append((name, f"{mod} failed: {type(e).__name__}"))
         try:
             running = [n for n in seen if self.container_state(n) == "running"]
             if running:

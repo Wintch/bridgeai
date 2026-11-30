@@ -52,7 +52,7 @@ A person's browser desktop (`gpu-host/places/`) opened and closed from the bot. 
 
 | call | what it does |
 |---|---|
-| `GET /place/state` | the place's container state, its addresses, minutes idle and minutes left, `warned_at` / `closed_at` / `closed_reason`, how many OTHER places run |
+| `GET /place/state` | the place's container state, its addresses, minutes idle and minutes left, `warned_at` / `closed_at` / `closed_reason`, how many OTHER places run; while they apply, `shaders` (Steam's shader pre-compile: progress and ETA) and `stream` (the web stream's last minutes and last session): see `gpu-host/places/PLACES.md`, "Shaders and the web stream, measured by the gate" |
 | `POST /place/start` | `docker start` and a fresh idle clock (a running place is only kept) |
 | `POST /place/keep` | a new full turn of idle time |
 | `POST /place/stop` | `docker stop` (reason `person`) |
