@@ -84,10 +84,19 @@ else:
     if both and nr:
         h3 = nr["services"]["hermes"]
         h2 = both["services"]["hermes"]
-        env3 = dict(h3.get("environment") or {}); home = env3.pop("HOME", None)
-        check("S7: the nonroot override sets the agent's uid and HOME=/root, nothing else",
+        env3 = dict(h3.get("environment") or {}); home = env3.pop("HOME", None); umask = env3.pop("AGENT_UMASK", None)
+        check("S7: the nonroot override sets the agent's uid, HOME=/root, AGENT_UMASK and group_add (B28), nothing else",
               h3.get("user") == "10001:10001" and home == "/root" and env3 == dict(h2.get("environment") or {})
-              and {k: v for k, v in h3.items() if k not in ("user", "environment")} == {k: v for k, v in h2.items() if k not in ("user", "environment")})
+              and {k: v for k, v in h3.items() if k not in ("user", "environment", "group_add")} == {k: v for k, v in h2.items() if k not in ("user", "environment", "group_add")})
+        check("S7 B28: without STACK_SHARED_GID the extra group is the agent's own and AGENT_UMASK is empty (nothing changes)",
+              [str(g) for g in (h3.get("group_add") or [])] == ["10001"] and not umask)
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f2:
+            f2.write(ENV + "\nSTACK_SHARED_GID=10002\nAGENT_UMASK=007\n")
+        sh = render(["stacks/docker-compose.stack.yml", "stacks/hardening.override.yml", "stacks/nonroot.override.yml"], f2.name)
+        os.unlink(f2.name)
+        hs = (sh or {}).get("services", {}).get("hermes", {})
+        check("S7 B28: with STACK_SHARED_GID and AGENT_UMASK the agent gets that group and umask",
+              [str(g) for g in (hs.get("group_add") or [])] == ["10002"] and dict(hs.get("environment") or {}).get("AGENT_UMASK") == "007")
         check("S7: the web container gets DAC_READ_SEARCH (it serves files the agent writes at 0600)", "DAC_READ_SEARCH" in (nr["services"]["web"].get("cap_add") or []))
         check("S7: no other service is touched by it", all(nr["services"][n] == both["services"][n] for n in both["services"] if n not in ("hermes", "web")))
     else:
