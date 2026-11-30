@@ -353,7 +353,7 @@ def main_scenario():
     check("state wrong token", g.req("/state", token="nope")[0], 401)
     check("wake wrong token", g.req("/wake", {"port": P["llm"], "stack": "a"}, token="nope")[0], 401)
     s = g.state()
-    check("state gpu", s["gpu"], {"name": "NVIDIA GeForce RTX 3060 Ti", "limit_w": 200, "default_w": 200, "min_w": 100, "max_w": 200, "free_mb": 7000})
+    check("state gpu", s["gpu"], {"name": "NVIDIA GeForce RTX 3060 Ti", "limit_w": 200, "default_w": 200, "min_w": 100, "max_w": 200, "free_mb": 7000, "draw_w": 120.0})   # draw_w: the card's real draw, read by the power budget
     check("state blocked none", s["blocked"], None)
     check("state services", sorted(s["services"]), sorted(NAMES + EXT))
     check("state bench none", s["bench"], None)
@@ -1212,6 +1212,21 @@ def host_scenario():
     code, d = g.j("/host/launch", {"appid": 12210}, token=HOST_TOKEN)
     time.sleep(0.5)
     check("host: a game that already runs is not started twice", (code, d["started"], d["already_running"], open(out).read().count("rungameid")), (200, False, True, 1))
+    # tope de potencia: the power budget puts the host in maintenance through /host/maintenance; never over the operator's
+    check("host maintenance: the stacks' token is refused", g.req("/host/maintenance", {"on": True}, token=TOKEN)[0], 401)
+    check("host maintenance: a bad body is a 400", g.j("/host/maintenance", {"on": "yes"}, token=HOST_TOKEN)[0], 400)
+    c1, d1 = g.j("/host/maintenance", {"on": True, "owner": "power", "why": "power: 640/610 W"}, token=HOST_TOKEN)
+    check("host maintenance: power puts it on with no end; a wake is refused", (c1, d1["maintenance"]["owner"], d1["maintenance"]["until"],
+          g.wake("stt")[1].get("why")), (200, "power", None, "maintenance"))
+    c2, d2 = g.j("/host/maintenance", {"on": False, "owner": "power"}, token=HOST_TOKEN)
+    check("host maintenance: power lifts its own", (c2, d2["lifted"], d2["maintenance"]), (200, True, None))
+    mt_ = gate_mod_maint(env)
+    mt_.turn_on(30, "limpieza", sdir=env.state_dir)                        # the operator's, by hand
+    c3, d3 = g.j("/host/maintenance", {"on": True, "owner": "power", "why": "power"}, token=HOST_TOKEN)
+    c4, d4 = g.j("/host/maintenance", {"on": False, "owner": "power"}, token=HOST_TOKEN)
+    check("host maintenance: power neither replaces nor lifts the operator's", (d3["maintenance"]["owner"], d4["lifted"], d4["maintenance"]["why"]),
+          ("operator", False, "limpieza"))
+    mt_.turn_off(env.state_dir)
     st = g.j("/host/state", token=HOST_TOKEN)[1]
     check("host: state lists what runs; nothing compiling yet", ([x["appid"] for x in st["running"]], st["shaders"]["compiling"]), ([12210], False))
     os.makedirs(os.path.join(root, "logs"), exist_ok=True)
@@ -1902,6 +1917,13 @@ def install_scenario():
     env.mod(calls=[])
     r = subprocess.run(["bash", gp], env=env2, capture_output=True, text=True, timeout=20)
     check("gpu_power.sh exits at once with the gate installed", (r.returncode, env.st()["calls"]), (0, []))
+
+
+def gate_mod_maint(env=None):
+    """maintenance.py loaded by path (the battery runs python3 -I)."""
+    import importlib.util as _ilu
+    _ms = _ilu.spec_from_file_location("maintenance", os.path.join(HERE, "maintenance.py")); m = _ilu.module_from_spec(_ms); _ms.loader.exec_module(m)
+    return m
 
 
 def run_services_scenario():

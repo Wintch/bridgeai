@@ -1146,7 +1146,7 @@ class Gate:
         outside = load_outside(self.cfg.state_dir)
         why = sorted({f"running:{n}" for n in self.running} | {f"starting:{n}" for n in self.starting}
                      | {f"lease:{n}" for n, v in svcs.items() if v["leases"]} | ({"bench"} if b else set()) | {f"task:{n}" for n in tasks})
-        return {"gpu": {k: info[k] for k in ("name", "limit_w", "default_w", "min_w", "max_w", "free_mb")},
+        return {"gpu": {k: info.get(k) for k in ("name", "limit_w", "default_w", "min_w", "max_w", "free_mb", "draw_w")},
                 "blocked": blocked, "maintenance": _maintenance().info(self.cfg.state_dir), "services": svcs,
                 # sleep_ok: nothing of the gate's would be cut by a host suspend (no service up or starting, no lease, no bench). A host
                 # that suspends itself (pve4-dormir) asks this before sleeping; a service starting (loading its model) counts as busy.
@@ -1497,6 +1497,29 @@ def make_handler(gate):
                 finally:
                     import shutil
                     shutil.rmtree(os.path.dirname(out), ignore_errors=True)
+            if self.path == "/host/maintenance":                           # B29 + tope de potencia: the power budget puts the host in maintenance
+                mt = _maintenance()
+                if method == "GET":
+                    return self._send(200, {"maintenance": mt.info(cfg.state_dir)})
+                if method == "POST":
+                    try:
+                        n = int(self.headers.get("Content-Length", "0"))
+                        if not 0 < n <= MAX_BODY:
+                            raise ValueError
+                        body = json.loads(self.rfile.read(n))
+                        on, owner = body["on"], body.get("owner", "power")
+                        mins = int(body.get("minutes", 0))
+                        if not isinstance(on, bool) or owner not in mt.OWNERS or not 0 <= mins <= 1440:
+                            raise ValueError
+                    except (ValueError, KeyError, TypeError, UnicodeError, AttributeError):
+                        return self._send(400, {"why": "bad_request"})
+                    if on:
+                        got = mt.turn_on(mins, str(body.get("why", ""))[:mt.WHY_MAX], sdir=cfg.state_dir, owner=owner)
+                        log(f"maintenance on by {owner}: {got.get('why', '')!r}" + (" (the operator's stays)" if got.get("owner") != owner else ""))
+                        return self._send(200, {"maintenance": got})
+                    lifted = mt.turn_off(cfg.state_dir, owner=owner)
+                    log(f"maintenance off by {owner}: {'lifted' if lifted else 'nothing of theirs to lift'}")
+                    return self._send(200, {"lifted": lifted, "maintenance": mt.info(cfg.state_dir)})
             if self.path == "/host/nightprep":                             # the places' night prep (night_prep.py): the before-sleep hook starts it and waits
                 pl = _places(cfg.state_dir)
                 if pl is None:

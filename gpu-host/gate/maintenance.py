@@ -22,6 +22,9 @@ import time
 
 FILE = "maintenance"
 WHY_MAX = 120
+# who put it on: the operator (by hand, run_services.sh maint) or the power budget (ops/power/power_budget.py, through POST /host/maintenance).
+# The power budget never overwrites nor lifts the operator's; the operator's `off` lifts either.
+OWNERS = ("operator", "power")
 
 
 def state_dir():
@@ -53,7 +56,8 @@ def info(sdir=None, now=None):
             pass
         return None
     why = d.get("why") if isinstance(d.get("why"), str) else ""
-    return {"until": until, "why": "".join(c for c in why if c.isprintable())[:WHY_MAX]}
+    owner = d.get("owner") if d.get("owner") in OWNERS else "operator"
+    return {"until": until, "why": "".join(c for c in why if c.isprintable())[:WHY_MAX], "owner": owner}
 
 
 def refusal(m):
@@ -61,12 +65,16 @@ def refusal(m):
     return {"why": "maintenance", "until": m.get("until") if m else None}
 
 
-def turn_on(minutes=30, why="", sdir=None, now=None):
+def turn_on(minutes=30, why="", sdir=None, now=None, owner="operator"):
+    """Write the maintenance file; returns what is on now. The power budget's request does not replace an operator's maintenance."""
     sdir = sdir or state_dir()
     os.makedirs(sdir, exist_ok=True)
+    cur = info(sdir, now)
+    if owner != "operator" and cur and cur.get("owner") == "operator":
+        return cur
     now = time.time() if now is None else now
     d = {"until": int(now + minutes * 60) if minutes and minutes > 0 else None,
-         "why": "".join(c for c in (why or "") if c.isprintable())[:WHY_MAX]}
+         "why": "".join(c for c in (why or "") if c.isprintable())[:WHY_MAX], "owner": owner if owner in OWNERS else "operator"}
     tmp = os.path.join(sdir, f".{FILE}.tmp")
     with open(tmp, "w") as f:
         json.dump(d, f)
@@ -74,7 +82,12 @@ def turn_on(minutes=30, why="", sdir=None, now=None):
     return d
 
 
-def turn_off(sdir=None):
+def turn_off(sdir=None, owner=None):
+    """Lift it. With owner="power" only a maintenance the power budget put on is lifted (an operator's stays): False then."""
+    if owner is not None and owner != "operator":
+        cur = info(sdir)
+        if not cur or cur.get("owner") != owner:
+            return False
     try:
         os.unlink(os.path.join(sdir or state_dir(), FILE))
         return True
