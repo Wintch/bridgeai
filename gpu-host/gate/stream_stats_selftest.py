@@ -132,14 +132,17 @@ sp = os.path.join(tmp, "st", "places.json")
 P = FakePlaces(sp, lambda: clock[0], lambda since: st_.inside(since, 55, shm, clock[0]))
 ev = st_.tick(P, "beta")
 hist = HP("st")
-check("the finished minutes go into the host's history, keyed by place and minute, numbers only", ([r["t"] for r in hist], {r["place"] for r in hist}, ev),
-      (["stream"] * 6, {"beta"}, []))
+WARN = ("stream: client WebRTC statistics are on in this place (SELKIES_ENABLE_WEBRTC_STATISTICS=true): they make the picture hitch every second; "
+        "switch them off after the diagnostic")
+check("the finished minutes go into the host's history, keyed by place and minute, numbers only; a stats file means the client stats are on "
+      "(they cause a 1 s hitch): said once in the clock's log", ([r["t"] for r in hist], {r["place"] for r in hist}, ev), (["stream"] * 6, {"beta"}, [WARN]))
 check("the history names no connection id, path or file", any(x in json.dumps(hist) for x in ("IT01", "shm", "selkies", "/")), False)
 check("the exec runs as the place's user with a timeout inside, and passes the last minute it has", (P.calls[0][:6], P.calls[0][-2]),
       (("exec", "-u", "3005:3005", "betadoc", "timeout", "20"), "0"))
 check("Selkies' own log is read with docker logs from the host (both streams), never inside", P.runs[0][:2] + P.runs[0][-1:], ["sh", "-c", "betadoc"])
-clock[0] += 60; st_.tick(P, "beta")
-check("the next look asks only for later minutes and records nothing twice", (P.calls[-1][-2], len(HP("st"))), (str(T0 + 300), 6))
+clock[0] += 60; evn = st_.tick(P, "beta")
+check("the next look asks only for later minutes and records nothing twice, and does not repeat the stats warning for the same stream",
+      (P.calls[-1][-2], len(HP("st")), evn), (str(T0 + 300), 6, []))
 s = st_.status(P, "beta")
 check("the place's state shows the last 5 minutes with their UTC time, the seconds under the floor and the median fps",
       ([m["min_utc"] for m in s["minutes"]], s["low_s"], s["fps_med"], "place" in json.dumps(s["minutes"])), (["05:24", "05:25", "05:26", "05:27", "05:28"], 9, 57, False))
@@ -154,9 +157,9 @@ rows2 = P2.__dict__["_place_history"].rows
 check("after a gate restart it goes on from the last minute in the history (an older file adds nothing)", (P2.calls[-1][-2], len([r for r in rows2 if r["t"] == "stream"])),
       (str(T0 + 300), 6))
 sess = [r for r in rows2 if r["t"] == "session"]
-check("a new stats file ends the session before it: one summary row (tonight's numbers) and a line in the clock's log",
-      ([(r["transport"], r["start"], r["dur_s"], r["fps_med"], r["low_s"], r["worst_low_run_s"], r["verdict"]) for r in sess], len(ev2)),
-      ([("webrtc", calendar.timegm((2026, 11, 30, 5, 22, 53, 0, 0, 0)), 367, 57, 9, 5, "some stutter")], 1))
+check("a new stats file ends the session before it: one summary row (tonight's numbers) and a line in the clock's log, plus the stats warning",
+      ([(r["transport"], r["start"], r["dur_s"], r["fps_med"], r["low_s"], r["worst_low_run_s"], r["verdict"]) for r in sess], len(ev2), WARN in ev2),
+      ([("webrtc", calendar.timegm((2026, 11, 30, 5, 22, 53, 0, 0, 0)), 367, 57, 9, 5, "some stutter")], 2, True))
 P3 = FakePlaces(os.path.join(tmp, "st3", "places.json"), lambda: T0 + 1000, lambda since: st_.inside(since, 55, shm, clock[0]))
 ev3 = st_.tick(P3, "gamma")
 check("a stutter minute (10+ s under the floor) and a minute with lost packets are said in the clock's log", [e for e in ev3 if e.startswith("stream stutter")],
@@ -176,6 +179,12 @@ P5.run = lambda *a, **k: (1, "")
 check("a place that cannot answer (an old image, stopped): nothing, no error", (st_.tick(P5, "eps"), st_.status(P5, "eps")), ([], None))
 clock[0] = T0 + 3600
 check("the state shows minutes only from the last quarter hour", "minutes" in (st_.status(P, "beta") or {}), False)
+P8 = FakePlaces(os.path.join(tmp, "st8", "places.json"), lambda: T0, lambda since: {"stream": None, "minutes": []})
+ev8 = st_.tick(P8, "eta")
+s8 = st_.status(P8, "eta")
+check("no stats file (the client stats off, the normal case): no warning, nothing recorded, the WebRTC frame rate is 'not measured'",
+      (ev8, s8.get("webrtc_fps"), "minutes" in s8, os.path.exists(os.path.join(tmp, "st8", "places-history.jsonl")) and HP("st8") or []),
+      ([], "not measured", False, []))
 
 # sessions and verdicts
 def mk(i, **kw):
