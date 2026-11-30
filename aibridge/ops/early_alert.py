@@ -5,7 +5,9 @@ Every 5 minutes (early-alert.timer) this reads, per stack of ops/wake/stacks.jso
   * the stack's sink /workdir/.early-signals.jsonl (router, announced-action patch, jobpush, boot: see ops/EARLY_ALERT.md), a small
     host-readable file; when it is root 0600 (an old or odd file) it is read through `docker cp`, which also works while the stack sleeps;
   * the epoch files /workdir/.last_human, .last_reply, .last_model_call (the "unanswered" check);
-  * ~/.local/state/telemetry.db (telemetry.py): failed API calls, failed / empty turns, dead links.
+  * ~/.local/state/telemetry.db (telemetry.py): failed API calls, failed / empty turns, dead links;
+  * the stack's Open WebUI log (`docker logs --since`, bounded): web chat messages refused before they reached the bot ("rejected": the
+    API answered 4xx/5xx, e.g. 413 for a chat with too many photos). Only the count and the HTTP code are kept, never a line.
 No chat text, URL, file name, key or id is ever read: the files do not contain them. The agent can write /workdir as root, so every file is
 opened O_NOFOLLOW, must be a regular file, and only its last 256 KB are read; a forged line can at worst cause a false alert.
 
@@ -59,13 +61,14 @@ BOOT_GRACE_S = 180              # a brain that has been up this short a time has
 # Fixed vocabulary. Every writer (router, patch, jobpush, start_hermes.sh) must stay inside it: early_signals_selftest.py checks.
 SINK_CATS = ("nudge", "nudge_ignored", "complaint", "repeat", "deadpage", "key_notice", "bad_end", "wrong_lang", "scan_zero", "soul_cut", "long_turn", "db_lock")
 TELEMETRY_CATS = ("model_err", "failed_turn", "empty_turn", "links_dead")
-CATS = SINK_CATS + TELEMETRY_CATS + ("unanswered",)
+LOG_CATS = ("rejected",)        # read from the stack's Open WebUI log (owui_rejections), counts only
+CATS = SINK_CATS + TELEMETRY_CATS + LOG_CATS + ("unanswered",)
 SRCS = ("router", "patch", "jobpush", "boot", "plugin")
 STANDING = ("scan_zero", "soul_cut")
 # repeat is 1 per repeated turn (a person who sends the same long message four times is stuck; three identical acknowledgements are not),
 # deadpage is 2 (a pasted error title or a developer question about a 404 must not alert alone; it counts beside another signal)
 WEIGHT = {"nudge": 1, "nudge_ignored": 2, "complaint": 2, "repeat": 1, "deadpage": 2, "key_notice": 1, "bad_end": 1, "wrong_lang": 1,
-          "scan_zero": 3, "soul_cut": 3, "unanswered": 3, "model_err": 0.5, "failed_turn": 2, "empty_turn": 2, "links_dead": 1, "long_turn": 1, "db_lock": 0.5}
+          "scan_zero": 3, "soul_cut": 3, "unanswered": 3, "rejected": 3, "model_err": 0.5, "failed_turn": 2, "empty_turn": 2, "links_dead": 1, "long_turn": 1, "db_lock": 0.5}
 KEY_NOTICE_WEIGHT = {"refused": 3, "none": 1}
 # A turn past the minutes threshold alerts alone (a person has been waiting that long); one past the calls threshold only counts beside another signal.
 LONG_TURN_WEIGHT = {"minutes": 3, "calls": 1}
@@ -324,6 +327,56 @@ def telemetry_wakes_today(stack, since, db=None):
         return None
 
 
+# One web chat message the person sent and the bot never got: Open WebUI logs "Error processing chat payload" once per such message, and
+# "Upstream openai-compatible request failed: HTTP <code>" just before it when the API answered with an error (413: body too large).
+OWUI_LOST = re.compile(r"Error processing chat payload")
+OWUI_CODE = re.compile(r"Upstream openai-compatible request failed: HTTP (\d{3})")
+OWUI_TS = re.compile(r"^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)")
+LOG_READ_MAX = 16 * 1024 * 1024
+LOG_TIMEOUT_S = 30
+
+
+def owui_rejections(container, since, run=None):
+    """Events ("rejected", k = http<code> or "payload") for the web chat messages Open WebUI could not hand to the bot since `since`.
+    `docker logs --timestamps --since` of the stack's Open WebUI container (also a stopped one), read up to LOG_READ_MAX bytes and
+    LOG_TIMEOUT_S, matched line by line in memory: only a timestamp and a 3-digit code leave this function. [] on any error."""
+    import calendar, subprocess, threading
+    if run is not None:
+        lines = run(container, since)
+    else:
+        try:
+            p = subprocess.Popen(["docker", "logs", "--timestamps", "--since", str(int(since)), container],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except OSError:
+            return []
+        timer = threading.Timer(LOG_TIMEOUT_S, p.kill)
+        timer.start()
+        try:
+            data = p.stdout.read(LOG_READ_MAX)
+        finally:
+            timer.cancel()
+            if p.poll() is None:
+                p.kill()
+            p.stdout.close()
+            p.wait()
+        lines = data.decode("utf-8", "replace").splitlines()
+    out, code = [], None
+    for ln in lines:
+        m = OWUI_TS.match(ln)
+        if not m:
+            continue
+        ts = calendar.timegm(tuple(int(x) for x in m.groups()))
+        c = OWUI_CODE.search(ln)
+        if c:
+            code = (ts, c.group(1))
+            continue
+        if OWUI_LOST.search(ln):
+            k = f"http{code[1]}" if code and 0 <= ts - code[0] <= 5 else "payload"
+            out.append(Event(ts, "rejected", 1, k, None, None))
+            code = None
+    return out
+
+
 def docker_state(brain):
     """(running, started epoch or None) of a container; (False, None) when it does not exist or docker fails."""
     import subprocess
@@ -357,6 +410,9 @@ def gather(s, now, since=None):
     epochs = {n: read_epoch(workdir, "." + n, brain, now) for n in ("last_human", "last_reply", "last_model_call")}
     running, started = docker_state(brain) if brain else (False, None)
     ev += telemetry_events(s["name"], since)
+    owui = next((c for c in s.get("web") or [] if isinstance(c, str) and c.endswith("open-webui")), None)
+    if owui:
+        ev += owui_rejections(owui, since)
     return {"events": ev, "awake": running, "started": started, "epochs": epochs, "sink_found": found,
             "busy": lambda: busy_now(workdir, brain, now)}      # lazy: only asked when everything else says "unanswered"
 
@@ -431,7 +487,7 @@ def standing(events, now):
 # ---------------------------------------------------------------- text (only whitelisted labels and integers)
 
 COMPLAINT_LABEL = {"check": "check", "agreed": "we agreed", "broken": "not working", "didnt": "you did not", "again": "again"}
-LABEL = {"repeat": "repeated message", "deadpage": "dead page stuck in", "key_notice": "key notice", "bad_end": "cut or empty replies",
+LABEL = {"rejected": "web messages refused before reaching the bot", "repeat": "repeated message", "deadpage": "dead page stuck in", "key_notice": "key notice", "bad_end": "cut or empty replies",
          "wrong_lang": "wrong language", "model_err": "model errors", "links_dead": "dead links"}
 
 
@@ -459,6 +515,9 @@ def describe(cat, count, events, now, window_min):
         return ", ".join(([f"turn(s) cut by a locked state database x{cut}"] if cut else []) + ([f"state database lock waits x{wait}"] if wait else []))
     if cat == "unanswered":
         return f"no reply for {count} min"
+    if cat == "rejected":
+        codes = sorted({e.k[4:] for e in events if e.cat == "rejected" and lo <= e.ts <= now + 60 and e.k and e.k.startswith("http")})
+        return f"web messages refused before reaching the bot x{count}" + (f" (HTTP {', '.join(codes)})" if codes else "")
     return f"{LABEL.get(cat, cat)} x{count}"
 
 

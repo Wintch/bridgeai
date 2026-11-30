@@ -13,6 +13,7 @@ category leaves the matcher. No message text, URL, file name, key, chat id or us
 | `/workdir/.early-signals.jsonl` (+ `.1`) | router, announced-action patch, jobpush, the reply-language check of the `aibridge-jobs` plugin, `start_hermes.sh` (boot) | `ops/early_alert.py` |
 | `/workdir/.last_human`, `.last_reply`, `.last_model_call` (epoch) | router | `ops/early_alert.py` |
 | `~/.local/state/telemetry.db` | `ops/telemetry.py` (already running) | `ops/early_alert.py`, read-only |
+| the stack's Open WebUI log (`docker logs --timestamps --since`, at most 16 MB / 30 s) | Open WebUI | `ops/early_alert.py`: two fixed phrases matched in memory, only a timestamp and the HTTP code leave the reader |
 
 The sink is one more host-readable file, the same pattern as `.last_human` (the writer sets 0644 although Hermes runs with umask 077). One
 line is `{"ts":1789000000,"cat":"nudge","n":1,"k":"announce","src":"patch"}`: `cat` from the fixed list below, `n` an int (1 to 20; for
@@ -47,12 +48,13 @@ A signal whose source file is absent (an image without the writers, a stack with
 | `model_err` | telemetry: failed model API calls (not Hermes's background model) | 0.5 each |
 | `failed_turn`, `empty_turn` | telemetry: failed / empty turns of people's channels (not cron) | 2 each |
 | `links_dead` | telemetry: `gateway enlaces` calls that found a dead link | 1 each |
+| `rejected` (k = http413, http500..., or payload) | a web chat message the person sent never reached the bot: Open WebUI logged "Error processing chat payload" (with the API's "HTTP <code>" just before it when the API refused, e.g. 413 for a chat with too many photos). The stack's Open WebUI is the container of its `web` list in `stacks.json` that ends in `open-webui` | 3 (one lost message alerts) |
 
 ## Scoring, cooldown, resolve
 
 Score over a sliding window (30 min): sum over categories of `min(weight * count, 4)`, so one noisy category cannot dominate. Alert at
 3.0 or more. One complaint (2) alone does not alert; two nudges and a complaint (4) do; three nudges do; three repeated turns do;
-a dead page alone does not (2); the weight-3 categories (`key_notice` refused, `scan_zero`, `soul_cut`, `unanswered`, `long_turn` past the minutes threshold, a `db_lock` stopped) do alone. `model_err` counts only when another category has points.
+a dead page alone does not (2); the weight-3 categories (`key_notice` refused, `scan_zero`, `soul_cut`, `unanswered`, `rejected`, `long_turn` past the minutes threshold, a `db_lock` stopped) do alone. `model_err` counts only when another category has points.
 
 After an alert the stack is silent for 2 h. It is sent again earlier only when the score reaches `last * 1.5 + 2` and 30 min have passed,
 or when it is still failing after the 2 h. When the score has been 0 for 60 min the alert resolves once. `soul_cut` and `scan_zero`
