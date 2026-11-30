@@ -31,6 +31,7 @@ Detection starts with truth sources you can trust (the journal, not a script tha
 | "Agent stopped" or "disconnected" is only a low-level event | Raise them; measure the delay to a page | SEC-DET-19 |
 | A host turns out to have been compromised before | Preserve evidence, hunt by change time, check use, clean, rotate | SEC-DET-20 |
 | A level-10+ web or integrity alert needs a verdict | Triage with fixed fields and a change log | SEC-DET-21 |
+| A page or file exposed secrets to the internet | Measure the window and the readers, look for use, contain, rotate by reach; keep logs long enough to answer "since when" | SEC-DET-22 |
 
 ## Rules
 
@@ -312,3 +313,30 @@ Detection starts with truth sources you can trust (the journal, not a script tha
 17) Group configs published once, at night, followed by the absorption check (SEC-DET-16).
 18) Noise handled by anchored manager rules and by deleting stale data, not by agent-side exclusions; depth, avalanche and trap-file rules in place (SEC-DET-17, SEC-DET-18).
 19) Stopped and disconnected agents reach a person; the delay is measured (SEC-DET-19).
+
+### SEC-DET-22: When secrets were exposed: contain, measure the window and the readers, look for use, rotate by reach
+- **Rule:** when a page, file or log is found showing secrets to the internet (a debug page, an `.env` under the web root,
+  a public bucket), work in this order: contain the exposure; measure from logs since when and to whom it was shown; look
+  for use of each exposed secret; rotate in order of what each secret opens; tell the owner with the numbers. Keep web
+  access logs long enough to answer "since when": at least 90 days, compressed.
+- **Why:** the decisions (which secrets to rotate first, whether to notify, whether to hunt for an intrusion) depend on
+  numbers that only the logs have. When the logs reach back less far than the leak, "since when" cannot be answered and
+  every later decision is a guess; when they do reach, they also show whether attempts against the exposure's code
+  execution endpoints succeeded.
+- **How:**
+  - **Contain:** turn the exposure off and verify it from outside (SEC-WEB-7); keep a root-only copy of what was changed.
+  - **Window and readers:** first and last log line that served the page with a success code; number of requests and
+    distinct sources; the top sources; which hostnames and paths. State plainly where the logs end.
+  - **Use:** for each secret, the place that would show its use: database logins from unexpected sources, sessions or API
+    tokens issued to the exposure's source addresses, the provider's audit log for API keys and OAuth clients, success
+    codes on exploit endpoints (`/_ignition/execute-solution`, `/console`), new admin users.
+  - **Rotate by reach:** first what opens the most (a database user with rights on many databases, cloud or mail keys),
+    then signing keys (rotating an application key or a JWT secret logs everyone out: agree the moment with the owner),
+    then low-value keys. Each rotation as create, install, verify, revoke (SEC-POL-4), using the map of SEC-POL-24.
+  - **Retention:** `logrotate` for the web server with `rotate 13`, `weekly`, `compress` (about 90 days), or ship logs to
+    a central store with that retention.
+- **Verify:** a written summary with the window, request and source counts, the secrets exposed, what each check of use
+  found, and what was rotated, when and by whom; the logs on the host reach back 90 days.
+- **Don't:** rotate everything at once without the map (things break and nobody knows why); declare "not used" without
+  naming the windows that have no logs; delete or vacuum logs before the summary is written (SEC-DET-20).
+

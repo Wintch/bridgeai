@@ -22,6 +22,8 @@ It is written in a fixed shape so a person or an AI assistant can find the right
 | Writing a monitoring agent's configuration, or publishing a shared one to many agents | [policies.md](policies.md) (SEC-POL-19, 20) |
 | Giving or removing access for someone outside the team | [policies.md](policies.md) (SEC-POL-1, 2, 9) |
 | A secret was pasted in a chat, log or commit | [policies.md](policies.md) (SEC-POL-10) |
+| A page or file showed secrets to the internet (debug page, `.env`): since when, to whom, was it used | [detection-and-audit.md](detection-and-audit.md) (SEC-DET-22), then [policies.md](policies.md) (SEC-POL-10, 24) |
+| Where a secret is repeated, one database user per app, dormant accounts and credentials stored inside others | [policies.md](policies.md) (SEC-POL-24 to 26) |
 | A password or token is about to go into a command line, or an assistant read a credentials file | [policies.md](policies.md) (SEC-POL-22) |
 | About to run a test, scan or one-off command on a customer's server | [policies.md](policies.md) (SEC-POL-21) |
 | A security or pentest tool (offensive, AI-driven, or a fork) is proposed | [policies.md](policies.md) (SEC-POL-23) |
@@ -41,6 +43,7 @@ It is written in a fixed shape so a person or an AI assistant can find the right
 | Which advisories to follow for what we run, or checking a host against them | [SECURITY_WATCH.md](SECURITY_WATCH.md), [../ops/FACT_MODEL.md](../ops/FACT_MODEL.md) |
 | Moving the base image to a new Debian release, or a browser CVE in Playwright | [DEBIAN13_MIGRATION.md](DEBIAN13_MIGRATION.md) |
 | A certificate expires, a site still answers on HTTP, headers or versions a visitor sees, `/.git` exposed | [web-exposure.md](web-exposure.md) |
+| A framework's debug mode or debug tools on a public host; a staging that shares secrets with production | [web-exposure.md](web-exposure.md) (SEC-WEB-7, 8) |
 | An agent installs software or can send files out; protecting a private project or confidential code | [software-and-data-access.md](software-and-data-access.md) |
 | Copying a VM or a large dataset to a backup disk; a backup disk is slow or reports errors; offline backups; VM disk cache modes and readahead | [backups-and-storage.md](backups-and-storage.md) |
 | Disks run hot; a host with many seeding VMs has high iowait; an SSD or RAM read cache is proposed; btrfs vs xfs for VM images | [storage-performance.md](storage-performance.md) |
@@ -49,12 +52,12 @@ It is written in a fixed shape so a person or an AI assistant can find the right
 ## Documents
 | File | Status | Covers |
 |---|---|---|
-| [policies.md](policies.md) | ready | Access, credentials, secrets storage, rotation, third parties, AI agents, out-of-band confirmation, personal data, upstream secure path, baseline exceptions, publishing, keeping monitoring criteria off the monitored machine, publishing shared monitoring configuration, customer machines, secrets in assistant-recorded commands, vetting third-party offensive tools |
+| [policies.md](policies.md) | ready | Access, credentials, secrets storage, rotation, third parties, AI agents, out-of-band confirmation, personal data, upstream secure path, baseline exceptions, publishing, keeping monitoring criteria off the monitored machine, publishing shared monitoring configuration, customer machines, secrets in assistant-recorded commands, vetting third-party offensive tools, where each secret is repeated, one database user per application, no dormant access |
 | [patching.md](patching.md) | ready | KEV-first priorities, patching without reboot, canaries, apt/dpkg pitfalls, Vuls, Trivy, patch windows, release and runtime end of life, unattended production web servers and the alert when they stop patching, reboot checks for service-heavy guests, certbot key and request cleanup |
 | [hardening-ssh-fail2ban-waf.md](hardening-ssh-fail2ban-waf.md) | ready | fail2ban on Debian 13, ModSecurity-based jails, banning behind Cloudflare, tarpits, slow login brute force, country-restricted password SSH, WAF false-positive review, source-restricted admin endpoints |
 | [firewall-and-ports.md](firewall-and-ports.md) | ready | Dead-man switch for firewall changes, atomic rule loads, external port reviews, Docker `-p` vs ufw, allowlists for public agent-ingest ports |
 | [containers-and-images.md](containers-and-images.md) | ready | Verifying real container hardening, image rebuilds, guest networks without LAN |
-| [detection-and-audit.md](detection-and-audit.md) | ready | SSH access audits, intrusion checks, alert design, when to add a SIEM, silent file-integrity limits and config publishes, stopped agents, investigating a past compromise, alert triage |
+| [detection-and-audit.md](detection-and-audit.md) | ready | SSH access audits, intrusion checks, alert design, when to add a SIEM, silent file-integrity limits, exposed secrets (window, readers, use, rotation order) and log retention and config publishes, stopped agents, investigating a past compromise, alert triage |
 | [wazuh-fim.md](wazuh-fim.md) | ready | Wazuh in operation (rule IDs `SEC-SIEM-n`): agents on customer servers, scan load, alert forwarding, upload-folder watch, exceptions, FIM database limits and silent failure modes, rule-change procedure, reporting to owners |
 | [publishing-without-leaks.md](publishing-without-leaks.md) | ready | Secret scanning hooks, public vs internal repos, history rewrites |
 | [static-sites-deploy-keys.md](static-sites-deploy-keys.md) | ready | Sites edited by bots through one-repo deploy keys and a separate publisher |
@@ -62,7 +65,7 @@ It is written in a fixed shape so a person or an AI assistant can find the right
 | [DEBIAN13_MIGRATION.md](DEBIAN13_MIGRATION.md) | done | Base image Debian 12 to 13 (built, smoke-tested, rolled out by ops/PIPELINE.md), and Playwright's bundled Chromium bumps |
 | [backups-and-storage.md](backups-and-storage.md) | ready | Verified backup copies (stream and file hashes, full read-back), backup-disk health and error recovery, throttled copies, trim before backup, cold-storage cycle, rotating verification, VM disk cache and readahead (rule IDs `SEC-STOR-n`) |
 | [storage-performance.md](storage-performance.md) | ready | Serving much content from HDDs with little wear and heat: temperature vs airflow, IO caps, experiments with a paired control, btrfs vs xfs write amplification, read caches, thermal throttle (rule IDs `SEC-PERF-n`; every effect labelled measured, documented, expected or measure first) |
-| [web-exposure.md](web-exposure.md) | ready | TLS and certificates, HTTPS only, security headers, version banners, private files under the web root, CDN origins |
+| [web-exposure.md](web-exposure.md) | ready | TLS and certificates, HTTPS only, security headers, version banners, private files under the web root, framework debug mode, staging apart from production, CDN origins |
 | [software-and-data-access.md](software-and-data-access.md) | design | Agent installs through a package gateway, outbound control, an outside watcher, and data access levels L0 to L4 |
 
 ## What goes here and what does not

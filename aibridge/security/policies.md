@@ -32,6 +32,9 @@ change the rule here first, then act.
 | About to run a test, scan or one-off command on a customer's server | SEC-POL-21 |
 | An AI assistant or a script handles a password or token | SEC-POL-22 |
 | A new security or pentest tool (especially an offensive or AI one) is proposed | SEC-POL-23 |
+| A secret leaked and must be rotated: where else is it, what breaks | SEC-POL-24 |
+| Creating a database user for an application | SEC-POL-25 |
+| An account or credential nobody has used for months; one credential stored inside another | SEC-POL-26 |
 
 ## Rules
 
@@ -219,3 +222,47 @@ change the rule here first, then act.
   - For self-assessment of your perimeter, classic deterministic tools from a machine outside the network with an explicit scope (`nmap`, `nuclei` with intrusive tags excluded and a rate limit, `wpscan` without an API token for customers' sites) give the same result without sending data to a third party.
 - **Verify:** a short written verdict names what was and was not reviewed (for example "the forked core library was not compared") and the conditions for any trial.
 - **Don't:** run it "just to see"; trust stars and forks as evidence of safety; run a pentest tool against a customer's or anyone else's systems without written permission; put its output (which contains your findings) in a public place.
+
+### SEC-POL-24: Know where every secret is repeated and how to rotate it, before you need to
+- **Rule:** the private inventory (SEC-POL-3) records, for each secret: every place it is stored (environment files,
+  configuration, CI variables, password manager, other hosts), the applications that use it, what breaks or logs people
+  out when it changes, who can rotate it and the exact procedure. Rehearse one rotation per quarter.
+- **Why:** during a leak most of the time goes into finding the copies, and the copy nobody listed is the one that keeps
+  the old value alive or breaks production when the database password changes. One database password often lives in many
+  environment files on the same host.
+- **How:** one line per secret in the private inventory (never the value: SEC-POL-5); search hosts by the variable name,
+  never by the value; when a secret is found in a new place, add it to the line the same day.
+- **Verify:** pick a secret at random and find all its copies from the inventory alone; the last rehearsal date is less
+  than three months old.
+- **Don't:** reuse one secret across applications to keep the inventory short; record the values themselves.
+
+### SEC-POL-25: One database user per application, granted only on its own database
+- **Rule:** each application connects with its own database user, granted only the privileges it needs on its own
+  database, from the hosts it runs on. Administrative users are for people, from the console, and never in an
+  application's configuration.
+- **Why:** a leaked application password then opens one database, not all of them. A user shared across applications, or
+  one with global privileges, turns one leak into read and write access to every database on the host.
+- **How:** MySQL/MariaDB: `CREATE USER '<app>'@'<app-host>' IDENTIFIED BY ...; GRANT SELECT, INSERT, UPDATE, DELETE ON <db>.* TO '<app>'@'<app-host>';`
+  (add DDL only for the user that runs migrations); PostgreSQL: SEC-CONT-9. Type passwords at a prompt, never on the
+  command line (SEC-POL-22).
+- **Verify:** `SHOW GRANTS FOR '<app>'@'<app-host>';` lists one database; no application configuration holds a user with
+  global privileges (`SELECT user, host FROM mysql.user WHERE Super_priv='Y' OR Grant_priv='Y';`).
+- **Don't:** share one "dev" or "app" user across sites to save time; grant `ALL ON *.*` to make a migration pass.
+
+### SEC-POL-26: No dormant access, and no credential stored inside another
+- **Rule:** every account and credential with access (people, bots, CI, service accounts) has an owner, a second factor or
+  a key, and a last-used date that is reviewed every quarter; one unused for 90 days is disabled, then removed. Prefer
+  credentials issued for the job and expiring with it (OIDC tokens in CI, short-lived cloud credentials) to long-lived
+  secrets stored in a system that other credentials can read.
+- **Why:** a 2026 public incident report described an AI-driven attacker that entered through a bot account unused for
+  years and without a second factor, then chained one stored credential into the next (CI secrets, cloud keys, the
+  infrastructure state) until it held the whole platform. Each long-lived secret stored inside another system extends what
+  one stolen login can reach.
+- **How:** list accounts per system (code hosting, CI, cloud, hosting panels, DNS, mail) with last activity; disable before
+  deleting; for each secret in CI or in an infrastructure state, ask what it opens and whether a short-lived credential can
+  replace it.
+- **Verify:** the quarterly list exists and has no account inactive for more than 90 days that is still enabled; no CI
+  system stores a long-lived cloud key where a federated short-lived one is possible.
+- **Don't:** keep an old bot "in case"; exempt service accounts from the second factor without writing down the
+  compensating control (source restriction, key only).
+
