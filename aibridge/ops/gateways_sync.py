@@ -340,20 +340,38 @@ def credproxy_container(name):
     return ("guest-" + name[len(GUEST_PREFIX):] if name.startswith(GUEST_PREFIX) else "stack-" + name) + "-credproxy-1"
 
 
+def credproxy_compose(name):
+    """The docker compose argv that owns this stack's proxy, built like ops/recreate_hermes.sh (project, files, env file)."""
+    if name.startswith(GUEST_PREFIX):
+        g = name[len(GUEST_PREFIX):]
+        argv = ["docker", "compose", "-p", "guest-" + g, "-f", "guests/docker-compose.guest.yml", "--env-file", f"guests/{g}/.env"]
+        if os.path.exists(f"guests/{g}/nonroot"):
+            argv += ["-f", "guests/nonroot.override.yml"]
+        return argv + ["-f", "guests/credproxy.override.yml"]
+    argv = ["docker", "compose", "-p", "stack-" + name, "-f", "stacks/docker-compose.stack.yml", "-f", "stacks/hardening.override.yml",
+            "--env-file", f"stacks/{name}/.env"]
+    if os.path.exists(f"stacks/{name}/nonroot"):
+        argv += ["-f", "stacks/nonroot.override.yml"]
+    return argv + ["-f", "stacks/credproxy.override.yml"]
+
+
 def _credproxy_restart(name):
-    """nginx reads the env file and the template only when it starts, while the bot reads its copy at every call: when they changed, the
-    running proxy is restarted at once (a second of 502 at most), so the two never point at different upstreams. No container yet: the
-    stack's next recreate (ops/recreate_hermes.sh) creates it; until then the bot's GPU calls fail, so say it."""
+    """nginx reads its env and template only when the container is CREATED (a `docker restart` keeps the old env: on 2026-11-30 a new route's
+    variable was missing and nginx looped on "unknown variable"), while the bot reads its copy at every call: when they changed, the proxy
+    is recreated at once (`up -d --no-deps --force-recreate credproxy`, a second of 502 at most), so the two never point at different
+    upstreams. No container yet: the stack's next recreate (ops/recreate_hermes.sh) creates it; until then the bot's GPU calls fail."""
     import subprocess
     c = credproxy_container(name)
     try:
         if subprocess.run(["docker", "inspect", "-f", "{{.Id}}", c], capture_output=True, timeout=20).returncode != 0:
             print(f"note: {name}: no proxy container {c} yet: recreate the stack now (ops/recreate_hermes.sh) or its GPU calls fail")
             return
-        r = subprocess.run(["docker", "restart", "-t", "5", c], capture_output=True, text=True, timeout=60)
-        print(f"{name}: credproxy restarted with the new routes" if r.returncode == 0 else f"note: {name}: docker restart {c} failed: {r.stderr.strip()[-200:]}")
+        r = subprocess.run(credproxy_compose(name) + ["up", "-d", "--no-deps", "--force-recreate", "credproxy"], capture_output=True,
+                           text=True, timeout=120)
+        print(f"{name}: credproxy recreated with the new routes" if r.returncode == 0
+              else f"note: {name}: recreating {c} failed: {r.stderr.strip()[-200:]}")
     except (OSError, subprocess.SubprocessError) as e:
-        print(f"note: {name}: could not restart {c} ({type(e).__name__}): restart it by hand")
+        print(f"note: {name}: could not recreate {c} ({type(e).__name__}): run ops/recreate_hermes.sh for it")
 
 
 def credproxy_off(name):

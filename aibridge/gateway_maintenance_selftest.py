@@ -27,7 +27,9 @@ check("with no end time it says nothing about a time", "until" not in gw.gate_re
 gw.GATE["refused"] = ["busy"]; gw.GATE.pop("maint_until", None)
 check("other refusals are unchanged", gw.gate_refused() == ("busy", gw.GATE_SAYS["busy"]))
 check("a bad end time is ignored, never raises", gw.maint_until("x") == "" and gw.maint_until(None) == "")
+gw.GATE["refused"] = ["maintenance"]; gw.GATE["maint_until"] = end; gw.GATE["maint_owner"] = "power"
+check("the power budget's maintenance says waiting for power, not the operator", gw.gate_refused() == ("maintenance", gw.GATE_SAYS_POWER))
 gw.gate_finish()
-check("the end time does not leak into the next command", "maint_until" not in gw.GATE and gw.GATE["refused"] == [])
+check("the end time and owner do not leak into the next command", "maint_until" not in gw.GATE and "maint_owner" not in gw.GATE and gw.GATE["refused"] == [])
 print("\n".join(fails) or "gateway_maintenance_selftest: all ok")
 sys.exit(1 if fails else 0)

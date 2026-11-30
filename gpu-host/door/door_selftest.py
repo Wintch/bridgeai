@@ -318,11 +318,15 @@ _end = int(time.time()) + 1800
 G["maint"] = {"until": _end, "why": "limpieza"}
 _was = dict(G["running"]); G["running"]["herjav"] = False
 _st = D.state("herjav")
-check("maintenance: the door's state says maintenance with its end time", _st == {"state": "maintenance", "until": _end}, _st)
+check("maintenance: the door's state says maintenance with its end time", _st == {"state": "maintenance", "until": _end, "owner": None}, _st)
 check("maintenance: the page text says until HH:MM in every language",
       all(time.strftime("%H:%M", time.localtime(_end)) in door.maint_text(door.T[l], _st) for l in ("es", "ru", "en")))
 G["running"]["herjav"] = True
 check("maintenance: a place that is already open is shown open", D.state("herjav").get("state") != "maintenance")
+G["running"]["herjav"] = False; G["maint"] = {"until": _end, "why": "power", "owner": "power"}
+_sp = D.state("herjav")
+check("maintenance of the power budget: the page says power limit, not the operator's maintenance",
+      _sp.get("owner") == "power" and all(door.maint_text(door.T[l], _sp) == door.T[l]["power"] for l in ("es", "ru", "en")), _sp)
 G["maint"] = None; G["running"].update(_was)
 os.chmod(os.path.join(tmp, "herkos.basic"), 0o644)
 check("check() finds a secret file readable by others", any("readable by others" in p for p in door.check(conf)))

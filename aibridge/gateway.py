@@ -506,6 +506,11 @@ def maint_until(until):
         return ""
 
 
+# the power budget (ops/power/power_budget.py) holds the GPU host while the machines on one supply are at their limit: no end time is known
+GATE_SAYS_POWER = ("GPU: waiting for power. The machines share one power supply and are at its limit right now; the GPU machine takes new work "
+                   "again as soon as there is room (usually minutes). Tell the person plainly, once, and do not retry in a loop.")
+
+
 GATE_SAYS["exclusive"] = ("GPU: busy. The GPU machine is still making a video or a picture (the video model needs the card to itself). If that was this "
                           "person's own earlier job and it is finished, `gateway gpu off` frees the card. Otherwise " + GATE_TRY_LATER)
 # what this command asked of the gates (reset by gate_finish); "alive"/"dead": gate URLs that answered / did not answer GET /healthz in this command
@@ -839,6 +844,7 @@ def gate_ready(h, kind=None, budget=None):
         GATE["refused"].append(why if why in GATE_SAYS else "vram")
         if why == "maintenance":
             GATE["maint_until"] = d.get("until")
+            GATE["maint_owner"] = d.get("owner")
         h["_up"] = False
         return False
     if code is None:        # it answered /healthz a moment ago but not the wake: stuck. Not asked again in this command
@@ -962,6 +968,8 @@ def gate_refused():
     room), else None."""
     for why in ("maintenance", "vr", "busy", "vram", "exclusive"):
         if why in GATE["refused"]:
+            if why == "maintenance" and GATE.get("maint_owner") == "power":
+                return why, GATE_SAYS_POWER
             return why, GATE_SAYS[why].format(until=maint_until(GATE.get("maint_until"))) if why == "maintenance" else GATE_SAYS[why]
     return None
 
@@ -988,6 +996,7 @@ def gate_finish():
     leases, GATE["leases"], GATE["refused"], GATE["error"], GATE["filtered"] = GATE["leases"], [], [], None, []
     GATE["alive"], GATE["dead"], GATE["woke"], GATE["asleep"] = set(), set(), set(), set()
     GATE.pop("maint_until", None)
+    GATE.pop("maint_owner", None)
     try:
         for x in leases:
             gate_call(x["gate"], "POST", "/done", _done_body(x["lease"], x.get("wakes", 1)))
@@ -7944,6 +7953,10 @@ def cmd_escritorio(argv):
         return 1
     if code == 404:
         print("Tu escritorio todavía no existe en esa máquina (lo crea el administrador).")
+        return 1
+    if code == 409 and st.get("why") == "maintenance" and st.get("owner") == "power":   # the power budget: at the supply's limit
+        print("Las máquinas están al límite de consumo eléctrico ahora: tu escritorio se puede abrir apenas haya lugar (suele ser cuestión de "
+              "minutos). Tus archivos están a salvo; probá de nuevo en un rato.")
         return 1
     if code == 409 and st.get("why") == "maintenance":          # B29: the operator's maintenance on the desktops' machine
         hasta = maint_until(st.get("until")).replace(" until ", " hasta las ")

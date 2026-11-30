@@ -85,5 +85,14 @@ r2 = subprocess.run([sys.executable, "-I", sync], cwd=work, capture_output=True,
 offs = glob.glob(os.path.join(work, "stacks", "t1", "credproxy.off-*"))
 check("credproxy turned off: the folder with the real tokens is moved aside, so no recreate adds the proxy again",
       not os.path.exists(os.path.join(cpd, "credproxy.env")) and len(offs) == 1 and "credproxy off" in r2.stdout, r2.stdout + r2.stderr)
+spec2 = importlib.util.spec_from_file_location("gsync", os.path.join(HERE, "ops", "gateways_sync.py"))
+gs = importlib.util.module_from_spec(spec2); spec2.loader.exec_module(gs)
+cwd0 = os.getcwd(); os.chdir(work)
+os.makedirs("guests/p", exist_ok=True); open("guests/p/nonroot", "w").close()
+a1, a2 = gs.credproxy_compose("guest:p"), gs.credproxy_compose("t1")
+os.chdir(cwd0)
+check("the proxy is recreated through its compose project (a docker restart keeps the old env): guest and stack argv",
+      a1[:4] == ["docker", "compose", "-p", "guest-p"] and "guests/nonroot.override.yml" in a1 and a1[-1] == "guests/credproxy.override.yml"
+      and a2[:4] == ["docker", "compose", "-p", "stack-t1"] and "stacks/hardening.override.yml" in a2 and "stacks/nonroot.override.yml" in a2, (a1, a2))
 print("\n".join(fails) or "gateway_credproxy_selftest: all ok")
 sys.exit(1 if fails else 0)

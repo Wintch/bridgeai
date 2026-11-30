@@ -287,7 +287,7 @@ class Door:
             return {"state": "error", "why": st.get("why", code)}
         m = st.get("maintenance") if isinstance(st.get("maintenance"), dict) else None
         if m and not st.get("running"):         # B29: the operator's maintenance on the host: say until when, offer no start
-            return {"state": "maintenance", "until": m.get("until") if isinstance(m.get("until"), int) else None}
+            return {"state": "maintenance", "until": m.get("until") if isinstance(m.get("until"), int) else None, "owner": m.get("owner")}
         host = st.get("host") if isinstance(st.get("host"), dict) else None
         k = self.known.setdefault(who, {})
         k.update({f: st[f] for f in ("spec", "opened_at", "closed_at") if st.get(f)})
@@ -401,6 +401,8 @@ button:disabled{{background:transparent;color:var(--muted);border:1px dashed var
 
 def maint_text(t, st):
     """"The machine is under maintenance until HH:MM." in the page's language (B29); without an end time, no time."""
+    if st.get("owner") == "power":
+        return t["power"]
     u = st.get("until")
     try:
         h = t["maint_h"].format(t=time.strftime("%H:%M", time.localtime(int(u)))) if u else ""
@@ -414,17 +416,17 @@ T = {
            "asleep": "La máquina está en reposo.", "off": "Tu escritorio está apagado.", "starting": "Encendiendo… (puede tardar hasta un minuto)", "open": "Tu escritorio está abierto.",
            "error": "No se pudo consultar el estado.", "on": "Encender", "enter": "Entrar al escritorio", "close": "Apagar el escritorio", "keep": "Mantener abierto",
            "closes": "Se apaga solo si nadie lo usa en {m} min.", "logout": "Salir",
-           "maintenance": "La máquina está en mantenimiento{h}.", "maint_h": " hasta las {t}", "maint_more": "Tus archivos están a salvo. Volvé a probar después; esta página se actualiza sola."},
+           "maintenance": "La máquina está en mantenimiento{h}.", "maint_h": " hasta las {t}", "power": "Las máquinas están al límite de consumo eléctrico: tu escritorio se abre apenas haya lugar (suele ser cuestión de minutos).", "maint_more": "Tus archivos están a salvo. Volvé a probar después; esta página se actualiza sola."},
     "ru": {"title": "Рабочий стол", "user": "Логин", "pass": "Пароль", "login": "Войти", "bad": "Неверный логин или пароль.", "slow": "Слишком много попыток. Подожди несколько минут.",
            "asleep": "Машина в режиме ожидания.", "off": "Твой рабочий стол выключен.", "starting": "Включается… (может занять до минуты)", "open": "Твой рабочий стол открыт.",
            "error": "Не удалось узнать состояние.", "on": "Включить", "enter": "Войти на рабочий стол", "close": "Выключить рабочий стол", "keep": "Оставить открытым",
            "closes": "Выключится сам, если им не пользоваться {m} мин.", "logout": "Выйти",
-           "maintenance": "Машина на техобслуживании{h}.", "maint_h": " до {t}", "maint_more": "Твои файлы в безопасности. Попробуй позже; страница обновится сама."},
+           "maintenance": "Машина на техобслуживании{h}.", "maint_h": " до {t}", "power": "Машины сейчас на пределе потребления электроэнергии: рабочий стол откроется, как только освободится место (обычно несколько минут).", "maint_more": "Твои файлы в безопасности. Попробуй позже; страница обновится сама."},
     "en": {"title": "Desktop", "user": "User", "pass": "Password", "login": "Log in", "bad": "Wrong user or password.", "slow": "Too many attempts. Wait a few minutes.",
            "asleep": "The machine is resting.", "off": "Your desktop is off.", "starting": "Switching on… (can take up to a minute)", "open": "Your desktop is open.",
            "error": "Could not read the state.", "on": "Switch on", "enter": "Enter the desktop", "close": "Switch the desktop off", "keep": "Keep it open",
            "closes": "It switches off by itself after {m} min without use.", "logout": "Log out",
-           "maintenance": "The machine is under maintenance{h}.", "maint_h": " until {t}", "maint_more": "Your files are safe. Try again later; this page updates by itself."},
+           "maintenance": "The machine is under maintenance{h}.", "maint_h": " until {t}", "power": "The machines are at their power limit: your desktop opens as soon as there is room (usually a few minutes).", "maint_more": "Your files are safe. Try again later; this page updates by itself."},
 }
 # The showroom: the desktops a person can pick at the door. "ready" ones can be chosen (the gate passes the word to the place, which applies it
 # live); the others are shown so people see what is coming. Names and descriptions per language; img is a preview in desktops_dir.
