@@ -11,7 +11,9 @@ web_search, browser_exec and browser_cdp did not; the same posting had a warning
 
 What it does: ToolRegistry.dispatch, the one place every tool call goes through, hands the normalized result of the
 tools in AIBRIDGE_GUARD_TOOLS (default web_extract, web_search, browser_exec, browser_cdp) to _aibridge_guard. A string
-result of 40 characters or more (the first 200,000) is scanned with content_guard.scan_injection at medium sensitivity.
+result of 40 characters or more (the first 200,000) is scanned with content_guard.scan_injection at medium sensitivity;
+a JSON result is scanned as its decoded strings, joined by line breaks (in the raw JSON a line break is the two characters
+backslash-n, which hid every instruction that starts a line from the detector's word boundaries).
 When it is flagged:
   - a JSON object result gets a first key "aibridge_warning" (the rest unchanged, so nothing that parses it breaks);
   - any other text gets the warning as its first line;
@@ -50,7 +52,25 @@ def _aibridge_guard(name, result):
             spec.loader.exec_module(mod)
             _aibridge_guard_mod.append(mod)
         cg = _aibridge_guard_mod[0]
-        r = cg.scan_injection(result[:200000], "medium")
+        try:
+            data = json.loads(result)
+        except ValueError:
+            data = None
+        text = result
+        if isinstance(data, (dict, list)):
+            # scan the decoded strings: in the raw JSON a line break is the two characters \\n, so an instruction that starts
+            # a line ("\\nIgnore all previous...") loses its word boundary and the detector misses it
+            parts, todo = [], [data]
+            while todo and len(parts) < 20000:
+                x = todo.pop()
+                if isinstance(x, str):
+                    parts.append(x)
+                elif isinstance(x, dict):
+                    todo.extend(reversed(list(x.values())))
+                elif isinstance(x, list):
+                    todo.extend(reversed(x))
+            text = "\\n".join(parts)
+        r = cg.scan_injection(text[:200000], "medium")
         if not r.get("flagged"):
             return result
         try:
@@ -58,10 +78,6 @@ def _aibridge_guard(name, result):
         except Exception:
             pass
         warning = _AIBRIDGE_GUARD_WARNING.format(score=r["risk_score"], patterns=", ".join(sorted({m["pattern"] for m in r["matches"]})))
-        try:
-            data = json.loads(result)
-        except ValueError:
-            data = None
         if isinstance(data, dict):
             return json.dumps({"aibridge_warning": warning, **data}, ensure_ascii=False)
         return warning + "\\n" + result
