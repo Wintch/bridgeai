@@ -16,11 +16,13 @@ cd "$(dirname "$0")/.."
 # Git exports GIT_DIR (and GIT_INDEX_FILE, ...) to hooks; in a linked worktree GIT_DIR is absolute. The tests that make
 # throwaway repos (git init, git config, git add) inherited it and wrote into the real repository instead: core.bare=true,
 # a test user.email, a scrambled worktree index (2026-11-15). Drop every repo-local git variable before any test runs,
-# and fail if the repository config changed anyway.
+# and fail if the repository config changed anyway. Only what a broken test could damage counts (ops/lib/repo_cfg.sh: core.bare,
+# core.worktree, hooksPath, user.*, remote URLs, includes): other sessions add [branch "..."] entries meanwhile, and a whole-file
+# checksum failed runs that had broken nothing.
+. ops/lib/repo_cfg.sh                     # the cd above: we are in aibridge/
 repo_cfg="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/config"
 unset $(git rev-parse --local-env-vars 2>/dev/null)
-cfg_sum() { sha256sum "$repo_cfg" 2>/dev/null | cut -d' ' -f1; }
-cfg_before=$(cfg_sum)
+cfg_before=$(repo_cfg_sum "$repo_cfg")
 VERBOSE=; [ "${1:-}" = -v ] && VERBOSE=1
 
 # --- the cached pass of this exact code (see the header) ---
@@ -112,8 +114,8 @@ done
 echo "selftests: ${#tests[@]} in $((SECONDS - t0)) s ($JOBS at a time, ${#serial[@]} alone after)${flaky:+, ${#flaky[@]} flaky (passed alone)}"
 command -v node >/dev/null || echo "note: node not found, buscar_empleos_selftest.cjs skipped"
 echo
-if [ "$(cfg_sum)" != "$cfg_before" ]; then
-  echo "FAIL a selftest changed the repository config $repo_cfg: check it (core.bare, user.*) before anything else"; exit 1
+if [ "$(repo_cfg_sum "$repo_cfg")" != "$cfg_before" ]; then
+  echo "FAIL a selftest changed the repository config $repo_cfg: check it (core.bare, core.worktree, user.*, remotes) before anything else"; exit 1
 fi
 if [ ${#fail[@]} -gt 0 ]; then echo "${#fail[@]} of ${#tests[@]} selftests FAILED: ${fail[*]}"; exit 1; fi
 echo "all ${#tests[@]} selftests passed"

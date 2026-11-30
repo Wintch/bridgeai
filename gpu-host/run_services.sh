@@ -232,6 +232,6 @@ voice_models "${TTS_HQ_MODELS_DIR:-}" tts-hq-models
 sel tts-hq && [ "${TTS_HQ:-0}" = 1 ] && run tts-hq --gpus all "${HARDEN[@]}" -p 8650:5002 "${VM[@]}" ${VOICES_DIR:+-v "$VOICES_DIR":/voices:ro} "tts-$TTS_HQ_ENGINE"
 
 [ "$MODE" = create ] && exit 0     # nothing runs yet: the gate starts them and sets the power cap per service
-sleep 3
+sleep "${RUN_SERVICES_SETTLE_S:-3}"   # the started containers settle before the power cap and the memory line (gate_selftest.py sets 0)
 gate_installed || gpu-host/gpu_power.sh   # the measured optimum cap while llm runs (LLM_POWER_W in host.env)
 nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader

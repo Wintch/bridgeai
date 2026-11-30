@@ -61,7 +61,7 @@ GATE_PORT 8700, GATE_BIND (default GPU_BIND_ADDR or 0.0.0.0), GATE_IDLE_S 600, G
 GATE_BATCH_TTL_S 7200, GATE_EXT_CLOSE_WAIT_S 60, GATE_BENCH_TTL_S 3600, GATE_IDLE_RESOLVE 300, GATE_BLOCK_PROCS (comma-separated regexes; each is matched against the program path, argv[0], and
 a "cmd:" prefix matches the whole command line instead), GATE_SOCKET_TIMEOUT_S 10, GATE_MAX_CONNS 64, GATE_STOP_WAIT_S 3, GATE_STATE_DIR
 (~/.local/state/bridgeai-gate), GATE_POWER_PROFILES (default gpu-host/power_profiles.conf). Tests also use GATE_TICK_S,
-GATE_PORT_<SERVICE> (port of a service), GATE_SERVICE_HOST, GATE_PROC_DIR and GATE_GPU_INDEX.
+GATE_PORT_<SERVICE> (port of a service), GATE_SERVICE_HOST, GATE_PROC_DIR, GATE_GPU_INDEX and GATE_TEST_CLOCK (a fake clock shift).
 Operator busy switch: the file $GATE_STATE_DIR/busy (run_services.sh busy on|off) refuses every new wake.
 State (the power limit found before the first start) survives a restart in $GATE_STATE_DIR/power.json; the usage ledger is
 $GATE_STATE_DIR/usage.jsonl, one line per service run, with no person data.
@@ -81,6 +81,34 @@ import time
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class _ShiftedTime:
+    """Selftests only (gate_selftest.py): GATE_TEST_CLOCK names a file holding seconds added to time() and monotonic(), so the test
+    moves the gate's clock forward instead of sleeping through idle times and expiries. sleep() and the rest stay real."""
+
+    def __init__(self, real, path):
+        self.real, self.path = real, path
+
+    def _shift(self):
+        try:
+            with open(self.path) as f:
+                return float(f.read() or 0)
+        except (OSError, ValueError):
+            return 0.0
+
+    def time(self):
+        return self.real.time() + self._shift()
+
+    def monotonic(self):
+        return self.real.monotonic() + self._shift()
+
+    def __getattr__(self, k):
+        return getattr(self.real, k)
+
+
+if os.environ.get("GATE_TEST_CLOCK"):                      # never set in production: the real clock
+    time = _ShiftedTime(time, os.environ["GATE_TEST_CLOCK"])
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_GPU = os.path.dirname(HERE)                            # gpu-host/
