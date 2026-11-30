@@ -293,7 +293,8 @@ class Door:
             if t0:                                        # how long this start took: the next estimate learns from it
                 self.timings.append(("wake" if self.woke.pop(who, False) else "warm", round(self.now() - t0)))
                 del self.timings[:-20]
-            return {"state": "open", "closes_in_min": st.get("closes_in_min"), "label": p.get("label", who), "host": host, "prep": st.get("prep")}
+            return {"state": "open", "closes_in_min": st.get("closes_in_min"), "label": p.get("label", who), "host": host, "prep": st.get("prep"),
+                    "shaders": st.get("shaders") if isinstance(st.get("shaders"), dict) else None}
         return {"state": "starting" if self.now() - self.waking.get(who, 0) < 180 else "off", "host": host}
 
     def eta_guess(self, kind):
@@ -444,6 +445,31 @@ LOAD_T = {"es": {"title": "La máquina ahora", "cpu": "Procesador", "mem": "Memo
                  "open": "Desktops open: {n}", "of_cores": "of {n} cores", "asleep": "The machine is resting: Switch on wakes it.",
                  "eta": "Ready in about {s} s.", "late": "Taking longer than usual; still switching on.",
                  "prep": "Diagnostic: Steam is preparing {g}'s shaders ({p}%).", "took": "Diagnostic: last starts {t}."}}
+
+
+# One line while Steam compiles a game's shaders in the person's place (the gate's live `shaders` state, shader_stats.py): which game, why when
+# known (the game updated, the video driver or Steam changed) and about how long. Everybody sees it, not only the diagnostic mode.
+SHADER_T = {"es": {"game": "El juego", "update": "{g} actualizó: compilando shaders", "driver": "{g}: compilando shaders (cambió el driver de video)",
+                   "steam": "{g}: compilando shaders (Steam se actualizó)", "plain": "{g}: compilando shaders", "eta": "~{m} min", "none": "sin estimación todavía",
+                   "paused": "en pausa"},
+            "ru": {"game": "Игра", "update": "{g} обновилась: компилируются шейдеры", "driver": "{g}: компилируются шейдеры (сменился видеодрайвер)",
+                   "steam": "{g}: компилируются шейдеры (обновился Steam)", "plain": "{g}: компилируются шейдеры", "eta": "~{m} мин", "none": "оценки пока нет",
+                   "paused": "на паузе"},
+            "en": {"game": "The game", "update": "{g} updated: compiling shaders", "driver": "{g}: compiling shaders (the video driver changed)",
+                   "steam": "{g}: compiling shaders (Steam updated)", "plain": "{g}: compiling shaders", "eta": "~{m} min", "none": "no estimate yet",
+                   "paused": "paused"}}
+
+
+def shader_line(lang, sh):
+    """"CoD: World at War actualizó: compilando shaders, ~2 min" from the gate's `shaders` state; "" when there is none."""
+    if not isinstance(sh, dict) or not sh.get("app"):
+        return ""
+    t = SHADER_T.get(lang) or SHADER_T["es"]
+    g = str(sh.get("game") or "").strip()[:80] or t["game"]
+    head = t.get(sh.get("why")) if sh.get("why") in ("update", "driver", "steam") else t["plain"]
+    eta = sh.get("eta_s")
+    tail = t["paused"] if sh.get("paused") else (t["eta"].format(m=max(1, round(eta / 60))) if isinstance(eta, (int, float)) and eta >= 0 else t["none"])
+    return head.format(g=g) + ", " + tail
 
 
 def load_html(lang, host, state):
@@ -1048,7 +1074,10 @@ def make_handler(door):
                     f"{langs}" + btn("logout", t["logout"], "out") + "</nav></header>"
                     f"<p class='st state {node}' role=status>{t.get(st['state'], t['error'])}</p>")
             if st["state"] == "open":
-                body += f"<p>{t['closes'].format(m=st.get('closes_in_min', '?'))}</p><div class=row><form method=get action=/><button>{t['enter']}</button></form>"
+                body += f"<p>{t['closes'].format(m=st.get('closes_in_min', '?'))}</p>"
+                if shader_line(lang, st.get("shaders")):
+                    body += f"<p class=st role=status>{html.escape(shader_line(lang, st.get('shaders')))}</p>"
+                body += f"<div class=row><form method=get action=/><button>{t['enter']}</button></form>"
                 body += btn("keep", t["keep"], "sec") + btn("stop", t["close"], "stop") + "</div>"
                 body += self.showroom(who, lang, c, "change", facts_html(lang, "open", door.known.get(who), None, door.now()))
             elif st["state"] in ("off", "asleep", "error"):

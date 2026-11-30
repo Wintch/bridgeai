@@ -14,6 +14,13 @@ root's, so `sudo -u door tee` cannot create a file there: write it as root with 
 (`... | sudo sh -c 'umask 077; cat > /etc/bridgeai-door/PERSON.token && chown door:door /etc/bridgeai-door/PERSON.token'`). `passwd` asks
 twice on a real terminal: run it in the operator's own shell (a non-interactive runner ends with EOFError).
 
+**Shaders line (2026-11-30):** while the place is open and the gate's `/place/state` carries `shaders` (Steam compiling a game's shaders,
+`gate/shader_stats.py`), the state page shows one line under the closing time, in the person's language: "CoD: World at War actualizó: compilando
+shaders, ~2 min" (`SHADER_T` and `shader_line` in `door.py`; the game's name escaped, "El juego" when the gate has none; the cause when known: the
+game updated, the video driver or Steam changed; "sin estimación todavía" / "en pausa"). Everybody sees it, not only `diag`. The bot's
+`gateway escritorio estado` adds the same line. A place being prepared at night (`gate/night_prep.py`) shows as open; pressing Encender (or
+entering it) hands it over at once. See `../places/PLACES.md`, "Shaders and the web stream, measured by the gate".
+
 **On the GPU host:** the door's address in the input firewall's `gate_clients` set (port 8700). **On the wake service:** the GPU host in its machines,
 the door's address in its allowed list.
 

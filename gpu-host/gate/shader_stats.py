@@ -18,7 +18,11 @@ stream's per-minute rows of stream_stats.py share it), keyed by place, appid and
 Each run carries what explains it when the gate saw it live: the place's CPU limit and weight, how many places ran, the card's use, whether a game
 was open (unknown when the run is found only afterwards in the log), the NVIDIA driver.
 
-  shader_stats.py table [--file F] [--place P] [--runs]     per game: runs, cold/warm rates, durations, outliers (and each run with --runs)
+Each run also carries `env` (the NVIDIA driver, the Steam client build, Steam's runtimes) and `cause`, why it had pipelines to compile:
+first, game_update, shader_download, or with no download since the game's last replay what changed: driver, steam_client, runtime (unknown
+when nothing recorded changed). While a replay runs, the status says `why` (update, driver, steam) for the door's and the bot's line.
+
+  shader_stats.py table [--file F] [--place P] [--runs]     per game: runs, cold/warm rates, durations, outliers, the last cause (each run with --runs)
   shader_stats.py estimate --app N [--place P] [--file F]   how long a replay of N would take here, and on what that is based
   shader_stats.py parse LOG...                              the runs and downloads in Steam log files (test aid; prints numbers only)
 Stdlib only, Python 3.8+ (the in-place copy runs on the image's python3).
@@ -219,6 +223,177 @@ def scan_content(texts):
     return out
 
 
+PENDING = ACTIVE | {"Update Queued", "Update Required"}     # a game Steam still has to download ("Update Paused": the person paused it)
+
+
+def app_states(texts):
+    """{appid: {"t": ts, "pending": bool}} from the last game (not shader) state line of each app in content_log texts: pending while Steam
+    still has to download or install it (queued, required, running). Used by the night prep to tell when Steam is done."""
+    out = {}
+    for t, msg in lines_of(texts):
+        m = CL_STATE.match(msg)
+        if m and not m.group(2):
+            flags = {f.strip() for f in m.group(3).split(",") if f.strip()}
+            out[m.group(1)] = {"t": t, "pending": bool(flags & PENDING) and not flags & {"Fully Installed", "Update Paused"}}
+    return out
+
+
+# ---- what Steam itself was when a run happened: a recompile with no game update in between is explained by the driver or Steam's own parts.
+# Read from the place's Steam folder, the same way as the logs (directory fds, no link followed, a few small files, numbers and short words only).
+CLIENT_MANIFEST = re.compile(r"steam_client_[\w.-]{1,40}\.manifest")
+RUNTIME_DIR = re.compile(r"steam-runtime(?:-[\w]{1,30})?|SteamLinuxRuntime(?:_[\w]{1,30})?")
+VERSION_OK = re.compile(r"[\w.+~-]{1,60}")
+VERSIONS_TTL = 600                               # seconds a place's versions are kept before they are read again
+
+
+def _walk_dir(base, parts, last_mode=os.O_RDONLY):
+    """An fd of base/parts... opened without following links (O_PATH on the way), or None."""
+    cur = os.dup(base)
+    try:
+        for i, part in enumerate(parts):
+            nxt = os.open(part, (last_mode if i == len(parts) - 1 else os.O_PATH) | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cur)
+            os.close(cur)
+            cur = nxt
+        return cur
+    except OSError:
+        os.close(cur)
+        return None
+
+
+def _small(dirfd, name, limit=65536):
+    """The start of a regular file in dirfd (no link, no device), or None."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dirfd)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        return os.read(fd, limit).decode("utf-8", "replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def runtime_version(text):
+    """The version in a runtime's version.txt ("steam-runtime_0.20231127.68515" -> "0.20231127.68515") or VERSIONS.txt (the "depot" line)."""
+    if not text:
+        return None
+    m = re.search(r"^depot\s+([\w.+~-]{1,60})", text, re.M)
+    if not m:
+        line = text.strip().splitlines()[0] if text.strip() else ""
+        m = re.search(r"(\d+(?:\.\d+){1,4})", line)
+    return m.group(1) if m and VERSION_OK.fullmatch(m.group(1)) else None
+
+
+def read_versions_host(home):
+    """{"client": Steam client build, "runtime": "name=version;..."} of the place's Steam (each only when found), or {}. The client build is the
+    "version" of package/steam_client_*.manifest (the highest); the runtimes are ubuntu12_32/steam-runtime (scout), the runtime folders of
+    ubuntu12_64 and steamrt64 (the 64-bit client's container) and steamapps/common/SteamLinuxRuntime_* (sniper, soldier: what Proton games
+    run in), each from its version.txt or VERSIONS.txt. Raises PermissionError when the host may not enter (then the scan runs inside)."""
+    try:
+        base = os.open(home, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except PermissionError:
+        raise
+    except OSError:
+        return {}
+    try:
+        for rel in STEAM_DIRS:
+            root = _walk_dir(base, rel.split("/"), os.O_PATH)
+            if root is None:
+                continue
+            try:
+                out, runtimes = {}, {}
+                pkg = _walk_dir(root, ["package"])
+                if pkg is not None:
+                    try:
+                        vers = []
+                        for n in os.listdir(pkg):
+                            if CLIENT_MANIFEST.fullmatch(n):
+                                m = re.search(r'"version"\s+"(\d{1,12})"', _small(pkg, n, 8192) or "")
+                                if m:
+                                    vers.append(int(m.group(1)))
+                        if vers:
+                            out["client"] = str(max(vers))
+                    finally:
+                        os.close(pkg)
+                for parent in (["ubuntu12_32"], ["ubuntu12_64"], ["steamrt64"], ["steamapps", "common"]):
+                    d = _walk_dir(root, parent)
+                    if d is None:
+                        continue
+                    try:
+                        names = [n for n in os.listdir(d) if RUNTIME_DIR.fullmatch(n)][:20]
+                        for n in sorted(names):
+                            sub = _walk_dir(d, [n])
+                            if sub is None:
+                                continue
+                            try:
+                                v = runtime_version(_small(sub, "VERSIONS.txt") or _small(sub, "version.txt"))
+                            finally:
+                                os.close(sub)
+                            if v:
+                                key = ("rt64-" if parent == ["steamrt64"] else "") + n.replace("SteamLinuxRuntime_", "").replace("steam-runtime-", "").replace("steam-runtime", "scout")
+                                runtimes[key[:40]] = v
+                        if parent == ["steamrt64"]:            # the folder itself may be the runtime
+                            v = runtime_version(_small(d, "VERSIONS.txt") or _small(d, "version.txt"))
+                            if v:
+                                runtimes["rt64"] = v
+                    finally:
+                        os.close(d)
+                if runtimes:
+                    out["runtime"] = ";".join(f"{k}={v}" for k, v in sorted(runtimes.items()))
+                return out
+            finally:
+                os.close(root)
+    finally:
+        os.close(base)
+    return {}
+
+
+def clean_versions(v):
+    if not isinstance(v, dict):
+        return {}
+    out = {}
+    if isinstance(v.get("client"), str) and re.fullmatch(r"\d{1,12}", v["client"]):
+        out["client"] = v["client"]
+    if isinstance(v.get("runtime"), str) and re.fullmatch(r"(?:[\w-]{1,40}=[\w.+~-]{1,60};?){1,20}", v["runtime"]):
+        out["runtime"] = v["runtime"]
+    return out
+
+
+def clean_states(v):
+    if not isinstance(v, dict):
+        return {}
+    return {str(a): {"t": s["t"], "pending": bool(s.get("pending"))} for a, s in list(v.items())[:5000]
+            if re.fullmatch(r"\d{1,10}", str(a)) and isinstance(s, dict) and _int(s.get("t"), 0, 2 ** 33) is not None}
+
+
+CAUSE_WORDS = ("first", "game_update", "shader_download", "driver", "steam_client", "runtime", "unknown")
+
+
+def recompile_cause(h, place, appid, start, env):
+    """Why a replay of `appid` that started at `start` had pipelines to compile: "first" (no finished replay of it in this place before),
+    "game_update" (the game was downloaded since the last replay), "shader_download" (Valve's pre-compiled shaders were), else what changed
+    since the last replay: "driver", "steam_client", "runtime" (joined with + when several), or "unknown" (nothing recorded changed, or the
+    last replay has no versions)."""
+    prev = [r for r in h.runs(appid, place) if r.get("start", 0) < start]
+    if not prev:
+        return "first"
+    last = max(prev, key=lambda r: r.get("start", 0))
+    since = last.get("end") or last.get("start") or 0
+    dls = [d for d in h.rows if d.get("t") == "dl" and d.get("place") == place and d.get("appid") == appid and d.get("outcome") == "completed"
+           and since <= (d.get("end") or 0) <= start]
+    if any(d.get("kind") == "content" for d in dls):
+        return "game_update"
+    if dls:
+        return "shader_download"
+    was, now = last.get("env") or {}, env or {}
+    changed = [w for k, w in (("driver", "driver"), ("client", "steam_client"), ("runtime", "runtime"))
+               if was.get(k) and now.get(k) and was[k] != now[k]]
+    return "+".join(changed) if changed else "unknown"
+
+
 # ---- reading the logs
 def _read_tail(fd, size):
     os.lseek(fd, max(0, size - TAIL), 0)
@@ -303,7 +478,12 @@ def inside_scan(prev_sig):
         return {"sig": None}
     if texts is None:
         return {"sig": sig, "same": sig is not None}
-    return {"sig": sig, "runs": scan_shader(texts["shader"]), "downloads": scan_content(texts["content"])}
+    try:
+        versions = read_versions_host("/config")
+    except OSError:
+        versions = {}
+    return {"sig": sig, "runs": scan_shader(texts["shader"]), "downloads": scan_content(texts["content"]), "states": app_states(texts["content"]),
+            "versions": versions}
 
 
 # ---- what comes back from a place is checked again: the person can write those files and, on the fallback, the JSON
@@ -366,7 +546,7 @@ class History:
                         row = json.loads(line)
                     except ValueError:
                         continue
-                    if isinstance(row, dict) and row.get("t") in ("run", "dl", "stream", "session"):
+                    if isinstance(row, dict) and row.get("t") in ("run", "dl", "stream", "session", "prep"):
                         self.rows.append(row)
                         self.keys.add(self.key(row))
         except OSError:
@@ -495,6 +675,9 @@ class History:
         return out
 
 
+WHY = {"game_update": "update", "shader_download": "update", "driver": "driver", "steam_client": "steam", "runtime": "steam"}   # cause -> the word a person sees
+
+
 # ---- the watcher the gate's clock drives (one per Places object)
 class Watch:
     def __init__(self, history):
@@ -503,6 +686,8 @@ class Watch:
         self.cache = {}           # place -> (sig, runs, downloads)
         self.ctx = {}             # (place, appid, start) -> context seen live
         self.current = {}         # place -> status dict, or None
+        self.states = {}          # place -> {appid: {"t", "pending"}}: the last game state Steam logged (the night prep reads it)
+        self.versions = {}        # place -> (time read, {"client", "runtime"}): Steam's own parts, read again after VERSIONS_TTL
         self.driver = None
         self._retention_ts = 0
 
@@ -514,10 +699,18 @@ class Watch:
             sig, texts = read_logs_host(home, sig0)
             if texts is not None:
                 runs, dls = scan_shader(texts["shader"]), scan_content(texts["content"])
+                self.states[place] = app_states(texts["content"])
             elif sig is None:
                 runs, dls = [], []
+                self.states[place] = {}
             else:
                 runs, dls = runs0, dls0
+            seen = self.versions.get(place)
+            if texts is not None and (seen is None or time.time() - seen[0] > VERSIONS_TTL):
+                try:
+                    self.versions[place] = (time.time(), read_versions_host(home))
+                except OSError:
+                    pass
         except PermissionError:
             got = inside(sig0) if inside else None
             if not isinstance(got, dict):
@@ -528,8 +721,19 @@ class Watch:
             else:
                 runs = [r for r in map(clean_run, got["runs"][:5000]) if r] if isinstance(got.get("runs"), list) else []
                 dls = [d for d in map(clean_download, got["downloads"][:5000]) if d] if isinstance(got.get("downloads"), list) else []
+                self.states[place] = clean_states(got.get("states"))
+                if "versions" in got:
+                    self.versions[place] = (time.time(), clean_versions(got.get("versions")))
         self.cache[place] = (sig, runs, dls)
         return runs, dls
+
+    def env(self, place, ctx=None):
+        """{"driver", "client", "runtime"} as known now (each only when known)."""
+        out = dict((self.versions.get(place) or (0, {}))[1])
+        d = (ctx or {}).get("driver") or driver_version() or self.driver
+        if d:
+            out["driver"] = d
+        return out
 
     def observe(self, place, home, now, live=None, ctx=None, inside=None, game=None):
         """One look at a place: records the runs and downloads that ended (once each), keeps the live context of the run in progress and
@@ -568,16 +772,18 @@ class Watch:
                 prev_dl = [d for d in self.h.rows if d.get("t") == "dl" and d.get("place") == place and d.get("appid") == r["appid"]
                            and d.get("kind") == "shader" and d.get("outcome") == "completed" and (d.get("end") or 0) <= r["start"]]
                 last_run = max((x.get("end") or 0 for x in self.h.runs(r["appid"], place) if x.get("start", 0) < r["start"]), default=0)
+                env = (c or {}).pop("env", None) or self.env(place, ctx)      # seen while it ran, else as now
                 row = {"t": "run", "place": place, "appid": r["appid"], "start": r["start"], "end": end, "start_utc": iso(r["start"]),
                        "dur": dur, "pipelines": total, "segments": segs, "rate": round(total / dur, 1) if outcome == "completed" and total else None,
                        "cache": self.h.cache_guess(place, r["appid"], r["start"]), "outcome": outcome,
                        "after_download": any((d.get("end") or 0) >= last_run for d in prev_dl),
+                       "env": env, "cause": recompile_cause(self.h, place, r["appid"], r["start"], env),
                        "ctx": dict(c or {}, observed=bool(c), driver=self.driver or None)}
                 if c is None:
                     row["ctx"]["game_open"] = "unknown"
                 if self.h.add(row):
                     flag = " outlier" if self.h.outlier(row) else ""
-                    events.append(f"shaders {r['appid']} {outcome} {total} in {dur}s{flag}")
+                    events.append(f"shaders {r['appid']} {outcome} {total} in {dur}s{flag} cause {row['cause']}")
             self.current[place] = status
             if now - self._retention_ts >= 86400:
                 self._retention_ts = now
@@ -602,9 +808,14 @@ class Watch:
             out["paused"] = True
         if game:
             out["game"] = game
+        env = self.env(place, ctx)
+        why = WHY.get(recompile_cause(self.h, place, r["appid"], r["start"], env).split("+")[0])
+        if why:
+            out["why"] = why                                     # what the door and the bot say: the game updated, the driver changed...
         if ctx is not None and not r["partial"]:                 # what was around while it ran: kept for the record when it ends
             key = (place, r["appid"], r["start"])
             c = self.ctx.setdefault(key, {"samples": 0, "game_open": "no"})
+            c.setdefault("env", env)                             # the versions when it started
             c["samples"] += 1
             for k in ("cpu_limit", "cpu_shares"):
                 if ctx.get(k) is not None:
@@ -656,6 +867,12 @@ def tick(places, name):
             ctx["cpu_limit"] = round(int(p[0]) / 1e9, 2) if int(p[0]) else None
             ctx["cpu_shares"] = int(p[1]) or None
 
+    game = prep.get("name") if isinstance(prep, dict) and prep.get("name") else None
+    return w.observe(name, places.home_path(name), int(places.now()), live, ctx, _inside(places, name), game)
+
+
+def _inside(places, name):
+    """The fallback reader: this same file run inside the place as the person's user, its JSON taken."""
     def inside(prev_sig):
         with open(os.path.abspath(__file__)) as f:
             src = f.read()
@@ -665,9 +882,15 @@ def tick(places, name):
             return json.loads(out) if rc == 0 else None
         except ValueError:
             return None
+    return inside
 
-    game = prep.get("name") if isinstance(prep, dict) and prep.get("name") else None
-    return w.observe(name, places.home_path(name), int(places.now()), live, ctx, inside, game)
+
+def read_place(places, name):
+    """(runs, downloads, states) of a place now, through the gate's one watcher (its parse cache is shared with the clock): for the night prep."""
+    w = _watch(places)
+    with w.lock:
+        runs, dls = w.read(name, places.home_path(name), _inside(places, name))
+        return runs, dls, dict(w.states.get(name) or {})
 
 
 def places_container(name):
@@ -691,19 +914,23 @@ def table(h, place=None, runs=False):
     lines, by = [], {}
     for r in h.runs(None, place, completed=False):
         by.setdefault(r["appid"], []).append(r)
-    lines.append(f"{'app':>10} {'runs':>4} {'done':>4} {'cold/s':>8} {'warm/s':>8} {'med s':>6} {'pipelines':>10} {'outl':>4}  last (UTC)")
+    lines.append(f"{'app':>10} {'runs':>4} {'done':>4} {'cold/s':>8} {'warm/s':>8} {'med s':>6} {'pipelines':>10} {'outl':>4}  {'last (UTC)':<20} last cause")
     for a, rs in sorted(by.items(), key=lambda kv: -max(r.get("start", 0) for r in kv[1])):
         ok = [r for r in rs if r.get("outcome") == "completed"]
         cold, warm = median([r["rate"] for r in ok if r.get("cache") == "cold" and r.get("rate")]), median([r["rate"] for r in ok if r.get("cache") == "warm" and r.get("rate")])
         f = lambda v: f"{v:.0f}" if v else "-"
         lines.append(f"{a:>10} {len(rs):>4} {len(ok):>4} {f(cold):>8} {f(warm):>8} {f(median([r.get('dur') for r in ok])):>6} "
-                     f"{f(median([r.get('pipelines') for r in ok])):>10} {sum(1 for r in ok if h.outlier(r)):>4}  {iso(max(r['start'] for r in rs))}")
+                     f"{f(median([r.get('pipelines') for r in ok])):>10} {sum(1 for r in ok if h.outlier(r)):>4}  {iso(max(r['start'] for r in rs)):<20} "
+                     f"{max(rs, key=lambda r: r.get('start', 0)).get('cause') or '-'}")
         if runs:
             for r in sorted(rs, key=lambda r: r.get("start", 0)):
-                c = r.get("ctx") or {}
-                extra = " ".join(f"{k}={c[k]}" for k in ("cpu_limit_min", "places_running_max", "gpu_pct_max", "game_open", "driver") if c.get(k) not in (None, ""))
+                c, e = r.get("ctx") or {}, r.get("env") or {}
+                extra = " ".join(f"{k}={c[k]}" for k in ("cpu_limit_min", "places_running_max", "gpu_pct_max", "game_open") if c.get(k) not in (None, ""))
+                extra += "".join(f" {k}={e[k]}" for k in ("driver", "client", "runtime") if e.get(k))
+                if not e.get("driver") and c.get("driver"):
+                    extra += f" driver={c['driver']}"
                 lines.append(f"{'':>10}   {r.get('start_utc')} {r.get('place')} {r.get('outcome')} {r.get('pipelines')} in {r.get('dur')}s "
-                             f"{r.get('rate') or '-'}/s {r.get('cache')}{' after-download' if r.get('after_download') else ''}"
+                             f"{r.get('rate') or '-'}/s {r.get('cache')} cause={r.get('cause') or '-'}{' after-download' if r.get('after_download') else ''}"
                              f"{' OUTLIER' if h.outlier(r) else ''} {extra}".rstrip())
     return "\n".join(lines)
 

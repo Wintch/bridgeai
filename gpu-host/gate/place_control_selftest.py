@@ -701,7 +701,7 @@ _h = [r for r in map(json.loads, open(os.path.join(tmp, "st", "places-history.js
 check("when it ends the run goes into the host's shader history with what was around it, the clock logs it, the state drops it",
       ([(r["place"], r["appid"], r["pipelines"], r["dur"], r["outcome"], r["ctx"]["observed"]) for r in _h], [e for e in P.cpu_events if "shaders" in e[1]],
        "shaders" in P.info("beta")),
-      ([("beta", "12210", 10000, 150, "completed", True)], [("beta", "shaders 12210 completed 10000 in 150s")], False))
+      ([("beta", "12210", 10000, 150, "completed", True)], [("beta", "shaders 12210 completed 10000 in 150s cause first")], False))
 rows = list(_csv.DictReader(open(pfile)))
 check("its start and end are logged once each, with the game, whether a game was open and how long it took", ([e for e in ev2 if "prep" in e[1]], ev3, [(r["event"], r["appid"], r["duration_s"]) for r in rows]),
       ([], [("beta", "prep_end")], [("prep_start", "12210", ""), ("prep_end", "12210", "120")]))

@@ -231,5 +231,62 @@ r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "shader_stats.py"),
                    capture_output=True, text=True, timeout=30)
 check("the estimate command answers JSON", json.loads(r.stdout).get("basis"), "history")
 
+# --- why a game recompiled: Steam's own versions next to each run, and the cause when no game update came in between
+sd = os.path.join(tmp, "places", "vers", "desktop", ".steam", "debian-installation")
+for d in ("package", "ubuntu12_32/steam-runtime", "steamapps/common/SteamLinuxRuntime_sniper", "logs"):
+    os.makedirs(os.path.join(sd, d))
+open(os.path.join(sd, "package", "steam_client_ubuntu12.manifest"), "w").write('"ubuntu12"\n{\n\t"version"\t\t"1732575012"\n}\n')
+open(os.path.join(sd, "ubuntu12_32", "steam-runtime", "version.txt"), "w").write("steam-runtime_0.20231127.68515\n")
+open(os.path.join(sd, "steamapps", "common", "SteamLinuxRuntime_sniper", "VERSIONS.txt"), "w").write(
+    "#Name\tVersion\tRuntime\tRuntime_Version\tComment\ndepot\t0.20240307.80401\t-\t-\t# Overall version number\n")
+vhome = os.path.join(tmp, "places", "vers", "desktop")
+check("Steam's versions: the client build, the scout runtime and sniper (what Proton games run in)", ss.read_versions_host(vhome),
+      {"client": "1732575012", "runtime": "scout=0.20231127.68515;sniper=0.20240307.80401"})
+os.makedirs(os.path.join(tmp, "places", "vlink", "desktop", ".steam"))
+os.symlink(sd, os.path.join(tmp, "places", "vlink", "desktop", ".steam", "debian-installation"))
+check("... never through a planted link", ss.read_versions_host(os.path.join(tmp, "places", "vlink", "desktop")), {})
+check("... and what comes back from inside a place is checked again", ss.clean_versions({"client": "1/../x", "runtime": "scout=0.1;sniper=0.2", "x": 1}),
+      {"runtime": "scout=0.1;sniper=0.2"})
+R = ss.History(os.path.join(tmp, "r", "h.jsonl"))
+base = {"t": "run", "place": "vers", "appid": C, "outcome": "completed", "pipelines": 54830, "rate": 99}
+E1 = {"driver": "595.112.07", "client": "1732575012", "runtime": "scout=0.1;sniper=0.2"}
+R.add(dict(base, start=T0, end=T0 + 556, env=E1))
+check("no earlier replay: first", ss.recompile_cause(R, "vers", C, T0 - 10, E1), "first")
+check("nothing recorded changed: unknown", ss.recompile_cause(R, "vers", C, T0 + 3600, E1), "unknown")
+check("the driver changed: driver", ss.recompile_cause(R, "vers", C, T0 + 3600, dict(E1, driver="600.10")), "driver")
+check("the client and the runtime changed: both said", ss.recompile_cause(R, "vers", C, T0 + 3600, dict(E1, client="1740000000", runtime="scout=0.1;sniper=0.3")),
+      "steam_client+runtime")
+R.add({"t": "dl", "place": "vers", "appid": C, "kind": "content", "start": T0 + 1000, "end": T0 + 1100, "dl_bytes": 5, "outcome": "completed"})
+check("a game download in between wins over a driver change: game_update", ss.recompile_cause(R, "vers", C, T0 + 3600, dict(E1, driver="600.10")), "game_update")
+check("... but not for a replay before that download", ss.recompile_cause(R, "vers", C, T0 + 900, dict(E1, driver="600.10")), "driver")
+# the watcher: 10090 recompiles with no game update after a driver change (tonight's case), live status and record
+vlogs = os.path.join(sd, "logs")
+open(os.path.join(vlogs, "shader_log.txt"), "w").write("\n".join(run_lines(C, T0, 556, [30000, 24830])) + "\n")
+VW = ss.Watch(ss.History(os.path.join(tmp, "v", "h.jsonl")))
+VW.observe("vers", vhome, T0 + 600, live="", ctx={"driver": "580.95"})
+first = VW.h.runs(C)[0]
+check("each run carries the driver, the client and the runtimes, and its cause", (first["env"], first["cause"]),
+      ({"client": "1732575012", "runtime": "scout=0.20231127.68515;sniper=0.20240307.80401", "driver": "580.95"}, "first"))
+open(os.path.join(vlogs, "shader_log.txt"), "a").write("\n".join(run_lines(C, T0 + 86400, 0, [], end=False, destroyed=False)[:1]
+                                                                  + [f"{stamp(T0 + 86400 + 60)} Still replaying {C} (20%, 11000/54830)."]) + "\n")
+VW.versions.clear()
+VW.observe("vers", vhome, T0 + 86400 + 61, live=C, ctx={"driver": "595.112.07"}, game="Call of Duty: World at War")
+check("live: the status says why (the driver changed) for the door and the bot", ((VW.status("vers") or {}).get("why"), (VW.status("vers") or {}).get("game")),
+      ("driver", "Call of Duty: World at War"))
+open(os.path.join(vlogs, "shader_log.txt"), "a").write(f"{stamp(T0 + 86400 + 500)} Done with replay, merging x\n{stamp(T0 + 86400 + 500)} [ App ID {C} ] fossilize_replay completed, remove from build queue.\n")
+VW.observe("vers", vhome, T0 + 86400 + 560, live="", ctx={"driver": "595.112.07"})
+second = VW.h.runs(C)[-1]
+check("recorded: a recompile with no game update, cause driver, with the versions seen when it started", (second["cause"], second["env"]["driver"], "env" in second["ctx"]),
+      ("driver", "595.112.07", False))
+r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "shader_stats.py"), "table", "--runs", "--file", os.path.join(tmp, "v", "h.jsonl")],
+                   capture_output=True, text=True, timeout=30)
+check("the table shows the last cause per game and each run's cause and versions",
+      (r.returncode, r.stdout.splitlines()[1].rstrip().endswith("driver"), "cause=driver" in r.stdout, "driver=595.112.07" in r.stdout, "client=1732575012" in r.stdout),
+      (0, True, True, True, True))
+# app states: what Steam still has to download, for the night prep
+stx = ss.app_states([f"{stamp(T0)} AppID {G} state changed : Update Required,Update Queued,\n{stamp(T0 + 1)} AppID {W} state changed : Fully Installed,\n"
+                     f"{stamp(T0 + 2)} AppID {C} state changed : Update Required,Update Paused,\n{stamp(T0 + 3)} AppID {G} Shader update changed : None\n"])
+check("app states: queued is pending, installed and paused are not, shader lines do not count", {a: v["pending"] for a, v in stx.items()}, {G: True, W: False, C: False})
+
 print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
 sys.exit(1 if fails else 0)
