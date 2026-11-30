@@ -69,6 +69,9 @@ aibridge/ops/daily_ad.log
 # task receiver (aibridge/ops/wake/TAREAS_HOOK.md): the webhook secret, its state, and the wake requests it writes for the waker
 aibridge/ops/wake/tareas_hook.json
 aibridge/ops/wake/*.task.json
+# test wake of a test bot (ops/wake/test_wake.py): the request and the waker's answer
+aibridge/ops/wake/*.test_wake
+aibridge/ops/wake/*.test_wake.result.json
 
 # synthetic business days (aibridge/SYNTHETIC_DAY.md): the private target list (test stack addresses, key paths) and the results (counts files)
 aibridge/ops/synth_targets.json

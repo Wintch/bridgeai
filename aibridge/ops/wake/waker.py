@@ -26,7 +26,21 @@ Ways to wake a stack
   * a scheduled cron of a sleeping stack (see "crons").
   * a task handed to the stack's bot on the Gitea board: ops/wake/tareas_hook.py verifies the webhook and writes
     <stack>.task.json; task_tick() wakes the stack like a cron would (reason "task", see "Tasks" below).
-Hooks: after the brain is ready every executable in on_wake.d/ runs (env WAKE_NAME, WAKE_REASON = telegram, web, cron, task or always, WAKE_CHAT_ID).
+  * a test wake, for a test bot only (see "Test wake" below).
+Hooks: after the brain is ready every executable in on_wake.d/ runs (env WAKE_NAME, WAKE_REASON = telegram, web, cron, task, always or test, WAKE_CHAT_ID).
+
+Test wake: a bot cannot write to another bot, so the Telegram path could only be tested by the operator typing. For a stack with
+"test_wake": true in stacks.json (explicit opt-in, default false: only a test bot the operator talks to, never a person's stack),
+`python3 ops/wake/test_wake.py <stack>` on this host writes ops/wake/<stack>.test_wake ({"id", "ts"}); sleeper_loop looks for it every
+~5 s, removes it, and handles it like a message from the first id in the stack's TELEGRAM_ALLOWED_USERS: the nap notice to that chat,
+the wake service handoff, wake() with its RAM check, boot, "ready after N s (test)" line and ✅, the on_wake.d hooks (WAKE_REASON=test).
+Only the Telegram polling is skipped (nothing is read from or confirmed in Telegram; Hermes gets no message). The reason is "test" in the
+log, the bus events (ev.wake.<stack>.test) and telemetry's wakes table, and it is not a person's use: no note_human/last_human, no warm
+period, no end of an always stack's suspension, and the person-facing hooks (daily ad, job summary, worker notices) skip it; its 💤 goes
+and comes back like a message's. An awake stack answers "already up" (a real message goes straight to Hermes), a booting one "already
+booting". One at a time host-wide; a stale request (older than 5 min), a malformed one, a symlink, a stack without the opt-in or without
+a bot are refused and never wake anything. The outcome (waking, then ready with took_s / failed / already_up / refused / dropped) is
+written to ops/wake/<stack>.test_wake.result.json, which the CLI waits for and prints.
 
 RAM budget (the host has no spare): boots are serialised (one stack booting at a time, so two wakes never both
 count the same free memory), and before starting anything the guard checks MemAvailable minus the stack's expected
@@ -651,10 +665,55 @@ def sleep_decision(req, now, turn_active, busy_now):
 
 
 TASK_REQUEST_MAX_BYTES = 8192
+# Test wake (see "Test wake" in the module docstring): ops/wake/test_wake.py writes <stack>.test_wake, the waker answers in
+# <stack>.test_wake.result.json. Only for a stack with "test_wake": true in stacks.json.
+TEST_WAKE_SUFFIX = ".test_wake"
+TEST_WAKE_RESULT_SUFFIX = ".test_wake.result.json"
+TEST_WAKE_MAX_BYTES = 1024
+TEST_WAKE_MAX_AGE_S = 300      # a request the waker did not take within 5 minutes (it was down) is dropped, never acted on late
+TEST_WAKE_LOCK = threading.Lock()   # one test wake at a time, host-wide
+TEST_WAKE_ID = re.compile(r"[0-9a-f]{8,32}")
 TASK_RUN_REASON = "una tarea en curso"
 OCIO_RUN_SCRIPT = os.environ.get("WAKE_OCIO_RUN", os.path.join(HERE, "ocio_run.py"))
 OCIO_RUN_REASON = "trabajo de ocio en curso"
 TASK_RUN_SCRIPT = os.environ.get("WAKE_TASK_RUN", os.path.join(HERE, "tareas_run.py"))
+
+
+def test_wake_check(req, now, max_age=TEST_WAKE_MAX_AGE_S):
+    """'' when a test wake request ({"id": hex, "ts": epoch}) may be acted on, else why not (stale, from the future, malformed)."""
+    if not isinstance(req, dict) or not isinstance(req.get("id"), str) or not TEST_WAKE_ID.fullmatch(req["id"]):
+        return "malformed request"
+    ts = req.get("ts")
+    if not isinstance(ts, (int, float)) or isinstance(ts, bool) or not math.isfinite(ts):
+        return "malformed request"
+    if ts > now + 60:
+        return "request from the future"
+    if now - ts > max_age:
+        return f"request older than {max_age} s"
+    return ""
+
+
+def tg_error_text(exc):
+    """A Telegram call's failure for the log: the class, and for an HTTP error its status and Telegram's own description
+    ("HTTPError 409: Conflict: terminated by other getUpdates request; ..."). Never str(exc) or exc.url/filename: they can carry the
+    request URL, which holds the bot token."""
+    name = type(exc).__name__
+    try:   # called from except blocks (the sentinel's among them): it must never raise itself
+        if isinstance(exc, urllib.error.HTTPError):
+            try:
+                body = json.loads(exc.read(2048) or b"{}")
+                desc = body.get("description") if isinstance(body, dict) else ""
+            except Exception:
+                desc = ""
+            desc = re.sub(r"[^\x20-\x7e]", "", desc if isinstance(desc, str) else "")
+            desc = re.sub(r"\d{5,}:[A-Za-z0-9_-]{20,}", "<token>", desc)[:120]   # Telegram never echoes it; belt and braces
+            code = exc.code if isinstance(exc.code, int) else "?"
+            return f"{name} {code}" + (f": {desc}" if desc else "")
+        if isinstance(exc, urllib.error.URLError) and not isinstance(exc.reason, str):
+            return f"{name} ({type(exc.reason).__name__})"
+    except Exception:
+        pass
+    return name
 
 
 def task_run_decision(rec, now, poll, hold_s, max_run_s):
@@ -871,7 +930,8 @@ WAKE_WHY = {"cron": {"es": "tarea programada", "ru": "задача по расп
 WHY_PREFIX = {"es": "desperté por", "ru": "просыпался:", "en": "woke for"}
 # The person's own wakes and the cause of the sleep are named only at the "detailed" level (the operator's full diagnosis, NOTICES.md).
 WAKE_WHY_PERSON = {"telegram": {"es": "tu mensaje", "ru": "ваше сообщение", "en": "your message"},
-                   "web": {"es": "la web", "ru": "веб", "en": "the web"}}
+                   "web": {"es": "la web", "ru": "веб", "en": "the web"},
+                   "test": {"es": "una prueba", "ru": "тест", "en": "a test"}}   # ops/wake/test_wake.py (see "Test wake")
 SLEEP_WHY = {"idle": {"es": "inactividad", "ru": "бездействие", "en": "idle"},
              "ram": {"es": "memoria para otro", "ru": "память для другого", "en": "memory for another"},
              "request": {"es": "pedido", "ru": "по просьбе", "en": "request"},
@@ -934,6 +994,7 @@ class Stack:
     canary_logged = False
     always, always_suspended = False, False   # always-on stack (see "Always-on stacks"): set for real in __init__; a shim is an ordinary one
     seen = None   # (when, web up, brain up, UI request, busy reasons) of the last full tick: GET /__wake/all (see "Overview")
+    test_wake, tg_first, last_ready = False, "", None   # see "Test wake"; a shim is a stack without it
 
     def __init__(self, c, index):
         self.name = c["name"]
@@ -975,6 +1036,8 @@ class Stack:
             c.get("telegram_handoff") or os.path.join(os.path.dirname(self.persist_dir), "workdir", ".telegram.env")]
         self.tg_token, self.tg_allowed = "", set()
         self.load_telegram()
+        # explicit opt-in (only a test bot the operator talks to): ops/wake/test_wake.py may fake a Telegram message for it ("Test wake")
+        self.test_wake = c.get("test_wake") is True
         # telegram_api = the stack's Local Bot API container; without one the public api.telegram.org is used (a person
         # whose stack has a bot but no local Bot API server still wakes it with a message).
         self.tg_api = c.get("telegram_api", "")
@@ -2059,7 +2122,7 @@ class Stack:
             mid = r.get("result", {}).get("message_id") if isinstance(r, dict) and isinstance(r.get("result"), dict) else None
             return mid if isinstance(mid, int) and not isinstance(mid, bool) and mid > 0 else True
         except Exception as exc:  # never log the URL: it carries the bot token
-            log(f"[{self.name}] sendMessage failed: {type(exc).__name__}")
+            log(f"[{self.name}] sendMessage failed: {tg_error_text(exc)}")   # Telegram answers a refusal (403 blocked, 400) as an HTTP error
             return False
 
     def tell_person(self, text):
@@ -2188,15 +2251,17 @@ class Stack:
 
     def load_telegram(self):
         """Token and allowed ids from the first of tg_files that has a token. Returns True when they changed."""
-        token, allowed = "", set()
+        token, ids = "", []
         for f in self.tg_files:
             e = read_env_file(f)
             if e.get("TELEGRAM_BOT_TOKEN"):
                 token = e["TELEGRAM_BOT_TOKEN"]
-                allowed = {x.strip() for x in e.get("TELEGRAM_ALLOWED_USERS", "").split(",") if x.strip()}
+                ids = [x.strip() for x in e.get("TELEGRAM_ALLOWED_USERS", "").split(",") if x.strip()]
                 break
+        allowed = set(ids)
         changed = (token, allowed) != (self.tg_token, self.tg_allowed)
         self.tg_token, self.tg_allowed = token, allowed
+        self.tg_first = ids[0] if ids else ""   # the first allowed id as listed: the chat a test wake writes to (see "Test wake")
         return changed
 
     def refresh_telegram(self):
@@ -2320,14 +2385,23 @@ class Stack:
                         f"sent {round(time.time() - sent)}s ago" if isinstance(sent, (int, float)) else
                         f"[{self.name}] telegram wake: update {u.get('update_id')} ({kind}), no date")
                     chat = (msg.get("chat") or msg.get("message", {}).get("chat") or {}).get("id")
-                    if chat is not None:   # the person wrote to a sleeping bot: the one line about sleeping every level gets (NOTICES.md)
-                        self.say(chat, nap_text(self.person_lang(), self.boot_estimate()))
-                        threading.Thread(target=tell_wake_service, args=(chat,), daemon=True).start()
+                    if chat is not None:
+                        self.announce_nap(chat)
                     threading.Thread(target=self.wake_for_telegram, args=(chat, u.get("update_id", 0), prev_seen), daemon=True).start()
                     time.sleep(3)
             except Exception as exc:
-                log(f"[{self.name}] sentinel error: {type(exc).__name__}")
+                # The HTTP status and Telegram's description (409 = another getUpdates poller on this token or a webhook set,
+                # 5xx = Telegram's side): the class alone could not tell them apart. Nothing is lost: the peek confirms nothing,
+                # the next poll comes 5 s later.
+                log(f"[{self.name}] sentinel error: {tg_error_text(exc)}")
                 time.sleep(5)
+
+    def announce_nap(self, chat):
+        """The person wrote to a sleeping bot: the one line about sleeping every level gets (NOTICES.md), and the wake service's own
+        notice in that chat can go (see "Wake service handoff"). Shared by the sentinel and the test wake. Returns say()'s result."""
+        sent = self.say(chat, nap_text(self.person_lang(), self.boot_estimate()))
+        threading.Thread(target=tell_wake_service, args=(chat,), daemon=True).start()
+        return sent
 
     # ---- wake ----
     def run_hooks(self, reason, chat_id):
@@ -2384,11 +2458,110 @@ class Stack:
         self.save_state(tg_seen=prev_seen)
         log(f"[{self.name}] telegram wake failed: update {update_id} will wake it again in {delay}s")
 
+    # ---- test wake (see "Test wake" in the module docstring) ----
+    def write_test_result(self, rid, outcome, **extra):
+        """<stack>.test_wake.result.json for ops/wake/test_wake.py (written whole, then renamed: the reader never sees half a file)."""
+        path = os.path.join(STATE_DIR, self.name + TEST_WAKE_RESULT_SUFFIX)
+        rec = {"id": rid, "stack": self.name, "outcome": outcome, "ts": round(time.time(), 1), **extra}
+        try:
+            fd, tmp = tempfile.mkstemp(dir=STATE_DIR, prefix=f".{self.name}.test_wake.")
+            with os.fdopen(fd, "w") as f:
+                json.dump(rec, f)
+            os.replace(tmp, path)
+        except OSError as exc:
+            log(f"[{self.name}] test wake: could not write the result file ({type(exc).__name__})")
+
+    def read_test_request(self, path):
+        """The request file's JSON (None when unreadable), removed in the same step: a request is acted on once at most. Never follows a
+        symlink, never blocks on a FIFO, never reads more than TEST_WAKE_MAX_BYTES."""
+        req = None
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    raw = f.read(TEST_WAKE_MAX_BYTES + 1)
+                    req = json.loads(raw) if len(raw) <= TEST_WAKE_MAX_BYTES else None
+        except (OSError, ValueError):
+            req = None
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return req
+
+    def test_wake_tick(self):
+        """Called every few seconds by sleeper_loop: take <stack>.test_wake if there is one. True when a test wake was started."""
+        path = os.path.join(STATE_DIR, self.name + TEST_WAKE_SUFFIX)
+        if not os.path.lexists(path):
+            return False
+        req = self.read_test_request(path)
+        rid = req.get("id") if isinstance(req, dict) and isinstance(req.get("id"), str) and TEST_WAKE_ID.fullmatch(req["id"]) else None
+        if not getattr(self, "test_wake", False):
+            log(f"[{self.name}] TEST wake refused: this stack has no \"test_wake\": true in stacks.json")
+            self.write_test_result(rid, "refused", detail="this stack has no \"test_wake\": true in stacks.json")
+            return False
+        why = test_wake_check(req, time.time())
+        if why:
+            log(f"[{self.name}] TEST wake dropped: {why}")
+            self.write_test_result(rid, "dropped", detail=why)
+            return False
+        if not self.tg_on or not getattr(self, "tg_first", ""):
+            log(f"[{self.name}] TEST wake refused: no Telegram bot or no allowed person (the path it tests is a Telegram message)")
+            self.write_test_result(rid, "refused", detail="no Telegram bot or no allowed person")
+            return False
+        if not TEST_WAKE_LOCK.acquire(blocking=False):
+            log(f"[{self.name}] TEST wake refused: another test wake is running")
+            self.write_test_result(rid, "refused", detail="another test wake is running")
+            return False
+        threading.Thread(target=self.run_test_wake, args=(rid,), daemon=True).start()
+        return True
+
+    def run_test_wake(self, rid):
+        """What the sentinel does with a message from the stack's first allowed person (the nap notice, the wake handoff, wake() with
+        its boot, the ready line and its timing, the ✅), with reason "test": not a person's use (no last_human, no warm period, no end
+        of an always stack's suspension), and the person-facing hooks (daily ad, job summary, worker notices) skip it. Nothing is
+        read from or confirmed in Telegram. Holds TEST_WAKE_LOCK (taken by test_wake_tick) until the outcome is written."""
+        try:
+            first = self.tg_first
+            chat = int(first) if re.fullmatch(r"-?[0-9]{1,20}", first) else first   # the sentinel's chat ids are ints: one ✅, not two
+            t0 = time.time()
+            if self.booting:   # the sentinel is not polling during a boot: a real message would simply be read by Hermes once up
+                log(f"[{self.name}] TEST wake {rid}: a boot is already running (a real message would wait in Telegram for it)")
+                self.write_test_result(rid, "already_booting")
+                return
+            if self.brain_up():   # the sentinel does not poll an awake stack: the message goes straight to Hermes, the waker does nothing
+                log(f"[{self.name}] TEST wake {rid}: already up (a real message goes straight to Hermes; nothing to do)")
+                self.write_test_result(rid, "already_up")
+                return
+            log(f"[{self.name}] TEST wake {rid}: handled as a Telegram message from the first allowed person (reason test, not a person's use)")
+            nap = self.announce_nap(chat)
+            self.write_test_result(rid, "waking", nap_sent=bool(nap), estimate_s=self.boot_estimate())
+            self.wake("test", False, chat)
+            ready = getattr(self, "last_ready", None)
+            if self.wake_failed:
+                outcome, extra = "failed", {}
+            elif ready and ready[0] >= t0 and ready[2] == "test":
+                outcome, extra = "ready", {"took_s": round(ready[1], 1)}
+            elif self.booting:
+                outcome, extra = "already_booting", {}
+            elif self.brain_up():
+                outcome, extra = "already_up", {}
+            else:
+                outcome, extra = "failed", {"detail": "no boot happened"}
+            log(f"[{self.name}] TEST wake {rid}: {outcome}" + (f" after {extra['took_s']}s" if "took_s" in extra else ""))
+            self.write_test_result(rid, outcome, nap_sent=bool(nap), **extra)
+        except Exception as exc:
+            log(f"[{self.name}] TEST wake {rid}: error {type(exc).__name__}")
+            self.write_test_result(rid, "failed", detail=f"error {type(exc).__name__}")
+        finally:
+            TEST_WAKE_LOCK.release()
+
     def wake(self, reason, want_web=False, chat_id=None):
         want_web = want_web and bool(self.web)   # a brain-only stack has no web tier to bring up
         self.wake_failed = False
         human = reason in HUMAN_REASONS
-        if reason != "always" and getattr(self, "always_suspended", False):   # a real wake ends the always stack's sleep: always-on again
+        # a real wake ends the always stack's sleep: always-on again (a test wake is not the person coming back)
+        if reason not in ("always", "test") and getattr(self, "always_suspended", False):
             self.always_suspended = False
             self.save_state(always_suspended=0)
             log(f"[{self.name}] always: woken for a real reason ({reason}), the auto-start is on again")
@@ -2468,7 +2641,9 @@ class Stack:
                         self.cron_last_wake[jid] = time.time()
                 if need_brain:
                     self.last_wake = {"reason": reason, "names": []}   # the detailed 💤 names every wake, the person's own too
-                if not human and need_brain:   # what the next 💤 will say woke it, unless the person comes meanwhile (note_human)
+                # what the next 💤 will say woke it, unless the person comes meanwhile (note_human). A test wake stands for a message in the
+                # person's chat, so its 💤 goes and comes back like theirs (it is still not a person's use: no note_human)
+                if not human and need_brain and reason != "test":
                     names = [(self.__dict__.get("job_info") or {}).get(j, ("?",))[0] for j in getattr(self, "cron_pending_ids", [])] \
                         if reason == "cron" else []
                     self.wake_why = {"reason": reason, "names": names, "ts": round(time.time())}
@@ -2504,6 +2679,7 @@ class Stack:
                     if need_brain:
                         self.record_boot(took)
                     log(f"[{self.name}] ready after {took:.1f}s ({reason})" + (" first on this image" if first else ""))
+                    self.last_ready = (time.time(), took, reason)   # read by run_test_wake for its result
                     if need_brain and not getattr(self, "wake_why", None):   # the person's wake: the last sleep's 💤 goes (the chat list
                         threading.Thread(target=self.clear_sleep_notes, daemon=True).start()   # must not say it sleeps). A wake in the
                     # background (a scheduled job, a board task, an auto-start: wake_why set and nobody came) leaves the 💤 where it is: the
@@ -3564,6 +3740,11 @@ def sleeper_loop():
                 FROZEN["ts"] = 0
                 for s in STACKS.values():
                     threading.Thread(target=s.host_resumed, daemon=True).start()
+        for s in STACKS.values():   # every ~5 s, not every TICK: a test wake stands for a message, it should start as fast (one stat each)
+            try:
+                s.test_wake_tick()
+            except Exception as exc:
+                log(f"[{s.name}] test wake tick failed: {type(exc).__name__}")
         if time.time() - last < TICK:
             continue
         last = time.time()

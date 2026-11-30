@@ -94,6 +94,15 @@
       "est_brain_mb": 600,
       "est_web_mb": 300,
       "early_alert": false
+    },
+    {
+      "name": "guest-demo",
+      "brain": "guest-demo",
+      "persist_dir": "<home>/aibridge/guests/demo/persist",
+      "idle_brain": 600,
+      "est_brain_mb": 500,
+      "telegram_env": "<home>/aibridge/guests/demo/.env",
+      "test_wake": true
     }
   ],
   "max_parallel_boots": 1
