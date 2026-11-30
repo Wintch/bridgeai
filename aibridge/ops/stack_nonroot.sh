@@ -78,6 +78,7 @@ recreate_it() {   # with the marker in place (on) or gone (off), so the right ov
   case "$NAME" in
     guest:*) local f=(-f guests/docker-compose.guest.yml); [ -f "$DIR/image.override.yml" ] && f+=(-f "$DIR/image.override.yml")
              [ -e "$ABS/nonroot" ] && f+=(-f guests/nonroot.override.yml)
+             [ -e "$ABS/credproxy/credproxy.env" ] && f+=(-f guests/credproxy.override.yml)
              docker compose -p "guest-$n" "${f[@]}" --env-file "$DIR/.env" up -d 2>&1 | tail -1 ;;
     *) hold_off; ops/recreate_hermes.sh "$n" 2>&1 | tail -3 ;;
   esac

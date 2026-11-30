@@ -274,6 +274,45 @@ def build(master, name):
     return {k: v for k, v in out.items() if v}
 
 
+def credproxy_write(name, cfg):
+    """S11 part 2: with "credproxy": true on a stack in the master, the bot's gateways.json holds no service token. ops/credproxy.py
+    rewrites every url+token entry to the stack's own proxy; the real values go to <stack>/credproxy/credproxy.env (0600, read by docker
+    compose only) and the nginx template (no secrets, 0644) to <stack>/credproxy/templates/. The stack's proxy token is made once and
+    kept (stack.token, 0600). Returns the bot's copy. The compose side is credproxy.override.yml, added when <stack>/credproxy exists."""
+    import importlib.util
+    if name == "hernik":
+        raise ValueError("credproxy is not wired for hernik's own compose yet (B25)")
+    spec = importlib.util.spec_from_file_location("credproxy", os.path.join(os.path.dirname(os.path.abspath(__file__)), "credproxy.py"))
+    cp = importlib.util.module_from_spec(spec); spec.loader.exec_module(cp)
+    root = os.path.dirname(stack_dir(name))
+    cpd = os.path.join(root, "credproxy")
+    os.makedirs(os.path.join(cpd, "templates"), mode=0o755, exist_ok=True)
+    tokf = os.path.join(cpd, "stack.token")
+    try:
+        token = open(tokf).read().strip()
+    except OSError:
+        token = ""
+    if not cp.SAFE_TOKEN.match(token or ""):
+        token = cp.new_token()
+        fd = os.open(tokf + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(token + "\n")
+        os.replace(tokf + ".tmp", tokf)
+    agent, routes = cp.split(cfg, token)
+    envp = os.path.join(cpd, "credproxy.env")
+    fd = os.open(envp + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(cp.env_file(routes, token))
+    os.replace(envp + ".tmp", envp)
+    tpl = os.path.join(cpd, "templates", "default.conf.template")
+    with open(tpl + ".tmp", "w") as f:
+        f.write(cp.template(routes))
+    os.chmod(tpl + ".tmp", 0o644)
+    os.replace(tpl + ".tmp", tpl)
+    print(f"{name}: credproxy: {len(routes)} route(s); the bot's copy holds no service token")
+    return agent
+
+
 def summary(cfg):
     """Host names per gateway; the voice settings (tts_voice, tts_voices), cloud_direct, cloud_mode and cloud_order are plain values, not host lists. The Zabbix token
     and the machine-power account are never shown (only the machine aliases)."""
@@ -322,6 +361,8 @@ def main():
                       + " (reached through the stack's own voice container; no firewall line needed)")
             d = stack_dir(name)
             os.makedirs(d, exist_ok=True)
+            if master["stacks"][name].get("credproxy") is True:
+                cfg = credproxy_write(name, cfg)
             tmp = os.path.join(d, ".gateways.json.tmp")
             with open(tmp, "w") as f:
                 json.dump(cfg, f, indent=1)

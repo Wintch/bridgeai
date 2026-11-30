@@ -1,0 +1,27 @@
+# Credential proxy (S11 part 2, ops/credproxy.py): the bot's gateways.json points every service at this nginx, which holds the real tokens
+# (credproxy/credproxy.env, 0600, read by docker compose only) and passes only requests that carry the stack's own proxy token. Added by
+# the scripts that recreate this stack when ${GUEST_DIR}/credproxy/credproxy.env exists (ops/gateways_sync.py writes it for a stack with
+# "credproxy": true in the master). The agent reaches it as http://credproxy:8080 on the stack's own network; nothing is published.
+services:
+  credproxy:
+    # the official unprivileged nginx (uid 101), pinned by digest; its entrypoint fills /etc/nginx/templates/*.template from the env
+    image: nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /etc/nginx/conf.d:uid=101,gid=101
+      - /var/cache/nginx:uid=101,gid=101
+    env_file:
+      - ${GUEST_DIR}/credproxy/credproxy.env
+    volumes:
+      - ${GUEST_DIR}/credproxy/templates:/etc/nginx/templates:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 64M
+          pids: 64

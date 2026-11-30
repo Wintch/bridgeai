@@ -30,6 +30,7 @@ DIR="$PWD/guests/$NAME"
 ENVF="$DIR/.env"
 COMPOSE=(docker compose -p "guest-$NAME" -f guests/docker-compose.guest.yml --env-file "$ENVF")
 [ -e "guests/$NAME/nonroot" ] && COMPOSE+=(-f guests/nonroot.override.yml)   # S7: this guest runs as the unprivileged uid (ops/stack_nonroot.sh)
+[ -e "guests/$NAME/credproxy/credproxy.env" ] && COMPOSE+=(-f guests/credproxy.override.yml)   # S11: the credential proxy (ops/credproxy.py)
 
 if [ ! -f "$ENVF" ]; then
   mkdir -p "$DIR/persist" "$DIR/workdir" "$DIR/videos"

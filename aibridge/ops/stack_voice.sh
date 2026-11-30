@@ -29,6 +29,7 @@ setenv STT_LANG "$STT_LANG"; setenv TTS_VOICE "$TTS_VOICE"
 sed -i '/^COMPOSE_PROFILES=/d' "$ENVF"      # the voice container is part of every stack now, no profile
 COMPOSE=(docker compose -p "stack-$NAME" -f stacks/docker-compose.stack.yml -f stacks/hardening.override.yml --env-file "$ENVF")
 [ -e "stacks/$NAME/nonroot" ] && COMPOSE+=(-f stacks/nonroot.override.yml)   # S7: this stack runs as the unprivileged uid (ops/stack_nonroot.sh)
+[ -e "stacks/$NAME/credproxy/credproxy.env" ] && COMPOSE+=(-f stacks/credproxy.override.yml)   # S11: the credential proxy (ops/credproxy.py)
 VURL="http://voice:8650/v1"
 
 WEB="stack-$NAME-open-webui"

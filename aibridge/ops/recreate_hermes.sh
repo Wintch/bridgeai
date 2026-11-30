@@ -24,10 +24,12 @@ elif [[ "$NAME" == guest-* ]]; then   # a guest the waker manages (ops/wake/stac
   [ -f "guests/$G/.env" ] || { echo "no guest guests/$G" >&2; exit 2; }
   COMPOSE=(docker compose -p "$NAME" -f guests/docker-compose.guest.yml --env-file "guests/$G/.env")
   [ -e "guests/$G/nonroot" ] && COMPOSE+=(-f guests/nonroot.override.yml)
+  [ -e "guests/$G/credproxy/credproxy.env" ] && COMPOSE+=(-f guests/credproxy.override.yml)   # S11: the credential proxy (ops/credproxy.py)
 else
   C="stack-$NAME-hermes"; PERSIST="$PWD/stacks/$NAME/persist"; SVC=hermes
   COMPOSE=(docker compose -p "stack-$NAME" -f stacks/docker-compose.stack.yml -f stacks/hardening.override.yml --env-file "stacks/$NAME/.env")
   [ -e "stacks/$NAME/nonroot" ] && COMPOSE+=(-f stacks/nonroot.override.yml)   # S7: this stack runs as the unprivileged uid (ops/stack_nonroot.sh)
+  [ -e "stacks/$NAME/credproxy/credproxy.env" ] && COMPOSE+=(-f stacks/credproxy.override.yml)   # S11: the credential proxy (ops/credproxy.py)
 fi
 [ -d "$PERSIST" ] || { echo "no persist dir $PERSIST" >&2; exit 2; }
 CANARY_IMG=""

@@ -783,7 +783,7 @@ def gate_ready(h, kind=None, budget=None):
     gate_stop and the next host is tried); a gate that does not answer or does not know the service: whether the host answered.
     A 200 only means the container was started: unless the host was seen up, /healthz is checked too and waited for like after a 202."""
     g = gate_of(h.get("name"))
-    port = urllib.parse.urlparse(h["url"]).port
+    port = service_port(h)
     kind = kind or h.get("_kind")
     path = GATE_HEALTH.get(kind, "/healthz")
 
@@ -900,10 +900,26 @@ def ensure_out_dir(out, pattern):
         os.makedirs(d, mode=0o755, exist_ok=True)
 
 
+def service_port(h):
+    """The service's own port: the entry's "port" when the stack's credential proxy rewrote its url (S11), else the url's."""
+    p = h.get("port") if isinstance(h, dict) else None
+    return p if isinstance(p, int) and 0 < p < 65536 else urllib.parse.urlparse(h["url"]).port
+
+
 def port_reach(url, timeout=None):
     """"open", "refused" (the machine answers, nothing listens yet: a stopped service the gate can start) or "filtered" (no answer
-    at all within TIMEOUT: a firewall, or a machine that is off) for the TCP port of URL, from this container."""
+    at all within TIMEOUT: a firewall, or a machine that is off) for the TCP port of URL, from this container.
+    Through the stack's credential proxy (S11: url http://credproxy:8080/s/<id>) the proxy is always there, so its answer is read
+    instead: 502 at once = refused, 504 after its 3 s connect timeout = filtered, anything else = open."""
     u = urllib.parse.urlparse(url)
+    if u.hostname == "credproxy":
+        try:
+            with urllib.request.urlopen(url.rstrip("/") + "/healthz", timeout=(GATE_REACH_TIMEOUT if timeout is None else timeout) + 4):
+                return "open"
+        except urllib.error.HTTPError as e:
+            return {502: "refused", 504: "filtered"}.get(e.code, "open")
+        except (OSError, ValueError):
+            return "filtered"
     try:
         with socket.create_connection((u.hostname, u.port), timeout=GATE_REACH_TIMEOUT if timeout is None else timeout):
             return "open"
@@ -1287,7 +1303,7 @@ def gpu_off(kind):
             continue
         ports = [None]
         if kind:
-            ports = sorted({urllib.parse.urlparse(e["url"]).port for e in conf().get(kind, []) if isinstance(e, dict) and e.get("name") == name and isinstance(e.get("url"), str)} - {None})
+            ports = sorted({service_port(e) for e in conf().get(kind, []) if isinstance(e, dict) and e.get("name") == name and isinstance(e.get("url"), str)} - {None})
         for port in ports if ports else []:
             code, d = gate_call(g, "POST", "/off", {"stack": stack_name(), "port": port})
             if code == 200:
