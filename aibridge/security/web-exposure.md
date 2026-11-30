@@ -19,6 +19,8 @@ site is yours.
 | The server says its version | SEC-WEB-4 |
 | `/.git/`, `/.env` or a directory listing is reachable | SEC-WEB-5 |
 | The site is behind a CDN | SEC-WEB-6 |
+| A framework's debug page or debug tools answer from the internet (staging too) | SEC-WEB-7 |
+| A staging or test site shares secrets, databases or a host with production | SEC-WEB-8 |
 
 ## Rules
 
@@ -76,3 +78,42 @@ site is yours.
 - **How:** firewall the origin's 80/443 to the CDN's published ranges, or use the CDN's tunnel. Ban in nginx, not iptables
   (SEC-HARD-6).
 - **Verify:** `curl -sI --resolve <domain>:443:<origin-ip> https://<domain>/` from outside the CDN.
+
+### SEC-WEB-7: Debug mode is off on every host the internet can reach, staging included
+- **Rule:** an application reachable from the internet runs with its framework's debug mode off and its debug tools absent
+  or restricted by source: Laravel `APP_DEBUG=false` and `APP_ENV=production` (no Ignition, Telescope or Horizon open to
+  all), Django `DEBUG = False`, Symfony `APP_ENV=prod` (no profiler), Rails production mode, Flask/Werkzeug without the
+  debugger, PHP `display_errors = Off`. This applies to staging, test and demo hosts as much as to production.
+- **Why:** a framework's debug error page shows the environment it runs in: the application key, database passwords,
+  OAuth client secrets, mail and API keys. A page that fails on every visit shows that environment to every scanner that
+  passes, and a password on it is often valid for other databases on the same host (SEC-POL-25). Hidden hostnames do not help: scanners list new names from certificate transparency logs within hours.
+  Some debug consoles (the Werkzeug debugger, old Ignition with a known CVE) also run code.
+- **How:**
+  - Set the production values in the environment file, then rebuild the cached config (`php artisan config:cache`,
+    or restart the service) so the change is really loaded; install without development packages
+    (`composer install --no-dev`, no `django-debug-toolbar` in production requirements).
+  - Sweep every application on the host, not only the one you were told about:
+    `sudo grep -lsE '^APP_DEBUG=(true|1)' /var/www/*/.env /var/www/*/*/.env` (adapt the paths and the variable per framework).
+  - At the proxy, deny the debug endpoints to everyone outside an allowlist (`/_ignition/`, `/telescope`, `/horizon`,
+    `/_profiler`, `/__debug__/`, `/console`).
+- **Verify:** from outside, make one request that fails (a route that does not exist, a POST without the form token) and
+  check the body has no stack trace or environment: `curl -s -X POST https://<domain>/<path> | grep -ciE 'whoops|ignition|traceback|werkzeug|APP_KEY|DB_PASSWORD'`
+  gives `0`. In the access log, a debug endpoint answers only 403/404.
+- **Don't:** leave debug on "for an hour" on a public host; reason "it is only staging"; take one fixed app as proof that
+  the others on the same host are fixed.
+- **Proof first:** like SEC-WEB-5, this sends probes, so the `sysadmin` pack runs it only on a site that proved it is yours.
+
+### SEC-WEB-8: A staging that shares secrets, databases or a host with production is production
+- **Rule:** a staging, test or demo site gets its own credentials (application key, database user, OAuth clients, API keys)
+  and a database user that cannot reach production data, and it is closed to the public (HTTP basic auth or a source
+  allowlist). Where that is not possible yet, it follows every production rule (patching, debug off, monitoring) and the
+  exception is written down with an owner and an end date (SEC-POL-18).
+- **Why:** staging is usually the weakest site on the host (debug on, old code, nobody watching), and an attacker does not
+  care which site leaked the key that opens production. A common shape: a production application and its staging copy
+  served from the same directory, sharing one environment file.
+- **How:** separate environment files per site, generated values for staging; a staging database user granted only on the
+  staging database (SEC-POL-25); `auth_basic` or `allow`/`deny` in the staging server block; `noindex` is not access control.
+- **Verify:** no secret value is the same between staging and production: compare hashes, never print the values
+  (`sha256sum` of each value, line by line); from an address outside the allowlist, the staging site answers 401 or 403.
+- **Don't:** copy the production environment file to staging "to get it working"; point staging at the production database.
+

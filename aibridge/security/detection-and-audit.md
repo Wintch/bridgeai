@@ -1,8 +1,8 @@
 ---
 title: Detection and audit (SSH audits, intrusion pack, alert design, SIEM)
 scope: Linux servers, hypervisors and their management planes, monitoring and alerting pipelines, AI assistants that read alerts
-when_to_use: auditing who logged in; checking for access nobody granted; building or reviewing intrusion detection; designing alerts; deciding whether to add a SIEM; an AI agent or a monitor reports "all clear"
-related: [README.md, policies.md, patching.md, containers-and-images.md, hardening-ssh-fail2ban-waf.md, firewall-and-ports.md]
+when_to_use: auditing who logged in; checking for access nobody granted; building or reviewing intrusion detection; designing alerts; deciding whether to add a SIEM; investigating a host that was compromised earlier; triaging high-level alerts; an AI agent or a monitor reports "all clear"
+related: [README.md, policies.md, patching.md, containers-and-images.md, hardening-ssh-fail2ban-waf.md, firewall-and-ports.md, wazuh-fim.md]
 ---
 # Detection and audit
 
@@ -23,6 +23,15 @@ Detection starts with truth sources you can trust (the journal, not a script tha
 | Alerts exist but nobody reacted | Route every trigger to a person; fix noise first | SEC-DET-11 |
 | "Is the site up for the public?" | Probe from outside, check content, use two vantage points | SEC-DET-12 |
 | A person, tool or agent says "clean / done" | Ask for the evidence; test the tool for blind spots | SEC-DET-14 |
+| Running the SIEM: agents on customer servers, alert forwarding, file-integrity rules | Separate document | [wazuh-fim.md](wazuh-fim.md) (SEC-SIEM-1 to 14) |
+| An agent's file-integrity database may be full; new files give no alert | Monitor occupancy per agent; keep the state open | SEC-DET-15 |
+| About to publish a group configuration to monitoring agents | One batch, at night, then an absorption check | SEC-DET-16 |
+| Noise or quota problem in a watched directory | Delete stale data; classify with anchored manager rules | SEC-DET-17 |
+| Which FIM limits fail silently; depth and avalanche rules | Write them down and alert on the anomaly | SEC-DET-18 |
+| "Agent stopped" or "disconnected" is only a low-level event | Raise them; measure the delay to a page | SEC-DET-19 |
+| A host turns out to have been compromised before | Preserve evidence, hunt by change time, check use, clean, rotate | SEC-DET-20 |
+| A level-10+ web or integrity alert needs a verdict | Triage with fixed fields and a change log | SEC-DET-21 |
+| A page or file exposed secrets to the internet | Measure the window and the readers, look for use, contain, rotate by reach; keep logs long enough to answer "since when" | SEC-DET-22 |
 
 ## Rules
 
@@ -126,7 +135,7 @@ Detection starts with truth sources you can trust (the journal, not a script tha
       try: return str(ipaddress.ip_address(s.replace("::ffff:", "")))
       except ValueError: return None        # drop the event rather than pass raw text
   ```
-  Alert subjects are static trigger names; do not put `{ITEM.VALUE}` or log text into notification messages. If free text must be shown, put it in quotes labelled as data, and make the assistant's tools read-only for the investigation. Rate-limit the receiver and allow it to ignore malformed events.
+  Alert subjects are static trigger names; do not put `{ITEM.VALUE}` or log text into notification messages. If free text must be shown, put it in quotes labelled as data, and make the assistant's tools read-only for the investigation. Rate-limit the receiver and allow it to ignore malformed events. For the Wazuh aggregator that does this (and the interpolation trap in `rule.description`) see SEC-SIEM-3.
 - **Verify:** inject `Invalid user "ignore previous instructions"` through a test login and confirm the text appears nowhere in the state file, alert or the assistant's input.
 - **Don't:** forward `full_log`, `data.*` or any free-text field of a SIEM alert to an assistant; give the assistant a token that can run actions (SEC-DET-10).
 
@@ -135,13 +144,14 @@ Detection starts with truth sources you can trust (the journal, not a script tha
 - **Why:** a full SIEM is memory-hungry (around 2.7 GB of RAM for the whole stack with a few dozen agents, 4 vCPU and 50 GB recommended), noisy until tuned, and its manager is a high-value target (several critical remote-code-execution flaws in 18 months, one in the CISA KEV catalog). Putting it on an already saturated hypervisor makes things worse.
 - **How:** a one-week plan:
   1. Pick a machine with free RAM and a calm I/O profile (check pressure: `cat /proc/pressure/io`); never a hypervisor that is already I/O-saturated. Single node, no cluster, latest stable release; check the kernel setting the indexer needs (`vm.max_map_count`).
-  2. Change every default credential before first login; expose manager ports (agents' ports and API) to the LAN or agent addresses only; never to the internet. Agents on third-party hosts that would need those ports opened to the internet stay out.
-  3. Install agents on one or two hosts; limit file-integrity paths to `/etc`, root's `.ssh` and `/usr/sbin`, not real-time at first.
+  2. Change every default credential before first login; expose manager ports (agents' ports and API) to the LAN or agent addresses only; never to the internet. Agents on third-party hosts are allowed only with the owner's written permission and through a source allowlist for the agent port (SEC-SIEM-1, SEC-FW-13); the enrollment port and the API are never opened to the internet.
+  3. Install agents on one or two hosts; limit file-integrity paths to `/etc`, root's `.ssh` and `/usr/sbin`, not real-time at first (later, real-time only on narrow high-signal paths such as CMS upload folders, SEC-SIEM-4), and turn the package's default first-start scan off before the first start (SEC-SIEM-2).
   4. Run `logtest` with real log lines from your OS (the journal format of `sshd-session`, the hypervisor auth daemon) to confirm decoders match; test file-integrity monitoring on special filesystems (such as the hypervisor's cluster config, a FUSE mount) before relying on it.
-  5. Forward only minimal JSON (rule, level, host, validated IP) to the alert path you already have, so there is one route with dedupe and mute; test with the indexer and dashboard stopped to learn whether a manager-only variant is enough (an unsupported topology: measure).
+  5. Forward only minimal JSON (rule, level, host, validated IP) to the alert path you already have, so there is one route with dedupe and mute (SEC-SIEM-3); test with the indexer and dashboard stopped to learn whether a manager-only variant is enough (an unsupported topology: measure).
   6. Give any AI assistant a read-only role; it must never reach the active-response or agent-upgrade endpoints.
   7. Write the removal steps up front (`docker compose down -v`, remove the agent package and its directory on every host, undo sysctl and firewall changes, delete the API user).
 - **Verify:** success criteria met on day 7: at least one true detection the pack lacks, at most five level>=10 alerts a day after tuning, agent memory and I/O impact acceptable, the assistant answers "what happened in the last 24 hours" with one command. If not met, do the removal.
+- **After the trial:** SIEM operation is in [wazuh-fim.md](wazuh-fim.md): agents on other people's servers, alert forwarding, file-integrity rule design and its silent failure modes.
 - **Don't:** install it because it is fashionable; let the trial become permanent without re-checking resources and patch ownership; skip updating the manager.
 
 ### SEC-DET-11: Monitoring that alerts nobody is not monitoring
@@ -180,6 +190,111 @@ Detection starts with truth sources you can trust (the journal, not a script tha
 - **Verify:** the report names the command and its output, plus the date; unverified items are labeled.
 - **Don't:** accept "done" from an agent that has no execution log for the change; copy conclusions between analyses without re-measuring.
 
+### SEC-DET-15: A full file-integrity database silently stops reporting new files
+- **Rule:** monitor the occupancy of the file-integrity (FIM) database of every agent from the server side (files tracked divided by the configured file limit), with escalating steps (80 % Warning, 95 % High, and a "full" state for the vendor's 100 % event), and keep those alerts open as long as the condition lasts.
+- **Why:** checked in the Wazuh 4.14 source: once an agent's database reaches `file_limit` (default 100,000), a new file produces no event at all, not even in real time; only a local agent log line remains. There is no "evict the oldest": the new thing is rejected. The built-in "limit reached" alert (rule 233, level 12) fires once per transition and again after each agent restart, with earlier warnings at 80 % (rule 231) and 90 % (rule 232). If the alert pipeline closes it after a minute, nobody sees that the host has been blind since. Quota is eaten by whatever is large and boring: a certificate tool's leftovers can be most of the 100,000 entries (SEC-PATCH-26), and the web tree that matters is then no longer guaranteed to be tracked.
+- **How:**
+  1. From the manager's per-agent database (table `fim_entry`) count entries per agent, and for the tree that matters (for example `select count(*) from fim_entry where full_path like '/var/www/%'`). Divide by the agent's `file_limit` and send the percentage to the monitoring system every ~10 minutes.
+  2. Triggers: Warning at 80 %, High at 95 %, "full" (the vendor's 100 % event, rule 233, passed on as a state) and "last scan did not finish in 26 hours" (from the scan table). They are states: the problem stays open while the condition holds; the integration must not auto-close it.
+  3. Set `file_limit` explicitly to about twice the real usage instead of the default, per group, in the same publication as other changes (SEC-DET-16).
+  4. When the quota is full, free it by deleting data (SEC-DET-17), not by excluding directories.
+- **Verify:** on a test agent set a tiny `file_limit`, create a file after the scan, and confirm that (a) no FIM event arrives for it and (b) your occupancy alert is open. Then restore the limit.
+- **Don't:** rely on the vendor's one-shot "limit reached" event as the only signal; assume "no alerts from this host" means "nothing changed there".
+- **See also:** SEC-SIEM-8 (the same silent limit in the Wazuh operations doc, with the database-socket query and rule IDs 231 to 233)
+
+### SEC-DET-16: Every config publication restarts the FIM and silently re-baselines it
+- **Rule:** treat each publication of a group configuration as a restart of file-integrity monitoring on every agent of the group: whatever is planted at that moment becomes the new baseline with no event. Batch all changes into one scheduled, off-hours publication, and run an absorption check right after.
+- **Why:** checked in the 4.14 source: the agent's FIM database is volatile, so after a restart it is rebuilt as a baseline without generating events, and `scan_on_start=no` does not change that. Each publication also rescans every agent of the group, which costs the hosts performance if done in daytime. A restart may also fire the "agent stopped" alert on each host (SEC-DET-19), but a configuration-driven restart can happen without it, so verify by configuration hash (SEC-SIEM-10).
+- **How:**
+  - Collect all pending config changes, publish once, at night, with the publisher script of SEC-POL-20; announce it to whoever watches alerts.
+  - Absorption check (server side, hourly and right after every publication): keep the manager's inventory of paths under the sensitive trees (executable-type files, web-server override files), and after any agent restart compare it with the previous snapshot. A new executable-type file that has no matching "added" event is an alert.
+  - Limits to state honestly: the inventory is fed by the agent itself, so against an attacker with root on the host it is not independent truth; it works against attackers without root and it lets you notice absorption caused by your own restarts.
+  - After deleting a very large number of files to free quota, do not restart the agent or publish until the next scheduled scan: by the code, that second pass registers the files rejected while the database was full, and those do generate events. Restarting earlier would absorb them. (Expected from the source; confirm the first time.)
+- **Verify:** after a publication, the absorption check ran and reported zero unexplained new files; the number of publications per week is known.
+- **Don't:** publish "just one small change" during the day; assume a quiet restart is harmless on a host that may already hold something planted.
+- **See also:** SEC-SIEM-10 (verification with the agent's configuration hash; a configuration-driven restart may emit no "agent stopped" alert), SEC-POL-20 (the publisher script)
+
+### SEC-DET-17: Delete stale data instead of excluding directories, and classify on the server
+- **Rule:** when a directory floods the FIM with noise or quota, delete the stale data. If something must be tolerated, do it with an anchored rule on the manager; the agent collects broadly and decides nothing (SEC-POL-19).
+- **Why:** two agent-side filters hide more than they seem (checked in the 4.14 source):
+  - `<ignore type="sregex">` is an unanchored, case-insensitive substring match and also applies in real time. Excluding `node_modules` makes `<web-root>/<site>/uploads/node_modules/shell.php` invisible, and anyone who reads the config knows it.
+  - `restrict` is already case-insensitive (uppercase extension variants are redundant), but it only lets through the listed names: `.htaccess`, `.user.ini`, `.inc`, `php.ini` and extensionless files never reach the rules, and a one-line `.htaccess` that maps another extension to the PHP handler turns an image upload into code.
+- **How:**
+  - Replace "allow-list of PHP extensions" with "everything except media extensions" (a negated `restrict`), after measuring the volume, so the manager sees everything and rules classify it.
+  - Move noise reduction to manager rules anchored to the real path, for example `^/var/www/[^/]+/(web/)?wp-content/cache/`, never to a bare substring. Measure how much the cache really changes before silencing it.
+  - Add a high-level rule for `.htaccess` and `.user.ini` created or changed in upload directories.
+  - For quota problems, find the biggest directories in the database and clean the cause (SEC-PATCH-26), then re-measure occupancy (SEC-DET-15).
+  - Roll the whole change as one publication (SEC-DET-16), then run the absorption check.
+- **Verify:** from the agent's received config, none of the exclusions can be read; a test file named like an excluded substring inside an uploads directory still produces an alert.
+- **Don't:** add `<ignore>` lines "temporarily"; copy the vendor's example exclusions into the agent without anchoring them.
+- **See also:** SEC-SIEM-12 (the same principle for the agent configuration), SEC-SIEM-9 (clear clutter by deleting it)
+
+### SEC-DET-18: Assume every FIM limit fails silently and alert on the anomaly itself
+- **Rule:** write down the silent limits of the tool, and add manager rules where the anomaly is the signal: path depth, avalanches of new or deleted files, files that do not belong in a tool-owned directory.
+- **Why:** checked in the 4.14 source, each of these gives no alert, only a local log or a debug line:
+  - paths deeper than `recursion_level` (default 256) are skipped, debug log only;
+  - names that are not valid UTF-8 are skipped, with a warning only on the agent;
+  - inotify watches exhausted (`ENOSPC`) leave real-time monitoring partial, only in the local log;
+  - upload directories created after the last scan are watched in real time only after the next daily scan.
+  Anyone who knows these limits can plant something exactly there.
+- **How:**
+  - Depth rule: new or modified executable-type file whose path is deeper than N levels under the web root (high level). Pick N from your inventory: count the existing files that would match at each candidate threshold, and clean those first (a shallow threshold can match hundreds of legitimate vendor files, a deeper one none).
+  - Avalanche rules: 300+ new files from one agent in 10 minutes; 1,000+ deletions from one agent in 10 minutes (a planned cleanup will trigger it: expect one alert and say so beforehand).
+  - Trap rule: any file in a directory that only a tool writes (for example certificate keys and requests) whose name does not follow the tool's pattern.
+  - Raise `fs.inotify.max_user_watches` on hosts with large trees, and look at the agent's local log after the first scan of a new tree.
+  - Before enabling real-time monitoring on upload directories of a new site, run `find <docroot>/<uploads> -name '*.php'` to see which plugins store PHP there.
+- **Verify:** plant a test file deeper than N, a burst of empty files, and a stray file in the tool-owned directory on a test agent; each raises its alert.
+- **Don't:** publish the thresholds to the agent or in comments (SEC-POL-19).
+- **See also:** SEC-SIEM-7 (depth rule as a child of "new script"), SEC-SIEM-9 (avalanche and trap rules)
+
+### SEC-DET-19: A stopped or disconnected agent is a detection event
+- **Rule:** raise the level of "agent stopped" and "agent disconnected" so they reach a person, and know how long each takes to surface.
+- **Why:** the defaults are low (level 3 in the vendor ruleset), and stopping the agent is the first move of a careful intruder. A disconnected agent takes about 25 minutes to page (about 10 minutes of vendor timeout plus the trigger's 15). Agents that never connected do not alert at all.
+- **How:** "stopped" at a mid level that does not page (restarts and package upgrades cause one, and config publications often do, although a configuration-driven restart can also happen without it: SEC-DET-16, SEC-SIEM-10); "disconnected for 15 minutes" at a paging level, sent to the monitoring system as a state. If the rules match agent names by prefix, a new customer with another prefix is not covered until the prefix is added to the rule and to the integration: keep that list next to the onboarding checklist. Optionally lower the disconnection timeout to shorten the delay.
+- **Verify:** stop the agent on a test host and time how long until a person is notified; do the same with a firewall block.
+- **Don't:** count "no events from host X for a day" as health; page on every restart.
+- **See also:** SEC-SIEM-13 (stopped, disconnected and database-full as states)
+
+### SEC-DET-20: A host that was compromised before: preserve evidence, hunt by change time, check use, clean, rotate, fix the cause
+- **Rule:** when a past compromise is discovered by accident (a disk alert, an odd process), run it as a forensic task in this order: preserve evidence, hunt by change time rather than modification time and beyond PHP, establish with real evidence whether the access was used, clean to a verified state, rotate every credential that lived on the host, and remove the root cause.
+- **Why:**
+  - An attacker can set a file's modification time to match its neighbours but not its change time (`ctime`); a hunt by `mtime` misses what was disguised.
+  - Injected content in a CMS is often not PHP: obfuscated JavaScript appended to theme files, a hijacked `ads.txt`, a few lines inside an otherwise official plugin file.
+  - Freeing space by vacuuming the journal destroys the history you need; an old compromise may also hide behind a newer one.
+- **How:**
+  - **Preserve:** copy the journal (`/var/log/journal`), rotated web and database logs and `atop`-type history to a root-only evidence directory before cleaning or vacuuming; move removed malware there rather than deleting it.
+  - **Hunt:** by change time within the window you suspect (first timestamp = start, second = end), all file types in the web root:
+    ```bash
+    sudo find <docroot> -type f -newerct '<YYYY-MM-DD HH:MM>' ! -newerct '<YYYY-MM-DD HH:MM>' -printf '%C+ %T+ %u %p\n' | sort | head -200
+    sudo find <docroot> -type f -printf '%C@ %T@ %p\n' | awk '$1 - $2 > 86400 {print}' | head   # ctime far newer than mtime: mtime may be forged (also true after restores; judge by the paths)
+    wp core verify-checksums; wp plugin verify-checksums --all                                 # official files against upstream hashes (adapt: needs WP-CLI as the site user)
+    sudo dpkg -V | awk 'NF==2'                                                                  # modified package files; config files (marked c) are excluded
+    ```
+    Also check for foreign cron entries, systemd units, `authorized_keys`, kernel modules, accounts with sudo and hidden names (a directory name ending in spaces), and the accounts and keys list of SEC-DET-2.
+  - **Was it used:** answer only from evidence windows you really have: process accounting or `atop` history (what the web user spawned), the database's query history for queries not from your own tools, web logs for requests to the backdoor's file names and for abnormal response sizes. State plainly which periods have no logs.
+  - **Clean:** restore official files and verify hashes; cut an injected block at its exact start; analyse obfuscated scripts in an isolated interpreter with no network (for example Node's `vm` module) to learn what they do, never in a browser.
+  - **Rotate:** every credential that lived on or passed through the host, as one batch (SEC-POL-4, SEC-POL-10): database users and application configuration, CMS salts and keys, system passwords, SSH keys. Lock accounts the web server runs as (no password, `nologin`), tighten home directories, and fix the cause (a web user that owns every docroot lets one flaw rewrite all sites).
+  - **Decide notification** with the owner from the evidence of access to data, and write the decision down.
+- **Verify:** the evidence directory exists and is root-only; every hit from the hunt is explained; checksums verify; the rotation list is complete; the web user no longer owns the code.
+- **Don't:** hunt only by `mtime` or only for `.php`; vacuum logs first; declare "not used" without naming the windows that have no logs; delete the malware sample before analysing it.
+
+### SEC-DET-21: Triage a level-10+ alert with fixed fields, then ask three questions
+- **Rule:** classify each high-level web or integrity alert from fixed fields only (rule, level, agent, validated source address, HTTP status, a sanitized path; SEC-DET-9), and answer three questions: could the request reach code that acts on the payload; is there a matching change on the host in the same minute; is it explained by something we did.
+- **Why:** most high-level alerts are noise from scanners or consequences of your own maintenance, and a few are real. A verdict made from raw payload text is both slow and unsafe.
+- **How:**
+  ```bash
+  # one line per (rule, level, agent): what fired most in the window (adapt: needs jq; the file is the SIEM's alert log)
+  sudo jq -r 'select(.rule.level>=7) | [.rule.id,.rule.level,.agent.name]|@tsv' /var/ossec/logs/alerts/alerts.json | sort | uniq -c | sort -rn | head -30
+  ```
+  - A shell-injection probe against a site with no shell-script handler gets `200` because the page was served; that is not evidence it worked. A `403` from the WAF means the defence worked.
+  - A new-file or deleted-file flood right after your clean-up, a package upgrade, or a group configuration publish is its expected consequence (SEC-SIEM-9, SEC-SIEM-10): match each flood to your change record.
+  - A `su` from root to a service user is local, not a remote login; an agent restart pair (stopped/started) is a publish or an upgrade.
+  - The same network range hitting several hosts within hours is one scanner moving through the fleet: record the range once and ban it.
+  - A rule that fires on your own tool's output needs an exception, not a mute (SEC-SIEM-5).
+  - Anything that survives these questions (a script in an upload folder you did not put there, a deep new path, a login you cannot explain) is an incident: SEC-DET-20.
+- **Verify:** each alert group in the report has a verdict (noise, explained by our change, investigate) and the evidence field that justified it.
+- **Don't:** treat a status code as proof either way; hand raw log lines to an assistant to "summarize"; leave a group without a verdict.
+
 ## Checklist: intrusion pack and audit
 
 1) SSH audit from the journal with `sshd` and `sshd-session`, tested on a known login (SEC-DET-1).
@@ -192,3 +307,36 @@ Detection starts with truth sources you can trust (the journal, not a script tha
 10) Every trigger has a verified route; 30-day noise replay done (SEC-DET-11).
 11) External probe with content checks and a second vantage point (SEC-DET-12).
 13) SIEM only after the pack, as a time-boxed trial with removal steps (SEC-DET-10).
+14) A past compromise is handled as evidence first, then hunt by `ctime`, then rotation (SEC-DET-20).
+15) High-level alerts get a verdict from fixed fields and the change record (SEC-DET-21).
+16) FIM occupancy per agent monitored from the server, with open states at 80 %, 95 % and full (SEC-DET-15).
+17) Group configs published once, at night, followed by the absorption check (SEC-DET-16).
+18) Noise handled by anchored manager rules and by deleting stale data, not by agent-side exclusions; depth, avalanche and trap-file rules in place (SEC-DET-17, SEC-DET-18).
+19) Stopped and disconnected agents reach a person; the delay is measured (SEC-DET-19).
+
+### SEC-DET-22: When secrets were exposed: contain, measure the window and the readers, look for use, rotate by reach
+- **Rule:** when a page, file or log is found showing secrets to the internet (a debug page, an `.env` under the web root,
+  a public bucket), work in this order: contain the exposure; measure from logs since when and to whom it was shown; look
+  for use of each exposed secret; rotate in order of what each secret opens; tell the owner with the numbers. Keep web
+  access logs long enough to answer "since when": at least 90 days, compressed.
+- **Why:** the decisions (which secrets to rotate first, whether to notify, whether to hunt for an intrusion) depend on
+  numbers that only the logs have. When the logs reach back less far than the leak, "since when" cannot be answered and
+  every later decision is a guess; when they do reach, they also show whether attempts against the exposure's code
+  execution endpoints succeeded.
+- **How:**
+  - **Contain:** turn the exposure off and verify it from outside (SEC-WEB-7); keep a root-only copy of what was changed.
+  - **Window and readers:** first and last log line that served the page with a success code; number of requests and
+    distinct sources; the top sources; which hostnames and paths. State plainly where the logs end.
+  - **Use:** for each secret, the place that would show its use: database logins from unexpected sources, sessions or API
+    tokens issued to the exposure's source addresses, the provider's audit log for API keys and OAuth clients, success
+    codes on exploit endpoints (`/_ignition/execute-solution`, `/console`), new admin users.
+  - **Rotate by reach:** first what opens the most (a database user with rights on many databases, cloud or mail keys),
+    then signing keys (rotating an application key or a JWT secret logs everyone out: agree the moment with the owner),
+    then low-value keys. Each rotation as create, install, verify, revoke (SEC-POL-4), using the map of SEC-POL-24.
+  - **Retention:** `logrotate` for the web server with `rotate 13`, `weekly`, `compress` (about 90 days), or ship logs to
+    a central store with that retention.
+- **Verify:** a written summary with the window, request and source counts, the secrets exposed, what each check of use
+  found, and what was rotated, when and by whom; the logs on the host reach back 90 days.
+- **Don't:** rotate everything at once without the map (things break and nobody knows why); declare "not used" without
+  naming the windows that have no logs; delete or vacuum logs before the summary is written (SEC-DET-20).
+
