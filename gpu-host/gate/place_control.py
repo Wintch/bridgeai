@@ -299,7 +299,7 @@ class Places:
             out["idle_min"] = int(idle // 60)
             out["closes_in_min"] = max(0, int((self.idle_s - idle) // 60))
             out["others_running"] = max(0, self.running_count() - 1)   # a count only: never who
-        for k in ("warned_at", "closed_at", "closed_reason", "opened_at", "desktop", "prep"):
+        for k in ("warned_at", "closed_at", "closed_reason", "opened_at", "desktop", "prep", "night_prep"):
             if st.get(k):
                 out[k] = st[k]
         for k, mod in (("shaders", "shader_stats"), ("stream", "stream_stats")):    # shader pre-compile (progress, ETA); the stream's last minutes
@@ -471,6 +471,9 @@ class Places:
         if cs == "missing":
             return 404, {"why": "no_such_place"}
         now = int(self.now())
+        if (self.__dict__.get("_night") or {}).get(name):         # the night prep has it (or is starting it) with nobody in it: it is the person's now
+            gate_module("night_prep").handover(self, name)
+            self._mark(name, opened_at=now, closed_at=None, closed_reason=None)
         if cs != "running":
             rc, _ = self.docker("start", container(name), timeout=120)
             if rc != 0:
@@ -828,6 +831,19 @@ class Places:
         except ValueError:
             cpu = None
         return idle, cpu
+
+    def night_orphan(self, name):
+        """A place still marked as being prepared at night with no prep running (the gate restarted during it): stopped with no notice when
+        nobody watches it and no game is open; otherwise it is the person's, with a fresh idle clock."""
+        self.activity(name)
+        viewers, game = (getattr(self, "viewers", {}) or {}).get(name), self.game_open(name)
+        now = int(self.now())
+        if not viewers and game is False:
+            rc, _ = self.docker("stop", "-t", "20", container(name), timeout=60)
+            self._mark(name, night_prep=None)
+            return "night_prep_orphan_stopped" if rc == 0 else "night_prep_orphan_stop_failed"
+        self._mark(name, night_prep=None, last_active=now, opened_at=now, warned_at=None, warn_step=None)
+        return "night_prep_orphan_kept"
 
     def held(self, name):
         """The operator's hold (place.py hold NAME on): a file NAME/.hold that only root writes; the idle clock never closes a held place."""
@@ -1649,6 +1665,14 @@ print(json.dumps(sorted(out, key=lambda g: g["name"].lower())))
             if self.container_state(name) != "running":
                 continue
             st = self.load().get(name, {})
+            if (self.__dict__.get("_night") or {}).get(name):    # the night prep runs it (night_prep.py): its own rules, never the idle clock or a notice
+                seen[name] = None
+                continue
+            if st.get("night_prep"):                  # a night prep the gate lost (it restarted meanwhile): closed quietly unless somebody is in it
+                events.append((name, self.night_orphan(name)))
+                if self.container_state(name) != "running":
+                    continue
+                st = self.load().get(name, {})
             last = float(st.get("last_active", 0)) or None
             if last is None:                          # started by hand (place.py start): the clock starts when the gate first sees it
                 self._mark(name, last_active=now, opened_at=st.get("opened_at") or now)

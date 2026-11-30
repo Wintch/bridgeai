@@ -308,7 +308,25 @@ the same file runs inside the place as the person's user and only its JSON comes
 - Measured 2026-11-30: Wolfenstein II 3,811 pipelines in 27 s cold (141/s), 2-4 s warm; appid 10090 54,830 in 556 s cold (99/s); GTA IV 300,531 in
   323 s, 320,422 in 1,044 s (the outlier), 365,342 in 255 s, 349,847 in 209 s.
 - After 30 days only the rates and sizes stay, per game with no place or time (`shaders-profile.json`), so estimates keep working.
-- `shader_stats.py table [--runs] [--place P]` prints the history per game; `shader_stats.py estimate --app N [--place P]` how long a replay would take here.
+- `shader_stats.py table [--runs] [--place P]` prints the history per game (with the last run's cause); `shader_stats.py estimate --app N [--place P]` how long a replay would take here.
+
+**Why a game recompiled (2026-11-30).** Tonight appid 10090 replayed ~55k pipelines with no game update in between. Each run now also stores
+`env`: the NVIDIA driver (the gate's, else `/proc/driver/nvidia/version`), the Steam client build (`"version"` of
+`package/steam_client_*.manifest` in the place's Steam folder, the highest) and Steam's runtimes (`ubuntu12_32/steam-runtime/version.txt` = scout,
+the runtime folders of `ubuntu12_64` and `steamrt64`, and `steamapps/common/SteamLinuxRuntime_*` = sniper/soldier, what Proton games run in; each
+from its `version.txt` or the `depot` line of `VERSIONS.txt`). They are read like the logs (directory fds, no link followed; inside the place when
+the host may not enter), at most every 10 minutes. And `cause`, against the same game's last finished replay in that place:
+- `first`: none before; `game_update`: a game download finished in between; `shader_download`: only Valve's pre-compiled shaders did;
+- else what changed: `driver`, `steam_client`, `runtime` (joined with `+`), or `unknown` when nothing recorded changed (or the last run has no
+  versions: runs from before this change).
+`table` shows the last cause per game; `--runs` each run's cause, driver, client and runtimes. While a replay runs, the status carries `why`
+(`update`, `driver`, `steam`) for the person's line below.
+
+**What the person sees while Steam compiles.** When the gate's live `shaders` state has a replay, the door's page (the place open) and the bot's
+`gateway escritorio estado` add one line: "CoD: World at War actualizó: compilando shaders, ~2 min" (es/ru/en at the door; the bot's
+status is in Spanish like the rest of it). The game's name comes from the place's Steam appmanifest (the one the gate already reads for
+`prep`), else "el juego"; "actualizó" only when a game download came before the replay, "(cambió el driver de video)" or "(Steam se
+actualizó)" when that is the cause; no estimate yet / paused are said as such. Everybody sees it, not only the diagnostic mode.
 
 **The web stream (`gpu-host/gate/stream_stats.py`).** Selkies has two transports (`SELKIES_ENABLE_DUAL_MODE`, the person switches in the page) and
 they are measured differently:
@@ -337,6 +355,58 @@ they are measured differently:
   (`PLACE_STREAM_STUTTER_S`), a freeze or a lost packet, and every finished session, go into the gate's log.
 - `stream_stats.py sessions [--hours 12] [--place P] [--json]`: "how did the stream go tonight", one line per session.
 - `PLACE_SHADER_STATS=0` and `PLACE_STREAM_STATS=0` turn either off.
+
+**Night prep: updates and shaders before the person plays (`gpu-host/gate/night_prep.py`, built 2026-11-30, offline-tested).** After an
+update the person waited for the download and then for the pre-compile: ~4 min on GTA IV (349,847 pipelines), ~5 min on 10090. The night prep
+does both while nobody uses the host.
+- **Who.** A games place with `"night_prep": true` in its `.settings.json`: `place.py night-prep NAME on|off` (refused for a place without
+  `--games`). Off by default; the operator switches it on per place.
+- **When.** In the GPU host's "before sleep" window: `before-sleep-places-prep`, installed as `/etc/gpu-host-sleep/before.d/40-places-prep`
+  (root 0755), runs before the dedupe (50), so new game files get shared the same night. It calls `POST /host/nightprep` (the gate's host
+  token, `GATE_HOST_TOKEN` read from the gate's `host.env`, i.e. `HOST_ENV` of `/etc/default/gpu-host-sleep`) and waits until `GET
+  /host/nightprep` says the run ended (`PLACE_PREP_WAIT_S`, 1700 s, under the window's own 1800 s per task). The gate decides the rest:
+  - at most once per place per night (a night runs noon to noon, local time; kept in `night-prep.json` next to the gate's state);
+  - only when no place runs, the gate has no work (no service up or starting, no lease, no bench, no person's game or VR on the host) and the
+    night's time is not spent (`PLACE_PREP_NIGHT_S`, 1500 s, all places together); `PLACE_PREP_HOURS` (e.g. `1-7`, local hours) limits it to
+    part of the night. Nothing wakes the host for it: a host asleep since the evening gets its prep at its next idle window.
+- **The card.** The gate holds it for the task `nightprep` like a lease: `/state` says `sleep_ok: false` with `task:nightprep`, no bench may
+  start meanwhile, and a measured `nightprep = W` line in `power_profiles.conf` (none yet: the replay is mostly CPU work) would set the limit.
+  The task is refused while the stacks have work.
+- **Steam, silently.** The container is started with no notice to anyone and no change to the place's opened/closed times. Once the desktop
+  session is up (`PLACE_PREP_READY_S`, 180 s), a short script runs inside as the person: it turns on Steam's "Allow background processing of
+  Vulkan shaders" (Settings > Downloads > Shader Pre-Caching), which is `"EnableShaderBackgroundProcessing" "1"` in the block
+  `InstallConfigStore > Software > Valve > Steam > ShaderCacheManager` of the place's `config/config.vdf` (next to `"DisableShaderCache"`,
+  the pre-caching switch itself). Steam keeps its settings in memory and writes the file at exit, so the file is changed only with Steam closed
+  (a running Steam is asked to shut down first); a copy of the file is kept once as `config.vdf.bridgeai-before-prep`. A person who turned
+  pre-caching off (`"DisableShaderCache" "1"`) is left as they are (updates still download). `PLACE_PREP_SET_BG=0` never touches the file.
+  Then Steam is started minimized (`steam -silent`, with the desktop session's own environment) and no game is launched. Source for the key
+  names: a third-party tool that edits the same switch (github.com/L4M3573R/ow-shader-precache, `LaunchOptions.cs`); to be confirmed on the
+  first real run by toggling the setting in a place and reading the file.
+- **Every `PLACE_PREP_POLL_S` (15 s) it looks**, in this order:
+  1. the place stopped from outside (the door's Apagar): the run for it ends;
+  2. **somebody arrives** (a web or Moonlight viewer, a touch of the screen, or the door / the bot opening the place, which `Places.start`
+     tells the prep at once): **handed over**: the place stays on, its idle clock starts from now as if the person had opened it, and no other
+     place is prepared that night;
+  3. a game is open: never closed; the place goes to the normal clock;
+  4. another place starts, or the gate gets work: this place is stopped (`other_place`, `gate_busy`) and the run ends;
+  5. the night's time is spent (`night_cap`), or one game has kept Steam busy (downloading, queued, compiling) for `PLACE_PREP_GAME_S` (900 s,
+     `game_cap:APPID`): the place is stopped and that game is reported skipped;
+  6. **done**: Steam has run at least `PLACE_PREP_MIN_S` (240 s: it logs in and looks for updates) and nothing was active for
+     `PLACE_PREP_SETTLE_S` (120 s): no Fossilize replay (`fossilize_replay` running), no download open in `content_log`, no game whose last state
+     is pending (`Update Queued`, `Update Required` or running, without `Fully Installed`; `Update Paused` is the person's choice and does not
+     count).
+  Stopping is clean: `steam -shutdown` (up to 45 s), then `docker stop -t 20`, re-checking first that no game opened.
+  While it runs, the gate's idle clock leaves the place alone (no warning, no close, no notice). A prep the gate lost (the gate restarted
+  meanwhile; the place is still marked `night_prep`) is stopped quietly at the next tick unless somebody is in it.
+- **What it leaves.** A gate log line per game: `night prep NAME: APPID (Game): updated 734 MB, shaders 200000 pipelines in 210 s`, or
+  `skipped:game_cap:APPID` / `cut` / `nothing`, and one line per place with the outcome (`done`, `stopped`, `handover`, `left`, `ended`) and why.
+  The place's summary goes into `places-history.jsonl` as a `"t": "prep"` row (numbers and fixed words: appids, bytes, pipelines, seconds; no
+  game names). The replays it triggers are recorded by `shader_stats.py` as usual (with their cause), so the next estimate learns from them.
+- **Switching it on** (the operator, on the GPU host): install the hook (`sudo install -m 0755 gpu-host/places/before-sleep-places-prep
+  /etc/gpu-host-sleep/before.d/40-places-prep`), make sure `GATE_HOST_TOKEN` is set in the gate's `host.env`, restart the gate
+  (`install_gate.sh`), then `place.py night-prep NAME on` for each place. `GET /host/nightprep` (host token) shows the last run.
+- Not done: a scheduled wake for it (the host only preps when it is about to sleep anyway), and per-game priority (all pending games of the
+  place in Steam's own order).
 
 ## When the person is away: switch off, keep working, or freeze (design, 2026-11-26)
 

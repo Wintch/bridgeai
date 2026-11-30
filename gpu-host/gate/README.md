@@ -39,12 +39,18 @@ For a host that also streams games (Sunshine), a bot can run a game and freeze o
 | `GET /host/thermal?minutes=60` | the heat log (one line a minute, `~/.local/state/bridgeai-gate/thermal.csv`, 2 MB then one older file): samples, peaks of GPU C, GPU W and CPU C, and the last 120 rows |
 | `POST /host/launch {"appid": N}` | `steam steam://rungameid/N` in the logged-in X session, in its own transient user unit; only an appid of the inventory (404 otherwise); a game that already runs is not started twice |
 | `POST /host/power {"action": "suspend"\|"poweroff"}` | `sudo -n systemctl <action>` three seconds after the answer |
+| `POST /host/nightprep`, `GET /host/nightprep` | the places' night prep (`night_prep.py`, see `../places/PLACES.md`): POST starts a run in the background (202 with the places to do and the ones skipped and why; 200 `nothing` when none is due; 409 while one runs); GET its state and each place's result. Called by the GPU host's before-sleep hook `40-places-prep` |
 
 `/host/state` also has `display` (mode and refresh), `encoder` (NVENC sessions, fps, latency), `sunshine` (player connected, codec, bitrate, recent problems), `stream` (the verdict: 144 Hz or not, frames ok/loss/idle) and `capture`; `HOST_TARGET_HZ` (144) is the refresh the verdict compares with. It also has `thermal`: GPU and CPU temperature, GPU watts, limit and clock, the reasons the GPU slows down (power cap, thermal slowdown...) and a `level`: `warm` from 78 C GPU or 85 C CPU, `hot` from 83 C GPU (the driver's own target) or 90 C CPU (`HOST_GPU_WARM_C`, `HOST_GPU_HOT_C`, `HOST_CPU_WARM_C`, `HOST_CPU_HOT_C`); `gateway lugar estado` says so when it is warm or hot.
 
 The first launch of a game compiles shaders for minutes (GTA IV: more than 12): `ready` stays false until it ends. Needs `systemd-run --user`, `/usr/games/steam` (`HOST_STEAM_BIN`), and for power a sudoers rule for those two `systemctl` commands.
 
 The power calls run `sudo -n systemctl suspend` and `sudo -n systemctl poweroff` as the gate's user. The narrow rule (what to use once the blanket `NOPASSWD:ALL` of a first install is removed): in `/etc/sudoers.d/bridgeai-gate`, `USER ALL=(root) NOPASSWD: /usr/bin/systemctl suspend, /usr/bin/systemctl poweroff, /usr/bin/nvidia-smi -pl *`, checked with `visudo -c`. The same rule keeps serving the gate's power cap.
+
+**The gate's own tasks.** GPU work with no service container (today only `nightprep`, the places' night prep) holds the card like a lease
+(`Gate.task_hold`): refused while a service is up or starting, a lease or a wake is in flight, a bench runs or a person's VR / game blocks;
+while held, `/state` has `sleep_ok: false` with `task:NAME` in `sleep_why` and `tasks: [NAME]`, no bench may start, and a `NAME = W` line in
+`power_profiles.conf` (only when measured) sets the power limit like a service's.
 
 ## Desktop places (`/place/*`, `place_control.py`)
 

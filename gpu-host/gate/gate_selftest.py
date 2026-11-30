@@ -1092,6 +1092,39 @@ def bench_race_unit():
                 os.environ[k] = v
 
 
+def task_unit():
+    """The gate's own task (the places' night prep): held like a lease (sleep_ok false, its power profile), refused while the stacks have work."""
+    sys.path.insert(0, HERE)
+    import gate as G
+    env = Env(); env.mod(limit=170)
+    prof = open(env.profiles).read()
+    open(env.profiles, "w").write(prof.replace("[RTX 3060 Ti]\n", "[RTX 3060 Ti]\nnightprep = 110\n", 1))
+    keep = {k: os.environ.get(k) for k in ("PATH", "STUB_STATE", "HOME")}
+    os.environ.update(PATH=env.bin + os.pathsep + os.environ.get("PATH", ""), STUB_STATE=env.sp, HOME=env.d)
+    try:
+        cfg = G.Config({"GATE_TOKEN": "x", "GATE_ENV_FILE": os.path.join(env.d, "none.env"), "GATE_STATE_DIR": env.state_dir,
+                        "GATE_POWER_PROFILES": env.profiles, "GATE_PROC_DIR": env.proc})
+        gate = G.Gate(cfg)
+        check("task: the card is free", gate.task_busy(), None)
+        check("task: held", gate.task_hold("nightprep"), None)
+        st = gate.state()
+        check("task: while held the host may not sleep and /state says why", (st["sleep_ok"], st["sleep_why"], st["tasks"]), (False, ["task:nightprep"], ["nightprep"]))
+        check("task: its measured power profile applies", env.st()["limit"], 110)
+        check("task: no bench while a task holds the card", gate.bench_start("bench", 120), (409, {"why": "busy_jobs"}))
+        gate.task_release("nightprep")
+        st = gate.state()
+        check("task: released: sleep allowed again, the limit it found is back", (st["sleep_ok"], st["tasks"], env.st()["limit"]), (True, [], 170))
+        with gate.lock:
+            gate.running.add("llm")
+        check("task: a service up (the stacks' work comes first): refused with the reason", (gate.task_busy(), gate.task_hold("nightprep"), gate.tasks), ("services", "services", {}))
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 HOST_TOKEN = "h0st-token-for-tests"                         # /host/* takes only this one
 
 
@@ -1851,7 +1884,7 @@ def run_services_scenario():
 
 
 if __name__ == "__main__":
-    for fn in (power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, bench_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
+    for fn in (power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
                busy_stop_scenario, evict_scenario, power_retry_scenario, block_match_scenario, socket_scenario, install_scenario,
                run_services_scenario):
         try:

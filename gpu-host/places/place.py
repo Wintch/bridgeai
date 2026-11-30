@@ -19,6 +19,8 @@
                                                            their Wine servers, the Quake engine); Steam and the desktop stay
   place.py notices NAME critical|normal|detailed          which events reach the person's bot (ready only / + closes soon / all): match their verbosity
   place.py steam NAME auto|no                             whether the desktop opens Steam by itself (minimized) when it starts; at the next recreate
+  place.py night-prep NAME on|off                          whether the gate may open this games place at night, nobody in it, so Steam downloads
+                                                           game updates and compiles their shaders before the person plays (gate/night_prep.py)
   place.py mem NAME 12g [--swap 4g]                       the place's own RAM limit and swap on top (zswap-compressed); applied at once if it runs
   place.py mute NAME HOURS                                the gate sends no notice to the person's bot for HOURS (diagnostics; ends by itself; 0 = now)
   place.py hold NAME on|off                                the gate's idle clock never closes a held place (for a person who cannot reopen it yet,
@@ -1597,6 +1599,22 @@ def steam_setting(name, choice):
     print(f"{name}: Steam at desktop start = {choice} (takes effect at the next recreate)")
 
 
+def night_prep_setting(name, how):
+    """Whether the GPU gate may open this games place at night, with nobody in it, to let Steam download game updates and compile their shaders
+    before the person plays (gate/night_prep.py). Off by default; saved in .settings.json ("night_prep"), read by the gate at its next run."""
+    if how not in ("on", "off"):
+        die("usage: place.py night-prep NAME on|off", 2)
+    if not os.path.isdir(pdir(name)):
+        die(f"{name} has no place", 3)
+    st = load_settings(name)
+    if how == "on" and not st.get("games"):
+        die(f"{name} is not a games place (create|recreate with --games first)", 3)
+    st["night_prep"] = how == "on"
+    with open(os.path.join(pdir(name), ".settings.json"), "w") as f:
+        json.dump(st, f)
+    print(f"{name}: night prep {how}" + (" (Steam updates and shaders while nobody uses the host; the gate hands the place over if the person arrives)" if how == "on" else ""))
+
+
 def mem_setting(name, mem, swap=None):
     """The place's own RAM limit ("mem", like 12g) and the swap it may use on top ("swap", like 4g; 0m = none). Saved in .settings.json for every later
     create/recreate; a running place gets it at once with docker update (no restart)."""
@@ -1940,7 +1958,7 @@ def prune(days=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["create", "start", "stop", "status", "creds", "rm", "recreate", "gate-token", "pair", "notify", "hold", "mute", "notices", "steam", "mem", "kill-game",
+    ap.add_argument("cmd", choices=["create", "start", "stop", "status", "creds", "rm", "recreate", "gate-token", "pair", "notify", "hold", "mute", "notices", "steam", "night-prep", "mem", "kill-game",
                                     "snapshot", "snapshots", "restore", "prune", "hostcache", "set-uid", "dedupe", "inventory"])
     ap.add_argument("name", nargs="?")
     ap.add_argument("pin", nargs="?", help="pair: the PIN; notify: the title; restore: the snapshot")
@@ -2009,6 +2027,8 @@ def main(argv=None):
         notices(a.name, a.pin or "")
     elif a.cmd == "steam":
         steam_setting(a.name, a.pin or "")
+    elif a.cmd == "night-prep":
+        night_prep_setting(a.name, a.pin or "")
     elif a.cmd == "mem":
         mem_setting(a.name, a.pin or "", a.swap)
     elif a.cmd == "notify":

@@ -101,6 +101,7 @@ EXTERNAL = {"resolve": {"proc": re.compile(r"^/opt/resolve/bin/resolve$"), "disp
 DEFAULT_IDLE = {"resolve": 300}                              # idle seconds when GATE_IDLE_<SERVICE> is not set
 # Matched against argv[0] (the program path); "cmd:" patterns against the whole command line. A file or an argument that
 # merely contains a name (tail -f vrserver.txt, pgrep -f vrserver) does not count as the machine being in use.
+TASKS = ("nightprep",)                                   # the gate's own GPU work with no container (Gate.task_hold): a power profile key each
 DEFAULT_BLOCK = [
     r"(^|/)monado-service$", r"(^|/)vrserver$", r"(^|/)vrcompositor$", r"^/opt/resolve/bin/resolve$",
     r"cmd:(^|/)reaper SteamLaunch( |$)", r"cmd:^(\S*/)?python3?[0-9.]* (\S*/)?proton (run|waitforexitandrun)( |$)",
@@ -255,7 +256,7 @@ class Gpu:
 
 
 def load_profiles(path):
-    """[(section name lowercased, {service: watts})], only numeric values of known services."""
+    """[(section name lowercased, {service: watts})], only numeric values of known services and of the gate's own tasks (TASKS)."""
     cp = configparser.ConfigParser(inline_comment_prefixes=("#",), interpolation=None)
     try:
         cp.read(path, encoding="utf-8")
@@ -264,7 +265,7 @@ def load_profiles(path):
         return []
     out = []
     for sec in cp.sections():
-        vals = {k.lower(): num(v) for k, v in cp.items(sec) if k.lower() in SERVICES and num(v)}
+        vals = {k.lower(): num(v) for k, v in cp.items(sec) if (k.lower() in SERVICES or k.lower() in TASKS) and num(v)}
         out.append((sec.lower(), vals))
     return out
 
@@ -368,6 +369,8 @@ class Gate:
         self.stopping = {}                                   # service -> Event set when its docker stop (or external close) is done
         self.close_req = {}                                  # external service -> reason the client was asked to close it
         self.bench = None                                    # {"id", "watts", "t0", "stack"} while a power bench runs
+        self.tasks = {}                                      # name -> {"t0"}: the gate's own GPU work (the places' night prep), held like a lease:
+                                                             # its power profile applies (power_profiles.conf key = the name), sleep_ok is false
         self.t_start = time.monotonic()
         self.waking = 0                                      # /wake requests past the bench check and not answered yet
         self.gen = 0                                         # bumped whenever a start or stop finishes, so a stale docker_ps is dropped
@@ -499,7 +502,7 @@ class Gate:
         """Bring the limit in line with the services that run or are starting. Call without the state lock."""
         with self.power_lock:
             with self.lock:
-                running = set(self.running) | set(self.starting)
+                running = set(self.running) | set(self.starting) | set(self.tasks)
                 if self.bench:
                     return                                   # a bench owns the limit
             info = self.gpu.info()
@@ -1105,16 +1108,17 @@ class Gate:
                 if n in EXTERNAL:
                     svcs[n]["close"] = self.close_req.get(n)
             b = self.bench
+            tasks = sorted(self.tasks)
         sc, dw = load_watch(self.cfg.state_dir)              # two small files: outside the lock like every other read
         outside = load_outside(self.cfg.state_dir)
         why = sorted({f"running:{n}" for n in self.running} | {f"starting:{n}" for n in self.starting}
-                     | {f"lease:{n}" for n, v in svcs.items() if v["leases"]} | ({"bench"} if b else set()))
+                     | {f"lease:{n}" for n, v in svcs.items() if v["leases"]} | ({"bench"} if b else set()) | {f"task:{n}" for n in tasks})
         return {"gpu": {k: info[k] for k in ("name", "limit_w", "default_w", "min_w", "max_w", "free_mb")},
                 "blocked": blocked, "services": svcs,
                 # sleep_ok: nothing of the gate's would be cut by a host suspend (no service up or starting, no lease, no bench). A host
                 # that suspends itself (pve4-dormir) asks this before sleeping; a service starting (loading its model) counts as busy.
                 "sleep_ok": not why, "sleep_why": why,
-                "bench": {"id": b["id"], "watts": b["watts"], "started": int(b["t0"])} if b else None,
+                "bench": {"id": b["id"], "watts": b["watts"], "started": int(b["t0"])} if b else None, "tasks": tasks,
                 "up_s": self.uptime_s(), "selfcheck": sc, "driver_watch": dw, "outside": outside}
 
     # ---- idle loop ----
@@ -1216,6 +1220,39 @@ class Gate:
             self.stop_service(s, "idle", lambda x: self.idle_expired(x, time.time()))
         self.power_sync()
 
+    # ---- the gate's own tasks (the places' night prep): GPU work with no service container ----
+    def task_busy(self):
+        """None when the card is free for a task of the gate's own, else why not: "vr" / "busy" (a person or the operator's switch), "bench",
+        or "services" (a service up or starting, a lease or a wake in flight: the stacks' work comes first)."""
+        blocked = self.blocked()
+        if blocked:
+            return blocked
+        with self.lock:
+            if self.bench:
+                return "bench"
+            if self.running or self.starting or self.waking or self.leases:
+                return "services"
+        return None
+
+    def task_hold(self, name):
+        """Hold the card for a task: refused (the reason) while task_busy says so; its power profile (power_profiles.conf, key = name) applies
+        and sleep_ok stays false until task_release. Returns None when held."""
+        why = self.task_busy()
+        if why:
+            return why
+        with self.lock:
+            self.tasks[name] = {"t0": time.time()}
+        log(f"task {name} holds the card")
+        self.power_sync()
+        return None
+
+    def task_release(self, name):
+        with self.lock:
+            had = self.tasks.pop(name, None)
+        if had:
+            log(f"task {name} released the card after {round(time.time() - had['t0'])} s")
+            self.power_sync()
+
     # ---- bench: measure a power profile with nothing else on the card ----
     def bench_start(self, stack, watts):
         blocked = self.blocked()
@@ -1234,7 +1271,7 @@ class Gate:
             active = set(self.running) | set(self.starting)
             other = any(l.stack != stack for s in active for l in self.holders(s))
             unleased = any(not self.holders(s) for s in active)      # adopted, or left by a gate restart: whose is it?
-            if busy_by_status or other or unleased or self.starting or self.waking or any(self.inflight(s, now) for s in SERVICES):
+            if busy_by_status or other or unleased or self.starting or self.waking or self.tasks or any(self.inflight(s, now) for s in SERVICES):
                 return 409, {"why": "busy_jobs"}
             b = self.bench = {"id": secrets.token_hex(4), "watts": watts, "t0": now, "stack": stack}
         with self.power_lock:
@@ -1420,6 +1457,16 @@ def make_handler(gate):
                 finally:
                     import shutil
                     shutil.rmtree(os.path.dirname(out), ignore_errors=True)
+            if self.path == "/host/nightprep":                             # the places' night prep (night_prep.py): the before-sleep hook starts it and waits
+                pl = _places(cfg.state_dir)
+                if pl is None:
+                    return self._send(403, {"why": "places_disabled"})
+                np = _place_control().gate_module("night_prep")
+                if method == "GET":
+                    return self._send(200, np.status(pl))
+                if method == "POST":
+                    return self._send(*np.start(pl, {"busy": gate.task_busy, "hold": lambda: gate.task_hold(np.PREP_TASK),
+                                                     "release": lambda: gate.task_release(np.PREP_TASK), "log": log}))
             if method == "GET" and self.path == "/host/capture":
                 return self._send(200, hc.capture_status(hc.CAPTURE_PATH))
             if method == "GET" and self.path.startswith("/host/clip"):
