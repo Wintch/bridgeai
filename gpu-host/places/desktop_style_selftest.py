@@ -42,5 +42,26 @@ check("the stamp now carries LOOK", open(pds.APPLIED).read().strip() == f"modern
 check("the current stamp is not applied again", one_turn() == [])
 open(pds.CHOICE, "w").write("clasico\n")
 check("a new choice is applied", one_turn() == ["clasico"])
+# the wallpaper as a PNG (PIL), only when PIL and the font are there
+pds.WALLPAPER, pds.WALLPAPER_PNG = os.path.join(home, "wallpaper.svg"), os.path.join(home, "wallpaper.png")
+try:
+    import PIL  # noqa: F401
+    font = next((f for f in pds.FONTS if os.path.exists(f)), None)
+except ImportError:
+    font = None
+if font:
+    t, b, pic = pds.write_wallpaper("hernikgames")
+    from PIL import Image
+    im = Image.open(pic)
+    check("the wallpaper xfdesktop gets is a 1920x1080 PNG", (pic, im.size) == (pds.WALLPAPER_PNG, (1920, 1080)), (pic, im.size))
+    bg, txt = im.getpixel((1700, 860)), max(im.getpixel((x, 860)) for x in range(96, 700))
+    check("the name is drawn lighter than the background at its baseline", sum(txt) > sum(bg) + 30, (txt, bg))
+    m = os.path.getmtime(pds.WALLPAPER_PNG)
+    check("an unchanged drawing is not redrawn", pds.write_wallpaper("hernikgames")[2] == pds.WALLPAPER_PNG and os.path.getmtime(pds.WALLPAPER_PNG) == m)
+else:
+    print("skip PNG wallpaper checks (no PIL or no DejaVu font here)")
+pds.wallpaper_png = lambda *a: False
+os.remove(pds.WALLPAPER)
+check("without PIL the SVG is used", pds.write_wallpaper("x")[2] == pds.WALLPAPER)
 print("desktop_style_selftest: " + ("all ok" if not fails else f"{fails} FAILED"))
 sys.exit(1 if fails else 0)

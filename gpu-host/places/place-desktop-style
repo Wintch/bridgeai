@@ -16,7 +16,7 @@ STYLES = ("moderno", "clasico")
 # Bumped whenever apply() draws something new: desktop.applied holds "<style> <LOOK>", so a session whose stamp came from an older version applies
 # the look once more. Without it the machine's name on the background (LOOK 2) never reached a place whose stamp an earlier version had written
 # ("moderno" = "moderno": nothing to do; T5, 2026-11-29: no wallpaper.svg in any place).
-LOOK = 2
+LOOK = 3   # 3: the wallpaper is a PNG (the images have no SVG loader for gdk-pixbuf: xfdesktop showed only the colours, no name)
 MODERN = {("xsettings", "/Net/ThemeName"): "Arc-Dark", ("xsettings", "/Net/IconThemeName"): "Papirus-Dark", ("xfwm4", "/general/theme"): "Arc-Dark"}
 CLASSIC_FALLBACK = {("xsettings", "/Net/ThemeName"): "Greybird-dark", ("xsettings", "/Net/IconThemeName"): "elementary-xfce", ("xfwm4", "/general/theme"): "Default"}
 GRADIENT = ((0.07, 0.10, 0.20, 1.0), (0.18, 0.12, 0.30, 1.0))      # top and bottom of the modern background (kept for a nameless container)
@@ -25,6 +25,10 @@ GRADIENT = ((0.07, 0.10, 0.20, 1.0), (0.18, 0.12, 0.30, 1.0))      # top and bot
 # optional) adds the label and purpose the person gave it. The wallpaper is an SVG in ~/.config/bridgeai, rewritten only when it changes.
 MACHINE_INFO = os.path.join(HOME, ".config", "bridgeai", "machine.json")
 WALLPAPER = os.path.join(HOME, ".config", "bridgeai", "wallpaper.svg")
+# What xfdesktop shows: the same drawing as a PNG, made with PIL (in every place image). The images carry no SVG loader for gdk-pixbuf
+# (librsvg2-common), so an SVG wallpaper left only the background colours and no name (T5, 2026-11-29). The SVG stays as the drawing's fingerprint.
+WALLPAPER_PNG = os.path.join(HOME, ".config", "bridgeai", "wallpaper.png")
+FONTS = ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 
 
 def machine_name():
@@ -73,20 +77,55 @@ def wallpaper_svg(name, top, bottom, info):
             + "</svg>\n")
 
 
+def wallpaper_png(name, top, bottom, info, path):
+    """The same drawing as wallpaper_svg, as a PNG at path (1920x1080). False when PIL or the font is missing (then nothing is written)."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        return False
+    W, H = 1920, 1080
+    t, b = [tuple(round(x * 255) for x in c[:3]) for c in (top, bottom)]
+    img = Image.new("RGB", (W, H))
+    px = ImageDraw.Draw(img)
+    for y in range(H):                                       # top to bottom, as the SVG's gradient (its slight slant is not worth the time)
+        f = y / (H - 1)
+        px.line([(0, y), (W, y)], fill=tuple(round(t[i] + (b[i] - t[i]) * f) for i in range(3)))
+    over = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(over)
+    bold, regular = (next((f for f in FONTS[i:] if os.path.exists(f)), None) for i in (0, 1))
+    if not bold:
+        return False
+    d.text((96, 900), name, font=ImageFont.truetype(bold, 150), fill=(255, 255, 255, round(255 * 0.22)), anchor="ls")   # baseline at y=900, as the SVG
+    sub = " · ".join(info[k] for k in ("label", "purpose") if info.get(k))
+    if sub:
+        d.text((104, 980), sub, font=ImageFont.truetype(regular or bold, 54), fill=(255, 255, 255, round(255 * 0.30)), anchor="ls")
+    img = Image.alpha_composite(img.convert("RGBA"), over).convert("RGB")
+    img.save(path + ".tmp.png", "PNG")
+    os.replace(path + ".tmp.png", path)
+    return True
+
+
 def write_wallpaper(name):
+    """(top, bottom, the picture for xfdesktop): the PNG when PIL could draw it, else the SVG. Redrawn only when the drawing changed."""
     info = machine_info()
     top, bottom = machine_colors(name, machine_slot(), info.get("color"))
     body = wallpaper_svg(name, top, bottom, info)
     try:
-        if open(WALLPAPER).read() == body:
-            return top, bottom
+        same = open(WALLPAPER).read() == body
     except OSError:
-        pass
+        same = False
+    if same and os.path.isfile(WALLPAPER_PNG):
+        return top, bottom, WALLPAPER_PNG
     os.makedirs(os.path.dirname(WALLPAPER), exist_ok=True)
     with open(WALLPAPER + ".tmp", "w") as f:
         f.write(body)
     os.replace(WALLPAPER + ".tmp", WALLPAPER)
-    return top, bottom
+    try:
+        png = wallpaper_png(name, top, bottom, info, WALLPAPER_PNG)
+    except Exception as e:                                   # a drawing problem must not leave the desktop without its colours
+        print(f"place-desktop-style: no PNG wallpaper ({type(e).__name__}: {e})", file=sys.stderr)
+        png = False
+    return top, bottom, (WALLPAPER_PNG if png else WALLPAPER)
 DOCK = ["brave-browser", "chromium", "firefox-esr", "firefox", "thunar", "xfce4-terminal", "steam", "heroic", "quake3-demo", "com.blackmagicdesign.resolve", "DaVinciResolve"]
 
 
@@ -207,8 +246,9 @@ def apply(style):
     for (chan, prop), v in values.items():
         setp(chan, prop, ("string", v))
     name = machine_name()
+    picture = None
     if name:                                          # both looks: the machine's own colour and name (the classic one without the gradient)
-        top, bottom = write_wallpaper(name)
+        top, bottom, picture = write_wallpaper(name)
         if style != "moderno":
             bottom = top
     else:
@@ -216,7 +256,7 @@ def apply(style):
     for b in backdrops():
         setp("xfce4-desktop", b + "/image-style", ("int", 5 if name else 0))       # 5: zoomed, the wallpaper fills any screen size
         if name:
-            setp("xfce4-desktop", b + "/last-image", ("string", WALLPAPER))
+            setp("xfce4-desktop", b + "/last-image", ("string", picture))
         setp("xfce4-desktop", b + "/color-style", ("int", 2 if style == "moderno" else 0))
         setp("xfce4-desktop", b + "/rgba1", *[("double", c) for c in top])
         setp("xfce4-desktop", b + "/rgba2", *[("double", c) for c in bottom])
