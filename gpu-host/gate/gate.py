@@ -196,6 +196,11 @@ class Config:
         self.host_token = self.get("GATE_HOST_TOKEN", "")         # /host/*: games and power of this machine; its own token, off while unset
         if self.host_token == self.token:
             self.host_token = ""                                  # the stacks' token must never start a game or suspend the machine
+        # /power/*: the power budget's own token (ops/power/power_budget.py): read /power/state and put the host in maintenance of owner
+        # "power" for a few minutes; nothing else (not /host/*, not the stacks' /wake). Off while unset or equal to another token.
+        self.power_token = self.get("GATE_POWER_TOKEN", "")
+        if self.power_token in (self.token, self.host_token):
+            self.power_token = ""
         self.port = int(self.get("GATE_PORT", "8700"))
         self.bind = self.get("GATE_BIND", "") or self.get("GPU_BIND_ADDR", "") or "0.0.0.0"
         self.idle_s = float(self.get("GATE_IDLE_S", "600"))
@@ -1448,6 +1453,41 @@ def make_handler(gate):
             got = self.headers.get("Authorization", "")
             return hmac.compare_digest(got.encode(), ("Bearer " + (cfg.token if token is None else token)).encode())
 
+        def _power(self, method):
+            """/power/*: only the power budget's token (GATE_POWER_TOKEN). GET /power/state = /state (the card's draw); /power/maintenance
+            GET, or POST {"on": bool, "minutes": 1-60, "why"}: maintenance of owner "power", always with an end (renewed while the budget
+            holds, so a power service that dies leaves nothing on for long); it never replaces nor lifts the operator's own."""
+            if not cfg.power_token:
+                return self._send(403, {"why": "power_disabled"})
+            if not self._auth(cfg.power_token):
+                return self._send(401, {"why": "token"})
+            mt = _maintenance()
+            if method == "GET" and self.path == "/power/state":
+                return self._send(200, gate.state())
+            if self.path != "/power/maintenance":
+                return self._send(404, {"why": "not_found"})
+            if method == "GET":
+                return self._send(200, {"maintenance": mt.info(cfg.state_dir)})
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                if not 0 < n <= MAX_BODY:
+                    raise ValueError
+                body = json.loads(self.rfile.read(n))
+                on, mins = body["on"], body.get("minutes", 10)
+                if not isinstance(on, bool) or not isinstance(mins, int) or isinstance(mins, bool) or not 1 <= mins <= 60:
+                    raise ValueError
+            except (ValueError, KeyError, TypeError, UnicodeError, AttributeError):
+                return self._send(400, {"why": "bad_request"})
+            if on:
+                got = mt.turn_on(mins, str(body.get("why", ""))[:mt.WHY_MAX], sdir=cfg.state_dir, owner="power")
+                if got.get("owner") != "power":
+                    log("power budget asked for maintenance: the operator's is on and stays")
+                return self._send(200, {"maintenance": got, "mine": got.get("owner") == "power"})
+            lifted = mt.turn_off(cfg.state_dir, owner="power")
+            if lifted:
+                log("maintenance of the power budget lifted")
+            return self._send(200, {"lifted": lifted, "maintenance": mt.info(cfg.state_dir)})
+
         def _host(self, method):
             """/host/*: only the host token (never the stacks' token); 403 host_disabled while GATE_HOST_TOKEN is unset or equals GATE_TOKEN."""
             if not cfg.host_token:
@@ -1497,7 +1537,7 @@ def make_handler(gate):
                 finally:
                     import shutil
                     shutil.rmtree(os.path.dirname(out), ignore_errors=True)
-            if self.path == "/host/maintenance":                           # B29 + tope de potencia: the power budget puts the host in maintenance
+            if self.path == "/host/maintenance":                           # the operator's maintenance (B29) from the host-token holder
                 mt = _maintenance()
                 if method == "GET":
                     return self._send(200, {"maintenance": mt.info(cfg.state_dir)})
@@ -1507,18 +1547,17 @@ def make_handler(gate):
                         if not 0 < n <= MAX_BODY:
                             raise ValueError
                         body = json.loads(self.rfile.read(n))
-                        on, owner = body["on"], body.get("owner", "power")
-                        mins = int(body.get("minutes", 0))
-                        if not isinstance(on, bool) or owner not in mt.OWNERS or not 0 <= mins <= 1440:
+                        on, mins = body["on"], body.get("minutes", 30)
+                        if not isinstance(on, bool) or not isinstance(mins, int) or isinstance(mins, bool) or not 0 <= mins <= 1440:
                             raise ValueError
                     except (ValueError, KeyError, TypeError, UnicodeError, AttributeError):
                         return self._send(400, {"why": "bad_request"})
                     if on:
-                        got = mt.turn_on(mins, str(body.get("why", ""))[:mt.WHY_MAX], sdir=cfg.state_dir, owner=owner)
-                        log(f"maintenance on by {owner}: {got.get('why', '')!r}" + (" (the operator's stays)" if got.get("owner") != owner else ""))
+                        got = mt.turn_on(mins, str(body.get("why", ""))[:mt.WHY_MAX], sdir=cfg.state_dir, owner="operator")
+                        log(f"maintenance on by the operator (host token): {got.get('why', '')!r}")
                         return self._send(200, {"maintenance": got})
-                    lifted = mt.turn_off(cfg.state_dir, owner=owner)
-                    log(f"maintenance off by {owner}: {'lifted' if lifted else 'nothing of theirs to lift'}")
+                    lifted = mt.turn_off(cfg.state_dir)
+                    log(f"maintenance off by the operator (host token): {'lifted' if lifted else 'was off'}")
                     return self._send(200, {"lifted": lifted, "maintenance": mt.info(cfg.state_dir)})
             if self.path == "/host/nightprep":                             # the places' night prep (night_prep.py): the before-sleep hook starts it and waits
                 pl = _places(cfg.state_dir)
@@ -1681,6 +1720,8 @@ def make_handler(gate):
         def do_GET(self):
             if self.path == "/healthz":
                 return self._send(200, None, "ok gate")
+            if self.path.startswith("/power/"):
+                return self._power("GET")
             if self.path.startswith("/host/"):
                 return self._host("GET")
             if self.path.startswith("/place/"):
@@ -1692,6 +1733,8 @@ def make_handler(gate):
             self._send(404, {"why": "not_found"})
 
         def do_POST(self):
+            if self.path.startswith("/power/"):
+                return self._power("POST")
             if self.path.startswith("/host/"):
                 return self._host("POST")
             if self.path.startswith("/place/"):

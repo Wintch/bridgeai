@@ -15,6 +15,8 @@ The file is $GATE_STATE_DIR/maintenance: {"until": epoch or null, "why": "..."}.
 end (fail closed: an operator who wrote it wanted the host closed); an end time in the past turns it off and removes the file.
 The bot and the door are told only when somebody asks for the machine (the operator's rule: no notice to anyone otherwise).
 """
+import contextlib
+import fcntl
 import json
 import os
 import sys
@@ -61,38 +63,53 @@ def info(sdir=None, now=None):
 
 
 def refusal(m):
-    """The 409 body for a refused wake or place start while maintenance M (from info) is on."""
-    return {"why": "maintenance", "until": m.get("until") if m else None}
+    """The 409 body for a refused wake or place start while maintenance M (from info) is on. "owner": "power" lets the bot and the door
+    say "waiting for power" instead of "the operator's maintenance"."""
+    return {"why": "maintenance", "until": m.get("until") if m else None, "owner": (m or {}).get("owner", "operator")}
+
+
+@contextlib.contextmanager
+def _locked(sdir):
+    """One writer at a time (the operator's run_services.sh and the gate's power endpoint): check the owner and write under one lock."""
+    os.makedirs(sdir, exist_ok=True)
+    with open(os.path.join(sdir, f".{FILE}.lock"), "a") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lf, fcntl.LOCK_UN)
 
 
 def turn_on(minutes=30, why="", sdir=None, now=None, owner="operator"):
     """Write the maintenance file; returns what is on now. The power budget's request does not replace an operator's maintenance."""
     sdir = sdir or state_dir()
-    os.makedirs(sdir, exist_ok=True)
-    cur = info(sdir, now)
-    if owner != "operator" and cur and cur.get("owner") == "operator":
-        return cur
-    now = time.time() if now is None else now
-    d = {"until": int(now + minutes * 60) if minutes and minutes > 0 else None,
-         "why": "".join(c for c in (why or "") if c.isprintable())[:WHY_MAX], "owner": owner if owner in OWNERS else "operator"}
-    tmp = os.path.join(sdir, f".{FILE}.tmp")
-    with open(tmp, "w") as f:
-        json.dump(d, f)
-    os.replace(tmp, os.path.join(sdir, FILE))
-    return d
+    with _locked(sdir):
+        cur = info(sdir, now)
+        if owner != "operator" and cur and cur.get("owner") == "operator":
+            return cur
+        now = time.time() if now is None else now
+        d = {"until": int(now + minutes * 60) if minutes and minutes > 0 else None,
+             "why": "".join(c for c in (why or "") if c.isprintable())[:WHY_MAX], "owner": owner if owner in OWNERS else "operator"}
+        tmp = os.path.join(sdir, f".{FILE}.{os.getpid()}.tmp")
+        with open(tmp, "w") as f:
+            json.dump(d, f)
+        os.replace(tmp, os.path.join(sdir, FILE))
+        return d
 
 
 def turn_off(sdir=None, owner=None):
     """Lift it. With owner="power" only a maintenance the power budget put on is lifted (an operator's stays): False then."""
-    if owner is not None and owner != "operator":
-        cur = info(sdir)
-        if not cur or cur.get("owner") != owner:
+    sdir = sdir or state_dir()
+    with _locked(sdir):
+        if owner is not None and owner != "operator":
+            cur = info(sdir)
+            if not cur or cur.get("owner") != owner:
+                return False
+        try:
+            os.unlink(os.path.join(sdir, FILE))
+            return True
+        except FileNotFoundError:
             return False
-    try:
-        os.unlink(os.path.join(sdir or state_dir(), FILE))
-        return True
-    except FileNotFoundError:
-        return False
 
 
 def describe(m):

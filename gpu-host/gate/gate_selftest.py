@@ -420,7 +420,7 @@ def main_scenario():
     mt.turn_on(10, sdir=env.state_dir, now=time.time() - 3600)          # an end time already past: off, and the file is gone
     check("maintenance past its end turns itself off", (g.state()["blocked"], os.path.exists(os.path.join(env.state_dir, "maintenance"))), (None, False))
     open(os.path.join(env.state_dir, "maintenance"), "w").write("{not json")
-    check("an unreadable maintenance file counts as on with no end (fail closed)", g.wake("stt")[1], {"why": "maintenance", "until": None})
+    check("an unreadable maintenance file counts as on with no end (fail closed)", g.wake("stt")[1], {"why": "maintenance", "until": None, "owner": "operator"})
     os.unlink(os.path.join(env.state_dir, "maintenance"))
     os.makedirs(os.path.join(env.proc, "4242"))
     open(os.path.join(env.proc, "4242", "cmdline"), "wb").write(b"/usr/bin/vrserver\0--secret-arg\0")
@@ -1191,7 +1191,7 @@ def host_scenario():
         open(os.path.join(lib, "steamapps", f"appmanifest_{appid}.acf"), "w").write('"AppState" { "appid" "%d" "name" "%s" }' % (appid, name))
     out = os.path.join(env.d, "steam-calls.txt")
     fake = os.path.join(env.d, "fake-steam"); open(fake, "w").write("#!/bin/sh\necho \"$@\" >> %s\n" % out); os.chmod(fake, 0o755)
-    g = Gate(env, extra={"GATE_HOST_TOKEN": HOST_TOKEN, "HOST_STEAM_ROOT": root, "HOST_STEAM_BIN": fake, "HOST_SHADER_GRACE_S": "1.2", "HOST_LAUNCH_WRAP": "none"})
+    g = Gate(env, extra={"GATE_HOST_TOKEN": HOST_TOKEN, "GATE_POWER_TOKEN": "powertok-" + "p" * 20, "HOST_STEAM_ROOT": root, "HOST_STEAM_BIN": fake, "HOST_SHADER_GRACE_S": "1.2", "HOST_LAUNCH_WRAP": "none"})
     check("host: the stacks' token cannot read games, state, launch or power",
           [g.req("/host/games", token=TOKEN)[0], g.req("/host/state", token=TOKEN)[0], g.req("/host/launch", {"appid": 12210}, token=TOKEN)[0],
            g.req("/host/power", {"action": "suspend"}, token=TOKEN)[0]], [401, 401, 401, 401])
@@ -1212,21 +1212,27 @@ def host_scenario():
     code, d = g.j("/host/launch", {"appid": 12210}, token=HOST_TOKEN)
     time.sleep(0.5)
     check("host: a game that already runs is not started twice", (code, d["started"], d["already_running"], open(out).read().count("rungameid")), (200, False, True, 1))
-    # tope de potencia: the power budget puts the host in maintenance through /host/maintenance; never over the operator's
-    check("host maintenance: the stacks' token is refused", g.req("/host/maintenance", {"on": True}, token=TOKEN)[0], 401)
-    check("host maintenance: a bad body is a 400", g.j("/host/maintenance", {"on": "yes"}, token=HOST_TOKEN)[0], 400)
-    c1, d1 = g.j("/host/maintenance", {"on": True, "owner": "power", "why": "power: 640/610 W"}, token=HOST_TOKEN)
-    check("host maintenance: power puts it on with no end; a wake is refused", (c1, d1["maintenance"]["owner"], d1["maintenance"]["until"],
-          g.wake("stt")[1].get("why")), (200, "power", None, "maintenance"))
-    c2, d2 = g.j("/host/maintenance", {"on": False, "owner": "power"}, token=HOST_TOKEN)
-    check("host maintenance: power lifts its own", (c2, d2["lifted"], d2["maintenance"]), (200, True, None))
-    mt_ = gate_mod_maint(env)
-    mt_.turn_on(30, "limpieza", sdir=env.state_dir)                        # the operator's, by hand
-    c3, d3 = g.j("/host/maintenance", {"on": True, "owner": "power", "why": "power"}, token=HOST_TOKEN)
-    c4, d4 = g.j("/host/maintenance", {"on": False, "owner": "power"}, token=HOST_TOKEN)
-    check("host maintenance: power neither replaces nor lifts the operator's", (d3["maintenance"]["owner"], d4["lifted"], d4["maintenance"]["why"]),
-          ("operator", False, "limpieza"))
-    mt_.turn_off(env.state_dir)
+    # tope de potencia: the power budget has its own token: /power/state and maintenance of owner "power", always with an end; never
+    # over the operator's own; the host token's /host/maintenance is the operator's
+    PT = "powertok-" + "p" * 20
+    check("power: the stacks' and the host token are refused on /power/*", (g.req("/power/maintenance", {"on": True}, token=TOKEN)[0],
+          g.req("/power/maintenance", {"on": True}, token=HOST_TOKEN)[0]), (401, 401))
+    check("power: the power token is refused on /host/* and on /wake", (g.req("/host/state", token=PT)[0], g.req("/wake", {"service": "stt"}, token=PT)[0]),
+          (401, 401))
+    check("power: state with the card's draw", "draw_w" in (g.j("/power/state", token=PT)[1].get("gpu") or {}), True)
+    check("power: no end time or one over 60 min is a 400", (g.j("/power/maintenance", {"on": True, "minutes": 0}, token=PT)[0],
+          g.j("/power/maintenance", {"on": True, "minutes": 61}, token=PT)[0], g.j("/power/maintenance", {"on": "yes"}, token=PT)[0]), (400, 400, 400))
+    c1, d1 = g.j("/power/maintenance", {"on": True, "minutes": 10, "why": "power: 640/612 W"}, token=PT)
+    check("power: maintenance of owner power with an end; a wake is refused saying so", (c1, d1["mine"], d1["maintenance"]["owner"],
+          isinstance(d1["maintenance"]["until"], int), g.wake("stt")[1].get("owner")), (200, True, "power", True, "power"))
+    c2, d2 = g.j("/power/maintenance", {"on": False}, token=PT)
+    check("power: lifts its own", (c2, d2["lifted"], d2["maintenance"]), (200, True, None))
+    c5, d5 = g.j("/host/maintenance", {"on": True, "minutes": 30, "why": "limpieza"}, token=HOST_TOKEN)
+    c3, d3 = g.j("/power/maintenance", {"on": True, "minutes": 10, "why": "power"}, token=PT)
+    c4, d4 = g.j("/power/maintenance", {"on": False}, token=PT)
+    check("power: neither replaces nor lifts the operator's (host token)", (c5, d3["mine"], d3["maintenance"]["owner"], d4["lifted"],
+          d4["maintenance"]["why"]), (200, False, "operator", False, "limpieza"))
+    check("host token: the operator lifts it", g.j("/host/maintenance", {"on": False}, token=HOST_TOKEN)[1]["lifted"], True)
     st = g.j("/host/state", token=HOST_TOKEN)[1]
     check("host: state lists what runs; nothing compiling yet", ([x["appid"] for x in st["running"]], st["shaders"]["compiling"]), ([12210], False))
     os.makedirs(os.path.join(root, "logs"), exist_ok=True)
