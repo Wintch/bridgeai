@@ -29,6 +29,8 @@ What is collected (~/.local/state/telemetry.db, on this host only):
   diag    every collect, per stack and session kind: the INCREASE of Hermes's per-session counters (model calls, tool calls, fresh
           input, output, cache read/write and reasoning tokens, estimated cost; sess_seen keeps the last seen values per session) and the
           compactions; the largest average prompt of one session's calls in the window
+  web ratings  every collect, the web chat's 👍/👎 of stacks whose web ran: written as model verdicts by ops/web_ratings.py
+          (ops/web-ratings/<stack>.jsonl, counts and hashes), not into this database
   tooluse every collect: calls, seconds and errors per tool name (terminal: the program, the script basename or the gateway
           subcommand, never an argument), counted on the messages after the last message id seen
 Turns carry a kind: person, subagent (a delegate_task child's own session, source 'subagent') or cron. Reports and alerts about
@@ -1247,6 +1249,12 @@ def collect(c, stacks):
                 print("collect: Zabbix push " + ("failed (server not reachable or refused)" if z[1] < 0 else f"{z[1]} value(s) refused"))
     except Exception as e:   # the resource sample must never stop the collection
         print(f"collect: resource sample failed ({type(e).__name__}: {str(e)[:120]})")
+    try:   # the web chat's 👍/👎 into the model verdicts (ops/web_ratings.py): only stacks whose web ran since the last look can have new ones
+        import web_ratings
+        for line in web_ratings.collect_all([s for s in stacks if s.get("web") and ran_since(s["web"][0], last_run - 60)]):
+            print(line)
+    except Exception as e:
+        print(f"collect: web ratings failed ({type(e).__name__}: {str(e)[:120]})")
     c.execute("delete from awake where ts < ?", (now - 90 * 86400,))
     c.execute("delete from delegations where started < ?", (now - 365 * 86400,))
     mem, swap, disk = host_sample()

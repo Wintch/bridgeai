@@ -7,8 +7,10 @@
 
 Si Hermes todavía no te contesta, hace falta una clave de IA: Token Harbor, NVIDIA, OpenRouter, Gemini o Hugging Face (Groq, mapas y películas solas no alcanzan para chatear).
 
-**Mandá todo lo que quieras, aunque esté trabajando:** lo que escribís mientras piensa le llega en el momento, y los audios y fotos esperan su turno; no se pierde nada. Para cortarlo, `/stop`.
+**Mandá todo lo que quieras, aunque esté trabajando:** lo que escribís mientras piensa le llega en el momento, y los audios y fotos esperan su turno; no se pierde nada. Para cortarlo, el botón de frenar de la página (en Telegram, `/stop`).
 
 Tus claves y tus archivos quedan solo en tu Hermes; lo que le escribís lo procesa el proveedor del modelo que responde. No le pases tus claves a nadie, ni por el chat: van en esa página.
 
-**Guía y privacidad:** en Telegram, `/manual` te manda la guía completa y en PDF; `/feedback` te permite dejarle una nota al administrador (`/feedback texto`) y elegir qué puede mirar de cómo usás a Hermes (`/feedback data none|usage|all`); `/settings` reúne idioma, voz, avisos y grupos de habilidades.
+**¿Te sirvió una respuesta?** Tocá 👍 o 👎 debajo de ella. Es opcional: el voto cuenta para el modelo que contestó y ayuda a elegir los mejores; solo viaja el voto, nunca el texto.
+
+**Guía y privacidad:** pedile a Hermes «mandame el manual» y te lo da completo y en PDF, con una tabla de qué anda en Telegram y qué en la web. En esta página los comandos con `/` no corren (los de Telegram, como `/manual` o `/settings`): pedile las cosas con palabras, por ejemplo «hablame en ruso». El único que anda acá es `/feedback data none|usage|all`, para elegir qué puede mirar el administrador de cómo usás a Hermes.

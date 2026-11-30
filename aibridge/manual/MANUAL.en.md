@@ -48,6 +48,8 @@ Fewer groups on means lighter, slightly faster answers. Switch on only what you 
 
 Argument words work in English, Spanish or Russian. The earlier names (/estado, /dormir, /idioma, /voz, /avisos, /opinion, /compartir, /trabajos, /parar, /retomar, /archivos, /paquetes, /paquete) still work.
 
+These commands are Telegram's. In the web chat almost none of them run: see section 4.
+
 **In the "/" menu**
 
 - `/new`: starts a new conversation. Your memories stay.
@@ -84,7 +86,28 @@ Argument words work in English, Spanish or Russian. The earlier names (/estado, 
 - `/model`: pick another model for this conversation.
 - `/commands`: the full list of commands (it includes many technical ones).
 
-## 4. Your keys
+## 4. Telegram and web: what works where
+
+It is the same Hermes on both sides, with your memories and your files. Some things only work on one of them:
+
+| What | Telegram | Web chat |
+|---|---|---|
+| Sending it voice notes | yes, turned into text | yes: the microphone dictates |
+| Answers spoken aloud | it sends an audio if you ask | a button to listen to each answer, call mode, or an audio if you ask |
+| Photos, videos and files | yes | yes; what it makes comes back as a link |
+| Reminders ("I'll tell you at 6 pm") | yes | they arrive on Telegram; without Telegram it cannot write to you on its own |
+| The note that it went to sleep (💤) | yes | no: when you come back, the waiting page shows it is waking up |
+| "We have not talked for a while" and the nightly job summary | they come to you | the first when you open the page; the summary, at the start of its next answer |
+| Rating answers 👍/👎 | react to the answer | thumbs under the answer |
+| `/` commands | all of them | only `/feedback data`; for the rest, ask in words or use the page's buttons |
+| Approving `/produccion` or `/publicar` | yes | no: Telegram only |
+| Desktops and games (`/lugar`, `/machine`) | where they are set up | they open from their own page, which has its own "Guide" |
+| Waking it up | your first message | opening the page or sending a message; the page tells you how long |
+
+- On both sides the answer arrives whole, at the end. To watch what it does while it works, ask it for the "detailed" level; it applies the next time it wakes up.
+- On the web, the photos of a chat travel again with every message. If a chat has many and "Request body too large" shows up, carry on in a new chat.
+
+## 5. Your keys
 
 Some services ask for a personal key that the service gives you, almost always for free. Each person gets and pays for their own.
 
@@ -96,7 +119,7 @@ Some services ask for a personal key that the service gives you, almost always f
 
 Without optional keys everything works, with fewer extras. To chat you need at least one AI key: yours or, where the administrator provides one, a shared server key. `/health` shows what works now.
 
-## 5. What is shared and with whom
+## 6. What is shared and with whom
 
 **Who your messages pass through**
 
@@ -123,21 +146,23 @@ If you are one of the testers, from the day your bot was set up:
 
 Level words also work in Spanish (`nada|uso|todo`) or Russian (`ничего|использование|всё`). The administrator is the person who runs the server. These levels are an agreement about what they look at, not a technical barrier.
 
-## 6. How to give feedback
+## 7. How to give feedback
 
-- React with 👍 or 👎 to any answer. The reaction counts as a vote for the model that answered; the vote does not include the text of the answer.
+- **👍 or 👎 on an answer.** On Telegram, react to the message (❤️, 🔥 or 👏 also count as good, and 💩, 🤮 or 😡 as bad). In the web chat, click the thumb under the answer; on a computer, on earlier answers it shows when you hover.
+- What it is for: the vote counts for the model that wrote that answer, and that is how the models tried first, and what needs improving, are chosen. Only the vote travels, never the text. It is optional; taking the reaction back cancels the vote. With `/feedback data none` it is not counted.
+- On Telegram the vote goes to the model of the latest answer: react to that one, within the hour. If the web offers you to write a reason, it is optional: only the thumb is counted.
 - `/feedback TEXT`: to say in words what went well or badly. The administrator reads it to improve the assistant.
 - `/feedback private TEXT`: stays only in your space; the administrator does not read it or receive it.
 
-## 7. When it sleeps
+## 8. When it sleeps
 
 If you don't use it for about 10 minutes, Hermes goes to sleep to save resources.
 
-The first message after it sleeps takes about 20 to 30 seconds. That is normal.
+The first message after it sleeps wakes it up and takes a few seconds, sometimes up to half a minute. That is normal. On the web, the waiting page tells you how long.
 
 With `/sleep` you put it to sleep yourself, for real. Commands run at once even while Hermes is answering: they do not wait for it to finish. If you left a Telegram live location on, it does nothing while Hermes sleeps: it's best to turn it off.
 
-## 8. Limits
+## 9. Limits
 
 - A file check that finds nothing **does not prove the file is safe**: only that it isn't listed as a known threat.
 - Hermes has to tell you when it did not check something. If it doesn't say, ask it.

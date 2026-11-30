@@ -1809,5 +1809,42 @@ check("update note: nothing cut, detailed notices -> the short line", "nothing w
 r.person_verbose = _pv
 check("update note: an old restart (past the TTL) is not told", users_of(r.with_update_note(web("chau"), now=2_000_000 + r.UPDATE_NOTE_TTL_S + 10)), ["chau"])
 
+# a 👍/👎 reaction (POST /router/feedback): one evaluation line for the last answer's model, none when the person shares nothing
+import io as _io
+class _FB(r.Handler):
+    def __init__(self, body):
+        self.rfile, self.headers, self.out = _io.BytesIO(body), {"Content-Length": str(len(body))}, None
+
+    def reply(self, code, obj):
+        self.out = (code, obj)
+
+
+_fb_dir = tempfile.mkdtemp()
+_ev0, _sh0, _cur0 = r.EVAL_LOG, r.SHARE_FILE, dict(r._current)
+r.EVAL_LOG, r.SHARE_FILE = os.path.join(_fb_dir, "eval.jsonl"), os.path.join(_fb_dir, "compartir.json")
+r._current.update(model="M1", mode="best", ts=time.time(), session="abcdefghij")
+
+
+def _vote(v):
+    h = _FB(_json.dumps({"vote": v, "message_id": 42}).encode())
+    h.feedback()
+    return h.out
+
+
+def _ev_lines():
+    try:
+        return [_json.loads(x) for x in open(r.EVAL_LOG)]
+    except OSError:
+        return []
+
+
+check("feedback: a 👍 counts for the last answer's model", (_vote(1), [(e["model"], e["feedback"], e["msg"]) for e in _ev_lines()]),
+      ((200, {"counted": True, "model": "M1"}), [("M1", 1, "42")]))
+_json.dump({"level": "nada", "ts": 1}, open(r.SHARE_FILE, "w"))
+check("feedback: sharing level nada -> not counted, nothing written", (_vote(-1), len(_ev_lines())), ((200, {"counted": False, "why": "sharing none"}), 1))
+check("feedback: a bad vote is still refused", _vote(5)[0], 400)
+r.EVAL_LOG, r.SHARE_FILE = _ev0, _sh0
+r._current.clear(); r._current.update(_cur0)
+
 print("\n".join(fails) or "router_selftest: all ok")
 sys.exit(1 if fails else 0)

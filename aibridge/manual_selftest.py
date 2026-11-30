@@ -41,8 +41,13 @@ texts = {l: open(f"{HERE}/manual/MANUAL.{l}.md", encoding="utf-8").read() for l 
 h2 = {l: re.findall(r"^## .*", t, re.M) for l, t in texts.items()}
 check("the three manuals have the same number of sections", len({len(v) for v in h2.values()}) == 1 and len(h2["es"]) >= 7)
 check("each starts with a title", all(t.lstrip().startswith("# ") for t in texts.values()))
-words = {l: len(t.split()) for l, t in texts.items()}
-check(f"each is about 2 to 3 printed pages ({words})", all(800 <= w <= 1700 for w in words.values()))
+words = {l: len([w for w in t.split() if not re.fullmatch(r"[|:-]+", w)]) for l, t in texts.items()}   # table rules and pipes are not words
+check(f"each is about 3 printed pages ({words})", all(800 <= w <= 2100 for w in words.values()))
+tables = {l: [ln for ln in t.splitlines() if ln.startswith("|")] for l, t in texts.items()}
+check("the 'what works where' table has the same rows in the three", len({len(v) for v in tables.values()}) == 1 and len(tables["es"]) >= 10
+      and all(ln.count("|") == 4 for v in tables.values() for ln in v))
+check("the table says what the web chat cannot do (reminders, /produccion, commands)",
+      all(w in t for t in texts.values() for w in ("/feedback data", "/produccion", "/lugar", "👍")))
 ayuda_src = open(f"{HERE}/gateway.py", encoding="utf-8").read()
 plug_src = open(f"{HERE}/hermes_plugins/aibridge-controls/__init__.py", encoding="utf-8").read()
 builtin = {"commands", "stop", "new", "retry", "undo", "model", "btw"}

@@ -2893,7 +2893,8 @@ class Handler(BaseHTTPRequestHandler):
     def feedback(self):
         """A reaction on a bot reply: vote 1, -1, or 0 when it is taken
         back. It counts for the model that answered the person's last turn, if that was within the hour: in explore mode a
-        conversation keeps its model, and people react to the reply they just read. One EVAL_LOG line, never text."""
+        conversation keeps its model, and people react to the reply they just read. One EVAL_LOG line, never text; none at all when the
+        person's sharing level is "nada" (ops/web_ratings.py follows the same rule for the web chat's thumbs)."""
         try:
             d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             vote = int(d.get("vote"))
@@ -2901,6 +2902,9 @@ class Handler(BaseHTTPRequestHandler):
             vote = None
         if vote not in (-1, 0, 1):
             return self.reply(400, {"error": "vote must be -1, 0 or 1"})
+        share = _json_mtime(SHARE_FILE)
+        if isinstance(share, dict) and share.get("level") == "nada":   # /feedback data none: not even counts (the web's votes obey it too)
+            return self.reply(200, {"counted": False, "why": "sharing none"})
         if not _current.get("model") or time.time() - _current.get("ts", 0) > 3600:
             return self.reply(200, {"counted": False})
         eval_line({"ts": round(time.time(), 1), "model": _current["model"], "mode": _current.get("mode"),

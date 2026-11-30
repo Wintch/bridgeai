@@ -48,6 +48,8 @@ Menos grupos prendidos lo hace más liviano y rápido. Prendé solo lo que usás
 
 Las palabras de los argumentos se pueden escribir en español, inglés o ruso. Los nombres anteriores — /estado, /dormir, /idioma, /voz, /avisos, /opinion, /compartir, /trabajos, /parar, /retomar, /archivos, /paquetes, /paquete — siguen funcionando.
 
+Estos comandos son de Telegram. En el chat web casi ninguno corre: mirá la sección 4.
+
 **En el menú «/»**
 
 - `/new`: empieza una conversación nueva. Tus memorias quedan.
@@ -84,7 +86,28 @@ Las palabras de los argumentos se pueden escribir en español, inglés o ruso. L
 - `/model`: elegir otro modelo para esta conversación.
 - `/commands`: la lista completa de comandos (incluye muchos técnicos).
 
-## 4. Tus claves
+## 4. Telegram y web: qué anda dónde
+
+Es el mismo Hermes en los dos lados, con tus memorias y tus archivos. Algunas cosas solo andan en uno:
+
+| Qué | Telegram | Chat web |
+|---|---|---|
+| Mandarle notas de voz | sí, las pasa a texto | sí: el micrófono dicta |
+| Que te conteste con voz | te manda un audio si se lo pedís | botón para escuchar cada respuesta, modo llamada, o un audio si se lo pedís |
+| Fotos, videos y archivos | sí | sí; lo que arma te llega como enlace |
+| Recordatorios («te aviso a las 18») | sí | llegan por Telegram; sin Telegram no puede escribirte por su cuenta |
+| Aviso de que se durmió (💤) | sí | no: al volver, la página de espera muestra que se está despertando |
+| «Hace rato que no hablamos» y el resumen nocturno de ofertas | te llegan solos | el primero al abrir la página; el resumen, al principio de su próxima respuesta |
+| Votar respuestas 👍/👎 | reaccioná a la respuesta | pulgares debajo de la respuesta |
+| Comandos con `/` | todos | solo `/feedback data`; lo demás, pedíselo con palabras o usá los botones de la página |
+| Autorizar `/produccion` o `/publicar` | sí | no: solo por Telegram |
+| Escritorios y juegos (`/lugar`, `/machine`) | donde están configurados | se abren desde su propia página, que tiene su «Guía» |
+| Despertarlo | tu primer mensaje | abrir la página o mandar un mensaje; la página te dice cuánto falta |
+
+- En los dos lados la respuesta llega entera, al final. Si querés ir viendo qué hace mientras trabaja, pedile el nivel de detalle «detallado»; se aplica la próxima vez que despierta.
+- En la web, las fotos de un chat viajan de nuevo con cada mensaje. Si un chat tiene muchas y aparece «Request body too large», seguí en un chat nuevo.
+
+## 5. Tus claves
 
 Algunos servicios piden una clave personal: una llave que te da cada servicio, casi siempre gratis. Cada persona consigue y paga las suyas.
 
@@ -96,7 +119,7 @@ Algunos servicios piden una clave personal: una llave que te da cada servicio, c
 
 Sin claves opcionales todo anda igual, con menos extras. Para chatear hace falta al menos una clave de IA: la tuya o, donde el administrador la ofrece, una compartida del servidor. `/health` te muestra qué funciona ahora.
 
-## 5. Qué comparte y con quién
+## 6. Qué comparte y con quién
 
 **Con quién pasan tus mensajes**
 
@@ -123,21 +146,23 @@ Con `/feedback` solo ves tu nivel actual y las formas de cambiarlo. Podés cambi
 
 Los niveles también se aceptan en inglés o ruso (`none|usage|all`, `ничего|использование|всё`). El administrador es quien maneja el servidor. Estos niveles son un acuerdo sobre qué mira, no una barrera técnica.
 
-## 6. Cómo opinar
+## 7. Cómo opinar
 
-- Reaccioná con 👍 o 👎 a cualquier respuesta. La reacción cuenta como un voto para el modelo que contestó; el voto no incluye el texto de la respuesta.
+- **👍 o 👎 a una respuesta.** En Telegram, reaccioná al mensaje (también valen ❤️, 🔥 o 👏 como buena, y 💩, 🤮 o 😡 como mala). En el chat web, tocá el pulgar que aparece debajo de la respuesta; en la compu, en las respuestas anteriores aparece al pasar el mouse.
+- Para qué sirve: el voto cuenta para el modelo que escribió esa respuesta, y con eso se elige qué modelos usar primero y qué hay que mejorar. Solo viaja el voto, nunca el texto. Es opcional; si sacás la reacción, el voto se anula. Con `/feedback data none` no se cuenta.
+- En Telegram el voto va al modelo de la última respuesta: reaccioná a esa, dentro de la hora. Si la web te ofrece escribir un motivo, es opcional: solo se cuenta el pulgar.
 - `/feedback TEXTO`: para contar con palabras qué anduvo bien o mal. Lo lee el administrador para mejorar el asistente.
 - `/feedback private TEXTO`: queda solo en tu espacio; el administrador no lo lee ni lo recibe.
 
-## 7. Cuando duerme
+## 8. Cuando duerme
 
 Si no lo usás durante unos 10 minutos, Hermes se duerme para ahorrar recursos de la máquina.
 
-El primer mensaje después de dormir tarda unos 20 a 30 segundos. Es normal.
+El primer mensaje después de dormir lo despierta y tarda unos segundos, a veces hasta medio minuto. Es normal. En la web, la página de espera te dice cuánto falta.
 
 Con `/sleep` lo dormís vos, de verdad. Los comandos corren al instante aunque Hermes esté contestando: no esperan a que termine. Si dejaste prendida una ubicación en vivo de Telegram, no hace nada mientras duerme: conviene apagarla.
 
-## 8. Límites
+## 9. Límites
 
 - Una revisión de archivos que no encuentra nada **no prueba que esté a salvo**: solo que no figura como amenaza conocida.
 - Hermes tiene que decirte cuando no revisó algo. Si no lo dice, preguntale.

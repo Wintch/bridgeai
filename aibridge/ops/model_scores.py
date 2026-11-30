@@ -7,8 +7,8 @@ Reads every stack's evaluation log (router.py EVAL_LOG: user1-workdir/.model-eva
 One line per cloud call, metadata only: model, mode (explore, best, vision), conversation and turn hash prefixes, result,
 time to first byte, total time, finish reason, tool calls and how many had arguments that do not parse, answer size,
 stray-script characters and tool arguments leaked as text. Plus one line per 👍/👎 the person gave a
-reply ("feedback": 1, -1, or 0 when taken back; the last one per message counts). Never the text, so this report shows
-none either.
+reply ("feedback": 1, -1, or 0 when taken back; the last one per message counts), on Telegram as a reaction and in the web chat
+as the thumbs under an answer (ops/web_ratings.py, ops/web-ratings/<stack>.jsonl). Never the text, so this report shows none either.
 
 The logs belong to root (the router runs as root in the container), so as aibridge the script cannot read them and says
 which; run it in a container then:
@@ -31,14 +31,16 @@ the router then runs best first (python3 ops/gateways_sync.py, no restart). Visi
 """
 import argparse, glob, json, os, statistics, sys, time
 
-# each log plus its older generation (router.py append_line moves a log past 5 MB to NAME.1.jsonl)
-LOGS = [p for base in ["user1-workdir"] + sorted(glob.glob("stacks/*/workdir"))
-        for p in (f"{base}/.model-eval.1.jsonl", f"{base}/.model-eval.jsonl")]
+# each log plus its older generation (router.py append_line moves a log past 5 MB to NAME.1.jsonl), then the web chat's 👍/👎 that
+# ops/web_ratings.py writes per stack in the same line format (ops/web-ratings/<stack>.jsonl): (path, stack)
+LOGS = [(p, "hernik" if base.startswith("user1") else base.split("/")[1]) for base in ["user1-workdir"] + sorted(glob.glob("stacks/*/workdir"))
+        for p in (f"{base}/.model-eval.1.jsonl", f"{base}/.model-eval.jsonl")] + \
+       [(p, os.path.basename(p)[:-6]) for p in sorted(glob.glob("ops/web-ratings/*.jsonl"))]
 
 
 def load(since):
     rows = []
-    for p in LOGS:
+    for p, stack in LOGS:
         if os.path.exists(p) and not os.access(p, os.R_OK):
             print(f"⚠️  {p}: no read permission (owned by root); run the script in a container, see the header", file=sys.stderr)
             continue
@@ -49,7 +51,7 @@ def load(since):
                 except ValueError:
                     continue
                 if isinstance(e, dict) and isinstance(e.get("ts"), (int, float)) and e["ts"] >= since and e.get("model"):
-                    e["stack"] = "hernik" if p.startswith("user1") else p.split("/")[1]
+                    e["stack"] = stack
                     rows.append(e)
         except OSError:
             pass
