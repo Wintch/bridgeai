@@ -1,6 +1,6 @@
 // Offline checks of buscar-empleos.cjs's pure parts (no browser, no network): node buscar_empleos_selftest.cjs
 const assert = require("assert");
-const { postingKey, parseArgs, makeExcluder, deadReason, postingText, pickPostingText, postingAge, zeroStreak } = require("./buscar-empleos.cjs");
+const { postingKey, parseArgs, makeExcluder, deadReason, postingText, pickPostingText, postingAge, zeroStreak, requirementText } = require("./buscar-empleos.cjs");
 let n = 0; const t = (name, f) => { f(); n++; };
 
 t("same posting on ZonaJobs and Bumeran (two ids, utm query) has one key; another job does not", () => {
@@ -30,6 +30,14 @@ t("--revisar is a flag; the URLs stay positional", () => {
   const p = parseArgs(["--revisar", "https://a.example/1", "https://b.example/2", "--excluir", "ai"]);
   assert.deepStrictEqual(p.positional, ["https://a.example/1", "https://b.example/2"]);
   assert.strictEqual(p.opts.revisar, true);
+});
+t("a requirement found only in the page title counts (\"Graphic Designer - Remote\", body never says remote)", () => {
+  const remote = makeExcluder(["remote", "remoto", "relocation"]);
+  const body = "We are looking for a graphic designer to join our marketing team. Figma, Illustrator, 3+ years.";
+  assert.ok(!remote(body), "the body alone has no requirement term");
+  assert.ok(remote(requirementText(body, "Graphic Designer - Remote at Anyone AI | Himalayas")), "the title brings it");
+  assert.ok(!remote(requirementText(body, "Graphic Designer at Anyone AI")), "a title without it still fails");
+  assert.ok(!remote(requirementText(body, "")), "no title: as before");
 });
 t("a requirement matches the opposite way (at least one term present)", () => {
   const has = makeExcluder(["remote", "relocation", "reubicación"]);
