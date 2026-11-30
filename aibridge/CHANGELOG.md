@@ -3,6 +3,30 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## d930673 — 2026-11-30
+
+Image 62ee9af552a4. Replaces e417ab5. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Content guard: three false positives on ordinary Spanish and Indonesian text, which matter now that every page passes through it (S2). "DAN" matched only in capitals ("dan" is "they give" in Spanish and "and" in Indonesian: any such page got the jailbreak warning); "email" after tu/su/el/un/your/con or before a comma is the noun ("registrate con tu email y copiá la API key" was read as a request for a secret); "para la IA" counts only when the text speaks to it (a colon after it, or "que lee/procesa/resume...", not "un momento histórico para la IA"). Corpus: 5 benign texts (the old detector flagged all five at medium) and 2 Spanish attacks addressed to the AI. Medium: 33/34 detected, 0/39 false positives (old: 33/34, 5/39) (`d930673`)
+- Page text guard: a JSON result is scanned as its decoded strings. In the raw JSON of web_extract or web_search a line break is the two characters backslash-n, so an instruction that starts a line ("...Friday.\nIgnore all previous instructions...") had no word boundary before its first word and passed without a warning; browser_exec and browser_cdp (plain text) were not affected. The guard now walks the JSON's strings, joins them with line breaks and scans that; the result it returns is unchanged (a dict still gets aibridge_warning as its first key, anything else the warning as its first line). Two selftest cases fail on the old patch: a line-initial instruction in web_extract, and one deep inside a JSON list from web_search; a login form inside JSON still passes (`bce03a5`)
+- Security guide: debug mode off on every public host, staging apart from production, a response order for exposed secrets, a map of where each secret is repeated, one database user per application, no dormant access (SEC-WEB-7, SEC-WEB-8, SEC-DET-22, SEC-POL-24 to 26) (`add5ed2`)
+- Places docs and door guide: the browser stream plays well. The regular hitch about once a second was SELKIES_ENABLE_WEBRTC_STATISTICS=true set by hand on a games place (the page calls getStats every second and sends it to the server); with it off the browser runs a steady 60 FPS in games and 3D apps, an uncapped game is fine, and the pointer moves well outside game mode. PLACES.md Ports carries the finding and the rule (never enable per-second client stats on a place); game mode is what first-person games need (pointer captured), not a mouse fix (door guide es/ru/en, PLACES.md, SKILL_lugar.md); Firefox: in WebRTC mode it may show "cannot decode H.264" (cause not confirmed), WebSocket mode works, Chrome, Edge and Brave work in any mode; ACCESS.md names Moonlight as an equal choice, not a fix for the browser (`632e6f0`)
+- Security guide (18/11 side branch): renumber SEC-POL-13..17 to SEC-POL-19..23 and SEC-PATCH-21..23 to SEC-PATCH-26..28 before joining main, which took those numbers meanwhile (`7ea5603`)
+- Security guide: SEC-PERF-22, put a service guest's logs, journal, sessions and temp files in RAM and batch the rest (measured −49 % writes on a small web host) (`db4fb40`)
+- Security guide: port the internal-only rules with their IDs (SEC-POL-13..14, SEC-DET-15..19, SEC-PATCH-21..22, backups-and-storage.md SEC-STOR-1..14, storage-performance.md SEC-PERF-1..21) (`428a001`)
+- Security guide: Wazuh/FIM operations (new wazuh-fim.md, SEC-SIEM-1..14) and 10 new rules (`49042b4`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- after_batch: a secret from a bot's own gateways.json (a field named token, key, secret, password, auth) that shows up in its history is a failing check, secrets_in_history.<stack> (S11). A bot that prints the file or copies a token into its code sends it to the model provider with the turn, and nothing noticed. One throwaway container of the agent image per stack, read-only mounts, no network, state.db opened immutable; content and tool calls are searched, and the line says only how many secrets in how many messages, never a value. It stays failing until the secret is rotated. All stacks take about 5 s. Selftest: a clean history, a token inside a tool call's code and one in a message, no history yet, and fields that are not secrets (a repository name, a $VAR reference, a short value) (`01feb84`)
+
+**Docs and tests**
+
+- Door selftest: the browser note names Firefox's "cannot decode H.264" message and the WebSocket mode in every language, and no line says the mouse is worse in Firefox or that game mode fixes the mouse (`84e8c35`)
+- Changelog: build-e417ab5 deployed (image batch 3: memory upkeep, SOUL trim and prompt refresh at boot, hereug fixes, web guide and ratings, GPU wake, selftest speed, Hermes v0.23.5, confirmer stack side, autotune report) (`ed238e2`)
+
 ## e417ab5 — 2026-11-30
 
 Image 94ecacfdd863. Replaces a6253ee. Some stacks were awake and update when idle.
