@@ -104,11 +104,13 @@ for what, needle in (
         ("no to-dos in memory", "Not in memory: a to-do"),
         ("tool facts live in skills and the commands list", "how a tool or command works"),
         ("long text goes to a file, memory keeps a pointer", "pointer"),
-        ("full memory: one call that merges", "MERGES"),
+        ("full memory: the agent merges in one call", "MERGE related entries yourself (ONE `memory` call with `operations`)"),
         ("never drop a technical fact for a note", "never remove a technical fact"),
-        ("when nothing can be merged, skip the note and say so", "skip the note"),
+        ("a session to save goes to a file", "a session to save"),
+        ("the size is the agent's chore, never the person's", "never tell the person a size or %, never ask them what to delete"),
+        ("asked to clean memory, the agent merges it itself", "when asked to clean it, MERGE related entries yourself"),
         ("removed entries are kept", "memories/archive")):
-    check(f"SOUL rule: {what}", needle in soul, needle)
+    check(f"SOUL rule: {what}", needle in " ".join(soul.split()), needle)
 check("SOUL no longer tells the model to remove an outdated entry to fit a new one", "merge or remove an outdated entry" not in soul)
 
 # the archive patch is built into the image and runs against the file that holds the store

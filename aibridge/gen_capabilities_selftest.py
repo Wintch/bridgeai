@@ -49,7 +49,7 @@ check(f"every wrapper is named in the index (missing: {miss_w or 'none'})", not 
 
 cat = json.loads(read("skill_packs.json"))
 miss_p = [p for p in cat["packs"] if not re.search(r"^- " + re.escape(p) + r": ", text, re.M)]
-check(f"every pack is listed with its skills (missing: {miss_p or 'none'})", not miss_p and re.search(r"^- base \(always on\): ", text, re.M))
+check(f"every pack is listed with its skills (missing: {miss_p or 'none'})", not miss_p and re.search(r"^- base \(always on\b", text, re.M))
 all_skills = g.catalog_skills(cat)
 used = {s for _, rows in g.ROWS for _, _, s in rows if s}
 check(f"every skill named in a row is in some pack (unknown: {sorted(used - all_skills) or 'none'})", used <= all_skills)

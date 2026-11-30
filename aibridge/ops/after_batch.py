@@ -30,7 +30,7 @@ Host details stay out of the repo: the environment or the untracked BUILD_DIR/af
                     checked two ways, the installed program is the repo's gpu-host/door/door.py and the live page carries its design mark
 Never prints a token or a key: the place token is read and used on the GPU host itself, the guest's key on the Docker host itself.
 """
-import argparse, datetime, json, os, re, shlex, subprocess, sys, time, urllib.request, ssl
+import argparse, datetime, importlib.util, json, os, re, shlex, subprocess, sys, time, urllib.request, ssl
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.environ.get("BUILD_DIR", "/mnt/nvme/bridgeai-build")
@@ -423,6 +423,19 @@ def check_door(conf, p, door_py=None, run=subprocess.run, fetch=None):
                   f"live mark {live.group(0)[:80] if live else 'missing'}: the page served is not the repo's")
 
 
+def prompt_budget_lines():
+    """The prompt budget in short (ops/prompt_budget.py, offline from the repo): WARN lines first (the SOUL closer than 1500 chars to its
+    budget, a model whose fixed prompt is over a third of its window), then one line with the margin and the tightest model. Printed
+    only, never a check: an early warning must not count as a failure of the batch."""
+    try:
+        spec = importlib.util.spec_from_file_location("prompt_budget", os.path.join(HERE, "prompt_budget.py"))
+        pb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pb)
+        return pb.summary_lines()
+    except Exception as exc:   # a report, not a check: say why and go on
+        return [f"prompt budget: not computed ({type(exc).__name__}: {str(exc)[:80]})"]
+
+
 def gpu_awake(conf):
     return subprocess.run(["ping", "-c1", "-W1", conf["GPU_ADDR"]], capture_output=True).returncode == 0
 
@@ -459,6 +472,8 @@ def main(argv):
     check_registry(conf, p)
     check_design(conf, p)
     check_door(conf, p)
+    for line in prompt_budget_lines():
+        print("      " + line)
     gh, alias = conf.get("GPU_HOST"), conf.get("GPU_SSH_ALIAS")
     if gh:
         awake = gpu_awake(conf)

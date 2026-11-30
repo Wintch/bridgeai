@@ -46,6 +46,9 @@ check("the live page is asked with a fresh query (no cache)", "nc=" in seen[0] a
 p = P()
 ab.check_door({}, p)
 check("no door configured: no check", p.rows, [])
+lines = ab.prompt_budget_lines()
+check("the prompt budget summary is printed (ops/prompt_budget.py): its last line has the SOUL margin and the tightest model",
+      lines[-1].startswith("prompt budget: worst-case SOUL") and "margin" in lines[-1] and "tightest model" in lines[-1], True)
 if fails:
     print("after_batch_selftest: FAIL\n  " + "\n  ".join(fails))
     sys.exit(1)
