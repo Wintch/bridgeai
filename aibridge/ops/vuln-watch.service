@@ -1,5 +1,10 @@
 [Unit]
 OnFailure=ops-alert@%n.service
+# A failed run (the Zabbix API not answering yet after a wake, a network blip) is retried every 20 min, up to 4 times in 2 h,
+# instead of waiting for the next night. Each failed try still triggers OnFailure (measured on systemd 257: 3 restarts, 4
+# triggers), but ops-alert@ goes through notify.py alert with the key unit:<name>, so the operator gets one message per quiet period.
+StartLimitIntervalSec=2h
+StartLimitBurst=4
 Description=Match the software inventory of the monitored hosts against CISA's known-exploited vulnerabilities and alert on new findings
 
 [Service]
@@ -7,5 +12,7 @@ Type=oneshot
 Nice=19
 IOSchedulingClass=idle
 TimeoutStartSec=30min
+Restart=on-failure
+RestartSec=20min
 ExecStart=/usr/bin/python3 %h/aibridge/ops/vuln_watch.py run
 ExecStartPost=-/usr/bin/python3 %h/aibridge/ops/lib/notify.py resolve unit:%n "%n is working again"
