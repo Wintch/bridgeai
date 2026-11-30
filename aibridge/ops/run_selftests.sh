@@ -61,6 +61,7 @@ done
 [ -f ops/wake/wake_service_selftest.py ] && tests+=("python3 -I ops/wake/wake_service_selftest.py")
 [ -f ops/wake/jobs_expiry_selftest.py ] && tests+=("python3 -I ops/wake/jobs_expiry_selftest.py")
 [ -f ../gpu-host/overview/overview_selftest.py ] && tests+=("python3 -I ../gpu-host/overview/overview_selftest.py")
+[ -f ops/confirmer/confirmer_selftest.py ] && tests+=("python3 -I ops/confirmer/confirmer_selftest.py")   # the out-of-band confirmer (SEC-POL-13), fake Telegram on 127.0.0.1
 tests+=("python3 -I content_guard.py selftest")
 command -v node >/dev/null && tests+=("node buscar_empleos_selftest.cjs" "node browse_page_selftest.cjs")
 

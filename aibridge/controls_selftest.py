@@ -126,6 +126,7 @@ check("/controles mentions the packs", "/paquetes" in c.cmd_controles(""))
 import json, tempfile, time
 _pd = tempfile.mkdtemp()
 c.PROD_OK, c.PROD_LOG = os.path.join(_pd, ".produccion-ok.json"), os.path.join(_pd, ".produccion-run.log")
+c.GATEWAYS_CONFIG = os.path.join(_pd, "gateways.json")      # no confirmer yet: the weak path (the file) below
 c.PROD_CMD = [sys.executable, "-c", "import time; time.sleep(1.5); print('Published and verified live')"]
 out = reg["produccion"]("")
 note = json.load(open(c.PROD_OK))
@@ -144,6 +145,24 @@ reg["production"]("cancel")
 check("cancelling with no note is not an error", not os.path.exists(c.PROD_OK))
 c.PROD_OK = "/nonexistent-dir/x/.produccion-ok.json"
 check("a note that cannot be written is told to the person, never raised", "No pude" in reg["produccion"](""))
+
+# SEC-POL-13: with a confirmer in gateways.json, /produccion writes no file the bot could also write; it starts the publish, which asks the
+# person's ✅ on the confirmer's own bot, and says so
+c.PROD_OK = os.path.join(_pd, ".produccion-ok.json")
+json.dump({"confirmer": {"url": "http://confirmer.test:8790", "token": "t" * 20, "person": "owner"}}, open(c.GATEWAYS_CONFIG, "w"))
+check("_has_confirmer reads gateways.json", c._has_confirmer())
+c.PROD_CMD = [sys.executable, "-c", "import os; print('wait=' + os.environ.get('GATEWAY_CONFIRM_WAIT', '?'))"]
+out = reg["produccion"]("")
+check("/produccion with a confirmer: no approval file, the person is told to tap ✅ on the CONFIRMER bot, in three languages",
+      not os.path.exists(c.PROD_OK) and "CONFIRMADOR" in out and "CONFIRMER" in out and "ПОДТВЕРЖДЕНИЙ" in out)
+for _ in range(40):
+    if not c._prod_running(): break
+    time.sleep(0.1)
+check("/produccion with a confirmer: the background publish may wait the confirmer request's whole life (600 s)", "wait=600" in open(c.PROD_LOG).read())
+c.PROD_CMD = ["/nonexistent/gateway"]
+check("/produccion with a confirmer that cannot start: told, and still no file", "No pude" in reg["produccion"]("") and not os.path.exists(c.PROD_OK))
+open(c.GATEWAYS_CONFIG, "w").write("{bad json")
+check("a broken gateways.json is no confirmer (weak path, never a crash)", not c._has_confirmer())
 
 print("\n".join(fails) or "controls_selftest: all ok")
 sys.exit(1 if fails else 0)

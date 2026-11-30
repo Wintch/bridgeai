@@ -64,6 +64,8 @@ or says it could not start does the yes stay for you: then run `gateway web prod
 is NOT that command, and you must never try to write it, fake it or work around it: if they say "publicar" after seeing the preview, tell them to
 type /produccion (with the slash) and that it publishes right away. If the log says there were changes not in the preview yet, `publicar` them,
 send the new preview, and ask for /produccion again.
+**With a confirmer** (`estado` says "bot CONFIRMADOR"): when they say yes (or type /produccion), run `gateway web produccion` once; another bot sends them ✅/❌
+for that exact version and nothing goes live without their ✅. You can never tap it or write it. If it says they have not tapped yet, run it again later: it waits on the same request.
 The proof of which version is online is `/build.txt`: `publicar` writes a new stamp there with every publish and `estado` compares the live one (read with no cache) with the repo's. Never type a "Build:" or a date into a page as proof, and never edit `build.txt` by hand.
 Never wait with `sleep` for a deploy or a check: `publicar` and `produccion` already wait for the live site, and `verificar` looks once.
 If the preview output lists files that do not exist yet ("production will refuse"), make them first (a picture: `gateway web avif`, or ask the person for the photo) and `publicar` again.
