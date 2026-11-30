@@ -6,7 +6,7 @@
 
 Where the numbers come from:
   * the Docker host: its telemetry samples every 5 min while awake (~/.local/state/telemetry.db, table host); a gap over 12 min = asleep;
-  * the GPU host: its own suspend log (journalctl -t systemd-sleep, read with sudo), kept a few days.
+  * the GPU host: its own suspend log (journalctl -t systemd-sleep), read without sudo: the ssh account is in the systemd-journal group.
 Watts and price live in the untracked BUILD_DIR/after_batch.env:
   ENERGY_HOSTS="docker:70:3 gpu:65:3"   per host class: watts awake and idle, watts asleep (suspend to RAM). Estimates until measured: measure
                                         them with budgetai's meter method (tools/energy: a night with the host asleep vs awake and idle)
@@ -28,7 +28,9 @@ print(json.dumps([r[0] for r in c.execute("select ts from host where ts > strfti
 '''
 
 GPU_PY = r'''
-import json, subprocess
+import grp, json, os, subprocess, sys
+if os.geteuid() != 0 and not {"adm", "systemd-journal"} & {grp.getgrgid(g).gr_name for g in os.getgroups()}:
+    sys.exit("this account can not read the system journal: add it to the systemd-journal group (no sudo needed then)")
 out = subprocess.run(["journalctl", "--since", "-15 days", "--no-pager", "-o", "short-unix", "-t", "systemd-sleep"], capture_output=True, text=True).stdout
 ev = []
 for l in out.splitlines():
@@ -129,7 +131,7 @@ def main(argv):
             print(f"docker host: could not read its telemetry ({err.strip()[-120:]})")
     if conf.get("GPU_HOST"):
         if after_batch.gpu_awake(conf):
-            rc, out, err = after_batch.ssh(conf["GPU_HOST"], "sudo -n python3 -", conf.get("GPU_SSH_ALIAS"), stdin=GPU_PY, timeout=60)
+            rc, out, err = after_batch.ssh(conf["GPU_HOST"], "python3 -", conf.get("GPU_SSH_ALIAS"), stdin=GPU_PY, timeout=60)
             try:
                 ev = json.loads(out)
                 hosts["gpu"] = (sleeps_from_events(ev, now), min((e[0] for e in ev), default=now))

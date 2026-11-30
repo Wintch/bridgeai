@@ -1,0 +1,31 @@
+# /etc/sudoers.d/91-aibridge-limited on the Docker host: replaces the file with "aibridge ALL=(ALL) NOPASSWD: ALL" (and the two older one-line files
+# aibridge-fw and aibridge-gpu-power, merged here). Install ONLY with the procedure in SUDO_LEAST_PRIVILEGE.md:
+#   visudo -cf THIS_FILE && install -o root -g root -m 0440 THIS_FILE /etc/sudoers.d/91-aibridge-limited
+#
+# What the automation needs, nothing else. Exact arguments wherever a command takes options: an iptables option such as
+# --modprobe=PROGRAM runs a program as root, so "iptables *" would be root. Regular expressions (^...$) need sudo >= 1.9.10.
+# No line here is root-equivalent by itself; the host account's docker group membership still is (see the doc).
+
+# provision_stack.sh: a new stack's gateway pinhole is added by re-running the firewall from its root-owned config
+Cmnd_Alias AIB_FW_APPLY = /usr/bin/systemctl restart docker-user-fw.service
+
+# read-only views of the firewall (diagnostics); editing pinholes is `aibridge-fw-pinhole add-*|rm-*`, with the operator's password
+Cmnd_Alias AIB_FW_READ = /usr/local/sbin/aibridge-fw-pinhole list, /usr/local/sbin/aibridge-fw-pinhole check, \
+                         /usr/sbin/iptables -S, /usr/sbin/iptables -S DOCKER-USER, /usr/sbin/iptables -L DOCKER-USER -v -n -x, \
+                         /usr/sbin/nft list ruleset
+
+# gpu_power.sh / the gate on a host with a GPU: a power cap in watts, nothing else
+Cmnd_Alias AIB_GPU = /usr/bin/nvidia-smi ^-pl [0-9]{2,3}$
+
+# the root-owned 0600 files Hermes writes in a stack (state.db, logs, .gateway-log.jsonl...): the helper checks its arguments
+Cmnd_Alias AIB_READ = /usr/local/sbin/aibridge-readstack
+
+aibridge ALL=(root) NOPASSWD: AIB_FW_APPLY, AIB_FW_READ, AIB_GPU, AIB_READ
+
+# Site extras (root-owned scripts of this host only, exact arguments), for example a read-only "could it sleep now" check:
+# Cmnd_Alias AIB_SITE = /usr/local/sbin/HOST-SLEEP-SCRIPT --now
+# aibridge ALL=(root) NOPASSWD: AIB_SITE
+
+# The operator's own login account: administration through the sudo group WITH a password (no NOPASSWD: ALL file).
+# Optionally the same read-only helpers without the password:
+# OPERATOR_ACCOUNT ALL=(root) NOPASSWD: AIB_FW_READ, AIB_READ

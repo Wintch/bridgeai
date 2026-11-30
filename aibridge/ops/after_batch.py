@@ -57,7 +57,7 @@ time, days apart for a rebuilt rev) and, with Zabbix set only here, tell a stack
 
 Host details stay out of the repo: the environment or the untracked BUILD_DIR/after_batch.env (KEY=VALUE, read, never run):
   AIBRIDGE_HOST     user@host of the Docker host
-  GPU_HOST          user@host of the GPU host (ssh, passwordless sudo for reading a place's gate token)
+  GPU_HOST          user@host of the GPU host (ssh; one sudoers line for bridgeai-place-token, to read a place's gate token)
   GPU_SSH_ALIAS     its HostKeyAlias, when the plain name has a stale key
   GPU_MACHINE       the GPU host's name at the wake service (default: the part after @ in GPU_HOST)
   GPU_ADDR          its LAN address (default: the part after @ in GPU_HOST)
@@ -706,7 +706,9 @@ python3 -I - <<'BLDPY'
 
 PLACE_SCRIPT = r'''
 P="$1"; PORT="$2"; DIR="$3"
-T=$(sudo -n cat "$DIR/$P/.gate.token" 2>/dev/null) || { echo "CHECK place_token fail no token readable"; exit 0; }
+# the checking helper (gpu-host/sudo/bridgeai_place_token.py, its own sudoers line); the plain cat only until it is installed
+T=$(sudo -n /usr/local/sbin/bridgeai-place-token "$P" 2>/dev/null) || T=$(sudo -n cat "$DIR/$P/.gate.token" 2>/dev/null) \
+  || { echo "CHECK place_token fail no token readable (install bridgeai-place-token and its sudoers line)"; exit 0; }
 g() { curl -s -m90 -X "$1" -H "Authorization: Bearer $T" "http://127.0.0.1:$PORT$2"; }
 before=$(g GET /place/state | python3 -c 'import json,sys; print(json.load(sys.stdin).get("state","?"))' 2>/dev/null)
 if [ "$before" = running ]; then echo "CHECK open ok already open (in use: not touched)"; exit 0; fi

@@ -18,7 +18,8 @@ import threading
 import time
 
 SKIP = re.compile(r"^(Proton\b|Steam Linux Runtime|Steamworks Common|Steam Controller|SteamVR$)", re.I)
-POWER = {"suspend": ["sudo", "-n", "systemctl", "suspend"], "poweroff": ["sudo", "-n", "systemctl", "poweroff"]}
+# absolute paths: the sudoers rule names /usr/bin/systemctl with these exact arguments (gpu-host/sudo/sudoers.gpu-host)
+POWER = {"suspend": ["sudo", "-n", "/usr/bin/systemctl", "suspend"], "poweroff": ["sudo", "-n", "/usr/bin/systemctl", "poweroff"]}
 POWER_DELAY_S = 3
 
 

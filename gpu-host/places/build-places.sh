@@ -21,7 +21,8 @@ RESOLVE_DIR=${RESOLVE_DIR:-$HOME/resolve-free-build}
 exec 9>"$STATE/build-places.lock"
 flock -n 9 || { echo "another build-places run holds the lock"; exit 1; }
 STEPS=("$@"); [ ${#STEPS[@]} -gt 0 ] || STEPS=(place sunshine steam quake resolve)
-command -v gpu-host-sleep-mark >/dev/null && sudo -n gpu-host-sleep-mark 3 build-places >/dev/null 2>&1 || true
+MARK=/usr/local/sbin/gpu-host-sleep-mark   # by path: /usr/local/sbin is not in a normal account's PATH, so `command -v` never found it
+[ -x "$MARK" ] && sudo -n "$MARK" 3 build-places >/dev/null 2>&1 || true
 # Lowest CPU and disk priority: a build must never take frames from a person playing on this host. It covers what runs here (unzip,
 # makeresolvedeb, dpkg-deb: the heaviest part); the RUN steps of `docker build` run under dockerd and keep its priority.
 renice -n 19 -p $$ >/dev/null 2>&1 || true
@@ -42,6 +43,6 @@ for s in "${STEPS[@]}"; do
   if [ $rc -ne 0 ]; then echo "failed $s $rc" > "$STATUS"; echo "== FAILED $s (rc $rc)"; break; fi
 done
 [ "${rc:-0}" -eq 0 ] && echo "done $(( $(date +%s) - t0 ))" > "$STATUS" && echo "== done in $(( $(date +%s) - t0 )) s"
-command -v gpu-host-sleep-mark >/dev/null && sudo -n gpu-host-sleep-mark off >/dev/null 2>&1 || true
+[ -x "$MARK" ] && sudo -n "$MARK" off >/dev/null 2>&1 || true
 docker images --format '{{.Repository}}:{{.Tag}} {{.CreatedSince}} {{.Size}}' | grep -E 'bridgeai-(place|quake3)'
 exit "${rc:-0}"

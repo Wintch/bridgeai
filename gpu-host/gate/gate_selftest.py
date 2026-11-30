@@ -139,7 +139,7 @@ def run(st):
         w = int(a[3])
         if st["sudo_fail"] or not st["min"] <= w <= st["max"]: return 1
         st["limit"] = w; return 0
-    if a in (["-n", "systemctl", "suspend"], ["-n", "systemctl", "poweroff"]):
+    if a in (["-n", "/usr/bin/systemctl", "suspend"], ["-n", "/usr/bin/systemctl", "poweroff"]):
         st["calls"].append("sudo " + " ".join(a)); return 0
     st["calls"].append("UNEXPECTED sudo " + " ".join(a)); return 2
 sys.exit(update(run))
@@ -1479,7 +1479,7 @@ def host_scenario():
                                                                   env.calls("sudo")), (400, 400, []))
     code, d = g.j("/host/power", {"action": "suspend"}, token=HOST_TOKEN)
     check("host: suspend answers at once and runs three seconds later", (code, d["ok"], env.calls("sudo")), (200, True, []))
-    check("host: then the fixed command ran, nothing else", (wait_until(lambda: env.calls("sudo"), 6), env.calls("sudo")), (True, ["sudo -n systemctl suspend"]))
+    check("host: then the fixed command ran, nothing else", (wait_until(lambda: env.calls("sudo"), 6), env.calls("sudo")), (True, ["sudo -n /usr/bin/systemctl suspend"]))
     st = g.j("/host/state", token=HOST_TOKEN)[1]
     check("host: the state carries a thermal block with a level", st["thermal"]["level"] in ("ok", "warm", "hot", "unknown"), True)
     code, hist = g.j("/host/thermal?minutes=30", token=HOST_TOKEN)

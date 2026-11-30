@@ -20,7 +20,7 @@ session on the GPU host) starts and closes it; the gate grants the start, watche
 4. Open the gate port (default 8700) in the firewall for each stack subnet that may use this host.
 5. Register the host's gate for the stacks: `ops/gateways_host_service.py <host> gate 8700 --token-stdin`, then `ops/gateways_sync.py`.
 
-The sudoers rule for `nvidia-smi -pl *` that `gpu_power.sh` needed is the one the gate uses. With the gate installed `gpu_power.sh`
+The sudoers rule for `nvidia-smi -pl W` that `gpu_power.sh` needed is the one the gate uses (`gpu-host/sudo/sudoers.gpu-host`). With the gate installed `gpu_power.sh`
 exits at once, and `run_services.sh` no longer starts services blindly (`create` by default; `start` runs them by hand). `run_services.sh print` shows the `docker create` lines it would run (environment names only, never values: safe to paste in a chat) and touches nothing.
 
 ## Games and power of a desktop host (`/host/*`, `host_control.py`)
@@ -45,7 +45,7 @@ For a host that also streams games (Sunshine), a bot can run a game and freeze o
 
 The first launch of a game compiles shaders for minutes (GTA IV: more than 12): `ready` stays false until it ends. Needs `systemd-run --user`, `/usr/games/steam` (`HOST_STEAM_BIN`), and for power a sudoers rule for those two `systemctl` commands.
 
-The power calls run `sudo -n systemctl suspend` and `sudo -n systemctl poweroff` as the gate's user. The narrow rule (what to use once the blanket `NOPASSWD:ALL` of a first install is removed): in `/etc/sudoers.d/bridgeai-gate`, `USER ALL=(root) NOPASSWD: /usr/bin/systemctl suspend, /usr/bin/systemctl poweroff, /usr/bin/nvidia-smi -pl *`, checked with `visudo -c`. The same rule keeps serving the gate's power cap.
+The power calls run `sudo -n /usr/bin/systemctl suspend` and `sudo -n /usr/bin/systemctl poweroff` as the gate's user. The narrow rules (what to use once the blanket `NOPASSWD:ALL` of a first install is removed) are in `gpu-host/sudo/sudoers.gpu-host`, with the install and test procedure in `aibridge/ops/sudo/SUDO_LEAST_PRIVILEGE.md`. Do not use `nvidia-smi -pl *`: a sudoers `*` also matches more options, and `nvidia-smi -f FILE` writes a file as root; the template allows `-pl` with 2-3 digits (and `-i N`) only.
 
 **The gate's own tasks.** GPU work with no service container (today only `nightprep`, the places' night prep) holds the card like a lease
 (`Gate.task_hold`): refused while a service is up or starting, a lease or a wake is in flight, a bench runs or a person's VR / game blocks;
