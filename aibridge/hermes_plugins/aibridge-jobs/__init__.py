@@ -25,6 +25,8 @@ and a person who uses the web chat (Open WebUI -> Hermes api_server) never types
                         with this hook would silently never run or silence this one: add any new output step HERE, in the fixed order below):
                         0. the reply-language check (see below; observes only, never changes the reply);
                         1. the cut/failed-job notice in front of the turn's final answer, acknowledged once shown (see below);
+                        2a. a compaction summary the model replayed as its answer is cut (_summary_guard: the part after Hermes's end
+                           marker stays, else one line asks the person to say it again), on every platform;
                         2. the private-link filter (public_links.py: a LAN, loopback or docker-name URL goes through the stack's "public_urls"
                            map or becomes a short note), on every platform including cron.
 
@@ -344,6 +346,51 @@ def _job_notice(response_text, platform):
         return ""
 
 
+# A compaction summary replayed as the answer. Hermes never sends its summary to the person (the summarizer is an auxiliary call that
+# streams nothing, and history views drop the carrier), but it can sit in the model's context as an ASSISTANT message, and "weak models
+# ... replay an assistant-role summary as their own output" (Hermes's own note at _SUMMARY_END_MARKER). The 2026-11-24 chat review saw one
+# as a bot message. Markers: Hermes's prefixes, end marker and merge delimiters (exact wire text), or 4+ of the summary template's
+# English section headings at line starts, 2+ of them the template's own (Completed Actions, Active State...): a plan written in English
+# may have "## Goal" and "## Constraints", not a "## Completed Actions" and an "## Active State" as well.
+_SUMMARY_MARKERS = ("[CONTEXT COMPACTION", "[CONTEXT SUMMARY]", "END OF CONTEXT SUMMARY", "[PRIOR CONTEXT — for reference only",
+                    "[END OF PRIOR CONTEXT", "## Historical Task Snapshot", "## Previous Summary Snapshot")
+_SUMMARY_END = re.compile(r"-{3}\s*END OF CONTEXT SUMMARY[^\n]*")
+_SUMMARY_HEADINGS = re.compile(r"^#{2,3}\s*(Goal|Constraints|Completed Actions|Active State|Active Task|Key Decisions|Resolved Questions|"
+                               r"Relevant Files|Critical Context|Blocked|Pruned Skills|Errors|Detailed Session Log|Context Recovery|"
+                               r"Unverified / Working Hypotheses|Last Dropped Turns)\b", re.M)
+_SUMMARY_OWN = {"Completed Actions", "Active State", "Active Task", "Resolved Questions", "Critical Context", "Pruned Skills",
+                "Detailed Session Log", "Context Recovery", "Unverified / Working Hypotheses", "Last Dropped Turns"}
+SUMMARY_LEAK_TEXT = {
+    "es": "Perdón, en vez de responderte se me escapó un resumen interno de la conversación. ¿Me decís de nuevo qué necesitás ahora?",
+    "ru": "Извините, вместо ответа у меня вышла внутренняя сводка разговора. Напишите, пожалуйста, ещё раз, что нужно сейчас?",
+    "en": "Sorry, an internal summary of our conversation came out instead of an answer. Could you tell me again what you need now?",
+}
+
+
+def _looks_like_summary(text):
+    heads = set(_SUMMARY_HEADINGS.findall(text))
+    return any(m in text for m in _SUMMARY_MARKERS) or (len(heads) >= 4 and len(heads & _SUMMARY_OWN) >= 2)
+
+
+def _summary_guard(text):
+    """The reply without a replayed compaction summary, or None when it carries none. The part after Hermes's end marker (the answer
+    to the message below it) is kept; with nothing else left, one line in the person's language asks them to say it again."""
+    if not _looks_like_summary(text):
+        return None
+    parts = _SUMMARY_END.split(text)
+    rest = parts[-1].strip() if len(parts) > 1 else ""
+    if rest and not _looks_like_summary(rest):
+        out = rest
+    else:
+        rl = _replylang()
+        lang = rl.expected() if rl else None             # the person's chosen language, else the stack's; Cyrillic text means Russian
+        if lang not in SUMMARY_LEAK_TEXT:
+            lang = "ru" if len(re.findall(r"[а-яё]", text, re.I)) > 20 else "es"
+        out = SUMMARY_LEAK_TEXT[lang]
+    logger.warning("aibridge-jobs: a replayed compaction summary was kept from the person (%d chars cut)", len(text) - len(out))
+    return out
+
+
 def _link_filter(text, platform):
     """Step 2: the answer with its private links mapped or replaced by a note (None = nothing to change)."""
     try:
@@ -367,10 +414,12 @@ def transform_llm_output(response_text=None, session_id=None, platform=None, tur
         if (platform or "") not in NO_NOTICE_PLATFORMS:
             check_reply_language(response_text, session_id)     # step 0: counter line and next-turn correction only, the reply is not touched
         notice = _job_notice(response_text, platform)
-        body = _link_filter(response_text, platform)       # the notice is the ledger's own text: it carries no links, so it is not filtered
-        if not notice and body is None:
+        clean = _summary_guard(response_text)               # step 2a: a replayed compaction summary never reaches the person
+        text = response_text if clean is None else clean
+        body = _link_filter(text, platform)                 # the notice is the ledger's own text: it carries no links, so it is not filtered
+        if not notice and body is None and clean is None:
             return None
-        return (notice + "\n\n" if notice else "") + (response_text if body is None else body)
+        return (notice + "\n\n" if notice else "") + (text if body is None else body)
     except Exception as exc:
         logger.warning("aibridge-jobs: no output step this turn: %r", exc)
         return None
