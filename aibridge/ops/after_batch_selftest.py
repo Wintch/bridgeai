@@ -85,6 +85,15 @@ check("guest chat: /health is always waited for, and a stopped guest is started 
       ("for i in $(seq 1 60); do [ \"$(docker inspect" in gs and "|| docker start guest-prueba" in gs and "{ up=1; break; }" in gs), True)
 check("guest chat: a guest that never answers /health and a busy lock are named, not reported as 'no answer in N ms'",
       ("did not answer /health" in gs and "lock stayed busy" in gs), True)
+# ---- B24: a Docker host asleep by design is "not checked", never a failure; anything else (awake, no answer, no WAKE_URL) is checked
+est = lambda body, code=200: (lambda url: (code, body.encode()))
+cw = {"WAKE_URL": "http://w:8090"}
+check("asleep per the wake service: not checked", ab.docker_host_asleep(cw, est('{"pve4": {"despierta": false}}')), True)
+check("awake: checked", ab.docker_host_asleep(cw, est('{"pve4": {"despierta": true}}')), False)
+check("wake service down or odd answer: checked (a real failure stays a failure)",
+      (ab.docker_host_asleep(cw, est("", 0)), ab.docker_host_asleep(cw, est("not json"))), (False, False))
+check("no WAKE_URL: checked", ab.docker_host_asleep({}, est('{"pve4": {"despierta": false}}')), False)
+check("the saved baseline keeps the results of checks not run this time", '"res": {**prev, **{n: list(v)' in open(ab.__file__).read(), True)
 if fails:
     print("after_batch_selftest: FAIL\n  " + "\n  ".join(fails))
     sys.exit(1)

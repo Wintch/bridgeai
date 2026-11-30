@@ -507,6 +507,20 @@ def prompt_budget_lines():
         return [f"prompt budget: not computed ({type(exc).__name__}: {str(exc)[:80]})"]
 
 
+def docker_host_asleep(conf, fetch=None):
+    """True only when the wake service says the Docker host is asleep (DOCKER_HOST_MACHINE, default pve4). No WAKE_URL, no answer, or
+    awake: False, so a host that should answer and does not is still a failure (2026-11-30: a pass that ran while pve4 went to sleep
+    reported docker_host.ssh as a NEW failure and replaced the whole baseline with that half pass)."""
+    if not conf.get("WAKE_URL"):
+        return False
+    code, body = (fetch or http)(conf["WAKE_URL"].rstrip("/") + "/estado")
+    try:
+        m = json.loads(body).get(os.environ.get("DOCKER_HOST_MACHINE", "pve4"))
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return code == 200 and isinstance(m, dict) and m.get("despierta") is False
+
+
 def gpu_awake(conf):
     return subprocess.run(["ping", "-c1", "-W1", conf["GPU_ADDR"]], capture_output=True).returncode == 0
 
@@ -521,7 +535,10 @@ def main(argv):
     p = Pass()
     t_all = time.time()
     known = []
-    if conf.get("AIBRIDGE_HOST"):
+    if conf.get("AIBRIDGE_HOST") and docker_host_asleep(conf):
+        # asleep by design (pve4-dormir): its checks are not run and the last pass's results are kept, not counted as failures
+        print("      Docker host asleep (wake service): its checks are not run this time; the previous results stay")
+    elif conf.get("AIBRIDGE_HOST"):
         rc, out, err = ssh(conf["AIBRIDGE_HOST"], f"ARCHIVE_EXEMPT={shlex.quote(conf.get('ARCHIVE_EXEMPT', ''))}\n" + DOCKER_HOST_SCRIPT, timeout=120)
         p.add("docker_host.ssh", rc == 0, err.strip()[-120:] if rc else "")
         parse_lines(out, p, "docker_host")
@@ -613,7 +630,8 @@ echo "$r" | grep -q '"content"' && echo "CHECK chat ok answered in ${t} ms (afte
                       f"--state off --es {shlex.quote(es)}'")
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE + ".n", "w") as f:
-        json.dump({"at": int(time.time()), "res": {n: list(v) for n, v in p.res.items()}}, f, indent=1)
+        # checks not run this time (a host asleep, a stage not asked for) keep their last result: the baseline stays whole
+        json.dump({"at": int(time.time()), "res": {**prev, **{n: list(v) for n, v in p.res.items()}}}, f, indent=1)
     os.replace(STATE + ".n", STATE)
     return 1 if new else 0
 
