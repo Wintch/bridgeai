@@ -13,7 +13,11 @@ reading made repeatable. It opens state.db read-only (immutable) and:
 - shows each tool round as one line (names and counts, how many results look like errors), never the results,
 - cuts long messages (compaction summaries, pasted logs) and masks anything shaped like an API key,
 - ends with counts: turns cut by a new message, approvals that expired, pins answered with a template, and tool results that
-  failed, by cause (a terminal result counts by its exit code; a log that says "0 errors" is not a failure).
+  failed, by cause (a terminal result counts by its exit code; a log that says "0 errors" is not a failure);
+- counts promises to write later ("te aviso", "напишу", "I'll let you know", PROMISES) in the bot's messages, split by whether the
+  same turn (person's message to their next one) created something that will really write: `gateway aviso` with a kind,
+  `gateway agenda add`, a file in /workdir/jobs, a background command with notify_on_complete, or delegate_task (BACKING). An
+  unbacked promise is one nothing will keep. Counts and the fixed phrase names only, in both modes.
 
 --mode text prints what was said: only on the operator's own stack (--own), for a tester from the day they were set up
 (--tester-since YYYY-MM-DD, DATA_SHARING.md section 3; nothing before that day is read, in either mode), or when the person chose
@@ -60,6 +64,33 @@ def error_kind(content):
         return cause_of(f"{err or ''} {d.get('output') or ''}"[:600]) if (err or code) else None
     head = ZERO_ERRORS.sub("", content[:600])
     return cause_of(head) if ERRISH.search(head) else None
+# A promise to write to the person later, by phrase. "te escribo" and "te mando" also say "I am writing/sending it now", so they count
+# only with a word of later after them in the same sentence.
+LATER = r"[^.!?\n]{0,60}?\b(?:cuando|apenas|en cuanto|despu[eé]s|luego|m[aá]s tarde|ma[ñn]ana|a las|en \d+|al terminar)"
+PROMISES = (("te aviso", re.compile(r"\bte (?:aviso|avisar[ée]|voy a avisar)\b", re.I)),
+            ("aviso cuando", re.compile(r"(?<!te )\baviso (?:cuando|apenas|en cuanto)\b", re.I)),
+            ("te escribo", re.compile(r"\bte (?:escribo|escribir[ée]|voy a escribir)\b" + LATER, re.I)),
+            ("te mando", re.compile(r"\bte (?:mando|mandar[ée]|voy a mandar)\b" + LATER, re.I)),
+            ("напишу", re.compile(r"(?<!\w)напишу(?!\w)", re.I)),
+            ("сообщу", re.compile(r"(?<!\w)сообщу(?!\w)", re.I)),
+            ("дам знать", re.compile(r"(?<!\w)дам знать(?!\w)", re.I)),
+            ("I'll let you know", re.compile(r"\bI(?:['’]ll| will) let you know\b", re.I)),
+            ("I'll ping you", re.compile(r"\bI(?:['’]ll| will) (?:ping|message|text) you\b", re.I)))
+# What backs one, in a tool call of the same turn (the call's name and arguments as stored).
+BACKING = re.compile(r"gateway\s+(?:aviso|avisar|notify)\s+(?:hora|en|fin|llegada|a|at|in|done|end|arrive|arrival|cerca|в|через|конец|прибытие)\b"
+                     r"|gateway\s+agenda\s+(?:add|agregar|nueva|добавить)\b|/workdir/jobs/|notify_on_complete\W{0,6}true|\bdelegate_task\b", re.I)
+
+
+def promises_in(text):
+    """The fixed names of the promise phrases in one message (empty when none)."""
+    return [name for name, rx in PROMISES if rx.search(text or "")]
+
+
+def backs(tool_calls_json):
+    """True when one of these tool calls creates something that will write to the person later."""
+    return bool(BACKING.search(tool_calls_json or ""))
+
+
 TEMPLATE = re.compile(r"(find|найти|искать|увидеть|buscar).{0,60}(restaurant|кафе|ресторан|café|cafe)", re.I)
 
 
@@ -107,6 +138,17 @@ def main():
     causes = collections.Counter()
     tools, errs, pins, pin_t, sess = collections.Counter(), 0, 0, None, None
     first_user = {}
+    turn = {"promises": [], "backed": False}         # the promises of the current turn, and whether something there backs them
+    unbacked = collections.Counter()
+
+    def close_turn():
+        for names in turn["promises"]:
+            if turn["backed"]:
+                stats["promises to write later: backed"] += 1
+            else:
+                stats["promises to write later: NOT backed"] += 1
+                unbacked.update(names)
+        turn["promises"], turn["backed"] = [], False
 
     def flush_tools():
         nonlocal tools, errs
@@ -152,11 +194,15 @@ def main():
             stats["pins"] += 1
             continue
         flush_pins()
+        if sid != sess or role == "user":
+            close_turn()
         if sid != sess:
             flush_tools()
             out.append(f"\n######## session …{sid[-8:]}")
             sess = sid
         if role == "assistant" and tc:
+            if backs(tc):
+                turn["backed"] = True
             for x in json.loads(tc):
                 tools[(x.get("function") or x).get("name") or "?"] += 1
             if not content.strip():
@@ -168,6 +214,10 @@ def main():
         cut = next((v for k, v in CUT.items() if role == "assistant" and content.startswith(k)), None)
         if cut:
             stats[f"cut turns: {cut}"] += 1
+        if role == "assistant" and not cut:
+            names = promises_in(content)
+            if names:
+                turn["promises"].append(names)
         if role == "assistant" and TEMPLATE.search(content[:300]) and len(content) < 400:
             stats["template replies to a pin"] += 1
         if a.mode == "structure":
@@ -180,10 +230,13 @@ def main():
             out.append(f"==== {hm(ts)} {role}\n{text}")
     flush_tools()
     flush_pins()
+    close_turn()
     print("\n".join(out))
     print("\n== summary", f"(last {a.hours:g} h, {len(first_user)} sessions with messages)")
     for k, v in sorted(stats.items()):
         print(f"  {k}: {v}")
+    if unbacked:
+        print("  promises NOT backed, by phrase: " + ", ".join(f"{k} {v}" for k, v in unbacked.most_common()))
     if causes:
         print("  tool errors by cause: " + ", ".join(f"{k} {v}" for k, v in causes.most_common()))
 

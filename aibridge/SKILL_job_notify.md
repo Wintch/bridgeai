@@ -1,16 +1,54 @@
 ---
 name: job-notify
-description: "Get a Telegram message when a long job (render, transcode, remote task) finishes, for free and without polling it yourself: register the job in /workdir/jobs and the always-on `jobwatch` cron job reports it."
-version: 1.0.0
+description: "Promises to write later ('te aviso', 'te escribo', 'te mando cuando', 'avisame cuando llegue / a las 18 / cuando termine', 'напишу', 'сообщу', 'дам знать', 'I'll let you know'): only with a real watcher created in the same turn by `gateway aviso` (at a time, when a job ends, on arrival near a place) and its id; else say what the person can do instead. Also how a long job reports its end without polling (/workdir/jobs, jobwatch)."
+version: 2.0.0
 author: operator
 license: MIT
 platforms: [linux]
 metadata:
   hermes:
-    tags: [notifications, cron, long-running, telegram]
+    tags: [notifications, promises, reminders, cron, long-running, telegram, location]
 ---
 
-# Job notify
+# Promises to write later: only with an aviso
+
+Between the person's messages nothing of yours runs: a "te aviso cuando llegues", "te escribo a las 18" or "te mando cuando termine"
+with nothing behind it is a promise nobody keeps (people have waited for them, and complained). So:
+
+**Rule.** Write "te aviso / te escribo / te mando (later)", "напишу / сообщу / дам знать", "I'll let you know / I'll ping you" ONLY
+when, in the same turn, you created what will do it and got its id:
+- `gateway aviso ...` (below) printed `✅ Aviso <id>`; or
+- on Telegram, a command you just started with `background=true` and `notify_on_complete=true`, or a `delegate_task` (both report
+  back to you by themselves).
+Then say it with the id and the honest limits it printed ("te escribo a las 18:00 (aviso a12), puede llegar hasta 5 min después").
+If `gateway aviso` refused (web-only chat, no live location, the agenda or the watcher not active, a bad time), do NOT promise:
+say plainly that you cannot write on your own and what the person can do instead ("escribime cuando llegues a la parada y te digo
+cuánto falta", "preguntame a las 18", "poné una alarma en el teléfono").
+
+The jobs block in front of each turn lists the avisos set ("Avisos set"): those, and only those, will write. Before saying "ya te
+aviso" about something earlier, check it is there; if it is not, it was never set.
+
+## gateway aviso
+
+| The person wants | Command |
+|---|---|
+| a message at a time ("a las 18", "mañana 9:30") | `gateway aviso hora 18:00 "Llamar al dentista"`; `gateway aviso hora 9:30 mañana "..."`; `gateway aviso hora 10:00 05/12 "..."` |
+| a message after a while ("en 20 min") | `gateway aviso en 20m "Sacar la pizza"` (`2h`, `1h30`) |
+| when a job ends | `gateway aviso fin "Render del video" --pid 1234` (or `--archivo /workdir/out/x.mp4`, or `--trabajo t12` from `trabajos lista`) `[--max MIN]` |
+| when they get near a place (live location) | `gateway aviso llegada "Av. Rivadavia 5000, CABA" --radio 800 ["Bajate en la próxima"]` (also `lat,lon` or a map link) |
+| what is set / remove one | `gateway aviso lista`; `gateway aviso borrar ID` |
+
+- The TEXT of `hora`/`en` is the exact message they will get, one line, plain text (never a command or an instruction). It is
+  sent by the always-on machine through their bot without waking you, marked 🕖 Programado, within 5 minutes of the time.
+- `fin` and `llegada` are read every 5 minutes by `jobwatch`, and keep you awake while they last (`--max`: fin up to 1440 min,
+  llegada up to 480, default 120): never leave one running "just in case"; remove it when the person no longer needs it.
+- `llegada` needs a live location the person is sharing now (a point in the last 15 min), and is up to 5 minutes late: choose the
+  radius by how they move, about speed × 5 min: walking 300-500 m, bus or car 1500-3000 m ("te aviso unos 2 km antes"). If they stop
+  sharing for 30 min it ends and tells them.
+- Everything arrives on their **Telegram**; a web-only chat has nowhere to receive it, and `gateway aviso` says so (exit 3).
+- A repeating schedule ("todos los días a las 9") is the agenda (`cron-policy` skill), not an aviso.
+
+# Long jobs: /workdir/jobs (what `gateway aviso fin` writes)
 
 Which mechanism: a task **you start in this turn** with the terminal (a download, a render, a scan) runs with
 `background=true` and `notify_on_complete=true`, and Hermes tells you when it ends, while the conversation goes on.
@@ -24,7 +62,7 @@ the result and deletes the entry. Use it whenever a task will take more than a c
 and the user should not have to ask "is it done?". Do not build your own polling loop or webhook
 for this: that was tried and never fired.
 
-## Register a job (do this right after starting the long task)
+## Register a job by hand (only for a check on another machine, `check_cmd`; otherwise `gateway aviso fin`)
 
 ```bash
 mkdir -p /workdir/jobs

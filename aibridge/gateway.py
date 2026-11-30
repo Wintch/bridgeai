@@ -176,6 +176,14 @@
                                               text=...): run by the always-on machine, never a Hermes cron (that wakes this bot);
                                               SCHEDULE = 5-field cron in the person's local time or "every Nm|Nh", at least 30 min
                                               apart; whatever a run does is marked 🕖 Programado (AGENDA.md)
+  gateway aviso hora HH:MM [DD/MM|mañana] "TEXT" | en N[m|h] "TEXT" | fin "TITLE" --pid N|--archivo PATH|--trabajo ID [--max MIN]
+                | llegada PLACE [--radio M] [--max MIN] ["TEXT"] | lista | borrar ID
+                                              back a promise to write to the person later with a real watcher and print its id
+                                              (a "te aviso / te escribo / te mando" is only said with that id): hora/en = a one-shot
+                                              reminder sent by the always-on machine (agenda recordatorio, no wake); fin = when a
+                                              pid ends, a file appears or a ledger job ends; llegada = when the live location
+                                              track comes within M metres of PLACE (both read by jobwatch every 5 min, the stack
+                                              stays awake meanwhile); Telegram only: a web-only bot is told it cannot
   gateway canal borrador "TEXT" [--foto F|--video F] | lista | ver N | reenviar N | descartar N | programar N "AAAA-MM-DD HH:MM" | editar N "TEXT" | borrar N
                                               the person's Telegram channel (pack difusion): draft a post; the OWNER approves in their own
                                               chat with a one-time code the model never receives (there is no publish command here);
@@ -11687,6 +11695,514 @@ def cmd_agenda(argv):
         log(cmd="agenda", sub=sub if sub in ("add", "list", "pause", "resume", "remove") else "?", type=typ if typ in AGENDA_TYPES else None, rc=rc)
 
 
+# --------------------------------------------------------------------------------------------------------------- avisos
+# A promise to write later ("te aviso cuando llegues", "te escribo a las 18", "te mando cuando termine") must be backed by something
+# that runs while nobody talks to the bot: nothing else does. `gateway aviso` creates it on a mechanism that already exists and prints
+# its id; the jobs block in front of every turn (trabajos.py build_context) lists every live one, so the bot still knows after a
+# compaction what it promised, and that nothing else was promised. The kinds:
+#   hora / en  a one-shot `recordatorio` in the person's agenda (AGENDA.md, `--once`): the runner on the always-on machine sends the
+#              text through the stack's own bot at that minute (it ticks every 5 min) without waking this stack;
+#   fin        a job file in /workdir/jobs (SKILL_job_notify.md): `jobwatch` reports when the pid ends, the file appears or the work
+#              ledger entry finishes (checked every 5 min); while the file is there the waker keeps the stack awake;
+#   llegada    a job file that jobwatch checks against the live location track (/workdir/.location-track.jsonl): the first point
+#              inside the radius is reported, up to 5 min late (the radius is chosen by speed: SKILL_job_notify.md).
+# Every kind needs a way to write to the person on their own (Telegram); a web-only bot has none, and is told so.
+AVISO_JOBS = os.environ.get("AIBRIDGE_JOBS_DIR", "/workdir/jobs")
+AVISO_MAX_FILES = 10                     # live job-file avisos: each one keeps the stack awake
+AVISO_MAX_DAYS = 31                      # a reminder at most this far ahead
+AVISO_RADIUS = (50, 5000, 300)           # llegada: min, max, default metres
+AVISO_LLEGADA_MAX = (480, 120)           # llegada: max and default minutes watched (it keeps the stack awake)
+AVISO_FIN_MAX = (1440, 120)              # fin: max and default minutes watched
+AVISO_TRACK_FRESH_S = 15 * 60            # llegada needs a live point at most this old
+AVISO_ID = re.compile(r"v\d{1,6}")
+AVISO_FILE_PATHS = ("/workdir/", "/web-outputs/", "/hermes-files/", "/tmp/")
+AVISO_HINT_NONE = "\n(For the model: nothing was created. Do not promise to write later; say what the person can do instead.)"
+AVISO_MSG = {
+    "es": {"made_at": "✅ Aviso {id}: le escribo el {when} con «{text}». Lo manda la máquina siempre prendida, aunque yo esté dormido (puede llegar hasta 5 min después).",
+           "made_fin": "✅ Aviso {id}: le escribo cuando termine «{title}» ({what}). Lo reviso cada 5 min, hasta {max} min.",
+           "made_llegada": "✅ Aviso {id}: le escribo cuando esté a menos de {r} m de {place} (ahora está a {d}). Miro su ubicación en vivo cada 5 min, hasta {max} min; si deja de compartirla, no hay aviso.",
+           "dup": "Ya existe ese aviso: {id}. No lo repito.",
+           "already_there": "Ya está a {d} de {place} (dentro de {r} m): no hace falta aviso, no creé ninguno.",
+           "no_push": "No puedo escribirle por mi cuenta: este asistente no tiene Telegram (el chat web no recibe mensajes solo).",
+           "no_watch": "No puedo vigilarlo: este asistente no tiene el vigilante de trabajos (jobwatch) activo. Hay que avisarle al administrador.",
+           "no_runner": "No puedo programarlo: la agenda (la máquina siempre prendida) no está activa para este asistente. Hay que avisarle al administrador.",
+           "no_track": "No veo su ubicación en vivo reciente ({age}). Que comparta la ubicación en tiempo real en Telegram y lo pida de nuevo.",
+           "no_place": "No encontré «{got}» en el mapa.",
+           "bad_time": "Hora no válida: «{got}» (HH:MM, y si no es hoy DD/MM o «mañana»).",
+           "bad_span": "Tiempo no válido: «{got}» (por ejemplo 20m, 2h, 1h30).",
+           "past": "Ese momento ya pasó: {when}.", "far": "Demasiado lejos: hasta {n} días.",
+           "need_text": "Falta el texto del aviso.", "need_what": "Falta qué vigilar: --pid N, --archivo RUTA o --trabajo ID.",
+           "pid_gone": "El proceso {pid} ya terminó: no hay nada que esperar.", "file_there": "El archivo ya existe: ya terminó.",
+           "bad_file": "Ruta no válida: tiene que ser absoluta, dentro de /workdir, /web-outputs, /hermes-files o /tmp.",
+           "job_unknown": "No hay ningún trabajo {job} en el registro (trabajos lista).", "job_done": "El trabajo {job} ya terminó ({state}).",
+           "radius": "Radio no válido: entre {lo} y {hi} m.", "minutes": "--max no válido: entre 5 y {hi} min.",
+           "full": "Ya hay {n} avisos vigilando: borrá alguno primero (gateway aviso lista).", "full_agenda": "La agenda está llena ({n}): borrá algo primero.",
+           "head": "Avisos activos (lo único que le va a escribir por su cuenta):", "empty": "No hay avisos activos: nada le va a escribir por su cuenta.",
+           "unknown": "No hay ningún aviso {id}.", "removed": "Borrado: {id} ({label}).", "not_aviso": "{id} es de la agenda pero no es un recordatorio: usá gateway agenda remove {id}.",
+           "desk": "lo maneja el escritorio (gateway escritorio cerrar)", "at": "a las", "until": "hasta", "lab_fin": "fin", "lab_llegada": "llegada", "lab_at": "recordatorio", "every": "repite"},
+    "ru": {"made_at": "✅ Напоминание {id}: напишу {when}: «{text}». Отправит машина, которая всегда включена, даже если я сплю (может прийти до 5 мин позже).",
+           "made_fin": "✅ Напоминание {id}: напишу, когда закончится «{title}» ({what}). Проверяю каждые 5 мин, до {max} мин.",
+           "made_llegada": "✅ Напоминание {id}: напишу, когда до {place} останется меньше {r} м (сейчас {d}). Смотрю live-локацию каждые 5 мин, до {max} мин; если её выключить, напоминания не будет.",
+           "dup": "Такое напоминание уже есть: {id}. Не дублирую.",
+           "already_there": "Уже {d} до {place} (меньше {r} м): напоминание не нужно, ничего не создано.",
+           "no_push": "Я не могу написать сам: у этого ассистента нет Telegram (веб-чат сам сообщения не получает).",
+           "no_watch": "Не могу следить: у этого ассистента не включён наблюдатель задач (jobwatch). Нужно сказать администратору.",
+           "no_runner": "Не могу запланировать: расписание (машина, которая всегда включена) для этого ассистента не включено. Нужно сказать администратору.",
+           "no_track": "Нет свежей live-локации ({age}). Пусть включит трансляцию геопозиции в Telegram и попросит ещё раз.",
+           "no_place": "Не нашёл «{got}» на карте.",
+           "bad_time": "Неверное время: «{got}» (ЧЧ:ММ, и если не сегодня — ДД/ММ или «завтра»).",
+           "bad_span": "Неверный срок: «{got}» (например 20m, 2h, 1h30).",
+           "past": "Это время уже прошло: {when}.", "far": "Слишком далеко: до {n} дней.",
+           "need_text": "Нет текста напоминания.", "need_what": "Не указано, за чем следить: --pid N, --archivo ПУТЬ или --trabajo ID.",
+           "pid_gone": "Процесс {pid} уже завершился: ждать нечего.", "file_there": "Файл уже есть: всё закончилось.",
+           "bad_file": "Неверный путь: нужен абсолютный, внутри /workdir, /web-outputs, /hermes-files или /tmp.",
+           "job_unknown": "В журнале нет задачи {job} (trabajos lista).", "job_done": "Задача {job} уже закончилась ({state}).",
+           "radius": "Неверный радиус: от {lo} до {hi} м.", "minutes": "Неверный --max: от 5 до {hi} мин.",
+           "full": "Уже {n} напоминаний следят: сначала удалите одно (gateway aviso lista).", "full_agenda": "Расписание заполнено ({n}): сначала удалите что-нибудь.",
+           "head": "Активные напоминания (только они напишут сами):", "empty": "Активных напоминаний нет: само ничего не напишет.",
+           "unknown": "Напоминания {id} нет.", "removed": "Удалено: {id} ({label}).", "not_aviso": "{id} — запись расписания, но не напоминание: gateway agenda remove {id}.",
+           "desk": "им управляет рабочий стол (gateway escritorio cerrar)", "at": "в", "until": "до", "lab_fin": "конец", "lab_llegada": "прибытие", "lab_at": "напоминание", "every": "повтор"},
+    "en": {"made_at": "✅ Notice {id}: I will write on {when}: \"{text}\". The always-on machine sends it even while I sleep (up to 5 min late).",
+           "made_fin": "✅ Notice {id}: I will write when \"{title}\" ends ({what}). Checked every 5 min, for up to {max} min.",
+           "made_llegada": "✅ Notice {id}: I will write when you are within {r} m of {place} (now {d}). Your live location is checked every 5 min, for up to {max} min; if you stop sharing it, no notice comes.",
+           "dup": "That notice already exists: {id}. Not repeating it.",
+           "already_there": "Already {d} from {place} (within {r} m): no notice needed, none created.",
+           "no_push": "I cannot write on my own: this assistant has no Telegram (the web chat gets no messages by itself).",
+           "no_watch": "I cannot watch it: the job watcher (jobwatch) is not active on this assistant. The administrator has to be told.",
+           "no_runner": "I cannot schedule it: the agenda (the always-on machine) is not active for this assistant. The administrator has to be told.",
+           "no_track": "No recent live location ({age}). Share your live location in Telegram and ask again.",
+           "no_place": "Could not find \"{got}\" on the map.",
+           "bad_time": "Not a valid time: \"{got}\" (HH:MM, plus DD/MM or \"tomorrow\" when not today).",
+           "bad_span": "Not a valid delay: \"{got}\" (e.g. 20m, 2h, 1h30).",
+           "past": "That moment has passed: {when}.", "far": "Too far ahead: up to {n} days.",
+           "need_text": "The notice has no text.", "need_what": "Nothing to watch: --pid N, --archivo PATH or --trabajo ID.",
+           "pid_gone": "Process {pid} already ended: nothing to wait for.", "file_there": "The file is already there: it is done.",
+           "bad_file": "Not a valid path: absolute, under /workdir, /web-outputs, /hermes-files or /tmp.",
+           "job_unknown": "No job {job} in the ledger (trabajos lista).", "job_done": "Job {job} already ended ({state}).",
+           "radius": "Not a valid radius: {lo} to {hi} m.", "minutes": "Not a valid --max: 5 to {hi} min.",
+           "full": "{n} notices are watching already: remove one first (gateway aviso lista).", "full_agenda": "The agenda is full ({n}): remove something first.",
+           "head": "Active notices (the only things that will write on their own):", "empty": "No active notices: nothing will write on its own.",
+           "unknown": "There is no notice {id}.", "removed": "Removed: {id} ({label}).", "not_aviso": "{id} is an agenda entry, not a reminder: gateway agenda remove {id}.",
+           "desk": "the desktop handles it (gateway escritorio cerrar)", "at": "at", "until": "until", "lab_fin": "end", "lab_llegada": "arrival", "lab_at": "reminder", "every": "repeats"},
+}
+AVISO_DAY_WORDS = {"hoy": 0, "today": 0, "сегодня": 0, "mañana": 1, "manana": 1, "tomorrow": 1, "завтра": 1, "pasado": 2, "послезавтра": 2}
+
+
+def aviso_tz():
+    tz = os.environ.get("HERMES_TZ") or AGENDA_TZ
+    tz = tz if re.fullmatch(r"[A-Za-z_]+(?:/[A-Za-z0-9_+-]+){0,2}", tz) else AGENDA_TZ
+    try:
+        from zoneinfo import ZoneInfo
+        return tz, ZoneInfo(tz)
+    except Exception:
+        return AGENDA_TZ, datetime.timezone(datetime.timedelta(hours=-3))
+
+
+def aviso_can_push():
+    """Can anything write to the person on its own? Only through their Telegram bot (a web-only stack has no token)."""
+    return bool(env_key("TELEGRAM_BOT_TOKEN"))
+
+
+def aviso_jobwatch_on():
+    """Is the `jobwatch` cron (every 5 min, no model) there and not paused? Without it a job file is never read."""
+    try:
+        jobs = json.load(open(os.path.join(os.environ.get("HERMES_HOME", "/root/.hermes"), "cron", "jobs.json"))).get("jobs", [])
+    except (OSError, ValueError, AttributeError):
+        return False
+    return any(isinstance(j, dict) and j.get("name") == "jobwatch" and j.get("enabled", True) and not j.get("paused_at") for j in jobs)
+
+
+def aviso_at(tokens, now, z):
+    """(datetime, words used) for HH:MM [DD/MM|mañana], or (None, the bad word). Without a day, a time already gone today is tomorrow."""
+    if not tokens:
+        return None, ""
+    m = re.fullmatch(r"(\d{1,2})(?:[:.h](\d{2}))?(?:hs?)?", tokens[0].strip().lower())
+    if not m or int(m[1]) > 23 or int(m[2] or 0) > 59:
+        return None, tokens[0]
+    hh, mm = int(m[1]), int(m[2] or 0)
+    local = datetime.datetime.fromtimestamp(now, z)
+    day, used, explicit = local.date(), 1, False
+    if len(tokens) > 1:
+        w = tokens[1].strip().lower()
+        d = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?", w)
+        if w in AVISO_DAY_WORDS:
+            day, used, explicit = day + datetime.timedelta(days=AVISO_DAY_WORDS[w]), 2, True
+        elif d:
+            year = int(d[3]) + (2000 if d[3] and len(d[3]) == 2 else 0) if d[3] else local.year
+            try:
+                day = datetime.date(year, int(d[2]), int(d[1]))
+            except ValueError:
+                return None, tokens[1]
+            if not d[3] and day < local.date():
+                with contextlib.suppress(ValueError):
+                    day = day.replace(year=year + 1)
+            used, explicit = 2, True
+    when = datetime.datetime(day.year, day.month, day.day, hh, mm, tzinfo=z)
+    if not explicit and when.timestamp() <= now:
+        when += datetime.timedelta(days=1)
+    return when, used
+
+
+def aviso_span(tokens):
+    """(minutes, words used) for 20 | 20m | 20 min | 2h | 1h30 | 1:30, or (None, the bad word)."""
+    if not tokens:
+        return None, ""
+    t = tokens[0].strip().lower()
+    used = 1
+    if len(tokens) > 1 and re.fullmatch(r"\d+", t) and re.fullmatch(r"(m|min|mins|minutos?|minutes?|мин|минуты?|минут|h|hs|horas?|hours?|ч|час|часа|часов)\.?", tokens[1].strip().lower()):
+        t, used = t + tokens[1].strip().lower(), 2
+    m = re.fullmatch(r"(?:(\d{1,3})\s*(?:h|hs|horas?|hours?|ч|час|часа|часов)\.?\s*)?(?:(\d{1,5})\s*(?:m|min|mins|minutos?|minutes?|мин|минуты?|минут)?\.?)?", t)
+    m2 = re.fullmatch(r"(\d{1,2}):(\d{2})", t)
+    if m2:
+        mins = int(m2[1]) * 60 + int(m2[2])
+    elif m and (m[1] or m[2]):
+        mins = int(m[1] or 0) * 60 + int(m[2] or 0)
+    else:
+        return None, tokens[0]
+    return (mins, used) if mins >= 1 else (None, tokens[0])
+
+
+def _aviso_lock():
+    """A POSIX lock on the jobs folder's .aviso.lock (the folder may be on NFS): (fd, folder). Close the fd to release it."""
+    import fcntl
+    os.makedirs(AVISO_JOBS, exist_ok=True)
+    fd = os.open(os.path.join(AVISO_JOBS, ".aviso.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.lockf(fd, fcntl.LOCK_EX)
+    return fd
+
+
+def aviso_files():
+    """[(id, path, job)] of every job file in the jobs folder, the avisos and the others (a render someone registered, the desktop)."""
+    import glob
+    out = []
+    for path in sorted(glob.glob(os.path.join(AVISO_JOBS, "*.json"))):
+        try:
+            job = json.load(open(path, encoding="utf-8"))
+        except (OSError, ValueError):
+            job = {}
+        job = job if isinstance(job, dict) else {}
+        aid = str(job.get("aviso") or "")
+        out.append((aid if AVISO_ID.fullmatch(aid) else os.path.basename(path)[:-5], path, job))
+    return out
+
+
+def aviso_write(job):
+    """Save a new job-file aviso under the lock: (id, None) or (None, message key). Its id is v<N> from .aviso-seq, never reused."""
+    fd = _aviso_lock()
+    try:
+        mine = [j for _, _, j in aviso_files() if AVISO_ID.fullmatch(str(j.get("aviso") or ""))]
+        for j in mine:
+            same = {k: v for k, v in j.items() if k not in ("aviso", "started")} == {k: v for k, v in job.items() if k != "started"}
+            if same:
+                return j["aviso"], "dup"
+        if len(mine) >= AVISO_MAX_FILES:
+            return None, "full"
+        seq = os.path.join(AVISO_JOBS, ".aviso-seq")
+        try:
+            n = int(open(seq).read().strip() or 0) + 1
+        except (OSError, ValueError):
+            n = 1
+        while os.path.exists(os.path.join(AVISO_JOBS, f"aviso-v{n}.json")):
+            n += 1
+        with open(seq + ".part", "w") as f:
+            f.write(str(n))
+        os.replace(seq + ".part", seq)
+        aid = f"v{n}"
+        fdt, tmp = tempfile.mkstemp(prefix=".aviso-", suffix=".part", dir=AVISO_JOBS)   # never *.json: jobwatch and the waker read those
+        with os.fdopen(fdt, "w", encoding="utf-8") as f:
+            json.dump(dict(job, aviso=aid), f, ensure_ascii=False)
+        os.replace(tmp, os.path.join(AVISO_JOBS, f"aviso-{aid}.json"))
+        return aid, None
+    finally:
+        os.close(fd)
+
+
+def aviso_track_last():
+    """The last point of the live location track ({t, lat, lon, ...}), or None."""
+    try:
+        with open(TRACK, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 8192))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            r = json.loads(line)
+            return {"t": float(r["t"]), "lat": float(r["lat"]), "lon": float(r["lon"])}
+        except (ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
+def _aviso_dist(m):
+    return f"{m:.0f} m" if m < 1000 else f"{m / 1000:.1f} km"
+
+
+def _aviso_opts(rest, flags):
+    """Split argv into ({flag: value}, positional words); None when a flag has no value or is unknown."""
+    opts, pos, i = {}, [], 0
+    while i < len(rest):
+        a = rest[i]
+        if a.startswith("--"):
+            key = flags.get(a)
+            if key is None or i + 1 >= len(rest):
+                return None, a
+            opts[key] = rest[i + 1]
+            i += 2
+        else:
+            pos.append(a)
+            i += 1
+    return opts, pos
+
+
+def _aviso_int(v, lo, hi):
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if lo <= n <= hi else None
+
+
+def aviso_list_lines(m, now=None):
+    """The person-facing lines of every live aviso: agenda reminders not paused, then the job files."""
+    now = now or time.time()
+    lines = []
+    for e in agenda_load()["entries"]:
+        if e.get("type") != "recordatorio" or e.get("paused"):
+            continue
+        text = _agenda_text((e.get("params") or {}).get("text"), 60)
+        when = f"{m['at']} {_agenda_when(e['due'])}" if isinstance(e.get("due"), int) else f"{m['every']} {e.get('schedule')}"
+        lines.append(f"• {e['id']} · {m['lab_at']} {when} · «{text}»")
+    for aid, _, job in aviso_files():
+        try:
+            until = _agenda_when(int(job.get("started") or now) + int(job.get("timeout_min") or 120) * 60)
+        except (TypeError, ValueError, OverflowError):
+            until = "?"
+        title = _agenda_text(job.get("title"), 60)
+        if job.get("watch") == "llegada":
+            lines.append(f"• {aid} · {m['lab_llegada']} < {job.get('radius_m')} m · {_agenda_text(job.get('place'), 60)}" + (f" · «{title}»" if title else "") + f" · {m['until']} {until}")
+        elif job.get("watch") == "escritorio":
+            lines.append(f"• {aid} · {m['desk']}")
+        else:
+            lines.append(f"• {aid} · {m['lab_fin']} · «{title or aid}» · {m['until']} {until}")
+    return lines
+
+
+def cmd_aviso(argv):
+    """`gateway aviso hora|en|fin|llegada|lista|borrar ...` (usage at the top of this file). One metadata line in the gateway log (sub,
+    kind, exit code: never a text, a place or a time)."""
+    lang = ui_lang()
+    m = AVISO_MSG.get(lang, AVISO_MSG["es"])
+    word = argv[0].lower() if argv else "lista"
+    sub = {"a": "hora", "at": "hora", "в": "hora", "время": "hora", "in": "en", "через": "en", "done": "fin", "end": "fin", "конец": "fin",
+           "arrive": "llegada", "arrival": "llegada", "cerca": "llegada", "прибытие": "llegada", "list": "lista", "ls": "lista", "список": "lista",
+           "remove": "borrar", "rm": "borrar", "quitar": "borrar", "удалить": "borrar"}.get(word, word)
+    rest, rc, now = argv[1:], 0, time.time()
+    try:
+        if sub == "lista":
+            lines = aviso_list_lines(m, now)
+            print("\n".join([m["head"]] + lines) if lines else m["empty"])
+            return rc
+        if sub == "borrar" and len(rest) == 1:
+            want = rest[0].strip().lower()
+            if re.fullmatch(r"a\d{1,6}", want):
+                def go(d):
+                    e = next((x for x in d["entries"] if str(x.get("id")) == want), None)
+                    if e is None:
+                        return (m["unknown"].format(id=want), 2), False
+                    if e.get("type") != "recordatorio":
+                        return (m["not_aviso"].format(id=want), 2), False
+                    d["entries"].remove(e)
+                    return (m["removed"].format(id=want, label=_agenda_text(e.get("label"), 60)), 0), True
+                text, rc = agenda_mutate(go)
+                print(text)
+                return rc
+            hit = next(((aid, path, job) for aid, path, job in aviso_files() if aid.lower() == want), None)
+            if hit is None:
+                print(m["unknown"].format(id=_agenda_text(want, 30)))
+                rc = 2
+                return rc
+            if hit[2].get("watch") == "escritorio":
+                print(m["desk"])
+                rc = 2
+                return rc
+            os.unlink(hit[1])
+            print(m["removed"].format(id=hit[0], label=_agenda_text(hit[2].get("title") or hit[2].get("place"), 60)))
+            return rc
+        if sub not in ("hora", "en", "fin", "llegada"):
+            rc = usage_hint("aviso", word, ("hora", "en", "fin", "llegada", "lista", "borrar"))
+            return rc
+        if not aviso_can_push():
+            print(m["no_push"] + AVISO_HINT_NONE)
+            rc = 3
+            return rc
+        if sub in ("hora", "en"):
+            tzname, z = aviso_tz()
+            if sub == "hora":
+                when, used = aviso_at(rest, now, z)
+                bad = "bad_time"
+            else:
+                mins, used = aviso_span(rest)
+                when = None if mins is None else datetime.datetime.fromtimestamp(math.ceil((now + mins * 60) / 60) * 60, z)
+                bad = "bad_span"
+            if when is None:
+                print(m[bad].format(got=_agenda_text(used, 30)))
+                rc = 2
+                return rc
+            text = _agenda_text(" ".join(rest[used:]), AGENDA_PARAM_CAP)
+            if not text:
+                print(m["need_text"])
+                rc = 2
+                return rc
+            when = when.replace(second=0, microsecond=0)
+            if when.timestamp() <= now:
+                print(m["past"].format(when=when.strftime("%d/%m %H:%M")))
+                rc = 2
+                return rc
+            if when.timestamp() - now > AVISO_MAX_DAYS * 86400:
+                print(m["far"].format(n=AVISO_MAX_DAYS))
+                rc = 2
+                return rc
+            if not agenda_runner_alive():
+                print(m["no_runner"] + AVISO_HINT_NONE)
+                rc = 3
+                return rc
+            schedule, err = agenda_schedule(f"{when.minute} {when.hour} {when.day} {when.month} *")
+            if err:
+                print(m["bad_time"].format(got=when.strftime("%d/%m %H:%M")))
+                rc = 2
+                return rc
+            due = int(when.timestamp())
+
+            def go(d):
+                for e in d["entries"]:
+                    if e.get("type") == "recordatorio" and e.get("schedule") == schedule and (e.get("params") or {}).get("text") == text and not e.get("paused"):
+                        return (m["dup"].format(id=e["id"]), 0), False
+                if len(d["entries"]) >= AGENDA_MAX:
+                    return (m["full_agenda"].format(n=len(d["entries"])), 2), False
+                aid = f"a{d['next']}"
+                d["next"] += 1
+                d["entries"].append({"id": aid, "type": "recordatorio", "schedule": schedule, "params": {"text": text}, "label": text[:40],
+                                     "created": int(now), "paused": False, "once": True, "tz": tzname, "last_run": None, "last_state": None,
+                                     "via": "aviso", "due": due})
+                return (m["made_at"].format(id=aid, when=when.strftime("%d/%m %H:%M"), text=text), 0), True
+            out, rc = agenda_mutate(go)
+            print(out)
+            return rc
+        if not aviso_jobwatch_on():
+            print(m["no_watch"] + AVISO_HINT_NONE)
+            rc = 3
+            return rc
+        if sub == "fin":
+            opts, pos = _aviso_opts(rest, {"--pid": "pid", "--archivo": "file", "--file": "file", "--trabajo": "job", "--job": "job", "--max": "max"})
+            if opts is None:
+                rc = usage_hint("aviso", pos, ("fin",))
+                return rc
+            title = _agenda_text(" ".join(pos), 80)
+            if not title:
+                print(m["need_text"])
+                rc = 2
+                return rc
+            hi, default = AVISO_FIN_MAX
+            mx = _aviso_int(opts.get("max", default), 5, hi)
+            if mx is None:
+                print(m["minutes"].format(hi=hi))
+                rc = 2
+                return rc
+            job, what = {"kind": "fin", "title": title, "timeout_min": mx, "lang": lang}, []
+            if "pid" in opts:
+                pid = _aviso_int(opts["pid"], 2, 2 ** 22)
+                if pid is None or not _pid_alive(pid):
+                    print(m["pid_gone"].format(pid=_agenda_text(opts["pid"], 12)))
+                    rc = 2
+                    return rc
+                job["pid"], what = pid, what + [f"pid {pid}"]
+            if "file" in opts:
+                path = opts["file"].strip()
+                if not path.startswith(AVISO_FILE_PATHS) or "/../" in path or path.endswith("/..") or len(path) > 400:
+                    print(m["bad_file"])
+                    rc = 2
+                    return rc
+                if os.path.exists(path):
+                    print(m["file_there"])
+                    rc = 2
+                    return rc
+                job["done_file"], what = path, what + [os.path.basename(path)]
+            if "job" in opts:
+                tid = opts["job"].strip().lower()
+                mod = ledger()
+                e = None
+                if mod is not None and re.fullmatch(r"t\d{1,6}", tid):
+                    with contextlib.suppress(Exception):
+                        e = next((x for x in mod.load()["entries"] if x.get("id") == tid), None)
+                if e is None:
+                    print(m["job_unknown"].format(job=_agenda_text(tid, 12)))
+                    rc = 2
+                    return rc
+                if e.get("state") in ("listo", "fallo", "cortado", "cancelado"):
+                    print(m["job_done"].format(job=tid, state=e.get("state")))
+                    rc = 2
+                    return rc
+                job["trabajo"], what = tid, what + [tid]
+            if not what:
+                print(m["need_what"])
+                rc = 2
+                return rc
+            job["started"] = int(now)
+            aid, err = aviso_write(job)
+            if aid is None:
+                print(m[err].format(n=AVISO_MAX_FILES))
+                rc = 2
+                return rc
+            print(m["dup"].format(id=aid) if err == "dup" else m["made_fin"].format(id=aid, title=title, what=", ".join(what), max=mx))
+            return rc
+        # llegada
+        opts, pos = _aviso_opts(rest, {"--radio": "r", "--radius": "r", "--max": "max"})
+        if opts is None or not pos:
+            rc = usage_hint("aviso", pos if opts is None else None, ("llegada",))
+            return rc
+        lo, hi, default = AVISO_RADIUS
+        r = _aviso_int(opts.get("r", default), lo, hi)
+        if r is None:
+            print(m["radius"].format(lo=lo, hi=hi))
+            rc = 2
+            return rc
+        hi_m, default_m = AVISO_LLEGADA_MAX
+        mx = _aviso_int(opts.get("max", default_m), 5, hi_m)
+        if mx is None:
+            print(m["minutes"].format(hi=hi_m))
+            rc = 2
+            return rc
+        last = aviso_track_last()
+        if last is None or now - last["t"] > AVISO_TRACK_FRESH_S:
+            age = "—" if last is None else f"{int((now - last['t']) // 60)} min"
+            print(m["no_track"].format(age=age) + AVISO_HINT_NONE)
+            rc = 3
+            return rc
+        place = map_place(pos[0], last)
+        if not place:
+            print(m["no_place"].format(got=_agenda_text(pos[0], 60)))
+            rc = 2
+            return rc
+        name = _agenda_text(place.get("name") or pos[0], 60)
+        dist = km(last, place) * 1000
+        if dist <= r:
+            print(m["already_there"].format(d=_aviso_dist(dist), place=name, r=r))
+            return rc
+        job = {"watch": "llegada", "kind": "llegada", "lat": round(float(place["lat"]), 6), "lon": round(float(place["lon"]), 6), "radius_m": r,
+               "place": name, "title": _agenda_text(" ".join(pos[1:]), 120), "since": last["t"], "timeout_min": mx, "lang": lang, "started": int(now)}
+        aid, err = aviso_write(job)
+        if aid is None:
+            print(m[err].format(n=AVISO_MAX_FILES))
+            rc = 2
+            return rc
+        print(m["dup"].format(id=aid) if err == "dup" else m["made_llegada"].format(id=aid, r=r, place=name, d=_aviso_dist(dist), max=mx))
+        return rc
+    finally:
+        log(cmd="aviso", sub=sub if sub in ("hora", "en", "fin", "llegada", "lista", "borrar") else "?", rc=rc)
+
+
 def cmd_canal(argv):
     """`gateway canal ...`: the person's Telegram channel (pack difusion; the logic is in /usr/local/bin/canal, aibridge/canal.py, which logs its own
     metadata line: sub and exit code, never text). Without a "canal" block this answers at once and starts nothing."""
@@ -12017,7 +12533,7 @@ def main():
         return cmd_help(sys.argv[2:])
     cmds = {"status": cmd_status, "vehiculos": cmd_vehiculos, "estado": cmd_estado, "ayuda": cmd_ayuda, "transcode": cmd_transcode, "upscale": cmd_upscale, "image": cmd_image, "prompt-of": cmd_prompt_of, "maquina": cmd_maquina, "lugar": cmd_lugar, "escritorio": cmd_escritorio, "makevideo": cmd_makevideo, "enhance": cmd_enhance, "mosh": cmd_mosh, "claude": cmd_claude,
             "transcribe": cmd_transcribe, "bench": cmd_bench, "speak": cmd_speak, "pref": cmd_pref,
-            "video": cmd_video, "zabbix": cmd_zabbix, "bajar": cmd_bajar, "mapa": cmd_mapa, "dato": cmd_dato, "servicios": cmd_servicios, "proxmox": cmd_proxmox, "lan": cmd_lan, "qr": cmd_qr, "web": cmd_web, "virus": cmd_virus, "enlaces": cmd_enlaces, "links": cmd_enlaces, "ссылки": cmd_enlaces, "song": cmd_song, "sysadmin": cmd_sysadmin, "electricidad": cmd_electricidad, "tareas": cmd_tareas, "ocio": cmd_ocio, "agenda": cmd_agenda, "canal": cmd_canal, "gpu": cmd_gpu, "modelos": cmd_modelos, "models": cmd_modelos}
+            "video": cmd_video, "zabbix": cmd_zabbix, "bajar": cmd_bajar, "mapa": cmd_mapa, "dato": cmd_dato, "servicios": cmd_servicios, "proxmox": cmd_proxmox, "lan": cmd_lan, "qr": cmd_qr, "web": cmd_web, "virus": cmd_virus, "enlaces": cmd_enlaces, "links": cmd_enlaces, "ссылки": cmd_enlaces, "song": cmd_song, "sysadmin": cmd_sysadmin, "electricidad": cmd_electricidad, "tareas": cmd_tareas, "ocio": cmd_ocio, "agenda": cmd_agenda, "aviso": cmd_aviso, "canal": cmd_canal, "gpu": cmd_gpu, "modelos": cmd_modelos, "models": cmd_modelos}
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:
         return usage_hint(None, sys.argv[1] if len(sys.argv) > 1 else None)
     known = known_issue_for(sys.argv[1], sys.argv[2:])

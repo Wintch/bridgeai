@@ -1,7 +1,7 @@
 ---
 name: cron-policy
 description: "Rules for scheduled/recurring tasks ('avisame cada X', 'todos los días', 'каждый день', reminders, a daily summary): only when the person asked, only with `gateway agenda add`, never `hermes cron create`, crontab or a loop; at least 30 minutes apart; what a scheduled run does is marked 🕖 Programado. Read it BEFORE creating any schedule and tell the person."
-version: 2.0.0
+version: 2.1.0
 author: operator
 license: MIT
 platforms: [linux]
@@ -42,5 +42,7 @@ without waking this bot (the operator's rule: this bot wakes only because a pers
 3. Pause, resume or remove with `gateway agenda pause|resume|remove ID` when they ask.
 4. A result in the work ledger or a message marked 🕖 Programado (🕖 SCHEDULED in the ledger block) came from their agenda, not from
    this chat: never present it as something you just did or they just asked.
-5. If they need something near real time ("avisame apenas termine el render"), do not schedule anything: register the job as
-   described in the `job-notify` skill (`/workdir/jobs`).
+5. If they need something near real time ("avisame apenas termine el render", "avisame cuando llegue"), do not schedule anything:
+   `gateway aviso fin|llegada` (the `job-notify` skill).
+6. A single reminder ("avisame a las 18", "en 20 minutos", "mañana a las 9") is `gateway aviso hora|en` (a one-shot
+   `recordatorio` in this same agenda, with its id): simpler than `agenda add --once`, and listed with the other avisos.
