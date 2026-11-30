@@ -105,13 +105,15 @@ latest=$(docker image inspect -f '{{.Id}}' aibridge-hermes-agent:latest 2>/dev/n
 python3 - "$latest" <<'PY'
 import json, os, subprocess, sys, time
 latest = sys.argv[1]
-names = [s["name"] for s in json.load(open("ops/wake/stacks.json"))["stacks"]]
+stacks = json.load(open("ops/wake/stacks.json"))["stacks"]
+names = [s["name"] for s in stacks]
+brain_of = {s["name"]: s.get("brain") for s in stacks}   # a guest's brain is guest-<name>, not stack-<name>-hermes
 ps = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}\t{{.Image}}\t{{.State}}"], capture_output=True, text=True).stdout
 rows = dict((l.split("\t")[0], l.split("\t")[1:]) for l in ps.splitlines() if l)
 def img(c):
     return subprocess.run(["docker", "inspect", "-f", "{{.Image}}", c], capture_output=True, text=True).stdout.strip()[7:19]
 for n in names:
-    c = next((x for x in (f"stack-{n}-hermes", "aibridge-hermes-agent") if x in rows and (x != "aibridge-hermes-agent" or n == "hernik")), None)
+    c = next((x for x in (brain_of.get(n), f"stack-{n}-hermes", "aibridge-hermes-agent") if x and x in rows and (x != "aibridge-hermes-agent" or n == "hernik")), None)
     if not c:
         print(f"CHECK stack.{n} fail no brain container"); continue
     canary = os.path.exists(f"ops/wake/{n}.canary")
@@ -283,6 +285,18 @@ brains = {s["name"]: s.get("brain") or f"stack-{s['name']}-hermes" for s in json
 running = set(subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True).stdout.split())
 log = subprocess.run(["journalctl", "--user", "-u", "aibridge-waker.service", "--since", f"@{since}", "--no-pager", "-o", "cat"],
                      capture_output=True, text=True).stdout.splitlines()
+# The waker puts a recreated, unused brain back to sleep within a tick or two of its recreate (sleep_after_recreate): right after a deploy
+# the last stacks are still up for that reason. Wait up to 3 minutes for them before calling one "still up" (2026-11-29: five false NEW
+# failures, all asleep a minute later).
+t_end = time.time() + 180
+while time.time() < t_end:
+    up = [n for n in rec if brains.get(n) in running and not any(f"[{n}]" in l and (" wake" in l or "woken" in l) for l in log)]
+    if not up:
+        break
+    time.sleep(10)
+    running = set(subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True).stdout.split())
+log = subprocess.run(["journalctl", "--user", "-u", "aibridge-waker.service", "--since", f"@{since}", "--no-pager", "-o", "cat"],
+                     capture_output=True, text=True).stdout.splitlines()
 mins = (time.time() - since) / 60
 for n in rec:
     mine = [l for l in log if f"[{n}]" in l]
@@ -431,7 +445,7 @@ def main(argv):
         dep = last_deploy()
         if dep and time.time() - dep[0] < 12 * 3600:
             script = "set -- " + " ".join(shlex.quote(x) for x in (str(dep[0]), *dep[1])) + "\n" + DEPLOY_SCRIPT
-            rc, out, err = ssh(conf["AIBRIDGE_HOST"], script, timeout=60)
+            rc, out, err = ssh(conf["AIBRIDGE_HOST"], script, timeout=260)   # the asleep check may wait up to 3 min for the waker
             parse_lines(out, p, "docker_host")
         elif dep:
             print(f"      last deploy {(time.time() - dep[0]) / 3600:.0f} h ago: its recreates are not checked any more")
