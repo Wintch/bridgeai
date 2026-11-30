@@ -116,10 +116,15 @@ def wait_asleep(wake_url, machines, minutes, every=30, fetch=None, sleep=time.sl
     return state, round((now() - t0) / 60, 1)
 
 
-ID_IN_PARENS = re.compile(r"\(([^()]{1,80})\)")
+ID_IN_PARENS = re.compile(r"\(([^()]{1,200})\)")
 ITEM_ID = re.compile(r"^[A-Z]{1,2}[0-9]{1,3}[a-z]?$")
+SEC_ID = re.compile(r"^SEC-[A-Z]+-[0-9]+$")
+LEAD_ID = re.compile(r"^([A-Z]{1,2}[0-9]{1,3}[a-z]?):\s")          # "S7: ..." at the start of a subject
 ROW_ID = re.compile(r"^\|\s*([A-Z]{1,2}[0-9]{1,3}[a-z]?)\s*\|")
-DONE = re.compile(r"hecho|resuelto|✅", re.I)
+# Done is read from the status, never from free text: the cell right after the id starts with "**hecho" / "✅" (not "hecho en rama",
+# not "Paso 1 hecho", not "(3) hecho": partial), or the row's last cell (bloqueantes' Estado) starts with "resuelto" / "hecho".
+DONE_FIRST = re.compile(r"^\**\s*(hecho(?! en rama)|✅)", re.I)
+DONE_LAST = re.compile(r"^\**\s*(resuelto|hecho)", re.I)
 
 
 def notes_dir(repo=None):
@@ -134,8 +139,13 @@ def notes_dir(repo=None):
     return os.path.join(os.path.dirname(common), "local-notes") if common else None
 
 
+def row_done(line):
+    cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    return len(cells) > 1 and (bool(DONE_FIRST.match(cells[1])) or (len(cells) > 2 and bool(DONE_LAST.match(cells[-1]))))
+
+
 def list_status(folder):
-    """{id: done?} from the newest pendientes-*.md and bloqueantes.md; an id is done when ANY of its rows says so."""
+    """{id: done?} from the newest pendientes-*.md and bloqueantes.md; an id is done when ANY of its rows says so in its status."""
     if not folder or not os.path.isdir(folder):
         return None
     files = sorted(f for f in os.listdir(folder) if re.match(r"^pendientes-\d{4}-\d{2}-\d{2}\.md$", f))[-1:] + ["bloqueantes.md"]
@@ -148,42 +158,102 @@ def list_status(folder):
         for line in lines:
             m = ROW_ID.match(line)
             if m:
-                status[m.group(1)] = status.get(m.group(1), False) or bool(DONE.search(line))
+                status[m.group(1)] = status.get(m.group(1), False) or row_done(line)
     return status
 
 
-def commit_ids(repo, since):
-    """[(id, short hash)] named in parentheses by the commits of origin/main (HEAD if no remote) after `since` (epoch)."""
+def ids_in_subject(subject):
+    """Item ids a subject names: "S7: ..." at its start, and in each parenthesized group, per segment (split on , and ;), the id that opens
+    the segment ("(S10 step 1)" -> S10; "(MiniMax H3, ...)" -> nothing), or every token when the segment is only ids ("P14/P15", "T4+T5",
+    "K4-K6", "SEC-POL-14" skipped)."""
     out = []
-    for ref in ("origin/main", "HEAD"):
-        iso = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(since))   # git reads an ISO date with its zone; "@epoch" it does not
-        r = subprocess.run(["git", "-C", repo, "log", ref, f"--since={iso}", "--format=%h%x09%s"],
-                           capture_output=True, text=True, timeout=30)
-        if r.returncode == 0:
-            break
-    for line in r.stdout.splitlines():
-        h, _, subject = line.partition("\t")
-        for group in ID_IN_PARENS.findall(subject):
-            for tok in re.split(r"[,/;]\s*|\s+", group.strip()):
-                if ITEM_ID.match(tok):
-                    out.append((tok, h))
+    m = LEAD_ID.match(subject)
+    if m:
+        out.append(m.group(1))
+    for group in ID_IN_PARENS.findall(subject):
+        for seg in re.split(r"\s*[,;]\s*", group.strip()):
+            words = seg.split()
+            if not words:
+                continue
+            parts = [w.strip(".:") for w in re.split(r"[/+\-]", words[0]) if w.strip(".:")] if not SEC_ID.match(words[0]) else []
+            if parts and all(ITEM_ID.match(x) for x in parts):
+                out += parts
     return out
 
 
-def list_lag(repo, folder, since):
-    """Ids the commits since `since` name that the lists know but do not mark done: [(id, [hashes])]; None when there are no lists."""
+def head_of(repo):
+    for ref in ("origin/main", "HEAD"):
+        r = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "-q", ref], capture_output=True, text=True, timeout=10)
+        if r.returncode == 0 and r.stdout.strip():
+            return ref, r.stdout.strip()
+    return None, None
+
+
+def commit_ids(repo, since_sha=None, since_time=None):
+    """[(id, short hash)] named by the commits that reached main since the last close: `since_sha..origin/main` (a branch merged later is
+    still seen, whatever its commit date), else commits after since_time. Raises RuntimeError when git cannot answer."""
+    ref, _ = head_of(repo)
+    if not ref:
+        raise RuntimeError("no origin/main or HEAD")
+    args = [f"{since_sha}..{ref}"] if since_sha else [ref, "--since=" + time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(since_time or 0))]
+    r = subprocess.run(["git", "-C", repo, "log", *args, "--format=%h%x09%s"], capture_output=True, text=True, timeout=30)
+    if r.returncode != 0 and since_sha:   # the recorded commit is gone (history rewritten): fall back to the date
+        return commit_ids(repo, None, since_time)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or "git log failed").strip()[:120])
+    out = []
+    for line in r.stdout.splitlines():
+        h, _, subject = line.partition("\t")
+        out += [(i, h) for i in ids_in_subject(subject)]
+    return out
+
+
+def list_lag(repo, folder, since_time=None, since_sha=None):
+    """(lag, unknown): ids the commits name that the lists know but do not mark done [(id, [hashes])], and ids no list knows; None when
+    there are no lists."""
     status = list_status(folder)
     if status is None:
         return None
-    lag = {}
-    for i, h in commit_ids(repo, since):
-        if i in status and not status[i]:
+    lag, unknown = {}, {}
+    for i, h in commit_ids(repo, since_sha, since_time):
+        if i not in status:
+            unknown.setdefault(i, []).append(h)
+        elif not status[i]:
             lag.setdefault(i, []).append(h)
-    return sorted(lag.items())
+    return sorted(lag.items()), sorted(unknown)
 
 
 def last_close_path(conf):
     return os.path.join(conf.get("BUILD_DIR") or os.environ.get("BUILD_DIR", "/mnt/nvme/bridgeai-build"), "out", "closing-last.json")
+
+
+def list_step(conf):
+    """The close's step 5 line and whether it is something pending. Never raises: a failure is said, and the window does not move."""
+    try:
+        rec = json.load(open(last_close_path(conf)))
+    except (OSError, ValueError):
+        rec = {}
+    try:
+        got = list_lag(REPO, notes_dir(), rec.get("at") or time.time() - 3 * 86400, rec.get("sha"))
+        if got is None:
+            return "5. Lista: no encontré local-notes (pendientes/bloqueantes): no se miró", False
+        lag, unknown = got
+        _, sha = head_of(REPO)
+    except Exception as e:   # noqa: BLE001 (the close must still print and alert; this step is informative)
+        return f"5. Lista: no se pudo mirar ({type(e).__name__}: {str(e)[:80]})", False
+    try:
+        os.makedirs(os.path.dirname(last_close_path(conf)), exist_ok=True)
+        with open(last_close_path(conf) + ".tmp", "w") as f:
+            json.dump({"at": int(time.time()), "sha": sha}, f)
+        os.replace(last_close_path(conf) + ".tmp", last_close_path(conf))
+    except OSError:
+        pass
+    extra = f" · nombrados y en ninguna lista: {', '.join(unknown[:8])}" if unknown else ""
+    if lag:
+        # a commit that names an item is progress, not proof it is finished: these are to look at, mark done or note the progress
+        return (f"5. Lista: {len(lag)} ítem(s) con commits desde el último cierre y sin marcar hecho (revisar: terminado o avance): "
+                + ", ".join(f"{i} ({' '.join(hs[:3])})" for i, hs in lag) + extra), True
+    return "5. Lista: al día con los commits desde el último cierre" + extra, False
 
 
 def sleep_line(state, took):
@@ -293,27 +363,10 @@ def main(argv=None, spawn=None):
             pending.append("máquinas despiertas")
     else:
         lines.append("4. Sueño: sin WAKE_URL, no se miró")
-    try:
-        since = json.load(open(last_close_path(conf)))["at"]
-    except (OSError, ValueError, KeyError, TypeError):
-        since = time.time() - 3 * 86400   # no earlier close recorded: the last three days
-    lag = list_lag(REPO, notes_dir(), since)
-    if lag is None:
-        lines.append("5. Lista: no encontré local-notes (pendientes/bloqueantes): no se miró")
-    elif lag:
-        # a commit that names an item is progress, not proof it is finished: these are to look at, mark done or note the progress
-        lines.append(f"5. Lista: {len(lag)} ítem(s) con commits desde el último cierre y sin marcar hecho (revisar: terminado o avance): "
-                     + ", ".join(f"{i} ({' '.join(hs[:3])})" for i, hs in lag))
+    line5, behind = list_step(conf)
+    lines.append(line5)
+    if behind:
         pending.append("lista para revisar")
-    else:
-        lines.append("5. Lista: al día con los commits desde el último cierre")
-    try:
-        os.makedirs(os.path.dirname(last_close_path(conf)), exist_ok=True)
-        with open(last_close_path(conf) + ".tmp", "w") as f:
-            json.dump({"at": int(time.time())}, f)
-        os.replace(last_close_path(conf) + ".tmp", last_close_path(conf))
-    except OSError:
-        pass
     lines.append("CIERRE OK" if not new and not pending else "CIERRE con pendientes: " + "; ".join(dict.fromkeys((["fallas NUEVAS"] if new else []) + pending)))
     block = "\n".join(lines)
     print(block)

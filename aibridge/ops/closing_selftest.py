@@ -122,26 +122,57 @@ check("the next close prints the previous sleep first", "0. Sueño del cierre an
       and "pve4 despierta (esperé 25 min)" in out, out)
 c.subprocess.run = real_run
 
-# ---- B22: ids that commits name and the lists do not mark done
+# ---- B22: ids that commits name and the lists do not mark done (review 30/11: status only, sha window, segment rule, safety)
 nd = os.path.join(tmp, "notes"); os.makedirs(nd)
 open(os.path.join(nd, "pendientes-2026-01-01.md"), "w").write("| K4 | old file, ignored |\n")
 open(os.path.join(nd, "pendientes-2026-02-01.md"), "w").write(
-    "| K4 | **hecho (abc)** — closing |\n| S2 | detector |\n| S2 | S+C | 20 min |\n| N7 | gpu wake |\n| X9 | waits |\n")
-open(os.path.join(nd, "bloqueantes.md"), "w").write("| B27 | P | pipeline | ... | resuelto |\n| B28 | D | shared group | propuesto |\n")
+    "| K4 | **hecho (abc)** — closing |\n| S2 | detector |\n| S2 | S+C | 20 min |\n| N7 | gpu wake |\n| X9 | waits |\n"
+    "| J1 | games: \"no está hecho\" says the note | yo |\n| S10 | **Paso 1 hecho**, quedan 2-4 |\n| N11 | **Hecho en rama**, sin deploy |\n"
+    "| A5 | welcome | operador | le llega \"✅ listo\" | 5 min |\n| H3 | review LoRA |\n")
+open(os.path.join(nd, "bloqueantes.md"), "w").write(
+    "| B27 | P | pipeline | x | y | z | resuelto (abc) |\n| B28 | D | the design step is hecho, rollout not | x | y | z | propuesto |\n")
+st = c.list_status(nd)
+check("done only from the status: '**hecho' first cell, or bloqueantes' last cell 'resuelto'", (st["K4"], st["B27"]) == (True, True), st)
+check("a done word elsewhere in the row is not done (negation, partial step, 'en rama', a ✅ in the test column, another item's step)",
+      not any(st[i] for i in ("J1", "S10", "N11", "A5", "B28")), {i: st[i] for i in ("J1", "S10", "N11", "A5", "B28")})
+check("ids in subjects: lead 'S7:', segment openers, id-only segments; model and hardware names are not ids",
+      [c.ids_in_subject(x) for x in ("S7: shared group", "Video bench (MiniMax H3, 2/3/5 s)", "Voice (Fish S2 Pro)", "(S10 step 1)",
+                                    "(P14/P15)", "(T4+T5)", "(K4-K6)", "(S7 shared group, B28)", "(S2, SEC-POL-14)", "(VM105, x)")]
+      == [["S7"], [], [], ["S10"], ["P14", "P15"], ["T4", "T5"], ["K4", "K6"], ["S7", "B28"], ["S2"], ["VM105"]], "ids_in_subject")
 lr = os.path.join(tmp, "lagrepo"); os.makedirs(lr)
 G(lr, "init", "-q", "-b", "main")
+def commit(msg, date=None, name="f"):
+    open(os.path.join(lr, name), "a").write(msg + "\n"); G(lr, "add", name)
+    env = dict(os.environ, **({"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date} if date else {}))
+    subprocess.run(["git", "-C", lr, "commit", "-q", "-m", msg], env=env, check=True)
 for msg in ("Closing by itself (K4)", "Page guard (S2, SEC-POL-14)", "GPU wake (N7)", "no id here", "Pipeline (B27) and (B28)",
-            "Model name H3 in text, not in parentheses", "(S10 step 1) words after", "Q9 (Q9) not in any list"):
-    open(os.path.join(lr, "f"), "a").write(msg + "\n"); G(lr, "add", "f"); G(lr, "commit", "-q", "-m", msg)
-st = c.list_status(nd)
-check("only the newest pendientes file and bloqueantes are read", "K4" in st and st["K4"] is True and st.get("X9") is False, st)
-lag = dict(c.list_lag(lr, nd, 0))
-check("commits naming an item not marked done are listed; done ones, ids in no list and ids outside parentheses are not",
-      sorted(lag) == ["B28", "N7", "S2"], lag)
-check("an id in a comma list inside parentheses counts; SEC-POL-14 is not an item id", "S2" in lag and not any(k.startswith("SEC") for k in lag), lag)
-check("'(S10 step 1)' names S10 (not in the lists here: ignored), nothing else", "S10" not in lag and "step" not in lag, lag)
-check("since: commits before it are left out", c.list_lag(lr, nd, 4102444800) == [], c.list_lag(lr, nd, 4102444800))
+            "Video bench (MiniMax H3, 2/3/5 s)", "Q9 (Q9) not in any list"):
+    commit(msg)
+lag, unknown = c.list_lag(lr, nd, 0)
+check("named and not done are listed; done ones and names in text are not", [i for i, _ in lag] == ["B28", "N7", "S2"], lag)
+check("ids no list knows are said apart", unknown == ["Q9"], unknown)
+mark = subprocess.run(["git", "-C", lr, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+G(lr, "checkout", "-q", "-b", "side", "HEAD~2"); commit("Old branch work (X9)", "2000-01-01T00:00:00+0000", name="g")
+G(lr, "checkout", "-q", "main"); G(lr, "merge", "-q", "--no-ff", "-m", "merge", "side")
+lag2, _ = c.list_lag(lr, nd, since_sha=mark)
+check("a branch commit dated long ago but merged after the last close is seen (sha window, not dates)", [i for i, _ in lag2] == ["X9"], lag2)
+check("since the newest commit: nothing", c.list_lag(lr, nd, since_sha=subprocess.run(["git", "-C", lr, "rev-parse", "HEAD"],
+      capture_output=True, text=True).stdout.strip()) == ([], []))
 check("no notes folder: None (said, not an empty list)", c.list_lag(lr, os.path.join(tmp, "none"), 0) is None)
+os.environ["CLOSE_NOTES"] = nd
+c.REPO, saved_repo = os.path.join(tmp, "not-a-repo"), c.REPO
+conf5 = {"BUILD_DIR": tmp}
+lp = c.last_close_path(conf5)
+if os.path.exists(lp):
+    os.remove(lp)
+line5, behind = c.list_step(conf5)
+check("git cannot answer: 'no se pudo mirar', nothing pending, the window does not move", line5.startswith("5. Lista: no se pudo mirar")
+      and not behind and not os.path.exists(lp), line5)
+c.REPO = lr
+line5, behind = c.list_step(conf5)
+check("a good look moves the window to origin/main's (or HEAD's) sha", behind and json.load(open(lp)).get("sha"), line5)
+c.REPO = saved_repo
+os.environ.pop("CLOSE_NOTES", None)
 
 print("\n".join(fails) or "closing_selftest: all ok")
 sys.exit(1 if fails else 0)
