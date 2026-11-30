@@ -32,6 +32,10 @@ The web client's side menu (Ctrl+Shift+M) shows four status indicators. Green is
 | 3 | Decoder | the person's browser decodes the video in hardware | the browser decodes in software | it works, but uses the person's CPU: about 3 to 9 ms per frame instead of about 1 | turn on hardware decoding in the person's browser for their OS and card (see the checklist; recipes are added once proven) |
 | 4 | Connection | WebRTC (video over UDP: a lost packet does not hold the next ones) | WebSocket (over TCP: a lost packet holds the next ones, so a lossy line freezes the picture for a moment) | freezes on WiFi or from outside | pick WebRTC in the side menu where the place offers it and the browser plays it; Firefox stays on WebSocket when it shows the H.264 error |
 
+The Decoder indicator has two more states in the client: "A hardware decoder is available for this stream" and "Software preferred
+after a decoder fallback" (seen as yellow on 2026-11-30 after a hardware decoder failed and the client went back to software); either way the
+video plays in software, as with white.
+
 Seen on 2026-11-30 on the operator's Linux + NVIDIA computer: 1, 2 and 4 green, 3 white in both Chrome and Firefox, and the stream was perfect
 over WebRTC with 3 white. So a white 3 costs the person's CPU, not the picture, on a computer with CPU to spare.
 
@@ -47,7 +51,7 @@ Fill a row the first time a person's setup is checked; "not validated yet" means
 
 | OS | Graphics card | Browser | 1 Encoder | 2 Capture | 3 Decoder | 4 Connection | Notes |
 |---|---|---|---|---|---|---|---|
-| Linux (Debian 13) | NVIDIA | Chrome | green | green | white (software) | green (WebRTC) | plays perfectly at 60 FPS; hardware decoding being validated, recipe added once proven |
+| Linux (Debian 13) | NVIDIA | Chrome | green | green | white (software) | green (WebRTC) | plays perfectly at 60 FPS in software; hardware decoding did not work yet with the NVIDIA 550 driver and Chrome 158 (tried 2026-11-30), being validated, recipe added once proven |
 | Linux (Debian 13) | NVIDIA | Firefox ESR 153 | green | green | white (software) | white (WebSocket) | WebRTC shows "cannot decode H.264"; WebSocket plays |
 | Linux | Intel or AMD | any | | | | | not validated yet |
 | Windows | NVIDIA, Intel or AMD | Chrome, Edge, Brave, Firefox | | | | | not validated yet |
