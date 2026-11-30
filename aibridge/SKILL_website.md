@@ -84,11 +84,11 @@ If the preview output lists files that do not exist yet ("production will refuse
 - **Say which check you did.** "Verified on the live site" only after `publicar` printed "Published and verified" (or `verificar` passed). Anything
   you looked at before that (the files, the `vista` pictures, a local page) is "checked on the working copy, not published". Never use the first words for the second.
 - **Ambiguous layout words get one short question before you touch anything** ("рядом", "next to", "en una línea", "al lado": side by side, merged,
-  or the same row?). A wrong guess costs a publish and an undo; the question costs one message. A long search through old messages to guess what they meant
-  is the same mistake, only slower.
-- **Labels that renumber themselves.** If the site's labels (TX-016, "#12") are computed from position, inserting or removing a work shifts every later one.
-  Before and after such an edit, give the person a small table "old label -> new label -> file", and resolve their references ("TX-025") against the
-  current list, saying so when the number they use is not the one the file now has.
+  or the same row?). A wrong guess costs a publish and an undo; the question costs one message. **Never group, merge or combine items** (two works into one
+  card, one entry) unless the person used that word: "next to" is placement, not merging.
+- **Labels that renumber themselves.** If the site's labels (TX-016, "#12") are computed from position, inserting, removing or moving a work shifts later ones.
+  After ANY reorder, list every numbered item that changed ("old label -> new label -> file"; "nothing else moved" when so), and resolve their references
+  ("TX-025") against the current list, saying so when the number they use is not the one the file now has.
 - **Preview habits are the person's.** "Only when I ask" / "без превью" / "solo si te pido": run `gateway pref vista pedido`; "always":
   `gateway pref vista siempre` (they can also type `/settings vista ...`). It is stored, printed by `estado` and repeated on every turn, so it
   survives a compaction or a new chat; never decide it again from memory. Other habits ("always both widths"): `/workdir/.prefs.json`
