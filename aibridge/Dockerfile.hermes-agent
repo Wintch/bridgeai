@@ -6,7 +6,7 @@
 # time. Build the base at least once before this:
 #   docker build -f Dockerfile.hermes-agent-base -t aibridge-hermes-base:latest .
 FROM aibridge-hermes-base:latest
-# Pinned to an exact commit (release v0.23.4, the commit the tag points to), not
+# Pinned to an exact commit (release v0.23.5, the commit the tag points to), not
 # "whatever Nous currently serves as latest" -- supply-chain hardening:
 # a hijacked maintainer account publishing a malicious update can't reach
 # the Hermes CODE of this build until the pin is deliberately bumped by hand.
@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     --mount=type=cache,target=/root/.npm,sharing=locked \
     set -e; \
     echo "$HERMES_INSTALL_SHA256  /tmp/hermes-install.sh" | sha256sum -c -; \
-    bash /tmp/hermes-install.sh --commit 8fc0374447313e276f6b9a2764bfc750190c966a; \
+    bash /tmp/hermes-install.sh --commit a428f5344f777ccafe389c79d5b09384abef1437; \
     rm -f /tmp/hermes-install.sh; \
     rm -rf /root/.hermes/cache/uv /root/.hermes/cache/pnpm /root/.local/share/uv
 # ^ dead weight removed in the same layer that creates it, so the image really shrinks: the installer's uv cache

@@ -16,7 +16,7 @@ try:
     LINE = "_PARKED_PROBE_BACKOFF_MAX = 3600\n"
     src = os.path.join(tmp, "mcp_tool.py")
     real = subprocess.run(["git", "-C", "/mnt/nvme/bridgeai-build/hermes-src", "show",
-                           "8fc0374447313e276f6b9a2764bfc750190c966a:tools/mcp_tool.py"], capture_output=True, text=True)
+                           "a428f5344f777ccafe389c79d5b09384abef1437:tools/mcp_tool.py"], capture_output=True, text=True)
     open(src, "w").write(real.stdout if real.returncode == 0 and LINE in real.stdout else STAND_IN + LINE + "_STDIO_RESPAWN_WAIT_SEC = 15.0\n")
     patch = os.path.join(here, "patches", "mcp_parked_probe_cap.py")
     r = subprocess.run([sys.executable, "-I", patch, src], capture_output=True, text=True)

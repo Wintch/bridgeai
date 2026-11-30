@@ -20,7 +20,7 @@ tmp = tempfile.mkdtemp(prefix="code-python-selftest-")
 try:
     src = os.path.join(tmp, "code_execution_env.py")
     real = subprocess.run(["git", "-C", "/mnt/nvme/bridgeai-build/hermes-src", "show",
-                           "8fc0374447313e276f6b9a2764bfc750190c966a:tools/code_execution_env.py"], capture_output=True, text=True)
+                           "a428f5344f777ccafe389c79d5b09384abef1437:tools/code_execution_env.py"], capture_output=True, text=True)
     used_real = real.returncode == 0 and HEAD in real.stdout
     open(src, "w").write(real.stdout if used_real else STAND_IN)
     patch = os.path.join(here, "patches", "code_python.py")
