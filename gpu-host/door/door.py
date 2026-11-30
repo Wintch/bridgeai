@@ -632,9 +632,9 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                'arregla del lado del escritorio.',
                                '<b>2 Capture</b>: el escritorio toma la pantalla directo de su placa de video, sin copias. Si está blanco, avisale al admin o '
                                'a tu bot.',
-                               '<b>3 Decoder</b>: tu navegador decodifica el video con la placa de video de tu equipo. Blanco o amarillo: anda igual, pero usa más el '
-                               'procesador de tu equipo; se arregla activando la decodificación por hardware en tu navegador: preguntale al admin cómo, según '
-                               'tu equipo.',
+                               '<b>3 Decoder</b>: tu navegador decodifica el video con la placa de video de tu equipo. Blanco: anda igual, pero usa más el '
+                               'procesador de tu equipo. Amarillo: tu navegador intentó usar la placa y volvió a software; anda igual. Para que quede verde hay que '
+                               'activar la decodificación por hardware en tu navegador: preguntale al admin cómo, según tu equipo.',
                                '<b>4 Connection</b>: verde es WebRTC, blanco es WebSocket. Si tu navegador puede, elegí <b>WebRTC</b> en el mismo menú. En '
                                'Firefox, si aparece «cannot decode H.264», quedate en <b>WebSocket</b>.',
                                'Si algo se ve raro (cortes, demora, la imagen trabada), tocá <b>Copy stats</b> en ese menú y pegáselo al admin o a tu bot: '
@@ -743,9 +743,9 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                '<b>1 Encoder</b>: рабочий стол кодирует картинку своей видеокартой. Если он белый, напиши админу или своему боту: это чинится '
                                'на стороне рабочего стола.',
                                '<b>2 Capture</b>: рабочий стол берёт экран прямо с видеокарты, без копий. Если он белый, напиши админу или своему боту.',
-                               '<b>3 Decoder</b>: твой браузер декодирует видео видеокартой твоего компьютера. Белый или жёлтый: всё работает, но больше нагружает '
-                               'процессор твоего компьютера; чинится включением аппаратного декодирования в браузере — спроси у админа, как это сделать на '
-                               'твоём компьютере.',
+                               '<b>3 Decoder</b>: твой браузер декодирует видео видеокартой твоего компьютера. Белый: всё работает, но больше нагружает '
+                               'процессор. Жёлтый: браузер попробовал видеокарту и вернулся к программному декодированию; всё работает. Чтобы был зелёный, '
+                               'нужно включить аппаратное декодирование в браузере — спроси у админа, как это сделать на твоём компьютере.',
                                '<b>4 Connection</b>: зелёный — WebRTC, белый — WebSocket. Если браузер умеет, выбери в том же меню <b>WebRTC</b>. В Firefox, '
                                'если появится «cannot decode H.264», оставайся на <b>WebSocket</b>.',
                                'Если что-то не так (рывки, задержка, картинка застыла), нажми в этом меню <b>Copy stats</b> и вставь это админу или своему '
@@ -855,8 +855,9 @@ GUIDE = {'es': {'tabs': {'web': 'Navegador', 'moonlight': 'Moonlight'},
                                "fixed on the desktop's side.",
                                '<b>2 Capture</b>: the desktop takes the screen straight from its graphics card, with no copies. If it is white, tell the '
                                'admin or your bot.',
-                               "<b>3 Decoder</b>: your browser decodes the video on your computer's graphics card. White or yellow: it works, but uses more of your "
-                               "computer's processor; it is fixed by turning on hardware decoding in your browser: ask the admin how for your computer.",
+                               "<b>3 Decoder</b>: your browser decodes the video on your computer's graphics card. White: it works, but uses more of your "
+                               "computer's processor. Yellow: your browser tried the graphics card and went back to software; it works. To make it green, "
+                               'hardware decoding has to be on in your browser: ask the admin how for your computer.',
                                '<b>4 Connection</b>: green is WebRTC, white is WebSocket. If your browser can, pick <b>WebRTC</b> in the same menu. In '
                                'Firefox, if “cannot decode H.264” shows up, stay on <b>WebSocket</b>.',
                                'If something looks off (stutter, delay, a stuck picture), press <b>Copy stats</b> in that menu and paste it to the admin or '

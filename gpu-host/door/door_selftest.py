@@ -236,6 +236,8 @@ for _l, _t in _chk.items():
           f"<h2>{_t}</h2>" in _g and "<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>" in _sec and -1 not in _ix and _ix == sorted(_ix), _sec[:1500])
     check(f"{_l}: the check names WebRTC, Firefox's 'cannot decode H.264' with WebSocket, and Copy stats to send when something is off",
           all(w in _sec for w in ("<b>WebRTC</b>", "<b>WebSocket</b>", "cannot decode H.264", "<b>Copy stats</b>", "Firefox")), _sec[:1500])
+    check(f"{_l}: the Decoder line says what white and yellow mean (both still play)",
+          all(w in _sec for w in {"es": ("Blanco", "Amarillo"), "ru": ("Белый", "Жёлтый"), "en": ("White", "Yellow")}[_l]), _sec[:1500])
     check(f"{_l}: the setup check is in the browser guide only, not in the Moonlight one",
           f"<h2>{_t}</h2>" not in door.guide_html(_l, {"moonlight": "1.2.3.4:5"}, "moonlight"))
 check("the guide needs a session", req("GET", "/_door/guide")[0] == 303)
