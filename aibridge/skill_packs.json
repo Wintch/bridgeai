@@ -1,8 +1,8 @@
 {
   "version": 1,
   "about": "Skill packs (2026-11-06). 'base' is always on. Every other pack is off for a new stack and is switched on by the person (/paquete NAME si) or by the operator. A skill that is in no pack (one the agent or the person made) is never touched. A skill in several packs stays on while any of them is on. hermes-agent can never be switched off (Hermes refuses).",
-  "retired": ["claude-design", "docx", "xlsx", "powerpoint", "airtable", "notion", "ascii-art", "ascii-branding"],
-  "retired_why": "Off everywhere, files kept. claude-design: superseded by frontend-design. docx, xlsx, powerpoint: left on old stacks by an earlier Hermes, superseded by microsoft-office (oficina pack). airtable, notion: left by an earlier Hermes, need a key we do not offer, never loaded in 30 days on 11 stacks. ascii-art, ascii-branding: never loaded in 30 days; pictures go through gateway image (SOUL), a fallback drawing is Pillow.",
+  "retired": ["claude-design", "docx", "xlsx", "powerpoint", "ascii-art", "ascii-branding"],
+  "retired_why": "Off everywhere, files kept. claude-design: superseded by frontend-design. docx, xlsx, powerpoint: left on old stacks by an earlier Hermes, superseded by microsoft-office (oficina pack). airtable, notion are not retired: they are in the oficina pack (opt-in, each needs the person's own token). ascii-art, ascii-branding: never loaded in 30 days; pictures go through gateway image (SOUL), a fallback drawing is Pillow.",
   "renamed": {"servidores": "sysadmin"},
   "base": {
     "title": "Base",
@@ -53,9 +53,9 @@
     },
     "oficina": {
       "title": "Documents and office",
-      "about": "PDF, Word, Excel, PowerPoint, meetings, email, Google Workspace, Box, Obsidian",
-      "skills": ["pdf", "microsoft-office", "document-to-action-items", "meeting-action-items", "weekly-review-planning", "teams-meeting-pipeline", "google-workspace", "box", "obsidian", "email-inbox-triage", "himalaya"],
-      "hints": ["\\bexcel\\b", "planilla", "hoja de c[aá]lculo", "\\.?xlsx\\b", "\\.?docx\\b", "documento (de )?word", "powerpoint", "\\.?pptx\\b", "\\bpdf\\b", "таблиц[ауы] excel", "презентаци", "word document", "spreadsheet"]
+      "about": "PDF, Word, Excel, PowerPoint, meetings, email, Google Workspace, Box, Obsidian, Notion, Airtable",
+      "skills": ["pdf", "microsoft-office", "document-to-action-items", "meeting-action-items", "weekly-review-planning", "teams-meeting-pipeline", "google-workspace", "box", "obsidian", "email-inbox-triage", "himalaya", "notion", "airtable"],
+      "hints": ["\\bexcel\\b", "planilla", "hoja de c[aá]lculo", "\\.?xlsx\\b", "\\.?docx\\b", "documento (de )?word", "powerpoint", "\\.?pptx\\b", "\\bpdf\\b", "таблиц[ауы] excel", "презентаци", "word document", "spreadsheet", "\\bnotion\\.so\\b|\\b(en|in|de|from|to|into|my|mi|con|with) notion\\b", "\\bairtable\\b"]
     },
     "investigacion": {
       "title": "Research",

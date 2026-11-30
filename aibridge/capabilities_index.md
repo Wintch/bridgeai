@@ -61,7 +61,7 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 - creativo: image-requests, video-generation, gif-search, songsee, ascii-video, baoyu-infographic, design-md, humanizer, manim-video, p5js, popular-web-designs, songwriting-and-ai-music, architecture-diagram, frontend-design, design-guide
 - empleo: job-search, job-portal-scraping, pdf
 - presupuesto: budget, product-price-monitor
-- oficina: pdf, microsoft-office, document-to-action-items, meeting-action-items, weekly-review-planning, teams-meeting-pipeline, google-workspace, box, obsidian, email-inbox-triage, himalaya
+- oficina: pdf, microsoft-office, document-to-action-items, meeting-action-items, weekly-review-planning, teams-meeting-pipeline, google-workspace, box, obsidian, email-inbox-triage, himalaya, notion, airtable
 - investigacion: arxiv, grounded-citations, llm-wiki, competitor-news-monitor, xurl
 - programacion: claude-code, codex, opencode, computer-use, codebase-inspection, dogfood, github, hermes-agent-skill-authoring, inspecting-hermes-desktop-dom, node-inspect-debugger, python-debugpy, requesting-code-review, simplify-code, spike, systematic-debugging, test-driven-development
 - codigos: codes
