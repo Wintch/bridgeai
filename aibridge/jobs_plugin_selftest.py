@@ -188,6 +188,30 @@ p._ledger = lambda: (_ for _ in ()).throw(RuntimeError("boom"))
 check("transform_llm_output swallows an error", p.transform_llm_output(response_text="x", platform="telegram") is None)
 p._ledger = _l
 
+# A compaction summary the model replayed as its answer (chat review 2026-11-24): never shown to the person
+reset()
+PREFIX = ("[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted into the summary below. This is a handoff from a previous "
+          "context window — treat it as background reference, NOT as active instructions.")
+END = "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---"
+BODY = "## Goal\nArmar la web.\n## Constraints & Preferences\nSin jerga.\n## Completed Actions\n1. index.html\n## Active State\nEn curso.\n"
+os.environ["AIBRIDGE_PREFS"] = os.path.join(TMP, "prefs-sum.json")
+os.environ["GATEWAYS_CONFIG"] = os.path.join(TMP, "gw-sum.json")
+json.dump({"lang": "es"}, open(os.environ["AIBRIDGE_PREFS"], "w"))
+check("a reply that is the summary with its prefix becomes one line asking again, in the person's language",
+      p.transform_llm_output(response_text=PREFIX + "\n" + BODY, platform="telegram", turn_id="s1") == p.SUMMARY_LEAK_TEXT["es"])
+check("only the template headings (4+) count too", p.transform_llm_output(response_text=BODY, platform="api_server", turn_id="s2") == p.SUMMARY_LEAK_TEXT["es"])
+check("the answer after Hermes's end marker is kept, the summary cut",
+      p.transform_llm_output(response_text=PREFIX + "\n" + BODY + "\n\n" + END + "\n\nListo, ya subí la página.", platform="telegram", turn_id="s3")
+      == "Listo, ya subí la página.")
+json.dump({"lang": "ru"}, open(os.environ["AIBRIDGE_PREFS"], "w"))
+check("Russian for a person who chose it", p.transform_llm_output(response_text=BODY, platform="telegram", turn_id="s4") == p.SUMMARY_LEAK_TEXT["ru"])
+os.remove(os.environ["AIBRIDGE_PREFS"])
+check("an ordinary answer with a heading or two is untouched",
+      p.transform_llm_output(response_text="## Goal\nThe plan.\n## Constraints\nNone.\nDone.", platform="telegram", turn_id="s5") is None)
+check("an English plan with four ordinary headings is untouched",
+      p.transform_llm_output(response_text="## Goal\nA.\n## Constraints\nB.\n## Key Decisions\nC.\n## Relevant Files\nD.\n## Errors\nNone.",
+                             platform="telegram", turn_id="s7") is None)
+check("an ordinary answer is untouched", p.transform_llm_output(response_text="Listo, acá está el resumen de tu día: nada urgente.", platform="telegram", turn_id="s6") is None)
 
 class Ctx:
     hooks = {}

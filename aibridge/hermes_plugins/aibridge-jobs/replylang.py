@@ -12,7 +12,8 @@ Used by the aibridge-jobs plugin (__init__.py loads this file by path; nothing h
                 language outside Spanish/Russian/English (French, Portuguese, a CJK reply...), because the plugin cannot see the person's
                 message in that hook and a person who writes Russian but asked for Spanish answers is not wrong.
   guard_line()  the instruction appended to the turn (pre_llm_call context), after the ledger block, so it is the last thing the model
-                reads before it writes.
+                reads before it writes; with the voseo register (register()) one more sentence: vos forms, never tú.
+  register()    "vos" or "tu" from the forms a message uses (only forms whose spelling differs), else the session's previous one.
   signal()      one early-alert line (category wrong_lang, k = the detected code): a counter, never text. Same format as router.signal.
 """
 import json
@@ -156,10 +157,33 @@ def slip(text, exp):
 
 TAG = re.compile(r"\[reply in (?:Spanish|Russian|English)\]")
 
+# The register of a Spanish speaker: Rioplatense voseo ("vos querés", "mirá", "decime") or tuteo ("tú quieres", "mira", "dime"). A person
+# from Argentina got answers that mixed both (chat review 2026-11-24). Only forms that differ between the two count, accented or typed
+# without the accent where the spelling still differs (queres/quieres, podes/puedes); forms both share ("estás", "mandame" typed without
+# its accent, "mira", "haces") never decide. A message with no clear form keeps the session's last register (register()).
+_VOS = re.compile(r"\b(?:vos|sos|querés|queres|podés|podes|tenés|tenes|sabés|hacés|decís|decis|venís|venis|pensás|necesitás|"
+                  r"conocés|entendés|entendes|creés|preferís|elegís|buscás|usás|andás|llegás|salís|ponés|volvés|contás|"
+                  r"mirá|fijate|decime|contame|mostrame|haceme|escribime|recordame|poneme|acordate|sentate|"
+                  r"andá|vení|hacé|decí|poné|salí|tené|probá|esperá|contá|escribí|elegí|buscá|mandá|pasá|avisá|dejá|sacá|"
+                  r"agregá|cambiá|revisá|explicá|ayudá)\b", re.I)
+_TU = re.compile(r"\b(?:tú|eres|quieres|puedes|tienes|dices|vienes|piensas|prefieres|entiendes|eliges|vuelves|cuentas|"
+                 r"dime|cuéntame|cuentame|muéstrame|muestrame|hazme|escríbeme|escribeme|recuérdame|recuerdame|ponme|"
+                 r"acuérdate|acuerdate|siéntate|sientate|fíjate|mándame|pásame|avísame|ayúdame|explícame|búscame)\b", re.I)
+REGISTER_LINE = ("Register: this person writes Rioplatense Spanish with voseo. In Spanish use vos forms all through the reply (vos querés, "
+                 "podés, tenés, sos, mirá, decime), never tú forms (quieres, puedes, tienes, eres, mira, dime).")
 
-def guard_line(exp, user_message="", slipped=None):
+
+def register(text, prev=None):
+    """"vos" or "tu" when the message clearly uses one more than the other, else `prev` (the session's last clear register)."""
+    t = TAG.sub("", text or "")
+    v, u = len(_VOS.findall(t)), len(_TU.findall(t))
+    return "vos" if v > u else "tu" if u > v else prev
+
+
+def guard_line(exp, user_message="", slipped=None, reg=None):
     """The instruction for this turn. With a chosen language and the message already carrying its `[reply in X]` tag (Hermes's messaging
-    gateway and the router add it) the standing line is skipped; after a reply in a wrong language one correction is added. '' = nothing."""
+    gateway and the router add it) the standing line is skipped; after a reply in a wrong language one correction is added. With reg
+    "vos" and Spanish possible (chosen, or no choice) the voseo line goes last. '' = nothing."""
     parts = []
     if exp:
         if not TAG.search(user_message or ""):
@@ -173,6 +197,8 @@ def guard_line(exp, user_message="", slipped=None):
         want = NAMES[exp] if exp else "the person's language (Spanish, Russian or English)"
         parts.append(f"Your last reply was in {NAMES.get(slipped, slipped)}: write this one in {want}, unless the person asked for "
                      "another language.")
+    if reg == "vos" and exp in (None, "es"):
+        parts.append(REGISTER_LINE)
     return " ".join(parts)
 
 

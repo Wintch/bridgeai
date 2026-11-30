@@ -121,7 +121,7 @@ r._sessions.seen = {"abc": time.time()}
 check("vision_allowed: a live 'siempre'", r.vision_allowed(), True)
 r._sessions.seen = {}
 
-# idle question: after IDLE_HOURS without a message the router asks once (continue or /new); the answer is stripped before the model
+# idle note: after IDLE_HOURS without a message the router puts one note (/new) in front of the answer; it is stripped before the model
 def um(ts, text):
     return {"role": "user", "content": f"[{ts}] {text}"}
 
@@ -134,6 +134,7 @@ check("idle: 9 h later asks", round(r.idle_gap_hours(old + [um("Sat 2026-10-17 1
 check("idle: 2 h later does not", r.idle_gap_hours(old + [um("Sat 2026-10-17 12:00:00 -03", "q2")]), None)
 check("idle: unstamped message is never held", r.idle_gap_hours(old + [{"role": "user", "content": "q2"}]), None)
 check("idle: mid tool loop is not held", r.idle_gap_hours(old + [um("Sat 2026-10-17 19:00:00 -03", "q2"), {"role": "tool", "content": "t"}]), None)
+# (the "asked" history below is the older format: a reply that was only the note; strip_idle still drops it with its "seguir")
 asked = old + [um("Sat 2026-10-17 19:00:00 -03", "q2"), {"role": "assistant", "content": r.idle_text(9, "hola")}]
 check("idle: asked once, the answer goes through", r.idle_gap_hours(asked + [um("Sat 2026-10-17 19:01:00 -03", "seguir")]), None)
 check("idle: Russian text", r.idle_text(9, "привет").split()[1], "Прошло")
@@ -141,6 +142,28 @@ got = r.strip_idle(asked + [um("Sat 2026-10-17 19:01:00 -03", "seguir")])
 check("strip_idle drops the question and a plain 'seguir'", [r.text_of(m) for m in got], [r.text_of(m) for m in old + [asked[2]]])
 got = r.strip_idle(asked + [um("Sat 2026-10-17 19:01:00 -03", "otra cosa: qué hora es")])
 check("strip_idle keeps a real new message", len(got), 4)
+# now: the note goes in front of the answer (review 2026-11-24: a question instead of the answer held an urgent request 6 min)
+note = r.idle_text(9, "hola")
+check("idle note: one paragraph, no 'seguir' to type, no 'waiting'", ("\n\n" in note, "seguir" in note, "esperando" in note, "/new" in note),
+      (False, False, False, True))
+check("idle note: Russian has no 'продолжай' to type", "продолжай" in r.idle_text(9, "привет"), False)
+noted = old + [um("Sat 2026-10-17 19:00:00 -03", "q2"), {"role": "assistant", "content": note + "\n\nLa respuesta.\n\nSegundo párrafo."}]
+got = r.strip_idle(noted + [um("Sat 2026-10-17 19:01:00 -03", "seguir")])
+check("strip_idle keeps the answer behind the note, without the note", [r.text_of(m) for m in got][-2:],
+      ["La respuesta.\n\nSegundo párrafo.", r.text_of(um("Sat 2026-10-17 19:01:00 -03", "seguir"))])
+check("strip_idle: a 'seguir' after an answered note is a real message", len(got), 5)
+parts = [{"role": "assistant", "content": [{"type": "text", "text": note + "\n\nRespuesta en partes."}]}]
+check("strip_idle: a list content keeps its answer", r.strip_idle(parts)[0]["content"][0]["text"], "Respuesta en partes.")
+check("idle: the turn after a noted answer gets no second note", r.idle_gap_hours(noted + [um("Sat 2026-10-17 19:01:00 -03", "y?")]), None)
+r._turns["k-idle"] = {"route": "local", "noticed": False}
+r.idle_attach("k-idle", note)
+check("turn_notice: the idle note first, then the answer", r.turn_notice("k-idle"), note + "\n\n")
+check("turn_notice: the idle note in front of the cloud line", r.turn_notice("k-idle", "☁️ X\n\n"), note + "\n\n☁️ X\n\n")
+r.Handler.noticed("k-idle")
+check("idle note shown once", r.turn_notice("k-idle"), None)
+r.idle_attach("k-idle", note)
+check("idle note not attached again after the turn's answer", r.turn_notice("k-idle"), None)
+r._turns.pop("k-idle", None)
 late = "Sat 2026-10-17 16:00:00 -03"
 check("idle: plain text after 6 h still asks", round(r.idle_gap_hours(old + [um(late, "q2")]), 1), 6.0)
 check("idle: video notice after 6 h is not held", r.idle_gap_hours(old + [um(late, "[The user sent a video attachment: 'x.mp4'. It is saved at: /tmp/x.mp4]")]), None)

@@ -26,7 +26,9 @@ and a person who uses the web chat (Open WebUI -> Hermes api_server) never types
                         0. the stray-fragment scrub (see below), on every platform including cron;
                         1. the reply-language check (see below; observes only, never changes the reply);
                         2. the cut/failed-job notice in front of the turn's final answer, acknowledged once shown (see below);
-                        3. the private-link filter (public_links.py: a LAN, loopback or docker-name URL goes through the stack's "public_urls"
+                        3. a compaction summary the model replayed as its answer is cut (_summary_guard: the part after Hermes's end
+                           marker stays, else one line asks the person to say it again), on every platform;
+                        4. the private-link filter (public_links.py: a LAN, loopback or docker-name URL goes through the stack's "public_urls"
                            map or becomes a short note), on every platform including cron.
 
 Reply language (replylang.py, no model call): pre_llm_call adds one line at the end of the turn's context, the place the model reads last:
@@ -37,6 +39,8 @@ check in transform_llm_output reads the final reply (code, links and names left 
 language other than the expected one, writes one early-alert counter line (wrong_lang, k = the language code) and puts one correction
 line in the next turn's context. It never changes the reply and never calls a model: the hook cannot re-run the turn, and a rewrite
 would need a translation. AIBRIDGE_LANG_GUARD=0 turns the line, the check and the correction off. The check does not run for cron.
+A person who writes Spanish with voseo ("querés", "mirá", "decime") also gets one register line (vos forms, never tú); the session keeps
+its last clear register (in memory) so a short "ok" does not lose it, and a message in tú forms switches it back.
 
 Stray-fragment scrub (no model call): some cloud models leave short CJK, kana or Hangul fragments in Russian or Spanish prose ("部分 ставка",
 "слово한어во"). The router's Scrub (router.py, loaded by path from /app/router.py, the repo's copy when run from a checkout; its docstring
@@ -64,6 +68,7 @@ logger = logging.getLogger(__name__)
 SKIP_PLATFORMS = {"cron"}
 NO_NOTICE_PLATFORMS = SKIP_PLATFORMS | {"subagent"}     # a delegated subagent's reply goes to the parent model, not to the person: no notice, no language check
 _LANG_SLIPS = {}                                      # session id -> the wrong language of its last reply, until the next turn says so
+_REGISTERS = {}                                       # session id -> "vos" or "tu", the person's last clear Spanish register
 LONG_VERB = re.compile(r"(?:^|[\s;&|(])gateway\s+(?:image|makevideo|enhance|upscale|transcode|mosh|bajar)\b")
 _state = {"mod": False, "sig": None, "data": None}
 
@@ -216,7 +221,13 @@ def language_line(session_id=None, user_message=None):
         rl = _replylang()
         if rl is None or not _lang_guard_on():
             return ""
-        return rl.guard_line(rl.expected(), user_message if isinstance(user_message, str) else "", _LANG_SLIPS.pop(session_id or "", None))
+        msg, sid = user_message if isinstance(user_message, str) else "", session_id or ""
+        reg = rl.register(msg, _REGISTERS.get(sid))
+        if reg:
+            if len(_REGISTERS) > 500 and sid not in _REGISTERS:
+                _REGISTERS.clear()
+            _REGISTERS[sid] = reg
+        return rl.guard_line(rl.expected(), msg, _LANG_SLIPS.pop(sid, None), reg)
     except Exception as exc:
         logger.warning("aibridge-jobs: no language line this turn: %r", exc)
         return ""
@@ -436,6 +447,51 @@ def _job_notice(response_text, platform):
         return ""
 
 
+# A compaction summary replayed as the answer. Hermes never sends its summary to the person (the summarizer is an auxiliary call that
+# streams nothing, and history views drop the carrier), but it can sit in the model's context as an ASSISTANT message, and "weak models
+# ... replay an assistant-role summary as their own output" (Hermes's own note at _SUMMARY_END_MARKER). The 2026-11-24 chat review saw one
+# as a bot message. Markers: Hermes's prefixes, end marker and merge delimiters (exact wire text), or 4+ of the summary template's
+# English section headings at line starts, 2+ of them the template's own (Completed Actions, Active State...): a plan written in English
+# may have "## Goal" and "## Constraints", not a "## Completed Actions" and an "## Active State" as well.
+_SUMMARY_MARKERS = ("[CONTEXT COMPACTION", "[CONTEXT SUMMARY]", "END OF CONTEXT SUMMARY", "[PRIOR CONTEXT — for reference only",
+                    "[END OF PRIOR CONTEXT", "## Historical Task Snapshot", "## Previous Summary Snapshot")
+_SUMMARY_END = re.compile(r"-{3}\s*END OF CONTEXT SUMMARY[^\n]*")
+_SUMMARY_HEADINGS = re.compile(r"^#{2,3}\s*(Goal|Constraints|Completed Actions|Active State|Active Task|Key Decisions|Resolved Questions|"
+                               r"Relevant Files|Critical Context|Blocked|Pruned Skills|Errors|Detailed Session Log|Context Recovery|"
+                               r"Unverified / Working Hypotheses|Last Dropped Turns)\b", re.M)
+_SUMMARY_OWN = {"Completed Actions", "Active State", "Active Task", "Resolved Questions", "Critical Context", "Pruned Skills",
+                "Detailed Session Log", "Context Recovery", "Unverified / Working Hypotheses", "Last Dropped Turns"}
+SUMMARY_LEAK_TEXT = {
+    "es": "Perdón, en vez de responderte se me escapó un resumen interno de la conversación. ¿Me decís de nuevo qué necesitás ahora?",
+    "ru": "Извините, вместо ответа у меня вышла внутренняя сводка разговора. Напишите, пожалуйста, ещё раз, что нужно сейчас?",
+    "en": "Sorry, an internal summary of our conversation came out instead of an answer. Could you tell me again what you need now?",
+}
+
+
+def _looks_like_summary(text):
+    heads = set(_SUMMARY_HEADINGS.findall(text))
+    return any(m in text for m in _SUMMARY_MARKERS) or (len(heads) >= 4 and len(heads & _SUMMARY_OWN) >= 2)
+
+
+def _summary_guard(text):
+    """The reply without a replayed compaction summary, or None when it carries none. The part after Hermes's end marker (the answer
+    to the message below it) is kept; with nothing else left, one line in the person's language asks them to say it again."""
+    if not _looks_like_summary(text):
+        return None
+    parts = _SUMMARY_END.split(text)
+    rest = parts[-1].strip() if len(parts) > 1 else ""
+    if rest and not _looks_like_summary(rest):
+        out = rest
+    else:
+        rl = _replylang()
+        lang = rl.expected() if rl else None             # the person's chosen language, else the stack's; Cyrillic text means Russian
+        if lang not in SUMMARY_LEAK_TEXT:
+            lang = "ru" if len(re.findall(r"[а-яё]", text, re.I)) > 20 else "es"
+        out = SUMMARY_LEAK_TEXT[lang]
+    logger.warning("aibridge-jobs: a replayed compaction summary was kept from the person (%d chars cut)", len(text) - len(out))
+    return out
+
+
 def _link_filter(text, platform):
     """Step 3: the answer with its private links mapped or replaced by a note (None = nothing to change)."""
     try:
@@ -451,10 +507,11 @@ def transform_llm_output(response_text=None, session_id=None, platform=None, tur
     that returns a string, which is why there is exactly one): (0) stray CJK/kana/Hangul fragments are dropped (router.py Scrub; not when the
     router already served the turn or the person writes in such a script); (1) the reply language is checked (counters only, never changes the
     reply; not for cron); (2) a cut or failed job the person was not told about goes, one line each, in front of the final answer and is
-    acknowledged; (3) private-network links in the answer are mapped to public ones or replaced by a note.
+    acknowledged; (3) a compaction summary replayed as the answer is cut; (4) private-network links in the answer are mapped to public ones
+    or replaced by a note.
     Here and not in the router: a stack with a pinned model talks to its provider directly, so the router never sees its turns. Steps 1 and 2
     are never for cron or for a delegated subagent (platform "subagent": its reply goes to the parent model, so the notice would be consumed
-    there); steps 0 and 3 are. Returns None when nothing changed."""
+    there); steps 0, 3 and 4 are. Returns None when nothing changed."""
     try:
         if not isinstance(response_text, str) or not response_text.strip():
             return None
@@ -462,6 +519,9 @@ def transform_llm_output(response_text=None, session_id=None, platform=None, tur
         if (platform or "") not in NO_NOTICE_PLATFORMS:
             check_reply_language(text, session_id)              # step 1: counter line and next-turn correction only, the reply is not touched
         notice = _job_notice(text, platform)
+        clean = _summary_guard(text)                        # step 3: a replayed compaction summary never reaches the person
+        if clean is not None:
+            text = clean
         body = _link_filter(text, platform)                # the notice is the ledger's own text: it carries no links, so it is not filtered
         if not notice and body is None and text == response_text:
             return None
