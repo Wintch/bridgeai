@@ -199,7 +199,7 @@ class Config:
         # /power/*: the power budget's own token (ops/power/power_budget.py): read /power/state and put the host in maintenance of owner
         # "power" for a few minutes; nothing else (not /host/*, not the stacks' /wake). Off while unset or equal to another token.
         self.power_token = self.get("GATE_POWER_TOKEN", "")
-        if self.power_token in (self.token, self.host_token):
+        if self.power_token in (self.token, self.host_token, self.bench_token):
             self.power_token = ""
         self.port = int(self.get("GATE_PORT", "8700"))
         self.bind = self.get("GATE_BIND", "") or self.get("GPU_BIND_ADDR", "") or "0.0.0.0"

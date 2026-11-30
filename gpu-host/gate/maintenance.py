@@ -42,7 +42,7 @@ def info(sdir=None, now=None):
     except FileNotFoundError:
         return None
     except OSError:
-        return {"until": None, "why": ""}
+        return {"until": None, "why": "", "owner": "operator"}      # unreadable: on, the operator's (nothing else may replace or lift it)
     try:
         d = json.loads(raw) if raw.strip() else {}
     except ValueError:
@@ -52,8 +52,11 @@ def info(sdir=None, now=None):
     until = d.get("until")
     until = int(until) if isinstance(until, (int, float)) and not isinstance(until, bool) and until > 0 else None
     if until is not None and until <= (time.time() if now is None else now):
-        try:
-            os.unlink(p)
+        try:                                       # removed under the writers' lock, and only if nobody wrote a new one meanwhile
+            with _locked(os.path.dirname(p)):
+                with open(p) as f:
+                    if f.read(4096) == raw:
+                        os.unlink(p)
         except OSError:
             pass
         return None
