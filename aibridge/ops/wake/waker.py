@@ -1935,7 +1935,10 @@ class Stack:
                     return True
                 if getattr(self, "write_update_note", None):
                     self.write_update_note(pending, cut)
-                self.announce_sleep(why={"reason": "update"}, cause="update")   # it stays asleep after the update, until the person's next message
+                if is_always(self) and not getattr(self, "always_suspended", False):
+                    log(f"[{self.name}] update: always-on, no 💤 (it is back up within seconds of the recreate)")
+                else:
+                    self.announce_sleep(why={"reason": "update"}, cause="update")   # it stays asleep after the update, until the person's next message
             else:
                 with self.wake_lock:
                     if self.booting or not quiet():
@@ -2078,7 +2081,8 @@ class Stack:
             self.save_state(update_retry_at=0, update_failed=None, update_noticed=None, update_alerted=None,
                             **({"update_last_s": max(1, round(elapsed))} if elapsed else {}))   # what the next note will promise (updates.eta_minutes)
             ops("resolve", key, f"{self.name}: the update is applied")
-            log(f"[{self.name}] update applied ({line or 'PASS'}); it stays asleep until the person's next message")
+            log(f"[{self.name}] update applied ({line or 'PASS'}); " + ("always-on: it runs again on the new image" if is_always(self) and not getattr(self, "always_suspended", False)
+                                                                        else "it stays asleep until the person's next message"))
         elif verdict == "busy":
             self.save_state(update_retry_at=time.time() + again, update_failed=pending["image"])
             log(f"[{self.name}] update: the container was running after all, trying again at the next idle window")

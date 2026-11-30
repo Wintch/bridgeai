@@ -196,6 +196,17 @@ chk(time.time() - s.last_activity < 5, "update: the recreated container gets a f
 s.tick(); settle()
 chk(len(recreated) == 1, "update: nothing more after PASS")
 
+# 1b: an always-on stack: the update does not announce a sleep (the recreate brings it straight back up; a 💤 then a running bot confused
+# the person, 2026-11-29)
+recreated.clear()
+s = life("u1b"); s.always = True; s.always_suspended = False
+notes = []; s.announce_sleep = lambda *a, **k: notes.append(k.get("cause"))
+after_grace(s)
+chk(recreated and "update" not in notes and any("always-on, no 💤" in l for l in logs), "update: an always-on stack is recreated with no 💤 note")
+s2 = life("u1c"); notes2 = []; s2.announce_sleep = lambda *a, **k: notes2.append(k.get("cause"))
+after_grace(s2)
+chk(notes2 == ["update"], "update: an on-demand stack still gets its 💤 note")
+
 # 2: Russian note, language of the stack
 s = life("u2", lang="ru")
 chk(s.said and s.said[0].startswith("🔄 Есть обновление"), "notice: in the stack's language")
