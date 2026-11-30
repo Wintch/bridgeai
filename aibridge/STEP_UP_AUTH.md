@@ -1,6 +1,6 @@
 # Step-up authentication for dangerous operations 
 
-Status: design only. Nothing here is built, installed or tested. It refines sections 13 and 14 of `MULTI_BOT_TASKS.md` (the approval-source rule and the time-locks): those sections say that a human must approve and that the approval must come from Telegram. This note says how strongly the human must prove who they are, and how the executor knows the approval is real.
+Status: design only, except the medium-level button of section 6: `ops/confirmer/` (its own bot, single-use requests bound to the person, offline-tested, not installed yet) now confirms `gateway web produccion`. Nothing else here is built, installed or tested. It refines sections 13 and 14 of `MULTI_BOT_TASKS.md` (the approval-source rule and the time-locks): those sections say that a human must approve and that the approval must come from Telegram. This note says how strongly the human must prove who they are, and how the executor knows the approval is real.
 
 Tags: **[E]** is an estimate or inference, **[LAWYER]** is a legal point to confirm with counsel, "not verified" means the primary source was not read or no real call was made. External facts carry their URL. Nothing in this note is a recommendation to buy a product; every component named is open source or a free standard.
 

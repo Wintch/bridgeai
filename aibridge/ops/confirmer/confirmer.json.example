@@ -1,0 +1,13 @@
+{
+ "_comment": "Copy to /etc/bridgeai-confirmer/confirmer.json on the confirmer VM (root, 0600). Never in git with real values. \"allow\": the source addresses of the stacks (the Docker host's LAN address: stack containers leave through its NAT). Each stack: the sha256 of its own token (ops/confirmer/confirmer.py stack-token on the Docker host prints it; the token itself stays in the master gateways.json) and its people: \"telegram\" is the person's Telegram user id, null for a web-only person (refused until the passkey page exists). Optional \"actions\": the subset of the service's catalogue this stack may ask for.",
+ "listen": "0.0.0.0:8790",
+ "allow": ["<docker-host-lan-ip>/32"],
+ "ttl_default": 600,
+ "ttl_max": 900,
+ "per_hour": 20,
+ "pending_max": 3,
+ "stacks": {
+  "stack-a": {"token_sha256": "<64 hex from confirmer.py stack-token>", "persons": {"owner": {"telegram": 0, "lang": "es"}}},
+  "guest:invitado": {"token_sha256": "<64 hex>", "persons": {"owner": {"telegram": null, "lang": "en"}}, "actions": ["prueba"]}
+ }
+}

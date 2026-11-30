@@ -188,15 +188,19 @@
                                               the person's Telegram channel (pack difusion): draft a post; the OWNER approves in their own
                                               chat with a one-time code the model never receives (there is no publish command here);
                                               edit and delete only posts this bot published, also with the owner's approval (aibridge/canal.py)
+  gateway confirmar ACCION "RESUMEN" [--espera S]   ask the person's yes for a risky step through the CONFIRMER (another bot, outside this
+                                              one): they get ✅/❌ there; exit 0 only on ✅, spent at once. You can ask, never answer. Actions:
+                                              the confirmer's list (web_produccion, prueba); a rerun with the same text waits on the same request
   gateway web [estado]                        the person's website (a git repo whose webhook publishes each push): clone
                                               or update /workdir/web/<repo>, what is changed and not published, the last
                                               commits, whether the site answers
   gateway web publicar "MESSAGE" [--borrar]   check (no file over 25 MiB, no .bak/temp files, a changed .css/.js gets a
                                               new ?v=, nothing deleted unless --borrar), commit, push, then wait until the
                                               live site serves the change
-  gateway web produccion                      (after the person typed /produccion) only for a site with a PREVIEW (config prod_branch/prod_url): `publicar` goes to the preview branch and
+  gateway web produccion                      only for a site with a PREVIEW (config prod_branch/prod_url): `publicar` goes to the preview branch and
                                               its own address; this moves what the person approved to production (fast-forward) and checks the public
-                                              site. Without --confirmado it refuses and says what to ask the person first
+                                              site. With a confirmer it asks the person's ✅ on the confirmer's own bot for that exact version and
+                                              waits; without one it needs the person's /produccion first, else it refuses and says what to ask
   gateway web verificar                       whether the last publish is what the live site serves now
   gateway web deshacer [COMMIT]               revert Hermes's own last publish (or that commit), push, check live
   gateway web descartar                       drop what is not published (kept in a hermes-guardado-* branch)
@@ -9004,6 +9008,9 @@ WEB_MARKER = re.compile(rb"^(<<<<<<< |=======$|>>>>>>> )", re.M)
 WEB_WAIT, WEB_POLL = 240, 10    # seconds the live check waits for the deploy (webhook + wrangler takes ~30-90 s)
 PROD_OK = os.environ.get("GATEWAY_PROD_OK", os.path.join(WORKDIR, ".produccion-ok.json"))
 PROD_OK_TTL = 600
+PROD_ASK = ("esto PUBLICA EN PRODUCCIÓN (lo ve todo el mundo) y solo lo autoriza la persona con el comando /produccion, que escribe ELLA en el chat "
+            "(vos no lo podés escribir ni simular: un \"sí\" o un \"bien ahí\" no alcanza). Mandale la vista previa ({url}/), preguntale si la "
+            "publicamos y decile que escriba /produccion; cuando lo haya hecho, volvé a correr: gateway web produccion")
 
 
 def prod_approved(now=None):
@@ -9022,6 +9029,127 @@ def prod_consume():
         os.unlink(PROD_OK)
     except OSError:
         pass
+
+
+# -- the confirmer (SEC-POL-13, ops/confirmer/): the person's yes comes from OUTSIDE this container. The stack asks, the confirmer's own Telegram
+# bot (a token no agent container has) sends the person ✅/❌, and only that button approves, once, for that exact request. gateways.json
+# "confirmer": {"url": "http://<confirmer>:8790", "token": "<this stack's token>", "person": "<person key>"} (ops/gateways_sync.py). Without
+# that entry the old file above is used and logged as the weak path, so nothing breaks before the confirmer is deployed.
+CONFIRM_WAIT = int(os.environ.get("GATEWAY_CONFIRM_WAIT", "240"))   # how long one run waits for the tap; a rerun picks up the same request
+CONFIRM_POLL = 3
+CONFIRM_STATE = os.environ.get("GATEWAY_CONFIRM_STATE", os.path.join(WORKDIR, ".confirmer-pending.json"))
+
+
+def confirmer_conf():
+    c = conf().get("confirmer")
+    if not isinstance(c, dict):
+        return None
+    url, tok, person = c.get("url"), c.get("token"), c.get("person")
+    if not (isinstance(url, str) and re.fullmatch(r"https?://[^\s/]+(/[^\s]*)?", url) and isinstance(tok, str) and len(tok) >= 16
+            and isinstance(person, str) and re.fullmatch(r"[A-Za-z0-9_:-]{1,40}", person)):
+        return None
+    return {"url": url.rstrip("/"), "token": tok, "person": person}
+
+
+def _confirm_state(update=None, drop=None):
+    """This stack's open requests, by action: {action: {"id", "digest"}}. Only a hint to reuse a request on a rerun (no second message to the
+    person); editing it gains nothing, the confirmer checks stack, digest and single use itself."""
+    try:
+        st = json.load(open(CONFIRM_STATE))
+        st = st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        st = {}
+    if update is None and drop is None:
+        return st
+    if drop:
+        st.pop(drop, None)
+    if update:
+        st.update(update)
+    try:
+        tmp = CONFIRM_STATE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(st, f)
+        os.replace(tmp, CONFIRM_STATE)
+    except OSError:
+        pass
+    return st
+
+
+def confirm_ask(action, summary, wait=None, say=print, sleep=time.sleep):
+    """Ask the person, through the confirmer, to approve ACTION described by SUMMARY; wait up to WAIT seconds for the tap.
+    Returns (outcome, message): outcome is "approved" (and already consumed: this yes is spent), "denied", "expired", "waiting" (not tapped
+    yet; a rerun with the same summary uses the same request), "web_only" (the person has no Telegram), "none" (no confirmer configured)
+    or "error". Never approves by itself: only the confirmer's answer for this exact request counts."""
+    c = confirmer_conf()
+    if not c:
+        return "none", "sin confirmador configurado"
+    g = {"url": c["url"], "token": c["token"]}
+    # the same cleaning as the confirmer's (clean_summary): the hash it returns must be the hash of what we sent
+    summary = re.sub(r"[\x00-\x09\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]", " ", summary).strip()[:400]
+    digest = hashlib.sha256(summary.encode()).hexdigest()
+    old = _confirm_state().get(action)
+    rid = None
+    if isinstance(old, dict) and old.get("digest") == digest and isinstance(old.get("id"), str) and re.fullmatch(r"[A-Za-z0-9_-]{16,32}", old["id"]):
+        code, d = gate_call(g, "GET", f"/request/{old['id']}", timeout=10)
+        if code == 200 and d.get("status") in ("pending", "approved") and d.get("summary_sha256") == digest:
+            rid = old["id"]
+            say("Ya le había pedido la confirmación a la persona (botón ✅/❌ del bot confirmador): sigo esperando ese mismo pedido.")
+    if not rid:
+        code, d = gate_call(g, "POST", "/request", {"action": action, "person_id": c["person"], "summary": summary}, timeout=20)
+        if code is None:
+            return "error", "el confirmador no contesta (está en la máquina siempre prendida): no se hizo nada; avisale al administrador"
+        if code == 409 and d.get("error") == "web_only":
+            return "web_only", str(d.get("message") or "web only")[:200]
+        if code != 201 or not isinstance(d.get("id"), str) or d.get("summary_sha256") != digest:
+            return "error", f"el confirmador no aceptó el pedido (HTTP {code}: {str(d.get('message') or d.get('error') or '?')[:200]})"
+        rid = d["id"]
+        _confirm_state(update={action: {"id": rid, "digest": digest}})
+        log(gateway="confirmar", action=action, asked=True)
+        say("Le pedí la confirmación a la persona: le llega un mensaje de OTRO bot, el confirmador, con ✅ y ❌ (vence en 10 minutos). "
+            "Solo su toque vale; vos no podés aprobarlo.")
+    t_end = time.time() + (CONFIRM_WAIT if wait is None else wait)
+    while True:
+        code, d = gate_call(g, "GET", f"/request/{rid}", timeout=10)
+        st = d.get("status") if code == 200 else None
+        if st == "approved":
+            if d.get("summary_sha256") != digest or d.get("action") != action:
+                return "error", "la aprobación no corresponde a este pedido: no se hizo nada"
+            code, d2 = gate_call(g, "POST", f"/request/{rid}/consume", timeout=10)
+            _confirm_state(drop=action)
+            if code == 200 and d2.get("status") == "consumed":
+                log(gateway="confirmar", action=action, outcome="approved")
+                return "approved", "la persona tocó ✅"
+            return "error", "la aprobación ya se había usado o venció: hace falta un pedido nuevo"
+        if st in ("denied", "expired", "consumed") or code == 404:
+            _confirm_state(drop=action)
+            log(gateway="confirmar", action=action, outcome=st or "gone")
+            return ("denied", "la persona tocó ❌: no se hace") if st == "denied" else ("expired", "el pedido venció sin respuesta (o ya se usó)")
+        if time.time() >= t_end:
+            if code is None:
+                return "error", "el confirmador dejó de contestar: no se hizo nada"
+            return "waiting", "la persona todavía no tocó ✅ (el pedido vale 10 minutos)"
+        sleep(CONFIRM_POLL)
+
+
+def cmd_confirmar(argv):
+    """`gateway confirmar ACCION "RESUMEN" [--espera S]`: ask the person's yes through the confirmer and wait; exit 0 only on ✅ (spent at once)."""
+    wait = None
+    if "--espera" in argv:
+        i = argv.index("--espera")
+        try:
+            wait = max(0, min(600, int(argv[i + 1])))
+        except (IndexError, ValueError):
+            return usage_hint("confirmar", "--espera", ("--espera",))
+        argv = argv[:i] + argv[i + 2:]
+    if len(argv) != 2 or not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", argv[0]) or not argv[1].strip():
+        return usage_hint("confirmar", argv[0] if argv else None)
+    outcome, msg = confirm_ask(argv[0], argv[1].strip()[:400], wait=wait)
+    if outcome == "none":
+        print("Este bot no tiene confirmador todavía (lo configura el operador).")
+        return 2
+    print(("APROBADO: " if outcome == "approved" else "NO APROBADO: ") + msg
+          + ("; corré lo mismo de nuevo después de que la persona toque ✅" if outcome == "waiting" else ""))
+    return 0 if outcome == "approved" else 1
 
 
 PROD_LOG = os.environ.get("GATEWAY_PROD_LOG", os.path.join(WORKDIR, ".produccion-run.log"))
@@ -9347,8 +9475,12 @@ def web_report(w, a, old, new, wait=None):
             print("Careful: these files do not exist yet, so the preview shows them broken, and production will refuse until they exist:")
             for x in broken:
                 print(f"  - {x}")
-        print("Send the person that link and ask if they like it. Only when THEY type /produccion (a command the bot cannot write for them): `gateway web produccion`. "
-              "Do not say it is published: for everybody it is not, until then.")
+        if confirmer_conf():
+            print("Send the person that link and ask if they like it. When they say yes (or type /produccion): `gateway web produccion`; it sends them a ✅/❌ "
+                  "button from the CONFIRMER bot (not you) and publishes only on their ✅. Do not say it is published: for everybody it is not, until then.")
+        else:
+            print("Send the person that link and ask if they like it. Only when THEY type /produccion (a command the bot cannot write for them): `gateway web produccion`. "
+                  "Do not say it is published: for everybody it is not, until then.")
         return 0
     if state == "ok":
         print(f"\nPublished and verified live in {time.time() - t0:.0f} s: {w['url']}/")
@@ -10080,6 +10212,9 @@ def cmd_web(argv):
                           "--format=%h del %ad", f"origin/{w['prod_branch']}", check=False).strip() + " es lo que ve todo el mundo.")
                 else:
                     print(f"Esperando el sí de la persona para pasar a producción: {waiting} cambio(s) en la vista previa que producción no tiene.")
+                    if confirmer_conf():
+                        print("Cómo dice que sí: con el botón ✅ que le manda el bot CONFIRMADOR (otro bot, no vos) cuando corrés gateway web produccion "
+                              "o ella escribe /produccion; nada se publica sin ese toque.")
                 if (pr := prod_last_run()):
                     print(pr + " Si te preguntan si se publicó, contestá con esto (no de memoria).")
             print("Últimas publicaciones:")
@@ -10154,10 +10289,11 @@ def cmd_web(argv):
         if sub == "produccion":
             if not w["preview"]:
                 raise WebError("este sitio no tiene vista previa: `gateway web publicar` ya publica en producción")
-            if not prod_approved():
-                raise WebError(f"esto PUBLICA EN PRODUCCIÓN (lo ve todo el mundo) y solo lo autoriza la persona con el comando /produccion, que escribe ELLA en el chat "
-                               f"(vos no lo podés escribir ni simular: un \"sí\" o un \"bien ahí\" no alcanza). Mandale la vista previa ({w['url']}/), preguntale si la "
-                               "publicamos y decile que escriba /produccion; cuando lo haya hecho, volvé a correr: gateway web produccion")
+            # SEC-POL-13: with a confirmer the yes is the person's ✅ on the confirmer's own bot, asked below for this exact commit; the file
+            # left by /produccion is the weak path (the bot's container can write it), used only where no confirmer is configured.
+            strong = confirmer_conf() is not None
+            if not strong and not prod_approved():
+                raise WebError(PROD_ASK.format(url=w["url"]))
             if dirty or ahead:
                 raise WebError("hay cambios sin publicar en la carpeta: `gateway web publicar` (a la vista previa) primero, y que la persona los vea")
             pb = w["prod_branch"]
@@ -10181,7 +10317,22 @@ def cmd_web(argv):
             if not web_ok(w, "merge-base", "--is-ancestor", old, new):
                 raise WebError(f"producción ({pb}) tiene cambios que la vista previa no tiene: se trajeron desde otro lado. Avisale al operador; no se publicó nada")
             n = web_git(w, "rev-list", "--count", f"{old}..{new}").strip()
-            print(f"Paso a producción {n} cambio(s): " + web_git(w, "log", "-1", "--format=%h %an: %s", new).rstrip())
+            subject = web_git(w, "log", "-1", "--format=%h %an: %s", new).rstrip()
+            if strong:
+                outcome, why = confirm_ask("web_produccion", f"Sitio: {w['prod_url']}/\nVersión: {new[:7]} ({n} cambio(s) desde lo publicado)\nÚltimo: {subject[:160]}")
+                if outcome == "web_only":       # a person with no Telegram: the passkey page is not built yet, so the old path stays for them
+                    if not prod_approved():
+                        raise WebError(PROD_ASK.format(url=w["url"]))
+                    log(gateway="web", action="produccion", confirm="weak-file", why="web_only")
+                    print("(confirmación por /produccion: esta persona no usa Telegram y la página con passkey todavía no existe)")
+                elif outcome != "approved":
+                    raise WebError(f"no se publicó: {why}" + (". Cuando la persona toque ✅, volvé a correr: gateway web produccion (no le llega otro mensaje)"
+                                                             if outcome == "waiting" else ""))
+                else:
+                    log(gateway="web", action="produccion", confirm="confirmer")
+            else:
+                log(gateway="web", action="produccion", confirm="weak-file", why="no confirmer configured")
+            print(f"Paso a producción {n} cambio(s): " + subject)
             prod_consume()                       # one approval, one move: spent before the push, so a retry needs the person's /produccion again
             web_git(w, "push", "origin", f"{new}:refs/heads/{pb}")
             return web_report(dict(w, branch=pb, url=w["prod_url"], preview=False), "produccion", old, new)
@@ -12535,7 +12686,7 @@ def main():
         return cmd_help(sys.argv[2:])
     cmds = {"status": cmd_status, "vehiculos": cmd_vehiculos, "estado": cmd_estado, "ayuda": cmd_ayuda, "transcode": cmd_transcode, "upscale": cmd_upscale, "image": cmd_image, "prompt-of": cmd_prompt_of, "maquina": cmd_maquina, "lugar": cmd_lugar, "escritorio": cmd_escritorio, "makevideo": cmd_makevideo, "enhance": cmd_enhance, "mosh": cmd_mosh, "claude": cmd_claude,
             "transcribe": cmd_transcribe, "bench": cmd_bench, "speak": cmd_speak, "pref": cmd_pref,
-            "video": cmd_video, "zabbix": cmd_zabbix, "bajar": cmd_bajar, "mapa": cmd_mapa, "dato": cmd_dato, "servicios": cmd_servicios, "proxmox": cmd_proxmox, "lan": cmd_lan, "qr": cmd_qr, "web": cmd_web, "virus": cmd_virus, "enlaces": cmd_enlaces, "links": cmd_enlaces, "ссылки": cmd_enlaces, "song": cmd_song, "sysadmin": cmd_sysadmin, "electricidad": cmd_electricidad, "tareas": cmd_tareas, "ocio": cmd_ocio, "agenda": cmd_agenda, "aviso": cmd_aviso, "canal": cmd_canal, "gpu": cmd_gpu, "modelos": cmd_modelos, "models": cmd_modelos}
+            "video": cmd_video, "zabbix": cmd_zabbix, "bajar": cmd_bajar, "mapa": cmd_mapa, "dato": cmd_dato, "servicios": cmd_servicios, "proxmox": cmd_proxmox, "lan": cmd_lan, "qr": cmd_qr, "web": cmd_web, "virus": cmd_virus, "enlaces": cmd_enlaces, "links": cmd_enlaces, "ссылки": cmd_enlaces, "song": cmd_song, "sysadmin": cmd_sysadmin, "electricidad": cmd_electricidad, "tareas": cmd_tareas, "ocio": cmd_ocio, "agenda": cmd_agenda, "aviso": cmd_aviso, "canal": cmd_canal, "confirmar": cmd_confirmar, "gpu": cmd_gpu, "modelos": cmd_modelos, "models": cmd_modelos}
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:
         return usage_hint(None, sys.argv[1] if len(sys.argv) > 1 else None)
     known = known_issue_for(sys.argv[1], sys.argv[2:])

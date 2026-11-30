@@ -23,9 +23,11 @@ installed in the image (dormir, subs-fetch, archivo), so the agent and the perso
   /publicar ID CODIGO   the OWNER approves what the bot drafted for the channel (publish, schedule, edit, delete): `canal.approve`.
                         The code is shown only in the owner's private chat by the Bot API; the model never has it (CANAL.md).
                         /publicar ID no cancels. Nothing is logged but the command name: the code is never written down.
-  /produccion [no]   the PERSON's yes to publish the website for everybody: it leaves /workdir/.produccion-ok.json (once, 10 minutes; only this
-                     command writes it, the approvals deny list blocks the bot) and starts `gateway web produccion` itself, outcome in
-                     /workdir/.produccion-run.log (before, nothing happened until the person asked the bot again, and people typed it in a loop)
+  /produccion [no]   the PERSON's yes to publish the website for everybody: starts `gateway web produccion` itself, outcome in
+                     /workdir/.produccion-run.log (before, nothing happened until the person asked the bot again, and people typed it in a loop).
+                     With a confirmer in gateways.json (ops/confirmer/, SEC-POL-13) that run asks the person's ✅ on the confirmer's own bot and
+                     no file is written; without one (the weak path, until the confirmer is deployed) it leaves /workdir/.produccion-ok.json
+                     (once, 10 minutes), which the bot's container could also write
   /controles         this list
 
 Names: English is canonical and the older Spanish names keep working, hidden from the menu:
@@ -267,6 +269,18 @@ PROD_OK = os.environ.get("CONTROLS_PROD_OK", "/workdir/.produccion-ok.json")
 PROD_TTL_MIN = 10
 PROD_LOG = os.environ.get("CONTROLS_PROD_LOG", "/workdir/.produccion-run.log")
 PROD_CMD = ["gateway", "web", "produccion"]
+GATEWAYS_CONFIG = os.environ.get("GATEWAYS_CONFIG", "/etc/aibridge/gateways.json")
+
+
+def _has_confirmer():
+    """True when this stack's gateways.json has a confirmer (ops/confirmer/, SEC-POL-13): then the yes is the person's ✅ on the confirmer's own bot,
+    asked by `gateway web produccion` for the exact version, and no approval file is written here (the bot's container could write one too)."""
+    try:
+        with open(GATEWAYS_CONFIG) as f:
+            c = json.load(f).get("confirmer")
+        return isinstance(c, dict) and bool(c.get("url")) and bool(c.get("token"))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 _PROD_PROC = None
@@ -287,7 +301,8 @@ def _prod_start():
         log = open(PROD_LOG, "w")
         log.write(f"started={int(time.time())}\n"); log.flush()
         global _PROD_PROC
-        _PROD_PROC = subprocess.Popen(PROD_CMD, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+        env = dict(os.environ, GATEWAY_CONFIRM_WAIT="600")     # in the background it can wait the whole life of the confirmer's request
+        _PROD_PROC = subprocess.Popen(PROD_CMD, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, env=env)
         return None
     except (OSError, ValueError) as exc:
         return f"error {type(exc).__name__}"
@@ -304,6 +319,18 @@ def cmd_produccion(args=""):
             except FileNotFoundError:
                 pass
             return "Cancelado. El bot no puede pasar nada a producción. / Cancelled. / Отменено."
+        if _has_confirmer():
+            why = _prod_start()
+            if why == "running":
+                return ("Ya te pedí la confirmación ⏳ Mirá el mensaje del bot confirmador y tocá ✅ para publicar (o ❌).\n"
+                        "Already asked ⏳ Tap ✅ (or ❌) on the confirmer bot's message.\n"
+                        "Уже спросил ⏳ Нажмите ✅ (или ❌) в сообщении бота подтверждений.")
+            if why is None:
+                return ("Te llega un mensaje del bot CONFIRMADOR (otro bot, no yo): tocá ✅ ahí para publicar para todos lo que viste en la vista previa, "
+                        "o ❌ si no. Vence en 10 minutos.\n"
+                        "You will get a message from the CONFIRMER bot (not me): tap ✅ there to publish the preview for everybody, or ❌. It expires in 10 minutes.\n"
+                        "Вам придёт сообщение от бота ПОДТВЕРЖДЕНИЙ (не от меня): нажмите там ✅, чтобы опубликовать для всех, или ❌. Действует 10 минут.")
+            return "No pude empezar la publicación. Probá de nuevo; si sigue, avisale al administrador."
         tmp = PROD_OK + ".tmp"
         with open(tmp, "w") as f:
             json.dump({"at": int(time.time())}, f)

@@ -18,6 +18,8 @@ are dropped here: speech never runs on the VM's CPU.
 "public_urls": {"http://<private host>:<port>": "https://<public address>"} (top level of the master for the whole installation, and/or under a stack,
 which wins per key) is copied to the stack's file: the filter on the bot's answers (public_links.py) rewrites a link to that private address
 into the public one; without an entry the link is replaced by a note.
+"confirmer": {"url": "http://<confirmer>:8790"} at the top level and {"token", "person"} under a stack (ops/confirmer/confirmer.py stack-token writes
+them) give that stack the out-of-band confirmer (SEC-POL-13): `gateway web produccion` then asks the person's ✅ on the confirmer's own bot.
 The running containers read the file on every call: no restart needed. A stack that is no longer in the master loses its
 file; one failing stack does not stop the others (exit 1 at the end).
 """
@@ -124,6 +126,26 @@ def escritorios_build(master, name):
                     one[k] = e[k]
             out.append(one)
     return out
+
+
+def confirmer_build(master, name):
+    """{"url", "token", "person"} of the out-of-band confirmer (ops/confirmer/, SEC-POL-13) for this stack: the URL from the master's top-level
+    "confirmer" (or the stack's own), the stack's own token and person key from its entry (ops/confirmer/confirmer.py stack-token writes them).
+    Nothing is written when a piece is missing: the stack then keeps the weak approval file and logs it."""
+    top = master.get("confirmer") if isinstance(master.get("confirmer"), dict) else {}
+    mine = master.get("stacks", {}).get(name, {}).get("confirmer")
+    if mine is None:
+        return {}
+    if not isinstance(mine, dict):
+        print(f"note: {name}: \"confirmer\" must be {{\"token\": ..., \"person\": ...}}: ignored")
+        return {}
+    url = mine.get("url") or top.get("url")
+    tok, person = mine.get("token"), mine.get("person")
+    if not (isinstance(url, str) and re.fullmatch(r"https?://[^\s/]+/?", url) and isinstance(tok, str) and len(tok) >= 16
+            and isinstance(person, str) and re.fullmatch(r"[A-Za-z0-9_:-]{1,40}", person)):
+        print(f"note: {name}: \"confirmer\" ignored (needs the master's confirmer url, and a token of 16+ characters and a person key for the stack)")
+        return {}
+    return {"url": url.rstrip("/"), "token": tok, "person": person}
 
 
 KINDS = ("transcode", "upscale", "stt", "tts", "llm", "image", "video", "vidpost", "mosh")   # the services a host entry can list
@@ -233,6 +255,9 @@ def build(master, name):
             out["job_decide"]["key_env"] = jd["key_env"]
     elif jd is not None:
         print(f"note: {name}: \"job_decide\" ignored (needs {{\"enabled\": true}})")
+    cf = confirmer_build(master, name)
+    if cf:
+        out["confirmer"] = cf                   # the person's yes from outside the container (gateway web produccion, gateway confirmar)
     pu = public_urls(master, allowed)
     if pu:
         out["public_urls"] = pu                 # private address -> public address, for the links in the bot's answers (public_links.py)
@@ -249,7 +274,7 @@ def build(master, name):
 def summary(cfg):
     """Host names per gateway; the voice settings (tts_voice, tts_voices), cloud_direct, cloud_mode and cloud_order are plain values, not host lists. The Zabbix token
     and the machine-power account are never shown (only the machine aliases)."""
-    return {k: ("focus " + str(v.get("group", "-")) if k == "zabbix" else "gate " + ",".join(sorted(v)) if k == "gates" else "lugar " + ",".join(sorted(v)) if k == "lugares" else "desk" if k == "escritorio" else "desks " + ",".join(e.get("name", "?") for e in v) if k == "escritorios" else "site" if k == "web" else "channel " + str(v.get("title")) if k == "canal" else "board as " + str(v.get("me")) if k == "tareas" else
+    return {k: ("focus " + str(v.get("group", "-")) if k == "zabbix" else "gate " + ",".join(sorted(v)) if k == "gates" else "lugar " + ",".join(sorted(v)) if k == "lugares" else "desk" if k == "escritorio" else "desks " + ",".join(e.get("name", "?") for e in v) if k == "escritorios" else "site" if k == "web" else "channel " + str(v.get("title")) if k == "canal" else "board as " + str(v.get("me")) if k == "tareas" else "confirmer as " + str(v.get("person")) if k == "confirmer" else
                 "machines " + ",".join(sorted(v.get("machines", {}))) if k == "maquinas" else "%d mapped" % len(v) if k == "public_urls" else [h["name"] for h in v] if isinstance(v, list) and v and isinstance(v[0], dict) else v) for k, v in cfg.items()}
 
 
@@ -274,6 +299,8 @@ def main():
             cfg = build(master, name)
             if name != "hernik" and any(cfg.get(k) for k in ("transcode", "stt", "tts", "image", "gates")):
                 print(f"note: {name} is a guest network; its GPU hosts need a GUEST_PINHOLES line in /etc/default/aibridge-fw")
+            if name.startswith(GUEST_PREFIX) and cfg.get("confirmer"):
+                print(f"note: {name}: a guest reaches the confirmer only through a GUEST_PINHOLES line \"<guest subnet> <confirmer ip> <port>\"")
             if name.startswith(GUEST_PREFIX) and not os.path.isdir(os.path.dirname(stack_dir(name))):
                 raise FileNotFoundError(f"no guest folder {os.path.dirname(stack_dir(name))} (ops/provision_guest.sh makes it)")
             if name.startswith(GUEST_PREFIX) and master["stacks"][name].get("voice"):

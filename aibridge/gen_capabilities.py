@@ -82,6 +82,7 @@ ROWS = [
         ("skill packs", "paquetes list|on|off", ""),
         ("welcome guide PDF", "manual --pdf", ""),
         ("feedback, what the administrator may see", "opinion TEXT; opinion data [none|usage|all]", ""),
+        ("their yes to a risky step", "gateway confirmar ACT \"TEXT\"", ""),
         ("go to sleep", "dormir", ""),
     ]),
 ]
