@@ -11569,8 +11569,10 @@ def agenda_mutate(fn):
 
 
 def _agenda_when(ts):
+    """dd/mm HH:MM in the person's zone (HERMES_TZ, else the agenda's), never the container's clock: the containers run in UTC, so a
+    reminder "hasta 02:22" was 23:22 for the person (2026-11-29)."""
     try:
-        return time.strftime("%d/%m %H:%M", time.localtime(int(ts)))
+        return datetime.datetime.fromtimestamp(int(ts), aviso_tz()[1]).strftime("%d/%m %H:%M")
     except (TypeError, ValueError, OverflowError, OSError):
         return "?"
 

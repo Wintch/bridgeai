@@ -281,5 +281,12 @@ with contextlib.redirect_stdout(out):
     rc = gw.cmd_help(["aviso"])
 check("gateway help aviso shows the aviso usage", rc == 0 and "gateway aviso hora" in out.getvalue(), out.getvalue()[:200])
 
+_tz_old = os.environ.get("HERMES_TZ")
+os.environ["HERMES_TZ"] = "America/Argentina/Buenos_Aires"
+check("times are said in the person's zone, not the container's UTC clock",
+      gw._agenda_when(1796008920) == datetime.datetime.fromtimestamp(1796008920, datetime.timezone(datetime.timedelta(hours=-3))).strftime("%d/%m %H:%M"),
+      gw._agenda_when(1796008920))
+os.environ.pop("HERMES_TZ") if _tz_old is None else os.environ.__setitem__("HERMES_TZ", _tz_old)
+
 print("\n".join(fails) or "gateway_aviso_selftest: all ok")
 sys.exit(1 if fails else 0)
