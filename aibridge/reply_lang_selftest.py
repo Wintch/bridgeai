@@ -222,6 +222,31 @@ out = p.transform_llm_output(response_text=FR, session_id="n1", platform="telegr
 check("a cut-job notice and a wrong-language reply in one turn: the notice is put in front, the reply text after it is unchanged, one counter",
       isinstance(out, str) and out.startswith("⚠️") and out.endswith(FR) and len(sig_lines()) == 1, (out or "")[:80])
 
+# --- the Spanish register (chat review 2026-11-24: voseo and tuteo mixed for a person from Argentina)
+for text, want in (("che, ¿me podés buscar vuelos? decime los precios", "vos"), ("mirá esta foto y fijate qué ves", "vos"),
+                   ("queres que lo hagamos mañana? tenes tiempo?", "vos"), ("vos sos un genio", "vos"),
+                   ("¿puedes buscarme vuelos? dime los precios", "tu"), ("tú eres un genio, ¿quieres ayudarme?", "tu"),
+                   ("ok", None), ("estás ahí? mandame el archivo", None), ("haces el informe para el mes que viene", None),
+                   ("[Sat 2026-11-24 01:44:00 -03] [reply in Spanish] decime", "vos"), ("Tomás llegó después del inglés", None)):
+    check(f"register({text!r}) = {want}", rl.register(text) == want, rl.register(text))
+check("register: a message with no clear form keeps the previous one", rl.register("ok dale", "vos") == "vos" and rl.register("gracias", "tu") == "tu")
+check("register: tú forms switch it back", rl.register("¿puedes decirme?", "vos") == "tu")
+check("line: voseo adds the register sentence last (Spanish chosen)", rl.guard_line("es", "hola", None, "vos").endswith(rl.REGISTER_LINE))
+check("line: voseo with no choice too", rl.guard_line(None, "hola", None, "vos").endswith(rl.REGISTER_LINE))
+check("line: voseo even when the message already carries its tag", rl.guard_line("es", "[2026-11-17 20:00:00] decime [reply in Spanish]", None, "vos") == rl.REGISTER_LINE)
+check("line: no register sentence for Russian or English, nor for tú", rl.REGISTER_LINE not in rl.guard_line("ru", "x", None, "vos")
+      and rl.REGISTER_LINE not in rl.guard_line("en", "x", None, "vos") and rl.REGISTER_LINE not in rl.guard_line("es", "x", None, "tu"))
+check("line with the register: still short", len(rl.guard_line("es", "hola", "fr", "vos")) < 600)
+reset_plugin()
+p._REGISTERS.clear()
+ctx1 = p.pre_llm_call(session_id="v", platform="telegram", user_message="[Sat 2026-11-24 01:44:00 -03] ¿me podés ayudar con esto?")["context"]
+ctx2 = p.pre_llm_call(session_id="v", platform="telegram", user_message="[Sat 2026-11-24 01:45:00 -03] ok")["context"]
+ctx3 = p.pre_llm_call(session_id="w", platform="telegram", user_message="[Sat 2026-11-24 01:45:00 -03] ok")["context"]
+ctx4 = p.pre_llm_call(session_id="v", platform="telegram", user_message="[Sat 2026-11-24 01:46:00 -03] ¿puedes ayudarme?")["context"]
+check("plugin: voseo gives the register line; a short 'ok' in the same session keeps it", ctx1.endswith(rl.REGISTER_LINE) and ctx2.endswith(rl.REGISTER_LINE), ctx2[-200:])
+check("plugin: another session does not inherit it, and tú forms drop it", rl.REGISTER_LINE not in ctx3 and rl.REGISTER_LINE not in ctx4)
+p._REGISTERS.clear()
+
 # the ledger block and the language line share the context, the line last
 reset_plugin()
 c2 = t.start("clip v3", "video", "gateway makevideo --secs 5 -- 'a bus' /workdir/descargas/v3.mp4", pid=None)

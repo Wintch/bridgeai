@@ -36,6 +36,8 @@ check in transform_llm_output reads the final reply (code, links and names left 
 language other than the expected one, writes one early-alert counter line (wrong_lang, k = the language code) and puts one correction
 line in the next turn's context. It never changes the reply and never calls a model: the hook cannot re-run the turn, and a rewrite
 would need a translation. AIBRIDGE_LANG_GUARD=0 turns the line, the check and the correction off. The check does not run for cron.
+A person who writes Spanish with voseo ("querés", "mirá", "decime") also gets one register line (vos forms, never tú); the session keeps
+its last clear register (in memory) so a short "ok" does not lose it, and a message in tú forms switches it back.
 
 Every hook swallows every error: a ledger problem must never break a turn or a tool call.
 """
@@ -50,6 +52,7 @@ logger = logging.getLogger(__name__)
 SKIP_PLATFORMS = {"cron"}
 NO_NOTICE_PLATFORMS = SKIP_PLATFORMS | {"subagent"}     # a delegated subagent's reply goes to the parent model, not to the person: no notice, no language check
 _LANG_SLIPS = {}                                      # session id -> the wrong language of its last reply, until the next turn says so
+_REGISTERS = {}                                       # session id -> "vos" or "tu", the person's last clear Spanish register
 LONG_VERB = re.compile(r"(?:^|[\s;&|(])gateway\s+(?:image|makevideo|enhance|upscale|transcode|mosh|bajar)\b")
 _state = {"mod": False, "sig": None, "data": None}
 
@@ -202,7 +205,13 @@ def language_line(session_id=None, user_message=None):
         rl = _replylang()
         if rl is None or not _lang_guard_on():
             return ""
-        return rl.guard_line(rl.expected(), user_message if isinstance(user_message, str) else "", _LANG_SLIPS.pop(session_id or "", None))
+        msg, sid = user_message if isinstance(user_message, str) else "", session_id or ""
+        reg = rl.register(msg, _REGISTERS.get(sid))
+        if reg:
+            if len(_REGISTERS) > 500 and sid not in _REGISTERS:
+                _REGISTERS.clear()
+            _REGISTERS[sid] = reg
+        return rl.guard_line(rl.expected(), msg, _LANG_SLIPS.pop(sid, None), reg)
     except Exception as exc:
         logger.warning("aibridge-jobs: no language line this turn: %r", exc)
         return ""
