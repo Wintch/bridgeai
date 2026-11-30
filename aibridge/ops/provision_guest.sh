@@ -33,6 +33,7 @@ COMPOSE=(docker compose -p "guest-$NAME" -f guests/docker-compose.guest.yml --en
 
 if [ ! -f "$ENVF" ]; then
   mkdir -p "$DIR/persist" "$DIR/workdir" "$DIR/videos"
+  mkdir -p "$DIR/gateways" && chmod 755 "$DIR/gateways"   # mounted read-only at /etc/aibridge: URLs and model names, no secrets
   . ops/lib/alloc.sh   # subnet and ports shared with stacks, never colliding
   # umask 077 ONLY for the .env (secrets); it used to stay on for the rest of the script (same defect as provision_stack.sh: whatever
   # is created later comes out 0600/0700 by accident, and a reader without DAC_OVERRIDE gets "Permission denied").
@@ -63,6 +64,7 @@ else
   fi
 fi
 
+[ -d "$DIR/gateways" ] || { mkdir -p "$DIR/gateways" && chmod 755 "$DIR/gateways"; }   # a guest made before the mount existed
 "${COMPOSE[@]}" config -q
 "${COMPOSE[@]}" up -d 2>&1 | tail -2
 # Read the .env, do not run it (a value with ; $(...) or backticks would execute): see ops/lib/envfile.sh

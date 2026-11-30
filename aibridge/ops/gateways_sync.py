@@ -5,7 +5,8 @@
   python3 ops/gateways_sync.py --check   print what each stack would get, change nothing
   python3 ops/gateways_sync.py --prune   also remove the gateways.json of stacks no longer in the master (kept as .removed)
 
-Master: ops/gateways.json (never in git; see ops/gateways.json.example). Each person's file lists only the gateways
+Master: ops/gateways.json (never in git; see ops/gateways.json.example). A key "guest:<name>" under "stacks" is a guest
+(guests/<name>/gateways/gateways.json, mounted by guests/docker-compose.guest.yml; it has no voice container, so no "voice"). Each person's file lists only the gateways
 that person may use, so nobody sees another person's Claude machine or the LAN layout they have no access to.
 Guest stacks cannot reach the LAN (docker-user-fw.sh): a GPU host listed for one needs a GUEST_PINHOLES line too, and
 this script says so. "voice": ["gpu-desktop", "<gpu-box-2>"] under a stack gives it ONLY the stt and tts entries
@@ -26,7 +27,12 @@ CANAL_CHAT = re.compile(r"^(@[A-Za-z][A-Za-z0-9_]{4,31}|-100[0-9]{5,15})$")
 MASTER = os.path.join("ops", "gateways.json")
 
 
+GUEST_PREFIX = "guest:"   # a master entry "guest:<name>" is a one-container guest (guests/<name>, ops/provision_guest.sh), not a stack
+
+
 def stack_dir(name):
+    if name.startswith(GUEST_PREFIX):
+        return os.path.join("guests", name[len(GUEST_PREFIX):], "gateways")
     return "gateways-hernik" if name == "hernik" else os.path.join("stacks", name, "gateways")
 
 
@@ -253,6 +259,9 @@ def stale_files(master):
     for d in sorted(glob.glob(os.path.join("stacks", "*", "gateways"))):
         if os.path.basename(os.path.dirname(d)) not in master.get("stacks", {}):
             cands.append(os.path.join(d, "gateways.json"))
+    for d in sorted(glob.glob(os.path.join("guests", "*", "gateways"))):
+        if GUEST_PREFIX + os.path.basename(os.path.dirname(d)) not in master.get("stacks", {}):
+            cands.append(os.path.join(d, "gateways.json"))
     return [p for p in cands if os.path.isfile(p)]
 
 
@@ -263,12 +272,16 @@ def main():
     for name in master.get("stacks", {}):
         try:
             cfg = build(master, name)
-            if name != "hernik" and cfg.get("transcode"):
+            if name != "hernik" and any(cfg.get(k) for k in ("transcode", "stt", "tts", "image", "gates")):
                 print(f"note: {name} is a guest network; its GPU hosts need a GUEST_PINHOLES line in /etc/default/aibridge-fw")
+            if name.startswith(GUEST_PREFIX) and not os.path.isdir(os.path.dirname(stack_dir(name))):
+                raise FileNotFoundError(f"no guest folder {os.path.dirname(stack_dir(name))} (ops/provision_guest.sh makes it)")
+            if name.startswith(GUEST_PREFIX) and master["stacks"][name].get("voice"):
+                print(f"note: {name}: \"voice\" ignored, a guest has no voice container (its Telegram voice notes use the \"gpu\" hosts' stt/tts)")
             if check:
                 print(name, json.dumps(summary(cfg)))
                 continue
-            if master["stacks"][name].get("voice"):
+            if master["stacks"][name].get("voice") and not name.startswith(GUEST_PREFIX):
                 vcfg = voice_build(master, name)
                 vd = os.path.join("stacks", name, "voice")
                 os.makedirs(vd, exist_ok=True)

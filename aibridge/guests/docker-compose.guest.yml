@@ -73,6 +73,9 @@ services:
       - "${LAN_IP}:${API_PORT}:8642"
       - "${LAN_IP}:${DASH_PORT}:9119"
     volumes:
+      # The GPU hosts this guest may use (voice notes, images): written by ops/gateways_sync.py from the master's "guest:<name>" entry;
+      # empty = none (gateway transcribe then goes to the cloud). Reaching a LAN host also needs its GUEST_PINHOLES line.
+      - ${GUEST_DIR}/gateways:/etc/aibridge:ro
       - ${GUEST_DIR}/persist:/hermes-persist
       - ${GUEST_DIR}/workdir:/workdir
       - ${GUEST_DIR}/videos:/root/.hermes/cache/videos

@@ -938,8 +938,10 @@ class Stack:
     def __init__(self, c, index):
         self.name = c["name"]
         self.index = index
-        self.bind, self.port = c["bind"], int(c.get("port", 3099))
-        self.front, self.web, self.brain = c["front"], list(c["web"]), c["brain"]
+        # A brain-only stack (a guest: one Hermes container, Telegram only) lists no "web" and no "front": it has no page to serve, so
+        # no listener on bind:port, and it wakes by Telegram, cron, task or always only (see web_up()).
+        self.front, self.web, self.brain = c.get("front") or "", list(c.get("web") or []), c["brain"]
+        self.bind, self.port = (c["bind"] if self.web else c.get("bind", "")), int(c.get("port", 3099))
         self.idle_web, self.idle_brain = int(c.get("idle_web", 600)), int(c.get("idle_brain", 600))
         self.fast_rolling = c.get("fast_rolling") is True   # explicit opt-in per stack: an update starts after a short quiet period (updates.timing)
         self.brain_api_port = str(c.get("brain_api_port", 8642))
@@ -1055,7 +1057,7 @@ class Stack:
 
     # ---- state ----
     def web_up(self):
-        return running(self.web[0])
+        return bool(self.web) and running(self.web[0])   # a brain-only stack's "web" is never up: the idle rule then judges the brain alone
 
     def brain_up(self):
         return running(self.brain)
@@ -1350,7 +1352,7 @@ class Stack:
         return out
 
     def footprint_mb(self):
-        names = [c for c in self.web + [self.brain, self.front] if running(c)]
+        names = [c for c in self.web + [self.brain, self.front] if c and running(c)]
         if not names:
             return 0
         r = docker("stats", "--no-stream", "--format", "{{.MemUsage}}", *names)
@@ -2383,6 +2385,7 @@ class Stack:
         log(f"[{self.name}] telegram wake failed: update {update_id} will wake it again in {delay}s")
 
     def wake(self, reason, want_web=False, chat_id=None):
+        want_web = want_web and bool(self.web)   # a brain-only stack has no web tier to bring up
         self.wake_failed = False
         human = reason in HUMAN_REASONS
         if reason != "always" and getattr(self, "always_suspended", False):   # a real wake ends the always stack's sleep: always-on again
@@ -4078,9 +4081,10 @@ def main():
     for i, c in enumerate(CFG["stacks"]):
         STACKS[c["name"]] = Stack(c, i)
     for s in STACKS.values():
-        threading.Thread(target=serve, args=(s,), daemon=True).start()   # one thread per stack: each retries its own bind
+        if s.web:   # a brain-only stack has no page: nothing to listen for
+            threading.Thread(target=serve, args=(s,), daemon=True).start()   # one thread per stack: each retries its own bind
         s.start_sentinel()
-        log(f"[{s.name}] on {s.bind}:{s.port} web={s.web} brain={s.brain} telegram={'on' if s.tg_on else 'off'} "
+        log(f"[{s.name}] on {f'{s.bind}:{s.port}' if s.web else 'no page (brain only)'} web={s.web} brain={s.brain} telegram={'on' if s.tg_on else 'off'} "
             f"idle web={s.idle_web}s brain={s.idle_brain}s" + (" always=on" if is_always(s) else ""))
     log(f"budget: reserve={CFG['reserve_mb']}MB critical={CFG['critical_mb']}MB max_awake={CFG['max_awake']} "
         f"cron={CFG['cron']} avail={mem_available_mb()}MB")
