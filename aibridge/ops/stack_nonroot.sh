@@ -11,6 +11,11 @@
 #     marker <stack folder>/nonroot (ops/recreate_hermes.sh, provision_stack.sh, stack_voice.sh, stack_tgapi.py, provision_guest.sh and
 #     the pipeline's guest steps then add the nonroot override) and recreates it. Then `ops/hardening_smoke.sh <container>`.
 # off: the same way back: stop, the recorded owners (what the agent made meanwhile goes to root), no marker, recreate as root.
+# Shared group (B28): the host account and the always-on VM's workers write in workdir and the other folders too. With STACK_SHARED_GID=<gid>
+# in the stack's .env (a group made only for this, with the host account and the VM's worker user in it: never the host account's own
+# group, whose files include the waker's code), those folders become 10001:<gid>, setgid, group rw; the nonroot override then adds that
+# group to the agent and AGENT_UMASK (007) so what the agent makes is group-writable too. Without it, as before (owner only).
+# The record keeps each entry's mode as well, so `off` puts modes back too.
 # hernik (the main stack, its own compose file) is not handled here yet: it goes last (S7 plan).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -87,7 +92,16 @@ if [ "$ACT" = on ]; then
   [ ! -e "$REC" ] || { echo "$REC exists from an earlier run: look at it first (off restores from it)" >&2; exit 2; }
   hold_on; trap hold_off EXIT; stop_it
   run_tool -- record "${args[@]}" > "$REC.tmp" && mv "$REC.tmp" "$REC" && chmod 600 "$REC"
-  if ! run_tool -- give "$AGENT" "${args[@]}"; then
+  # S7 shared group (B28): with STACK_SHARED_GID in the stack's .env, every folder but persist is shared with the host's writers (the host
+  # account, the always-on VM's workers): owner 10001, group STACK_SHARED_GID, setgid folders, group rw. persist (keys) stays private.
+  sgid=$(grep -m1 '^STACK_SHARED_GID=' "$DIR/.env" 2>/dev/null | cut -d= -f2- | tr -dc 0-9)
+  if [ -n "$sgid" ]; then
+    shared=""; for i in "${!paths[@]}"; do [ "${paths[$i]}" = "$ABS/persist" ] || shared="$shared${shared:+,}$i"; done
+    give=(give-shared "$AGENT" "$sgid" "$shared"); echo "shared with group $sgid: every folder but persist"
+  else
+    give=(give "$AGENT")
+  fi
+  if ! run_tool -- "${give[@]}" "${args[@]}"; then
     echo "some entries could not be given to $AGENT (an NFS export that squashes root?): restoring the recorded owners" >&2
     run_tool -v "$REC:/rec:ro" -- restore /rec "${args[@]}" || true
     rm -f "$REC"; exit 1

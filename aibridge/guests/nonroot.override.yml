@@ -3,5 +3,10 @@
 services:
   hermes:
     user: "10001:10001"
+    # S7 shared group (B28): with STACK_SHARED_GID in the stack's .env the agent is also in that group, and AGENT_UMASK (007) makes what it
+    # writes group-writable (start_hermes.sh switches to it right before Hermes starts; its own secrets keep 077). Without them: 10001 only, 077.
+    group_add:
+      - "${STACK_SHARED_GID:-10001}"
     environment:
+      AGENT_UMASK: "${AGENT_UMASK:-}"
       HOME: /root   # Docker sets HOME from /etc/passwd; the image names the uid (hermes-agent) with /root, this keeps it right on older images

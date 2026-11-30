@@ -1068,6 +1068,15 @@ if [ -f /app/router.py ] && grep -qE '"(llm|cloud_direct)"' /etc/aibridge/gatewa
   echo "[start_hermes] local-first router on :8650" >&2
 fi
 
+# S7 shared group (B28): the agent's own files in the shared folders must be group-writable for the host's writers. Everything above
+# (keys, synced config) was written with 077; from here the agent and its tools use AGENT_UMASK when the stack sets one (007: owner and
+# group, never others). Only an octal umask that keeps others out is taken.
+case "${AGENT_UMASK:-}" in
+  007|0007|027|0027|077|0077) umask "$AGENT_UMASK"; echo "[start_hermes] agent umask $AGENT_UMASK" >&2 ;;
+  "") ;;
+  *) echo "[start_hermes] AGENT_UMASK=$AGENT_UMASK ignored (it must keep others out: 007, 027 or 077)" >&2 ;;
+esac
+
 (
   while [ ! -e /tmp/hermes-stopping ]; do
     hermes gateway run &

@@ -4,6 +4,10 @@ at /m/0, /m/1, ... (the files there are root's and the host account has no sudo)
 
   nonroot_owners.py record M0 [M1 ...]          prints "index<TAB>uid:gid<TAB>relative path" per entry, NUL-separated (the undo list)
   nonroot_owners.py give UID:GID M0 [M1 ...]    gives every entry to UID:GID
+  nonroot_owners.py give-shared UID:GID SGID IDX M0 [M1 ...]
+                                                the same, but the folders whose index is in IDX (comma list) are shared with the host's
+                                                writers: owner UID, group SGID, folders setgid with group rwx, files with group rw (S7,
+                                                B28: the host account and the always-on VM's workers write there too)
   nonroot_owners.py restore LIST M0 [M1 ...]    puts back the owners in LIST; an entry made after it (by the agent) goes to 0:0, as if the
                                                 agent had still been root
 Prints a count per folder on stderr. Exit 1 when an entry could not be changed (e.g. an NFS export with root_squash)."""
@@ -25,46 +29,61 @@ def record(mounts, out):
         n = 0
         for rel in walk(m):
             st = os.lstat(os.path.join(m, rel))
-            out.write(f"{i}\t{st.st_uid}:{st.st_gid}\t{rel}\0".encode("utf-8", "surrogateescape"))
+            out.write(f"{i}\t{st.st_uid}:{st.st_gid}:{st.st_mode & 0o7777:o}\t{rel}\0".encode("utf-8", "surrogateescape"))
             n += 1
         print(f"recorded {n} entries of {m}", file=sys.stderr)
 
 
 def parse(data):
-    """{index: {rel: (uid, gid)}} from a record."""
+    """{index: {rel: (uid, gid, mode or None)}} from a record (records before 2026-11-30 have no mode)."""
     got = {}
     for item in data.split(b"\0"):
         if not item:
             continue
         i, owner, rel = item.decode("utf-8", "surrogateescape").split("\t", 2)
-        u, g = owner.split(":")
-        got.setdefault(int(i), {})[rel] = (int(u), int(g))
+        parts = owner.split(":")
+        mode = int(parts[2], 8) if len(parts) > 2 else None
+        got.setdefault(int(i), {})[rel] = (int(parts[0]), int(parts[1]), mode)
     return got
 
 
 def plan_restore(listed, mounts):
-    """[(path, uid, gid)]: the recorded owner of each entry that is still there, 0:0 for one made after the record."""
+    """[(path, uid, gid, mode or None)]: the recorded owner (and mode) of each entry that is still there, 0:0 for one made after."""
     out = []
     for i, m in enumerate(mounts):
         known = listed.get(i, {})
         for rel in walk(m):
-            u, g = known.get(rel, (0, 0))
-            out.append((os.path.join(m, rel), u, g))
+            u, g, mode = known.get(rel, (0, 0, None))
+            out.append((os.path.join(m, rel), u, g, mode))
     return out
 
 
 def apply(changes):
+    """(path, uid, gid[, mode]): the owner always; the mode when given, never on a link (chmod would follow it)."""
     bad = 0
-    for path, u, g in changes:
+    for path, u, g, *rest in changes:
         try:
             os.lchown(path, u, g)
+            mode = rest[0] if rest else None
+            if mode is not None and not os.path.islink(path):
+                os.chmod(path, mode)
         except OSError:
             bad += 1
     return bad
 
 
+def shared_mode(path):
+    """Group gets what the owner has for sharing: folders setgid + group rwx (new entries inherit the group), files group rw."""
+    st = os.lstat(path)
+    if os.path.islink(path):
+        return None
+    if os.path.isdir(path):
+        return (st.st_mode & 0o7777) | 0o2070
+    return (st.st_mode & 0o7777) | 0o060
+
+
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ("record", "give", "restore"):
+    if len(argv) < 2 or argv[0] not in ("record", "give", "give-shared", "restore"):
         sys.exit(__doc__)
     cmd = argv[0]
     if cmd == "record":
@@ -74,6 +93,15 @@ def main(argv):
         u, g = (int(x) for x in argv[1].split(":"))
         mounts = argv[2:]
         changes = [(os.path.join(m, rel), u, g) for m in mounts for rel in walk(m)]
+    elif cmd == "give-shared":
+        u, g = (int(x) for x in argv[1].split(":"))
+        sg, shared = int(argv[2]), {int(x) for x in argv[3].split(",") if x != ""}
+        mounts = argv[4:]
+        changes = []
+        for i, m in enumerate(mounts):
+            for rel in walk(m):
+                path = os.path.join(m, rel)
+                changes.append((path, u, sg, shared_mode(path)) if i in shared else (path, u, g))
     else:
         listed = parse(open(argv[1], "rb").read())
         mounts = argv[2:]
