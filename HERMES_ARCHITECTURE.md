@@ -819,8 +819,14 @@ Memory and conversations:
   service on `127.0.0.1`, a container name) into a reply. The person is outside that network and cannot open it, and it shows how the installation is wired. A prompt rule is not enough,
   so the final answer is filtered, deterministically, on every platform (Telegram, the web chat, cron).
   - One output hook. Hermes calls only the first `transform_llm_output` that returns a string, so a second plugin with that hook would never run, or would silence the first. The stack has
-    exactly one, in `aibridge-jobs`, and it runs in a fixed order: (0) the reply-language check (counter and next-turn correction only), (1) the cut/failed-job notice, (2) the link filter. A new output step goes into that function; the selftest fails if
-    another plugin registers the hook. Steps 0 and 1 are never for cron or for a delegated subagent's reply (platform `subagent`: the person never sees it, so a notice would be consumed there and the language is not theirs); the filter is.
+    exactly one, in `aibridge-jobs`, and it runs in a fixed order: (0) the stray-fragment scrub, (1) the reply-language check (counter and next-turn correction only), (2) the cut/failed-job notice, (3) the link filter. A new output step goes into that function; the selftest fails if
+    another plugin registers the hook. Steps 1 and 2 are never for cron or for a delegated subagent's reply (platform `subagent`: the person never sees it, so a notice would be consumed there and the language is not theirs); the scrub and the filter are.
+  - Stray-fragment scrub (step 0): the router's `Scrub` (router.py, loaded by path from `/app/router.py`, rules in its docstring) drops short CJK/kana/Hangul fragments some cloud models leave in
+    Russian or Spanish prose, but the router only sees local-first calls. A stack pinned to a provider, a per-session `/model` pin or a fallback provider calls the provider directly, so the
+    plugin runs the same class, one pass, on the final answer of every turn whose model is not the router's own (`local-first`, `local-only`: already cleaned there). Off, as in the router,
+    while the person wrote in such a script in one of their last 4 messages (noted by `pre_llm_call`, per session and turn, bounded). Not covered: interim assistant messages, the raw text a
+    stream showed before the final edit (Telegram edits the message to the cleaned answer; the web chat's chat-completions stream appends "[Response transformed after streaming]" and the
+    cleaned answer, as for the link filter), auxiliary calls. No router.py or any error: the answer is unchanged (logged once). `AIBRIDGE_SCRUB=0` turns it off. Selftest: `scrub_plugin_selftest.py`.
   - What is private: IPv4/IPv6 literals in private, loopback, link-local, CGNAT and unspecified ranges (also `2130706433`, `0x7f.1`, IPv4-mapped IPv6, zone ids), `localhost`, names ending
     `.local .lan .internal .home .home.arpa .localdomain .localhost .intranet .corp .private .docker`, bare host names (docker service names), and `nip.io`-style names that embed such an
     address. Schemes http, https, ws, wss, ftp; the host is the real host (userinfo never counts).

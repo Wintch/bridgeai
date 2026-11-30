@@ -23,9 +23,10 @@ and a person who uses the web chat (Open WebUI -> Hermes api_server) never types
 
   transform_llm_output  THE one output transform of the stack (Hermes calls only the first transform that returns a string, so a second plugin
                         with this hook would silently never run or silence this one: add any new output step HERE, in the fixed order below):
-                        0. the reply-language check (see below; observes only, never changes the reply);
-                        1. the cut/failed-job notice in front of the turn's final answer, acknowledged once shown (see below);
-                        2. the private-link filter (public_links.py: a LAN, loopback or docker-name URL goes through the stack's "public_urls"
+                        0. the stray-fragment scrub (see below), on every platform including cron;
+                        1. the reply-language check (see below; observes only, never changes the reply);
+                        2. the cut/failed-job notice in front of the turn's final answer, acknowledged once shown (see below);
+                        3. the private-link filter (public_links.py: a LAN, loopback or docker-name URL goes through the stack's "public_urls"
                            map or becomes a short note), on every platform including cron.
 
 Reply language (replylang.py, no model call): pre_llm_call adds one line at the end of the turn's context, the place the model reads last:
@@ -36,6 +37,19 @@ check in transform_llm_output reads the final reply (code, links and names left 
 language other than the expected one, writes one early-alert counter line (wrong_lang, k = the language code) and puts one correction
 line in the next turn's context. It never changes the reply and never calls a model: the hook cannot re-run the turn, and a rewrite
 would need a translation. AIBRIDGE_LANG_GUARD=0 turns the line, the check and the correction off. The check does not run for cron.
+
+Stray-fragment scrub (no model call): some cloud models leave short CJK, kana or Hangul fragments in Russian or Spanish prose ("部分 ставка",
+"слово한어во"). The router's Scrub (router.py, loaded by path from /app/router.py, the repo's copy when run from a checkout; its docstring
+has the rules) removes them, but only from the calls that go through the router: a stack PINNED to a provider (model_menu.py rows with the
+provider's own base URL), a per-session /model pin and a fallback provider call the provider directly. Step 0 runs the same class, one pass,
+on the final answer of every turn whose model is not the router's own ("local-first", "local-only": the router already cleaned those, and a
+second pass is not always a no-op when two fragments sit next to each other). Off, as in the router, while the person wrote in such a script
+in one of their last 4 messages: pre_llm_call (the only hook that sees the person's message) notes it per session and per turn, in a
+bounded table. The answer text only: tool calls never reach this hook. Not covered: interim assistant messages (Hermes sends them before
+the transform), the text a stream showed before the final edit (Telegram edits the streamed message to the cleaned one; the web chat's
+chat-completions stream can only append, so Hermes adds "[Response transformed after streaming]" and the cleaned answer, as for the link
+filter), and auxiliary calls (titles, compression, memory review), which have no output hook. Without router.py, or on any error, the
+answer is left as it was (logged once). AIBRIDGE_SCRUB=0 turns it off.
 
 Every hook swallows every error: a ledger problem must never break a turn or a tool call.
 """
@@ -227,7 +241,94 @@ def check_reply_language(response_text, session_id=None):
         logger.warning("aibridge-jobs: reply language not checked: %r", exc)
 
 
+_SCRUB = {"mod": False, "warned": False}
+_SCRUB_OFF = {}                                       # ("s", session id) / ("t", turn id) -> True while the person writes in such a script
+SCRUB_OFF_MAX = 400
+ROUTER_MODELS = {"local-first", "local-only"}         # the router's own model names: it already scrubbed those answers
+
+
+def _router():
+    """router.py as a module, for its Scrub (installed as /app/router.py; the repo's copy when run from a checkout), or None. Loading it
+    only defines names (the server starts under __main__)."""
+    if _SCRUB["mod"] is not False:
+        return _SCRUB["mod"]
+    mod = None
+    try:
+        import importlib.machinery
+        import importlib.util
+        here = os.path.dirname(os.path.abspath(__file__))
+        for path in (os.environ.get("AIBRIDGE_ROUTER_MODULE") or "/app/router.py", os.path.join(here, "..", "..", "router.py")):
+            if os.path.isfile(path):
+                spec = importlib.util.spec_from_file_location("aibridge_router_scrub", path,
+                                                              loader=importlib.machinery.SourceFileLoader("aibridge_router_scrub", path))
+                m = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(m)
+                if callable(getattr(m, "Scrub", None)) and getattr(m, "ODD_SCRIPT", None) is not None:
+                    mod = m
+                break
+    except Exception as exc:
+        logger.warning("aibridge-jobs: router.py is not importable, no fragment scrub: %r", exc)
+        mod = None
+    _SCRUB["mod"] = mod
+    return mod
+
+
+def _scrub_on():
+    return os.environ.get("AIBRIDGE_SCRUB", "1") != "0"
+
+
+def _text_of(content):
+    if isinstance(content, list):
+        return " ".join(p.get("text", "") for p in content if isinstance(p, dict) and isinstance(p.get("text"), str))
+    return content if isinstance(content, str) else ""
+
+
+def note_person_script(session_id=None, turn_id=None, user_message=None, conversation_history=None):
+    """The scrub's off switch, as in the router: did the person write CJK, kana, Hangul, Arabic or Devanagari in one of their last 4
+    messages? Kept per session and per turn (a compression may give the turn a new session id) until the next turn says otherwise."""
+    try:
+        mod = _router() if _scrub_on() else None
+        if mod is None:
+            return
+        texts = [_text_of(m.get("content")) for m in (conversation_history or []) if isinstance(m, dict) and m.get("role") == "user"]
+        cur = _text_of(user_message)
+        if cur and (not texts or texts[-1] != cur):
+            texts.append(cur)
+        off = any(mod.ODD_SCRIPT.search(t) for t in texts[-4:])
+        for key in (("s", session_id), ("t", turn_id)):
+            if not key[1]:
+                continue
+            _SCRUB_OFF.pop(key, None)
+            if off:
+                _SCRUB_OFF[key] = True                    # re-inserted: the newest stay when the table is trimmed
+        while len(_SCRUB_OFF) > SCRUB_OFF_MAX:
+            _SCRUB_OFF.pop(next(iter(_SCRUB_OFF)))
+    except Exception as exc:
+        logger.warning("aibridge-jobs: person's script not noted: %r", exc)
+
+
+def scrub_text(text, session_id=None, turn_id=None, model=None):
+    """Step 0: the answer without stray CJK/kana/Hangul fragments (router.py Scrub, one pass), or the same text when it is off, the
+    router already did it, the person writes in such a script, router.py is missing, or anything fails (logged once)."""
+    try:
+        if not isinstance(text, str) or not _scrub_on() or (model or "") in ROUTER_MODELS:
+            return text
+        if ("s", session_id) in _SCRUB_OFF or ("t", turn_id) in _SCRUB_OFF:
+            return text
+        mod = _router()
+        if mod is None or not mod.ODD_SCRIPT.search(text):
+            return text
+        out = mod.Scrub().text(text)
+        return out if isinstance(out, str) and out.strip() else text
+    except Exception as exc:
+        if not _SCRUB["warned"]:
+            _SCRUB["warned"] = True
+            logger.warning("aibridge-jobs: fragment scrub failed, answer left as it was (logged once): %r", exc)
+        return text
+
+
 def pre_llm_call(session_id=None, platform=None, user_message=None, parent_session_id=None, **kwargs):
+    note_person_script(session_id, kwargs.get("turn_id"), user_message, kwargs.get("conversation_history"))   # every platform: the scrub runs on all
     if (platform or "") in SKIP_PLATFORMS or parent_session_id:
         return None
     try:
@@ -310,7 +411,7 @@ def _notice_lang(mod, text):
 
 
 def _job_notice(response_text, platform):
-    """Step 1: the notice line for a cut or failed job, or '' (also '' for cron, and on any error)."""
+    """Step 2: the notice line for a cut or failed job, or '' (also '' for cron, and on any error)."""
     try:
         if (platform or "") in NO_NOTICE_PLATFORMS:
             return ""
@@ -336,7 +437,7 @@ def _job_notice(response_text, platform):
 
 
 def _link_filter(text, platform):
-    """Step 2: the answer with its private links mapped or replaced by a note (None = nothing to change)."""
+    """Step 3: the answer with its private links mapped or replaced by a note (None = nothing to change)."""
     try:
         pl = _links()
         return pl.filter_text(text, platform=platform) if pl else None
@@ -345,23 +446,26 @@ def _link_filter(text, platform):
         return None
 
 
-def transform_llm_output(response_text=None, session_id=None, platform=None, turn_id=None, **kwargs):
+def transform_llm_output(response_text=None, session_id=None, platform=None, turn_id=None, model=None, **kwargs):
     """The deterministic output steps, in a fixed order, once per turn (Hermes calls this hook once per turn and uses only the first transform
-    that returns a string, which is why there is exactly one): (0) the reply language is checked (counters only, never changes the reply; not for cron); (1) a cut or failed job the person was not told about goes, one line each, in
-    front of the final answer and is acknowledged; (2) private-network links in the answer are mapped to public ones or replaced by a note.
-    Here and not in the router: a stack with a pinned model talks to its provider directly, so the router never sees its turns. Steps 0 and 1
+    that returns a string, which is why there is exactly one): (0) stray CJK/kana/Hangul fragments are dropped (router.py Scrub; not when the
+    router already served the turn or the person writes in such a script); (1) the reply language is checked (counters only, never changes the
+    reply; not for cron); (2) a cut or failed job the person was not told about goes, one line each, in front of the final answer and is
+    acknowledged; (3) private-network links in the answer are mapped to public ones or replaced by a note.
+    Here and not in the router: a stack with a pinned model talks to its provider directly, so the router never sees its turns. Steps 1 and 2
     are never for cron or for a delegated subagent (platform "subagent": its reply goes to the parent model, so the notice would be consumed
-    there); the link filter is. Returns None when neither changed anything."""
+    there); steps 0 and 3 are. Returns None when nothing changed."""
     try:
         if not isinstance(response_text, str) or not response_text.strip():
             return None
+        text = scrub_text(response_text, session_id, turn_id, model)
         if (platform or "") not in NO_NOTICE_PLATFORMS:
-            check_reply_language(response_text, session_id)     # step 0: counter line and next-turn correction only, the reply is not touched
-        notice = _job_notice(response_text, platform)
-        body = _link_filter(response_text, platform)       # the notice is the ledger's own text: it carries no links, so it is not filtered
-        if not notice and body is None:
+            check_reply_language(text, session_id)              # step 1: counter line and next-turn correction only, the reply is not touched
+        notice = _job_notice(text, platform)
+        body = _link_filter(text, platform)                # the notice is the ledger's own text: it carries no links, so it is not filtered
+        if not notice and body is None and text == response_text:
             return None
-        return (notice + "\n\n" if notice else "") + (response_text if body is None else body)
+        return (notice + "\n\n" if notice else "") + (text if body is None else body)
     except Exception as exc:
         logger.warning("aibridge-jobs: no output step this turn: %r", exc)
         return None
