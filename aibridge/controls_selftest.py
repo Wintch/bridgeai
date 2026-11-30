@@ -83,7 +83,8 @@ check("/feedback private passes through", calls[-1] == ["opinion", "private", "a
 for words, want in (("language ru", ["gateway", "pref", "lang", "ru"]), ("idioma en", ["gateway", "pref", "lang", "en"]), ("voice", ["gateway", "pref", "voice"]),
                     ("listen ru", ["gateway", "pref", "stt", "ru"]), ("escucha auto", ["gateway", "pref", "stt", "auto"]), ("слушать en", ["gateway", "pref", "stt", "en"]),
                     ("alerts daily", ["gateway", "pref", "avisos", "daily"]), ("avisos nuevo", ["gateway", "pref", "avisos", "nuevo"]),
-                    ("feedback all", ["opinion", "compartir", "all"]), ("data none", ["opinion", "compartir", "none"]), ("отзыв всё", ["opinion", "compartir", "всё"])):
+                    ("vista pedido", ["gateway", "pref", "vista", "pedido"]), ("preview on request", ["gateway", "pref", "vista", "on", "request"]),
+                    ("превью по запросу", ["gateway", "pref", "vista", "по", "запросу"]), ("feedback all", ["opinion", "compartir", "all"]), ("data none", ["opinion", "compartir", "none"]), ("отзыв всё", ["opinion", "compartir", "всё"])):
     calls.clear(); reg["settings"](words)
     check(f"/settings {words} -> {' '.join(want)}", calls[-1] == want)
 calls.clear(); reg["settings"]("packs")

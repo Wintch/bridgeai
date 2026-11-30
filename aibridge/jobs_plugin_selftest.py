@@ -18,6 +18,7 @@ TMP = tempfile.mkdtemp(prefix="jobs-plugin-selftest-")
 os.environ["TRABAJOS_DIR"] = os.path.join(TMP, "ledger")
 os.environ["TRABAJOS_MODULE"] = os.path.join(HERE, "trabajos.py")
 os.environ["GATEWAY_LOG"] = os.path.join(TMP, "gateway-log.jsonl")      # the ETA reads the gateway log: a file of this test, never the real one
+os.environ["AIBRIDGE_PREFS"] = os.path.join(TMP, "prefs.json")          # the standing-preference line reads it: a file of this test
 os.environ["AIBRIDGE_LANG_GUARD"] = "0"   # the reply-language line is tested in reply_lang_selftest.py; here the ledger block alone is the context
 spec = importlib.util.spec_from_file_location("jobs_plugin", os.path.join(HERE, "hermes_plugins", "aibridge-jobs", "__init__.py"))
 p = importlib.util.module_from_spec(spec)
@@ -261,6 +262,18 @@ check("plugin.yaml names it and enable line is in start_hermes.sh",
       and "plugin_enable aibridge-jobs" in open(os.path.join(HERE, "start_hermes.sh")).read())
 check("the Dockerfile copies the plugin and installs trabajos", "COPY hermes_plugins/aibridge-jobs /root/.hermes/plugins/aibridge-jobs" in open(os.path.join(HERE, "Dockerfile.hermes-agent")).read()
       and "COPY trabajos.py /usr/local/bin/trabajos" in open(os.path.join(HERE, "Dockerfile.hermes-agent")).read())
+
+# --- a standing preference rides on every turn (web_vista=pedido: previews only when the person asks) ------------------------------------
+pp = os.environ["AIBRIDGE_PREFS"]
+check("no prefs file: no preference line", p.prefs_line() == "")
+json.dump({"lang": "ru", "web_vista": "pedido"}, open(pp, "w"))
+got = p.pre_llm_call(session_id="sv", platform="api_server", user_message="поменяй фото")
+check("web_vista=pedido: the turn carries the line", got is not None and p.WEB_VISTA_LINE in got["context"])
+json.dump({"web_vista": "siempre"}, open(pp, "w"))
+check("web_vista=siempre: no line (the skill's default)", p.prefs_line() == "")
+open(pp, "w").write("{broken")
+check("a broken prefs file: no line, no error", p.prefs_line() == "")
+os.remove(pp)
 
 print()
 if fails:

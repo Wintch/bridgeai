@@ -338,6 +338,21 @@ def scrub_text(text, session_id=None, turn_id=None, model=None):
         return text
 
 
+WEB_VISTA_LINE = ("[Standing preference of this person (web_vista=pedido): website previews (`gateway web vista`) ONLY when they ask for one. "
+                  "After a site edit, say in words what changed and ask before publishing; do not send preview pictures unasked.]")
+
+
+def prefs_line(prefs=None):
+    """A standing preference the model must keep on every turn, because a compaction or a new chat drops what the person said once:
+    today only web_vista=pedido (`gateway pref vista`). '' otherwise or on any error."""
+    try:
+        with open(prefs or os.environ.get("AIBRIDGE_PREFS", "/workdir/.prefs.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return WEB_VISTA_LINE if isinstance(d, dict) and d.get("web_vista") == "pedido" else ""
+    except (OSError, ValueError):
+        return ""
+
+
 def pre_llm_call(session_id=None, platform=None, user_message=None, parent_session_id=None, **kwargs):
     note_person_script(session_id, kwargs.get("turn_id"), user_message, kwargs.get("conversation_history"))   # every platform: the scrub runs on all
     if (platform or "") in SKIP_PLATFORMS or parent_session_id:
@@ -353,6 +368,9 @@ def pre_llm_call(session_id=None, platform=None, user_message=None, parent_sessi
             parts.append(text)
     except Exception as exc:
         logger.warning("aibridge-jobs: no ledger block this turn: %r", exc)
+    pl = prefs_line()
+    if pl:
+        parts.append(pl)
     line = language_line(session_id, user_message)
     if line:
         parts.append(line)                                # last: the model reads it right before it writes
