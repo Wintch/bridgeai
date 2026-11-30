@@ -286,6 +286,12 @@ COPY patches/telegram_raw_photo.py /tmp/telegram_raw_photo.py
 RUN python3 /tmp/telegram_raw_photo.py /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
     && rm /tmp/telegram_raw_photo.py
+# Patch: a text-only Telegram message waits 3 s (AIBRIDGE_TG_MEDIA_GRACE_S) before it becomes a turn, so the photo or file the person
+# sends right after it joins the same turn through Hermes's own text-then-photo pairing (a drawing sent 2 s after its request got "¿qué dibujo?").
+COPY patches/telegram_media_grace.py /tmp/telegram_media_grace.py
+RUN python3 /tmp/telegram_media_grace.py /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && rm /tmp/telegram_media_grace.py
 # Eighteenth patch: busy_input_mode is always steer. Hermes's default, interrupt, drops the running turn's
 # work for every text or voice note sent meanwhile, with no notice (12 cut turns on one walk); /busy cannot change it.
 COPY patches/busy_steer_only.py /tmp/busy_steer_only.py
