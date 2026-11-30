@@ -2396,53 +2396,143 @@ ARG_LINE = re.compile(r'^\s*"[A-Za-z_]{2,30}"\s*:\s*\S', re.M)
 # "<|channel|>analysis ... <|call|>" twice). The leak column did not see it: it only looked for tool-argument lines.
 HARMONY = re.compile(r"<\|(?:channel|call|start|end|message|return|constrain)\|>")
 FENCE = re.compile(r"```.*?(```|$)", re.S)
+# the scripts a spaced fragment is dropped for (CJK, kana, Hangul); Arabic and Devanagari only when touching a word
+SPACED_ODD = re.compile("[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]")
+SCRUB_SKIP = set(",.:;!?-)—–…")      # looked past, with spaces, to find the letter on each side of a spaced fragment
+SCRUB_CLOSE = set(",.:;!?)…")        # after a dropped spaced fragment these close up to the word before it; a dash keeps its space
 
 
 class Scrub:
-    """Drop the stray foreign-script fragments some models put inside Russian, Spanish or English words: one to six
-    CJK, Hangul, kana, Arabic or Devanagari letters touching a Latin or Cyrillic letter ("слово한어во"). Measured
-    over all stacks' answers: nemotron-3.5-super did it in 16 % of long answers (a person saw it as "Arabic
-    noise"), deepseek-v4-flash in none. Only answer text is touched, never tool calls; a fragment set off by spaces, or a
-    longer run, is kept (it may be real foreign text), and the caller turns this off when the person writes in such a
-    script. Works across streamed chunks: a fragment at the end of one chunk waits for the next character."""
+    """Drop the stray foreign-script fragments some models put inside Russian, Spanish or English prose.
+    1. Touching a word: one to six CJK, Hangul, kana, Arabic or Devanagari letters next to a Latin or Cyrillic letter
+       ("слово한어во").
+    2. Set off by spaces or punctuation: one to four CJK, kana or Hangul letters whose nearest letters on both sides,
+       looking past spaces and , . : ; ! ? - ) — – …, are Latin or Cyrillic, or the text starts or ends on one side
+       ("部分 ставка", "текст, 다음 текст", "где 어디: тут"). The space or punctuation it leaves doubled is tidied.
+    Measured over all stacks' answers: nemotron-3.5-super did it in 16 % of long answers (a person saw it as "Arabic noise"),
+    deepseek-v4-flash in none. Again over 30 days of router logs on 2026-11-29, only in Russian replies: nemotron-3.5-super put
+    odd-script letters in 5.1 % of answers, nemotron-3-ultra in 1.8 %, deepseek, ling and gpt-oss in none; most of what was left
+    were spaced fragments, which rule 2 was added for (before it, only rule 1 existed).
+    Kept: a fragment in quotes, brackets, guillemets or backticks («哪些», "哪些", [哪些], `哪些`), anything next to a digit or other
+    symbol, a longer run or several runs together (real foreign text), rule 2 inside a ``` code block, and everything when
+    the person writes in such a script (the caller turns this off). Only answer text is touched, never tool calls.
+    Works across streamed chunks: a fragment waits for the next letter (at most 16 spaces and punctuation after it), and
+    trailing spaces wait for the next character, so a dropped fragment never leaves a double space; end() lets them out."""
+    WAIT = 16
+
     def __init__(self, on=True):
         self.on, self.prev, self.pend, self.runs = on, "", "", 0
+        self.left = ""        # the last letter or symbol let out, past spaces and SCRUB_SKIP ("" = none yet)
+        self.ws = ""          # spaces held back until the next character
+        self.tail = ""        # spaces and punctuation after a short spaced fragment, waiting for the next letter
+        self.started = self.code = False
+        self.ticks = 0
 
     @staticmethod
     def letter(ch):
         return bool(ch) and ch.isalpha() and not ODD_SCRIPT.match(ch)
 
-    def decide(self, nxt=""):
+    def held(self):
+        return bool(self.pend or self.tail or self.ws)
+
+    def _emit(self, ch, out):
+        self.prev = ch
+        if ch.isspace():
+            self.ws += ch
+            if len(self.ws) > 64:
+                out.append(self.ws)
+                self.ws, self.started = "", True
+            return
+        out.append(self.ws + ch)
+        self.ws, self.started = "", True
+        if ch not in SCRUB_SKIP:
+            self.left = ch
+        self.ticks = self.ticks + 1 if ch == "`" else 0
+        if self.ticks == 3:
+            self.code, self.ticks = not self.code, 0
+
+    def _keep(self, out):
         p, self.pend = self.pend, ""
-        if len(p) <= 6 and (self.letter(self.prev) or self.letter(nxt)):
-            self.runs += 1
-            return ""
-        self.prev = p[-1]
-        return p
+        out.append(self.ws + p)
+        self.ws, self.started, self.ticks = "", True, 0
+        self.prev = self.left = p[-1]
+
+    def _spaced(self):
+        """Can the pending fragment go by rule 2, given what is on its left?"""
+        return (len(self.pend) <= 4 and not self.code and all(SPACED_ODD.match(c) for c in self.pend)
+                and (self.left == "" or self.letter(self.left)))
+
+    def _settle(self, out, right):
+        """A short spaced fragment meets what is on its right: "letter", "end" of the text, or anything else."""
+        t, self.tail = self.tail, ""
+        if right == "letter" or (right == "end" and self.left):
+            self.pend, self.runs = "", self.runs + 1
+            if t[:1] in (" ", "\t") and (self.ws or not self.started):
+                t = t.lstrip(" \t")      # a line break stays: the lines of a list keep their shape
+            if t[:1] in SCRUB_CLOSE or (not t and right == "end"):
+                self.ws = ""          # "где 어디: тут" -> "где: тут"; "конец 部分" -> "конец"
+        else:
+            self._keep(out)
+        for c in t:
+            self._emit(c, out)
 
     def feed(self, text):
         if not self.on or not isinstance(text, str):
             return text
         out = []
         for ch in text:
+            if self.tail:
+                if ch.isspace() or ch in SCRUB_SKIP:
+                    self.tail += ch
+                    if len(self.tail) > self.WAIT:
+                        self._settle(out, "other")
+                    continue
+                self._settle(out, "letter" if self.letter(ch) else "other")
             if ODD_SCRIPT.match(ch):
                 self.pend += ch
                 continue
             if self.pend:
-                out.append(self.decide(ch))
-            out.append(ch)
-            self.prev = ch
+                if len(self.pend) <= 6 and (self.letter(self.prev) or self.letter(ch)):
+                    self.pend, self.runs = "", self.runs + 1          # rule 1: touching a word
+                elif (ch.isspace() or ch in SCRUB_SKIP) and self._spaced():
+                    self.tail = ch                                    # rule 2: wait for the next letter
+                    continue
+                else:
+                    self._keep(out)
+            self._emit(ch, out)
         return "".join(out)
 
     def end(self):
-        return self.decide() if self.on and self.pend else ""
+        if not self.on:
+            return ""
+        out = []
+        if self.tail:
+            self._settle(out, "end")
+        elif self.pend:
+            if len(self.pend) <= 6 and self.letter(self.prev):
+                self.pend, self.runs = "", self.runs + 1
+            elif self._spaced():
+                self._settle(out, "end")
+            else:
+                self._keep(out)
+        out.append(self.ws)
+        self.ws = ""
+        return "".join(out)
 
     def text(self, t):
         return self.feed(t) + self.end() if isinstance(t, str) else t
 
     def line(self, ln):
-        """One SSE line, with the answer text in its deltas cleaned; the same bytes when nothing changed."""
-        if not self.on or not ln.startswith(b"data: {"):
+        """One SSE line, with the answer text in its deltas cleaned; the same bytes when nothing changed. Whatever is still held
+        when the stream ends without a finish_reason goes out in its own chunk just before [DONE]."""
+        if not self.on:
+            return ln
+        if ln.strip() == b"data: [DONE]" and self.held():
+            tail = self.end()
+            return (b"data: " + json.dumps({"id": "router", "object": "chat.completion.chunk", "created": int(time.time()), "model": "local-first",
+                                           "choices": [{"index": 0, "delta": {"content": tail}, "finish_reason": None}]}).encode()
+                    + b"\n\n" + ln) if tail else ln
+        if not ln.startswith(b"data: {"):
             return ln
         try:
             d = json.loads(ln[6:])
@@ -3181,13 +3271,7 @@ class Handler(BaseHTTPRequestHandler):
                 since = time.time()
                 while line is not None:
                     m.line(line)
-                    if line.strip() == b"data: [DONE]" and sc.pend:   # a fragment left at the very end
-                        tail = sc.end()
-                        if tail:
-                            self.wfile.write(b"data: " + json.dumps({
-                                "id": "router", "object": "chat.completion.chunk", "created": int(time.time()), "model": "local-first",
-                                "choices": [{"index": 0, "delta": {"content": tail}, "finish_reason": None}]}).encode() + b"\n\n")
-                    self.wfile.write(sc.line(line))
+                    self.wfile.write(sc.line(line))   # at [DONE], whatever the scrub still holds goes out first
                     self.wfile.flush()
                     last = line.strip() or last
                     try:

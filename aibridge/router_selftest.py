@@ -655,9 +655,36 @@ os.remove(r.PROVIDER_STATUS)
 check("provider status: no file, nothing avoided", r.avoided_hosts(), set())
 # stray foreign-script fragments inside words are dropped from answers; real foreign text is kept
 for text, want in [("Это слово한어во в тексте", "Это словово в тексте"), ("Hola mundo日 qué tal", "Hola mundo qué tal"),
-                   ("ссылка: 東京 и дальше", "ссылка: 東京 и дальше"), ("日本語のテキストです", "日本語のテキストです"),
+                   ("ссылка: «東京» и дальше", "ссылка: «東京» и дальше"), ("日本語のテキストです", "日本語のテキストです"),
                    ("Название (Café) ок", "Название (Café) ок"), ("emoji 🚀 ok", "emoji 🚀 ok")]:
     check(f"scrub {text!r}", r.Scrub().text(text), want)
+# H4, 2026-11-29: short CJK/kana/Hangul fragments set off by spaces or punctuation inside Russian prose (the shapes seen in the logs)
+for text, want in [("Это ставка,部分 ставка выше", "Это ставка, ставка выше"), ("Итак, 部分 ставка выше", "Итак, ставка выше"),
+                   ("部分 ставка выше", "ставка выше"), ("Это будет很快 готово", "Это будет готово"),
+                   ("Это第一 шаг", "Это шаг"), ("Посмотрим次の раз", "Посмотрим раз"), ("Мы 유지сохраняем", "Мы сохраняем"),
+                   ("Итак,主要Point здесь", "Итак,Point здесь"), ("Мы 지금 идём", "Мы идём"), ("Шаг 다음 шаг", "Шаг шаг"),
+                   ("Скажи 어디: здесь", "Скажи: здесь"), ("Есть поддержка支持) тут", "Есть поддержка) тут"),
+                   ("Это таймタイムер", "Это таймер"), ("Готово 部分", "Готово"), ("Готово 部分.", "Готово."),
+                   ("Text, 다음 more text", "Text, more text"), ("Dijo - 很快 - ya", "Dijo - - ya"),
+                   ("Абзац.\n\n部分 ставка", "Абзац.\n\nставка"), ("Итог:\n- 部分\n- ставка", "Итог:\n- \n- ставка")]:
+    check(f"scrub spaced {text!r}", r.Scrub().text(text), want)
+# kept: quoted or bracketed (the bot quoting something), next to a digit, longer or several runs (real foreign text), code blocks
+for text in ["Он спросил «哪些» вчера", 'Он спросил "哪些" вчера', "Он спросил [哪些] вчера", "Город «圣何塞» в Калифорнии",
+             "Слово `哪些` значит", "Город (圣何塞) там", "Глава 2 部分 первая", "Фраза 这是一个很长的句子 значит",
+             "Фраза 你好 世界 значит", "部分", "あ", "Код:\n```\nx = 1  /* 注释 */ y\n```\nготово",
+             "Слово مرحبا тут", "Слово नमस्ते тут"]:
+    check(f"scrub keeps {text!r}", r.Scrub().text(text), text)
+# streaming: the spaced fragment and the spaces around it split across chunks
+for parts, want in [(["Мы ", "지금", " идём"], "Мы идём"), (["Мы 지", "금 ", " ", "идём"], "Мы идём"), (["Итак, 部", "分", " ст", "авка"], "Итак, ставка"),
+                    (["Скажи 어디", ":", " здесь"], "Скажи: здесь"), (["Готово ", "部分"], "Готово"), (["Готово 部分", " "], "Готово"),
+                    (["Фраза 你好", " ", "世界 значит"], "Фраза 你好 世界 значит"), (["Глава 2 ", "部分", " первая"], "Глава 2 部分 первая")]:
+    sc = r.Scrub()
+    check(f"scrub chunks {parts!r}", "".join(sc.feed(p) for p in parts) + sc.end(), want)
+sc = r.Scrub()
+check("scrub: a spaced fragment waits for the next letter", (sc.feed("Мы 지금 "), sc.feed("идём")), ("Мы", " идём"))
+sc = r.Scrub()
+check("scrub: the wait after a fragment is bounded", sc.feed("Мы 지금" + " " * 20) != "", True)
+check("scrub off: spaced kept", r.Scrub(on=False).text("Мы 지금 идём"), "Мы 지금 идём")
 sc = r.Scrub()
 check("scrub across stream chunks", sc.feed("сло") + sc.feed("во한") + sc.feed("ой") + sc.end(), "словоой")
 sc = r.Scrub()
@@ -668,6 +695,15 @@ check("scrub SSE line: content cleaned", r.json.loads(r.Scrub().line(ln)[6:])["c
 tl = b'data: {"choices": [{"index": 0, "delta": {"tool_calls": [{"function": {"arguments": "{\\"q\\": \\"\xe6\x9d\xb1x\\"}"}}]}}]}\n'
 check("scrub SSE line: tool calls untouched", r.Scrub().line(tl), tl)
 check("scrub SSE line: [DONE] untouched", r.Scrub().line(b"data: [DONE]\n"), b"data: [DONE]\n")
+sc = r.Scrub()
+ln = b'data: {"choices": [{"index": 0, "delta": {"content": "\xd0\x9c\xd1\x8b \xec\xa7\x80"}, "finish_reason": null}]}\n'
+check("scrub SSE line: a held fragment is cut from its chunk", r.json.loads(sc.line(ln)[6:])["choices"][0]["delta"]["content"], "Мы")
+check("scrub SSE line: what is held when the stream ends with no finish_reason goes out before [DONE]",
+      sc.line(b"data: [DONE]\n").split(b"\n\n")[-1], b"data: [DONE]\n")
+sc = r.Scrub(); sc.feed("Мы 지금 ")
+check("scrub SSE line: an answer ending in a spaced fragment loses it at [DONE]", sc.line(b"data: [DONE]\n"), b"data: [DONE]\n")
+sc = r.Scrub(); sc.feed("Фраза ")
+check("scrub SSE line: held spaces go out before [DONE]", r.json.loads(sc.line(b"data: [DONE]\n").split(b"\n\n")[0][6:])["choices"][0]["delta"]["content"], " ")
 # a key the person pasted on the keys page (credential pool) comes before the stack's .env key; one that fails is set
 # aside for an hour so the provider keeps working on the stack's key
 import importlib.util as _ilu
