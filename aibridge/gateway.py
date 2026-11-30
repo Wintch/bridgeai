@@ -494,6 +494,18 @@ GATE_SAYS = {
     "busy": "GPU: reserved. The operator marked the GPU machine busy: " + GATE_TRY_LATER,
     "vram": "GPU: busy. The GPU is busy with a job that is not in this bot's own queue (another bot's, or the machine's other use): " + GATE_TRY_LATER,
 }
+GATE_SAYS["maintenance"] = ("GPU: maintenance. The operator is doing maintenance on the GPU machine{until}; nothing new can start on it until then. "
+                            "Tell the person plainly, once, and do not retry in a loop.")
+
+
+def maint_until(until):
+    """" until HH:MM" (local time) for a maintenance end the gate sent, "" when it has none (the operator turns it off by hand). B29."""
+    try:
+        return " until " + time.strftime("%H:%M", time.localtime(int(until))) if until else ""
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
 GATE_SAYS["exclusive"] = ("GPU: busy. The GPU machine is still making a video or a picture (the video model needs the card to itself). If that was this "
                           "person's own earlier job and it is finished, `gateway gpu off` frees the card. Otherwise " + GATE_TRY_LATER)
 # what this command asked of the gates (reset by gate_finish); "alive"/"dead": gate URLs that answered / did not answer GET /healthz in this command
@@ -825,6 +837,8 @@ def gate_ready(h, kind=None, budget=None):
     if code == 409:
         why = d.get("why")
         GATE["refused"].append(why if why in GATE_SAYS else "vram")
+        if why == "maintenance":
+            GATE["maint_until"] = d.get("until")
         h["_up"] = False
         return False
     if code is None:        # it answered /healthz a moment ago but not the wake: stuck. Not asked again in this command
@@ -944,10 +958,11 @@ def no_host_say(kind, tried, default):
 
 
 def gate_refused():
-    """(reason, fixed sentence) of the strongest refusal a gate gave in this command (VR first, then busy, then no room), else None."""
-    for why in ("vr", "busy", "vram", "exclusive"):
+    """(reason, fixed sentence) of the strongest refusal a gate gave in this command (the operator's maintenance first, then VR, busy, no
+    room), else None."""
+    for why in ("maintenance", "vr", "busy", "vram", "exclusive"):
         if why in GATE["refused"]:
-            return why, GATE_SAYS[why]
+            return why, GATE_SAYS[why].format(until=maint_until(GATE.get("maint_until"))) if why == "maintenance" else GATE_SAYS[why]
     return None
 
 
@@ -972,6 +987,7 @@ def gate_finish():
     Never raises: it runs in main()'s finally and must not change the command's own exit code."""
     leases, GATE["leases"], GATE["refused"], GATE["error"], GATE["filtered"] = GATE["leases"], [], [], None, []
     GATE["alive"], GATE["dead"], GATE["woke"], GATE["asleep"] = set(), set(), set(), set()
+    GATE.pop("maint_until", None)
     try:
         for x in leases:
             gate_call(x["gate"], "POST", "/done", _done_body(x["lease"], x.get("wakes", 1)))
@@ -7928,6 +7944,11 @@ def cmd_escritorio(argv):
         return 1
     if code == 404:
         print("Tu escritorio todavía no existe en esa máquina (lo crea el administrador).")
+        return 1
+    if code == 409 and st.get("why") == "maintenance":          # B29: the operator's maintenance on the desktops' machine
+        hasta = maint_until(st.get("until")).replace(" until ", " hasta las ")
+        print(f"La máquina de los escritorios está en mantenimiento{hasta} (lo hace el administrador). Tus archivos están a salvo; "
+              "probá de nuevo después" + (" de esa hora." if hasta else "."))
         return 1
     if code != 200:
         print("El escritorio no respondió bien (" + str(code) + "): " + str(st.get("why", "")) + ". Probá en un minuto.")

@@ -64,7 +64,7 @@ def fake_gate(method, url, token=None, timeout=8, body=None):
     if not who:
         return 401, {"why": "token"}
     if url.endswith("/place/state"):
-        return 200, {"running": G["running"][who], "closes_in_min": 30, "host": {"ts": 1, "cpu_pct": 91, "cores": 12, "mem_used_gb": 9.5, "mem_total_gb": 31.2,
+        return 200, {"running": G["running"][who], "closes_in_min": 30, "maintenance": G.get("maint"), "host": {"ts": 1, "cpu_pct": 91, "cores": 12, "mem_used_gb": 9.5, "mem_total_gb": 31.2,
                      "gpu_pct": 14.0, "vram_used_mb": 1500.0, "vram_total_mb": 8192.0, "places_running": 2}}
     if url.endswith("/place/start"):
         G["running"][who] = True; return 200, {"running": True}
@@ -313,6 +313,17 @@ t0 = time.monotonic(); r = door.q3_status("127.0.0.1:%d" % free_udp_port(), time
 check("a closed port fails at once (connected socket), not after the timeout", r is None and took < 0.5, took)
 QO = FakeQuake(["Ana"], other_source=True)
 check("an answer from another address is never read", door.q3_status(QO.addr, timeout=0.5) is None and QO.asked == 1)
+# B29: the operator's maintenance on the host: the door says until when and offers no start; a place already open stays as it is
+_end = int(time.time()) + 1800
+G["maint"] = {"until": _end, "why": "limpieza"}
+_was = dict(G["running"]); G["running"]["herjav"] = False
+_st = D.state("herjav")
+check("maintenance: the door's state says maintenance with its end time", _st == {"state": "maintenance", "until": _end}, _st)
+check("maintenance: the page text says until HH:MM in every language",
+      all(time.strftime("%H:%M", time.localtime(_end)) in door.maint_text(door.T[l], _st) for l in ("es", "ru", "en")))
+G["running"]["herjav"] = True
+check("maintenance: a place that is already open is shown open", D.state("herjav").get("state") != "maintenance")
+G["maint"] = None; G["running"].update(_was)
 os.chmod(os.path.join(tmp, "herkos.basic"), 0o644)
 check("check() finds a secret file readable by others", any("readable by others" in p for p in door.check(conf)))
 srv.shutdown()

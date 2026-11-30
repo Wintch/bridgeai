@@ -285,6 +285,9 @@ class Door:
             return {"state": "starting" if self.now() - self.waking.get(who, 0) < 180 else "asleep"}
         if code != 200:
             return {"state": "error", "why": st.get("why", code)}
+        m = st.get("maintenance") if isinstance(st.get("maintenance"), dict) else None
+        if m and not st.get("running"):         # B29: the operator's maintenance on the host: say until when, offer no start
+            return {"state": "maintenance", "until": m.get("until") if isinstance(m.get("until"), int) else None}
         host = st.get("host") if isinstance(st.get("host"), dict) else None
         k = self.known.setdefault(who, {})
         k.update({f: st[f] for f in ("spec", "opened_at", "closed_at") if st.get(f)})
@@ -396,19 +399,32 @@ button:disabled{{background:transparent;color:var(--muted);border:1px dashed var
 {extra}</style></head>
 <body><main>{body}{peaks}</main></body></html>"""
 
+def maint_text(t, st):
+    """"The machine is under maintenance until HH:MM." in the page's language (B29); without an end time, no time."""
+    u = st.get("until")
+    try:
+        h = t["maint_h"].format(t=time.strftime("%H:%M", time.localtime(int(u)))) if u else ""
+    except (TypeError, ValueError, OverflowError, OSError):
+        h = ""
+    return t["maintenance"].format(h=h)
+
+
 T = {
     "es": {"title": "Escritorio", "user": "Usuario", "pass": "Clave", "login": "Entrar", "bad": "Usuario o clave incorrectos.", "slow": "Demasiados intentos. Esperá unos minutos.",
            "asleep": "La máquina está en reposo.", "off": "Tu escritorio está apagado.", "starting": "Encendiendo… (puede tardar hasta un minuto)", "open": "Tu escritorio está abierto.",
            "error": "No se pudo consultar el estado.", "on": "Encender", "enter": "Entrar al escritorio", "close": "Apagar el escritorio", "keep": "Mantener abierto",
-           "closes": "Se apaga solo si nadie lo usa en {m} min.", "logout": "Salir"},
+           "closes": "Se apaga solo si nadie lo usa en {m} min.", "logout": "Salir",
+           "maintenance": "La máquina está en mantenimiento{h}.", "maint_h": " hasta las {t}", "maint_more": "Tus archivos están a salvo. Volvé a probar después; esta página se actualiza sola."},
     "ru": {"title": "Рабочий стол", "user": "Логин", "pass": "Пароль", "login": "Войти", "bad": "Неверный логин или пароль.", "slow": "Слишком много попыток. Подожди несколько минут.",
            "asleep": "Машина в режиме ожидания.", "off": "Твой рабочий стол выключен.", "starting": "Включается… (может занять до минуты)", "open": "Твой рабочий стол открыт.",
            "error": "Не удалось узнать состояние.", "on": "Включить", "enter": "Войти на рабочий стол", "close": "Выключить рабочий стол", "keep": "Оставить открытым",
-           "closes": "Выключится сам, если им не пользоваться {m} мин.", "logout": "Выйти"},
+           "closes": "Выключится сам, если им не пользоваться {m} мин.", "logout": "Выйти",
+           "maintenance": "Машина на техобслуживании{h}.", "maint_h": " до {t}", "maint_more": "Твои файлы в безопасности. Попробуй позже; страница обновится сама."},
     "en": {"title": "Desktop", "user": "User", "pass": "Password", "login": "Log in", "bad": "Wrong user or password.", "slow": "Too many attempts. Wait a few minutes.",
            "asleep": "The machine is resting.", "off": "Your desktop is off.", "starting": "Switching on… (can take up to a minute)", "open": "Your desktop is open.",
            "error": "Could not read the state.", "on": "Switch on", "enter": "Enter the desktop", "close": "Switch the desktop off", "keep": "Keep it open",
-           "closes": "It switches off by itself after {m} min without use.", "logout": "Log out"},
+           "closes": "It switches off by itself after {m} min without use.", "logout": "Log out",
+           "maintenance": "The machine is under maintenance{h}.", "maint_h": " until {t}", "maint_more": "Your files are safe. Try again later; this page updates by itself."},
 }
 # The showroom: the desktops a person can pick at the door. "ready" ones can be chosen (the gate passes the word to the place, which applies it
 # live); the others are shown so people see what is coming. Names and descriptions per language; img is a preview in desktops_dir.
@@ -1049,11 +1065,13 @@ def make_handler(door):
             langs = "".join(f"<a href='/_door/?l={l}' lang={l}>{n}</a>" for l, n in LANG_NAMES if l != lang)
             body = (f"<div class=panel id=top><header class=bar><h1>{html.escape(who)}</h1><nav class=links>{card}<a class=pill href='/_door/guide?l={lang}'>{t['guide']}</a>"
                     f"{langs}" + btn("logout", t["logout"], "out") + "</nav></header>"
-                    f"<p class='st state {node}' role=status>{t.get(st['state'], t['error'])}</p>")
+                    f"<p class='st state {node}' role=status>{maint_text(t, st) if st['state'] == 'maintenance' else t.get(st['state'], t['error'])}</p>")
             if st["state"] == "open":
                 body += f"<p>{t['closes'].format(m=st.get('closes_in_min', '?'))}</p><div class=row><form method=get action=/><button>{t['enter']}</button></form>"
                 body += btn("keep", t["keep"], "sec") + btn("stop", t["close"], "stop") + "</div>"
                 body += self.showroom(who, lang, c, "change", facts_html(lang, "open", door.known.get(who), None, door.now()))
+            elif st["state"] == "maintenance":
+                body += f"<p>{t['maint_more']}</p><script>setTimeout(()=>location.reload(),60000)</script>"
             elif st["state"] in ("off", "asleep", "error"):
                 body += self.showroom(who, lang, c, "start", facts_html(lang, st["state"], door.known.get(who),
                                                                       door.eta_guess("wake" if st["state"] == "asleep" else "warm"), door.now()))
