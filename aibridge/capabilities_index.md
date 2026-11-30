@@ -1,5 +1,5 @@
 ## Capabilities index (generated; what the image can do, not what this bot has switched on)
-Format: intent -> command | skill. Use the listed command before any other way; the skill says how. Not listed: say so, do not improvise.
+Format: intent -> command | skill (the skill says how). Use the listed command before any other way.
 ### Look up
 - weather, dollar, holidays, wiki, planes, news, cinema -> `gateway dato clima|dolar|economia|feriados|wiki|aviones|noticias|pelis` | live-data
 - places, routes, "around me" -> `gateway mapa buscar|cerca|puntos|ruta|donde` | maps
@@ -54,7 +54,7 @@ Format: intent -> command | skill. Use the listed command before any other way; 
 - feedback, what the administrator may see -> `opinion TEXT; opinion data [none|usage|all]`
 - go to sleep -> `dormir`
 ### Packs (`paquetes list` says which are on)
-- base (always on): hermes-agent, untrusted-content, project-workspace, cron-policy, hub, web-interface, job-notify, browser-exec, blocked-page-recovery, downloads, youtube-content, audio-transcription, live-data, maps
+- base (always on; its skills are always in the skills list)
 - edicion: video-processing, video-understanding, audio-identify, media-bench, gpu-transcode, image-upscale, datamosh, davinci-resolve, effectcraft
 - mundo: audio-identify
 - revista: revista
@@ -77,7 +77,6 @@ Format: intent -> command | skill. Use the listed command before any other way; 
 - lugar: lugar
 ## Not here
 - A GPU: none here unless `gateway gpu status` says so: no CUDA torch or GPU wheels.
-- apt, dpkg, sudo, pip, venv: what the image carries is all there is; a missing tool or package is for the administrator.
+- apt, dpkg, sudo, pip, venv: never; what the image carries is all there is: name a missing tool and that the administrator adds it.
 - Shazam wrappers: not used; the local recognizer knows only its own index.
 - Ghostscript: none; PDF page to image: `pdftoppm -png`.
-- A key in the chat: the person loads it on the /keys/ page; never ask for it, never write it.

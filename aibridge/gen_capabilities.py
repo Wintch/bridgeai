@@ -22,7 +22,7 @@ import ast, importlib.machinery, importlib.util, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADER = [
     "## Capabilities index (generated; what the image can do, not what this bot has switched on)",
-    "Format: intent -> command | skill. Use the listed command before any other way; the skill says how. Not listed: say so, do not improvise.",
+    "Format: intent -> command | skill (the skill says how). Use the listed command before any other way.",
 ]
 # (section, [(intent, command, skill or "")]). The commands are spelled as the agent types them; `gateway VERB` is how coverage is counted.
 ROWS = [
@@ -88,10 +88,9 @@ ROWS = [
 NOT_HERE = [
     "## Not here",
     "- A GPU: none here unless `gateway gpu status` says so: no CUDA torch or GPU wheels.",
-    "- apt, dpkg, sudo, pip, venv: what the image carries is all there is; a missing tool or package is for the administrator.",
+    "- apt, dpkg, sudo, pip, venv: never; what the image carries is all there is: name a missing tool and that the administrator adds it.",
     "- Shazam wrappers: not used; the local recognizer knows only its own index.",
     "- Ghostscript: none; PDF page to image: `pdftoppm -png`.",
-    "- A key in the chat: the person loads it on the /keys/ page; never ask for it, never write it.",
 ]
 # Wrappers that are not a line of their own: gateway is the verbs above, the rest are named inside a row or an alias.
 WRAPPER_SEEN_IN_ROWS = {"gateway", "zabbix", "ffmpeg", "yt-dlp"}
@@ -165,7 +164,7 @@ def build(gateway_src=None, dockerfile=None, catalog=None):
     if extra:
         lines += ["### Other"] + extra
     lines.append("### Packs (`paquetes list` says which are on)")
-    lines.append("- base (always on): " + ", ".join(cat["base"]["skills"]))
+    lines.append("- base (always on; its skills are always in the skills list)")
     for name, p in cat["packs"].items():
         lines.append(f"- {name}: " + ", ".join(p["skills"]))
     lines += NOT_HERE
