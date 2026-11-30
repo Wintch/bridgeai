@@ -1,3 +1,5 @@
+> **Operator decision 2026-11-30: no email channel.** Channels: Telegram, own Web Push, ntfy as plan B. The email sections below are kept for reference only.
+
 ---
 title: Reaching web-only people - one notify() with Telegram, an inbox, Web Push, email and ntfy
 scope: how the bot (and the always-on machine) gets a person's attention when that person has no Telegram; what Open WebUI can and cannot do; own Web Push vs ntfy vs email vs others; the confirmer (S5) on the web; one notify(person, ...) abstraction and its build order
