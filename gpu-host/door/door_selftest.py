@@ -178,6 +178,14 @@ check("both guides tell how to copy and paste: both ways in the browser, Ctrl+Al
 check("a games place's guide has a ProtonDB search that opens ProtonDB's own search in a new tab; a Quake-only place's does not",
       "action='https://www.protondb.com/search'" in door.guide_html("es", {"games": True}, "web") and "target=_blank" in door.guide_html("es", {"games": True}, "web")
       and "protondb" not in door.guide_html("es", {"games": "quake"}, "web"))
+# ---- browsers: Chrome, Edge and Brave in any mode; Firefox may refuse H.264 over WebRTC and plays in WebSocket mode (2026-11-30);
+# game mode is for first-person games (pointer captured), never sold as a fix for the mouse in general
+for _l in door.GUIDE:
+    _g = door.guide_html(_l, {"games": True}, "web")
+    check(f"{_l}: the browser note names Chrome, Edge and Brave, and for Firefox the 'cannot decode H.264' message and the WebSocket mode with the menu key",
+          "cannot decode H.264" in _g and "<b>WebSocket</b>" in _g and "Firefox" in _g and "<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>" in _g, _g[-2500:])
+    check(f"{_l}: no line says the mouse is worse in Firefox or that game mode fixes the mouse",
+          not any(w in _g.lower() for w in ("mouse anda peor", "мышь в играх работает хуже", "mouse works worse", "arregla el mouse", "чинит мышь", "fixes the mouse")))
 check("the guide needs a session", req("GET", "/_door/guide")[0] == 303)
 _css = door.PAGE + door.SHARED_CSS + door.GUIDE_CSS + door.CARD_CSS
 check("the phone layout keeps the room for the mountains, and the end row's form button has no extra top margin",
