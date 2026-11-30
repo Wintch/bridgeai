@@ -1374,7 +1374,8 @@ and the pack `ocio` is switched on for it (the pack carries the skill).
 - **Never in a unit:** publishing (no `gateway web produccion`), messages to third parties, spending, deleting. The skill says so and the prompt repeats it.
 - **The person hears about it once:** the skill has the bot mention finished units in one line at the next conversation (`gateway ocio nuevos --visto`).
 - **Not built yet:** a priority class for the GPU gate (a unit that needs the home GPU waits for a free gate like any lease; it does not queue behind or ahead
-  of anyone by itself), and waking a host just for idle-time work (decided: never).
+  of anyone by itself), and waking a host just for idle-time work (decided: never; the gateway's GPU wake skips it while a unit is running,
+  GPU_MEDIA_TOOLS.md "A GPU host that sleeps").
 
 ## File access over SFTP (one person, for a backup)
 

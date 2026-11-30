@@ -53,6 +53,25 @@ A host entry may also carry `wake_url` (the wake service's `/despertar?maquina=H
 host, and `gateway escritorio abrir` on a sleeping host calls it once and retries the start for up to 150 s. The stack needs a firewall pinhole to the
 wake service for that (GUEST_PINHOLES in /etc/default/aibridge-fw); without one it says so and points to the door.
 
+**A GPU host that sleeps.** A GPU host may suspend itself when idle; its gate then does not answer. `ops/gateways_sync.py` also writes the host's
+`wake_url` into its entry under `"gates"`, and when a GPU job (`gpu_wake()` in `gate_ready()`) finds that gate silent it wakes the machine the same way
+as `escritorio abrir` (one call to `/despertar`, reason `<stack>:<kind>`, e.g. `disenador:stt`), waits for the gate's `/healthz`, then goes on with the
+usual `POST /wake` of the service (its own cold start). The wait for the gate: 45 s for `stt` and `tts`, 60 s for `llm`, 120 s for the heavy kinds
+(image, video, enhance, upscale, transcode, mosh); then the service's own start budget applies as before (20 s for speech). A voice note's own request
+gets what is left of 140 s (never under 15 s), so wake + start + job stay under the 150 s the Hermes STT/TTS command provider allows. The note on
+stderr ("the GPU machine is asleep: waking it up (~20 s, waiting up to 45 s)") is ignored by that provider. Rules:
+- once per command: a host that did not wake is not woken again by the next round or the next host entry of the same machine;
+- several jobs of one stack at once wake the machine once: a marker per machine under a lock (`GATEWAY_GPU_WAKE_DIR`, default /tmp in the
+  container) tells the others a wake went out less than 3 minutes ago, and they only wait for the gate;
+- no `wake_url` on the host, a wake service that does not answer (no pinhole: the stack needs a `GUEST_PINHOLES` line to the wake service), or a
+  machine still silent after the wait: nothing else changes, the host counts as down and the old fallback runs (Groq for voice notes, Edge for
+  voices, the next host, "GPU: off"); the failure line names the host `HOST:asleep`;
+- only a machine that does not answer at all on the gate's port (2 s) is taken as asleep; one that refuses or answers there is awake with its
+  gate down, so there is nothing to wake and no wait (the old fallback at once, logged as `gate_down`);
+- an idle-time unit (pack ocio, a unit "en_curso" claimed under 30 minutes ago) never wakes a host (HERMES_ARCHITECTURE.md "Idle-time work");
+- one metadata line per wake in the gateway log: `{"gateway": "gpu_wake", "host", "kind", "ok", "seconds", "shared"}` or `"error"` (`wake_service`,
+  `timeout`, `idle_time`, `gate_down`), never any content. Tests: gateway_gpu_wake_selftest.py.
+
 **How long a service stays up.** Interactive (the default: a person's one-off request, nobody knows if they will ask again): until the person asks
 (`gateway gpu off`) or until the gate's idle time (10 minutes unless the host sets another). Batch (a planned run of renders, for example a task from
 the board): `gateway gpu batch start --jobs N` (or `--until-end` and then `gateway gpu batch end`) writes `/workdir/.gpu-batch.json`
