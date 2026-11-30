@@ -408,6 +408,20 @@ def main_scenario():
     check("busy shows in state", g.state()["blocked"], "busy")
     check("busy keeps a running service", g.wake("llm")[0], 200)
     os.unlink(os.path.join(env.state_dir, "busy"))
+    # B29: maintenance with an end time refuses new wakes with the end, shows in state, keeps what runs, and ends by itself
+    import importlib.util as _ilu
+    _ms = _ilu.spec_from_file_location("maintenance", os.path.join(HERE, "maintenance.py")); mt = _ilu.module_from_spec(_ms); _ms.loader.exec_module(mt)
+    m_end = int(time.time()) + 600
+    mt.turn_on(10, "cleaning", sdir=env.state_dir)
+    check("maintenance refuses a new wake and says until when", (g.wake("stt")[0], g.wake("stt")[1]["why"], abs(g.wake("stt")[1]["until"] - m_end) <= 2),
+          (409, "maintenance", True))
+    check("maintenance shows in state with its note", (g.state()["blocked"], g.state()["maintenance"]["why"]), ("maintenance", "cleaning"))
+    check("maintenance keeps a running service", g.wake("llm")[0], 200)
+    mt.turn_on(10, sdir=env.state_dir, now=time.time() - 3600)          # an end time already past: off, and the file is gone
+    check("maintenance past its end turns itself off", (g.state()["blocked"], os.path.exists(os.path.join(env.state_dir, "maintenance"))), (None, False))
+    open(os.path.join(env.state_dir, "maintenance"), "w").write("{not json")
+    check("an unreadable maintenance file counts as on with no end (fail closed)", g.wake("stt")[1], {"why": "maintenance", "until": None})
+    os.unlink(os.path.join(env.state_dir, "maintenance"))
     os.makedirs(os.path.join(env.proc, "4242"))
     open(os.path.join(env.proc, "4242", "cmdline"), "wb").write(b"/usr/bin/vrserver\0--secret-arg\0")
     code, text = g.req("/wake", raw=json.dumps({"port": P["stt"], "stack": "stackA"}).encode())
@@ -1896,6 +1910,8 @@ def run_services_scenario():
     root = os.path.join(env.d, "repo"); os.makedirs(os.path.join(root, "gpu-host"))
     for f in ("run_services.sh", "gpu_power.sh"):
         shutil.copy(os.path.join(os.path.dirname(HERE), f), os.path.join(root, "gpu-host", f))
+    os.makedirs(os.path.join(root, "gpu-host", "gate"))
+    shutil.copy(os.path.join(HERE, "maintenance.py"), os.path.join(root, "gpu-host", "gate", "maintenance.py"))   # run_services.sh maint (B29)
     rs = os.path.join(root, "gpu-host", "run_services.sh")
     base = {k: v for k, v in os.environ.items() if not k.startswith(("GATE_", "GPU_", "LLM"))}
     base.update(PATH=env.bin + os.pathsep + os.environ.get("PATH", ""), STUB_STATE=env.sp, HOME=env.d,
@@ -1912,6 +1928,12 @@ def run_services_scenario():
     check("busy status", subprocess.run(["bash", rs, "busy", "status"], env=base, capture_output=True, text=True).stdout.strip(), "busy: on")
     check("busy off", (run("busy", "off")[0], os.path.exists(os.path.join(env.state_dir, "busy"))), (0, False))
     check("busy bad word", run("busy", "maybe")[0], 2)
+    r = subprocess.run(["bash", rs, "maint", "on", "15", "limpieza"], env=base, capture_output=True, text=True)
+    check("maint on: the file with an end time and the note", (r.returncode, json.load(open(os.path.join(env.state_dir, "maintenance")))["why"]), (0, "limpieza"))
+    check("maint status says until when", subprocess.run(["bash", rs, "maint", "status"], env=base, capture_output=True, text=True).stdout.startswith("maintenance: on until "), True)
+    check("maint off", (subprocess.run(["bash", rs, "maint", "off"], env=base, capture_output=True, text=True).returncode,
+                        os.path.exists(os.path.join(env.state_dir, "maintenance"))), (0, False))
+    check("maint bad minutes", subprocess.run(["bash", rs, "maint", "on", "x"], env=base, capture_output=True, text=True).returncode, 2)
     os.makedirs(os.path.join(env.d, "cfg/systemd/user"))
     open(os.path.join(env.d, "cfg/systemd/user/bridgeai-gate.service"), "w").write("[Service]\n")
     check("gate installed: no blind start", run("stt"), (0, ["docker inspect stt", "docker rm stt", "docker create stt"]))

@@ -11,6 +11,9 @@
 #   gpu-host/run_services.sh stop       stop all, e.g. to free the GPU for VR/games; the stacks use the next host
 #   gpu-host/run_services.sh busy on|off|status
 #                                       the operator's busy switch: the gate refuses every new wake while it is on
+#   gpu-host/run_services.sh maint on [MIN] [WHY] | off | status
+#                                       maintenance (B29): no new GPU wake and no new desktop start until the end time (default
+#                                       30 min, 0 = until off), across reboots; the bot and the door say "maintenance until HH:MM"
 #   BUILD=1 gpu-host/run_services.sh    build the images first (from this repo)
 # GPU power cap: the gate (gate/README.md) sets the measured cap per service (power_profiles.conf) and restores the old one.
 # Without the gate: gpu_power.sh (cron every minute, `gpu-host/gpu_power.sh --install`) keeps LLM_POWER_W while llm runs.
@@ -54,6 +57,10 @@ if [ "${1:-}" = busy ]; then
     *) echo "usage: run_services.sh busy on|off|status" >&2; exit 2 ;;
   esac
   exit 0
+fi
+if [ "${1:-}" = maint ]; then      # B29: maintenance with an end time (gate/maintenance.py): no new GPU wake, no new desktop
+  shift
+  GATE_STATE_DIR="$GATE_STATE_DIR" exec python3 -I "$(dirname "$(readlink -f "$0")")/gate/maintenance.py" "${@:-status}"
 fi
 if [ "${1:-}" = stop ]; then
   docker stop "${ALL[@]}" 2>/dev/null || true

@@ -8,7 +8,7 @@ limit to the measured value for the services that run. The gate only runs `docke
 containers of the table below and one fixed `sudo -n /usr/bin/nvidia-smi -pl W`; nothing else, nothing from a request.
 
   GET  /healthz     "ok gate" (no token)
-  GET  /state       {"gpu": {name, limit_w, default_w, min_w, max_w, free_mb}, "blocked": null|"vr"|"busy",
+  GET  /state       {"gpu": {name, limit_w, default_w, min_w, max_w, free_mb}, "blocked": null|"vr"|"busy"|"maintenance", "maintenance": null|{until, why},
                      "services": {name: {port, running, leases, mode, idle_left_s}}, "bench": null|{id, watts, started},
                      "up_s": seconds the host has been up (the gate's own age when /proc/uptime is unreadable),
                      "selfcheck": null|{verdict, reasons, age_s, driver, extra_cost_pct},
@@ -63,6 +63,8 @@ a "cmd:" prefix matches the whole command line instead), GATE_SOCKET_TIMEOUT_S 1
 (~/.local/state/bridgeai-gate), GATE_POWER_PROFILES (default gpu-host/power_profiles.conf). Tests also use GATE_TICK_S,
 GATE_PORT_<SERVICE> (port of a service), GATE_SERVICE_HOST, GATE_PROC_DIR, GATE_GPU_INDEX and GATE_TEST_CLOCK (a fake clock shift).
 Operator busy switch: the file $GATE_STATE_DIR/busy (run_services.sh busy on|off) refuses every new wake.
+Operator maintenance (B29): $GATE_STATE_DIR/maintenance (run_services.sh maint on [MIN] [WHY] | off | status, maintenance.py) refuses every new
+wake and every desktop place start with 409 {"why": "maintenance", "until"}, and turns itself off at its end time, across reboots.
 State (the power limit found before the first start) survives a restart in $GATE_STATE_DIR/power.json; the usage ledger is
 $GATE_STATE_DIR/usage.jsonl, one line per service run, with no person data.
 """
@@ -559,7 +561,10 @@ class Gate:
 
     # ---- blocking ----
     def blocked(self):
-        """None, "busy" or "vr" (VR, a game or Resolve is running). Call without the lock."""
+        """None, "maintenance" (the operator's maintenance with an end time, maintenance.py, B29), "busy" or "vr" (VR, a game or Resolve
+        is running). Call without the lock."""
+        if _maintenance().info(self.cfg.state_dir):
+            return "maintenance"
         if os.path.exists(os.path.join(self.cfg.state_dir, "busy")):
             return "busy"
         me = str(os.getpid())
@@ -837,7 +842,7 @@ class Gate:
             return "evict", cands, why
         if why:
             log(f"refuse {svc} for a stack: {why}")
-            return "reply", 409, {"why": why}
+            return "reply", 409, self.why_body(why)
         self.starting[svc] = now
         return ("start",)
 
@@ -1142,7 +1147,7 @@ class Gate:
         why = sorted({f"running:{n}" for n in self.running} | {f"starting:{n}" for n in self.starting}
                      | {f"lease:{n}" for n, v in svcs.items() if v["leases"]} | ({"bench"} if b else set()) | {f"task:{n}" for n in tasks})
         return {"gpu": {k: info[k] for k in ("name", "limit_w", "default_w", "min_w", "max_w", "free_mb")},
-                "blocked": blocked, "services": svcs,
+                "blocked": blocked, "maintenance": _maintenance().info(self.cfg.state_dir), "services": svcs,
                 # sleep_ok: nothing of the gate's would be cut by a host suspend (no service up or starting, no lease, no bench). A host
                 # that suspends itself (pve4-dormir) asks this before sleeping; a service starting (loading its model) counts as busy.
                 "sleep_ok": not why, "sleep_why": why,
@@ -1281,11 +1286,18 @@ class Gate:
             log(f"task {name} released the card after {round(time.time() - had['t0'])} s")
             self.power_sync()
 
+    def why_body(self, why):
+        """The 409 body for a refusal: maintenance adds its end time (null = until the operator turns it off), so the bot and the door can say
+        until when; every other reason is {"why": why} as before."""
+        if why == "maintenance":
+            return _maintenance().refusal(_maintenance().info(self.cfg.state_dir))
+        return {"why": why}
+
     # ---- bench: measure a power profile with nothing else on the card ----
     def bench_start(self, stack, watts):
         blocked = self.blocked()
         if blocked:
-            return 409, {"why": blocked}                     # a person's VR session or the operator's switch: never cap the card
+            return 409, self.why_body(blocked)               # a person's VR session or the operator's switch: never cap the card
         ps = self.docker_ps()
         if ps is None:
             return 503, {"why": "unavailable"}
@@ -1562,7 +1574,8 @@ def make_handler(gate):
             path, _, qs = self.path.partition("?")
             q = {k: urllib.parse.unquote_plus(v) for k, v in (x.split("=", 1) for x in qs.split("&") if "=" in x)}
             if method == "GET" and path == "/place/state":
-                return self._send(200, pl.info(name))
+                # B29: the operator's maintenance rides along, so the door can say "maintenance until HH:MM" instead of offering a start
+                return self._send(200, dict(pl.info(name), maintenance=_maintenance().info(gate.cfg.state_dir)))
             if method == "GET" and path == "/place/games":
                 return self._send(*pl.games(name))
             if method == "GET" and path == "/place/diag":
@@ -1714,6 +1727,17 @@ def _host_control():
         spec = importlib.util.spec_from_file_location("host_control", os.path.join(os.path.dirname(os.path.abspath(__file__)), "host_control.py"))
         mod = importlib.util.module_from_spec(spec)
         sys.modules["host_control"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+def _maintenance():
+    """maintenance.py next to this file (B29), loaded on first use like place_control."""
+    mod = sys.modules.get("maintenance")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("maintenance", os.path.join(os.path.dirname(os.path.abspath(__file__)), "maintenance.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["maintenance"] = mod
         spec.loader.exec_module(mod)
     return mod
 

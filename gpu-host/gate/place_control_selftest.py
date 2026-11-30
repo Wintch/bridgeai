@@ -116,6 +116,15 @@ check("start is refused while place.py restore holds the place's restore lock, a
       ((409, {"why": "restoring"}), (409, {"why": "restoring"}), []))
 check("another place's restore lock does not block this one", P.restoring("beta"), False)
 os.remove(lockf)
+# B29: the operator's maintenance refuses a desktop start with its end time, and docker is not asked
+_mdir = os.path.join(tmp, "gate-state"); os.environ["GATE_STATE_DIR"] = _mdir
+mt = pc.gate_module("maintenance"); mt.turn_on(20, "limpieza", sdir=_mdir)
+_before = len([c for c in calls() if c.startswith("start")])
+_r = P.start("beta")
+check("maintenance refuses a desktop start with its end time; docker is not asked", (_r[0], _r[1]["why"], isinstance(_r[1]["until"], int),
+      len([c for c in calls() if c.startswith("start")]) - _before), (409, "maintenance", True, 0))
+mt.turn_off(_mdir)
+os.environ.pop("GATE_STATE_DIR")
 _d = os.path.join(root, "alpha", "desktop"); os.makedirs(_d, exist_ok=True)
 os.symlink("/custom-cont-init.d", os.path.join(_d, "SteamLibraryExtra"))
 _sp = os.path.join(root, "alpha", ".settings.json")

@@ -463,6 +463,10 @@ class Places:
         place-desktop-style, which applies it in the running session; never a free word."""
         if desktop is not None and desktop not in DESKTOPS:
             return 400, {"why": "bad_desktop"}
+        mt = gate_module("maintenance")
+        m = mt.info()                     # the operator's maintenance (B29): no new desktop either; one already open is left alone
+        if m:
+            return 409, mt.refusal(m)
         if self.restoring(name):
             return 409, {"why": "restoring"}
         if not self.library_mount_ok(name):
