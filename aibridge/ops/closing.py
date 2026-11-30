@@ -124,7 +124,7 @@ ROW_ID = re.compile(r"^\|\s*([A-Z]{1,2}[0-9]{1,3}[a-z]?)\s*\|")
 # Done is read from the status, never from free text: the cell right after the id starts with "**hecho" / "✅" (not "hecho en rama",
 # not "Paso 1 hecho", not "(3) hecho": partial), or the row's last cell (bloqueantes' Estado) starts with "resuelto" / "hecho".
 DONE_FIRST = re.compile(r"^\**\s*(hecho(?! en rama)|✅)", re.I)
-DONE_LAST = re.compile(r"^\**\s*(resuelto|hecho)", re.I)
+DONE_LAST = re.compile(r"^\**\s*(resuelto|hecho)(?!.*\ben rama\b)(?!.*\(rama\b)", re.I)   # done on a branch only is not done, in either column
 
 
 def notes_dir(repo=None):
@@ -165,7 +165,8 @@ def list_status(folder):
 def ids_in_subject(subject):
     """Item ids a subject names: "S7: ..." at its start, and in each parenthesized group, per segment (split on , and ;), the id that opens
     the segment ("(S10 step 1)" -> S10; "(MiniMax H3, ...)" -> nothing), or every token when the segment is only ids ("P14/P15", "T4+T5",
-    "K4-K6", "SEC-POL-14" skipped)."""
+    "K4-K6", "SEC-POL-14" skipped). Known limit: a segment opened by a name shaped like an id ("(T4 GPU)", "(A100, T4)") cannot be told from
+    "(S10 step 1)"; an id no list knows only goes to the "named and in no list" line, a list id would show as to review."""
     out = []
     m = LEAD_ID.match(subject)
     if m:
@@ -175,7 +176,8 @@ def ids_in_subject(subject):
             words = seg.split()
             if not words:
                 continue
-            parts = [w.strip(".:") for w in re.split(r"[/+\-]", words[0]) if w.strip(".:")] if not SEC_ID.match(words[0]) else []
+            parts = [w.strip(".:") for w in re.split(r"[/+\-–]", words[0]) if w.strip(".:")] if not SEC_ID.match(words[0]) else []
+            parts = [x for x in parts if not SEC_ID.match(x) and x not in ("SEC", "POL") and not x.isdigit()]   # "S5/SEC-POL-13" -> S5
             if parts and all(ITEM_ID.match(x) for x in parts):
                 out += parts
     return out
@@ -233,6 +235,10 @@ def list_step(conf):
         rec = json.load(open(last_close_path(conf)))
     except (OSError, ValueError):
         rec = {}
+    if not isinstance(rec, dict) or not isinstance(rec.get("at"), (int, float)) or rec["at"] < 1_000_000_000:
+        rec = {}   # a corrupt or foreign record: start again from the last three days (it is rewritten after this look)
+    if not isinstance(rec.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{7,40}", rec.get("sha") or ""):
+        rec.pop("sha", None)
     try:
         got = list_lag(REPO, notes_dir(), rec.get("at") or time.time() - 3 * 86400, rec.get("sha"))
         if got is None:

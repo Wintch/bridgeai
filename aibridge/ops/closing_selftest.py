@@ -171,6 +171,13 @@ check("git cannot answer: 'no se pudo mirar', nothing pending, the window does n
 c.REPO = lr
 line5, behind = c.list_step(conf5)
 check("a good look moves the window to origin/main's (or HEAD's) sha", behind and json.load(open(lp)).get("sha"), line5)
+json.dump(["junk"], open(lp, "w"))
+line5, _ = c.list_step(conf5)
+check("a corrupt record does not get stuck: the look runs and rewrites it", not line5.startswith("5. Lista: no se pudo mirar")
+      and isinstance(json.load(open(lp)), dict), line5)
+check("S5/SEC-POL-13 keeps S5; an en dash range is read", (c.ids_in_subject("(S5/SEC-POL-13)"), c.ids_in_subject("(K4–K6)")) == (["S5"], ["K4", "K6"]))
+check("done only on a branch is open in either column", (c.row_done("| S7a | x | y | hecho (rama feat/k4) |"),
+      c.row_done("| N11 | **Hecho en rama** x |"), c.row_done("| B27 | P | x | resuelto (abc) |")) == (False, False, True))
 c.REPO = saved_repo
 os.environ.pop("CLOSE_NOTES", None)
 
