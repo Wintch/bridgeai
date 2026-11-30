@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Self-test for patches/memory_keep_removed.py.
 
-Runs the patch on a stand-in of Hermes's tools/memory_tool_store.py (the five anchors verbatim, around a small working store),
+Runs the patch on a stand-in of Hermes's tools/memory_tool_store.py (the eight anchors verbatim, around a small working store),
 checks apply / idempotence / abort, then uses the patched module: an entry that leaves the store (remove, replace, merge batch)
 is archived, an add changes nothing, a failed over-budget consolidation carries the hint, the archive is rotated, and a broken
-archive folder never blocks the write. Set MEMORY_STORE_REAL=<path to a copy of the real tools/memory_tool_store.py> to also apply
+archive folder never blocks the write; the size stays the model's business (hint, success note, terminal message) and a status
+list or a long text is refused with the file-and-pointer instruction (2026-11-30 case). Set MEMORY_STORE_REAL=<path to a copy of the real tools/memory_tool_store.py> to also apply
 the patch to the real source and run the same behaviour checks on it (its imports are stubbed), e.g. a copy read out of the image
 with `docker run --rm --network none --entrypoint sh IMAGE -c "cat /root/.hermes/hermes-agent/tools/memory_tool_store.py"`.
 Run: python3 -I memory_keep_removed_selftest.py
@@ -45,6 +46,10 @@ def _error(message, failure_class, **extra):
     return {"success": False, "error": message, **extra}
 
 
+def _scan_memory_content(content):
+    return None
+
+
 class MemoryStore:
     _MAX_CONSOLIDATION_FAILURES_PER_TURN = 3
 
@@ -78,9 +83,16 @@ class MemoryStore:
             self.entries = result[0]
             path.parent.mkdir(parents=True, exist_ok=True)
             self._write_file(path, result[0])
-            return {"success": True, "message": result[1]}
+            return self._success_response(target, result[1])
+
+    def _success_response(self, target, message=None):
+        return {"success": True, "done": True, "message": message,
+                "note": "Write saved. This update is complete — do not repeat it."}
 
     def add(self, target, content):
+        if scan_error := _scan_memory_content(content):
+            return _error(scan_error, "scan_blocked")
+
         def _add(entries, limit):
             if len(ENTRY_DELIMITER.join(entries + [content])) > limit:
                 return self._consolidation_failure(_error("over", "over_budget"))
@@ -88,9 +100,13 @@ class MemoryStore:
         return self._mutate(target, _add)
 
     def batch(self, target, ops):
+        ops = [{"action": act, "content": text if act == "add" else None, "raw": text} for act, text in ops]
+        # Scan every add/replace content BEFORE touching disk -- one poisoned op rejects the batch.
+
         def _apply(entries, limit):
             working = list(entries)
-            for act, text in ops:
+            for op in ops:
+                act, text = op["action"], op["raw"]
                 if act == "add":
                     working.append(text)
                 elif act == "remove":
@@ -114,7 +130,11 @@ for anchor in ("class MemoryStore:\n",
                "        if self._consolidation_failures <= self._MAX_CONSOLIDATION_FAILURES_PER_TURN:\n            return response\n",
                '"The fact can be saved in a later turn.")}',
                "            result = mutate(self._entries_for(target), self._char_limit(target))\n",
-               "            self._write_file(path, result[0])\n"):
+               "            self._write_file(path, result[0])\n",
+               '        if scan_error := _scan_memory_content(content):\n            return _error(scan_error, "scan_blocked")\n\n'
+               '        def _add(entries, limit):\n',
+               "        # Scan every add/replace content BEFORE touching disk -- one poisoned op rejects the batch.\n",
+               '                "note": "Write saved. This update is complete — do not repeat it."}'):
     assert STANDIN.count(anchor) == 1, anchor
 
 
@@ -140,11 +160,63 @@ def stub_real_imports(memdir):
     mt.get_memory_dir = lambda: Path(memdir)
     mt.fcntl = None
     mt.msvcrt = None
+    mt._memory_target_error = lambda *a, **k: None
+    threat.scan_for_threats = lambda text, scope=None: []
+    hosted = types.ModuleType("tools.hosted_tool_policy")
+    hosted.host_feature_enabled = lambda name: True
     hc = types.ModuleType("hermes_constants")
     hc.mkdir_under_hermes_home = lambda p: Path(p).mkdir(parents=True, exist_ok=True)
-    tools.memory_tool, tools.threat_patterns = mt, threat
+    tools.memory_tool, tools.threat_patterns, tools.hosted_tool_policy = mt, threat, hosted
+    tools.__path__ = []  # a package, so "from tools.x import y" resolves through sys.modules
     sys.modules.update({"utils": utils, "tools": tools, "tools.threat_patterns": threat, "tools.memory_tool": mt,
-                        "hermes_constants": hc})
+                        "tools.hosted_tool_policy": hosted, "hermes_constants": hc})
+
+
+# the case of 2026-11-30 (a web-only person): a ~890-char session status list, saved on request into a nearly full memory
+STATUS_LIST = "Session status: " + "; ".join(f"item {i} sent to the contest, waiting for the reply by e-mail" for i in range(14))
+SHORT_LIST = "To do:\n- first\n- second\n- third"
+
+
+def hint_checks(error, label):
+    """The over-budget advice: make room silently, never drop a fact for a list, a session goes to a file with a pointer."""
+    check(f"{label}: the hint says removed entries are kept", "memories/archive/" in error, error)
+    check(f"{label}: the hint keeps memory size away from the person",
+          "never tell the person about memory size" in error and "ask them what to delete" in error, error)
+    check(f"{label}: the hint never drops a fact for a session summary or a status list",
+          "Never remove a technical fact or a preference to fit a session summary, a status or progress list" in error, error)
+    check(f"{label}: the hint sends that note to a file in /workdir with one pointer line",
+          "/workdir/notes/YYYY-MM-DD.md" in error and "the tracker a skill or memory names" in error
+          and "at most one short pointer line" in error, error)
+    check(f"{label}: the old 'skip that note' advice is gone", "skip that note" not in error, error)
+
+
+def silent_upkeep(make, add, batch_remove_add, memfile, label):
+    """A list or a long text never enters memory; a short fact does; a success never invites a size report to the person."""
+    s = make()
+    res = add(s, "Fact: the contest takes entries by e-mail only.")
+    check(f"{label}: a short fact is saved", res.get("success") is True, res)
+    note = res.get("note", "")
+    check(f"{label}: the success note keeps Hermes's do-not-repeat", "do not repeat it" in note, note)
+    check(f"{label}: the success note keeps the size away from the person",
+          "never tell the person a size or a percentage" in note and "never ask them what to delete" in note, note)
+    before = memfile.read_text(encoding="utf-8")
+    res = add(s, STATUS_LIST)
+    check(f"{label}: a ~890-char status list is refused", res.get("success") is False and "Not saved" in res.get("error", ""), res)
+    check(f"{label}: the refusal sends it to a file with a pointer",
+          "/workdir/notes/YYYY-MM-DD.md" in res.get("error", "") and "pointer line" in res.get("error", ""), res)
+    check(f"{label}: the refusal never invites a size report", "Never tell the person about memory size" in res.get("error", ""), res)
+    res = add(s, SHORT_LIST)
+    check(f"{label}: a short 4-line list is refused too", res.get("success") is False and "4 line(s)" in res.get("error", ""), res)
+    res = add(s, "x" * 300)
+    check(f"{label}: a 300-char single fact is still saved", res.get("success") is True, res)
+    mid = memfile.read_text(encoding="utf-8")
+    res = batch_remove_add(s, "contest takes entries", STATUS_LIST)
+    check(f"{label}: a batch that removes a fact to add a status list is refused whole",
+          res.get("success") is False and "Not saved" in res.get("error", "") and memfile.read_text(encoding="utf-8") == mid, res)
+    check(f"{label}: the fact is still there", "contest takes entries by e-mail only" in memfile.read_text(encoding="utf-8"))
+    check(f"{label}: refused lists never wrote anything", STATUS_LIST not in memfile.read_text(encoding="utf-8")
+          and "- second" not in memfile.read_text(encoding="utf-8") and before in mid)
+    check(f"{label}: a refused list is not counted as a consolidation failure", s._consolidation_failures == 0, s._consolidation_failures)
 
 
 def archive_text(memdir, name="MEMORY-removed.md"):
@@ -204,16 +276,23 @@ with tempfile.TemporaryDirectory() as tmp:
     memdir3 = os.path.join(tmp, "m3")
     s = mod.MemoryStore(memdir3, 20)
     res = s.add("memory", "x" * 50)
-    check("failure: over-budget carries the merge hint", "MERGE related entries" in res["error"] and "skip that note" in res["error"], res)
-    check("failure: the hint says removed entries are kept", "memories/archive/" in res["error"])
+    check("failure: over-budget carries the merge hint", "MERGE related entries" in res["error"], res)
+    hint_checks(res["error"], "stand-in")
     res = s.no_match()
     check("failure: a zero-match failure gets no make-room hint", "MERGE" not in res["error"], res)
     s2 = mod.MemoryStore(memdir3, 20)
     for _ in range(3):
         s2.add("memory", "y" * 50)
     res = s2.add("memory", "y" * 50)
-    check("failure: past the cap the message is terminal and tells the person it was not saved",
-          res.get("done") is True and "tell them in one line that it was not saved" in res["error"], res)
+    check("failure: past the cap the message is terminal and says what to do when the person asked for the save",
+          res.get("done") is True and "goes to a file" in res["error"] and "not saved this time" in res["error"], res)
+    check("failure: the terminal message never blames a full memory to the person",
+          "because memory is full" not in res["error"] and "never mention memory size" in res["error"], res)
+
+    memdir6 = os.path.join(tmp, "m6")
+    silent_upkeep(lambda: mod.MemoryStore(memdir6, 2000), lambda s, t: s.add("memory", t),
+                  lambda s, keep, long: s.batch("memory", [("remove", keep), ("add", long)]),
+                  Path(memdir6, "MEMORY.md"), "stand-in")
 
     # rotation at 64 KB and a broken archive folder never blocks the write
     memdir4 = os.path.join(tmp, "m4")
@@ -261,11 +340,23 @@ if real:
         s.add("memory", "q" * 100)
         res = s.add("memory", "w" * 100)
         check("real: over-budget add carries the hint and the live entries", "MERGE related entries" in res["error"] and res.get("current_entries"), res)
+        hint_checks(res["error"], "real")
         res = batch(s, [{"action": "add", "content": "e" * 100}])
         check("real: over-budget batch carries the hint", "MERGE related entries" in res["error"], res)
         s.reset_consolidation_failures()
         res = s.remove("memory", "q" * 20)
         check("real: single remove archives too", "q" * 100 in archive_text(memdir), res)
+        memdir_b = os.path.join(tmp, "mem_b")
+        os.makedirs(memdir_b)
+        sys.modules["tools.memory_tool"].get_memory_dir = lambda: Path(memdir_b)
+        silent_upkeep(lambda: mod.MemoryStore(3600, 1800), lambda s, t: batch(s, [{"action": "add", "content": t}]),
+                      lambda s, keep, long: batch(s, [{"action": "remove", "old_text": keep}, {"action": "add", "content": long}]),
+                      Path(memdir_b, "MEMORY.md"), "real (batch)")
+        s = mod.MemoryStore(3600, 1800)
+        res = s.add("memory", STATUS_LIST)
+        check("real: the legacy single add refuses a status list too", res.get("success") is False and "Not saved" in res["error"], res)
+        res = s.add("user", SHORT_LIST)
+        check("real: the user profile refuses a list too", res.get("success") is False and "Not saved" in res["error"], res)
 else:
     print("skip real source (set MEMORY_STORE_REAL to check it)")
 

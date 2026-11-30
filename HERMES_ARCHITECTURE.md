@@ -611,7 +611,7 @@ What v0.23.4 changed for us (2026-11-26):
 | `media_caption` | One video or picture plus up to 1024 characters of text arrives as one Telegram message with the text as caption | Hermes sent the text first and the media after, two messages |
 | `media_missing_notice` | A `MEDIA:` path that cannot be delivered gets a localized "could not deliver" line | A model invented an audio path and the person got no audio and no word about it |
 | `memory_batch_ops_shape` | A `memory` batch whose elements are not objects is refused with a clear error | A model sent strings, which crashed the background-review delete gate |
-| `memory_keep_removed` | Every entry that leaves `MEMORY.md` / `USER.md` (remove, replace, merge) is appended to `memories/archive/`; a failed over-budget consolidation says how to make room (merge, shorten, never drop a technical fact for a to-do) | A full memory made a model drop a technical fact to fit a to-do note, and another repeat one failing batch until Hermes's per-turn cap |
+| `memory_keep_removed` | Every entry that leaves `MEMORY.md` / `USER.md` (remove, replace, merge) is appended to `memories/archive/`; a failed over-budget consolidation says how to make room (merge, shorten, never drop a technical fact for a to-do); an added entry over 600 chars or of 4+ lines is refused and sent to a file in `/workdir` with a one-line pointer; every result says the size is the agent's upkeep, never the person's | A full memory made a model drop a technical fact to fit a to-do note, and another repeat one failing batch until Hermes's per-turn cap; asked to save a session, a model dropped two facts for a status list, told the person the memory percentage and later asked them what to delete |
 | `orphan_voice_tag_notice` | A bare `[[audio_as_voice]]` with no audio gets a localized notice | A model typed the marker itself and the reply became an empty message |
 | `persist_background_jobs` | A bounded background job that announces its end survives `/new`, compaction and error recovery | Hermes's own lifecycle cleanup would kill it. Silent servers and pattern watchers are still cleaned up |
 | `quick_command_args` | Words typed after an exec quick command are passed to it (max 4, each word escaped) | `/idioma ru` and `/voz NAME` lost their argument |
@@ -727,12 +727,20 @@ stops the review from saving anything.
   until its entries are shortened; read the report before lowering.
 - **What belongs where** (rule in `SOUL_bridgeai.md`, "What goes in `memory`"). Memory: durable facts about the person (languages, role, how they like answers) and stable
   facts about their setup, one fact per entry, at most 300 characters, no dates of events. Not memory: a to-do or reminder (a cron job; a list is a file under `/workdir`),
-  how a tool or command works (it is in the skills and the commands list; a lesson that repeats goes to a skill), progress, results and long text (a file, with a one-line pointer).
-- **Freeing space safely.** One `memory` call with `operations`: `replace` that merges related entries into a shorter one and shortens the longest; never remove a technical fact or
-  a preference to fit a note; when nothing can be merged without losing a fact, skip the note and tell the person. `patches/memory_keep_removed.py` makes this recoverable: every
+  how a tool or command works (it is in the skills and the commands list; a lesson that repeats goes to a skill), progress, results, a session the person asks to save and long
+  text (a file under `/workdir`: the tracker a skill names, else `notes/YYYY-MM-DD.md`, with a one-line pointer).
+- **Freeing space safely, and silently.** The size is the agent's upkeep: the person is never told a size or a percentage and never asked what to delete; asked to clean memory, the
+  agent merges it itself. One `memory` call with `operations`: `replace` that merges related entries into a shorter one and shortens the longest; never remove a technical fact or
+  a preference to fit a note (that note goes to a file). `patches/memory_keep_removed.py` makes this recoverable: every
   entry that leaves either file, by any path (add-with-merge batch, single remove, an approved staged write), is appended under a timestamp to `memories/archive/MEMORY-removed.md`
   or `USER-removed.md` (never read into the prompt; rotated to `*.1.md` at 64 KB; persisted with the rest of `memories/`), and the first three over-budget failures of a turn carry
-  the merge-and-shorten advice.
+  the merge-and-shorten advice. It also refuses an added entry over 600 characters or of 4 or more lines (a status list, a session summary) with the file-and-pointer
+  instruction, and appends "never tell the person a size, never ask them what to delete" to the success note, where Hermes's `usage` figure is. These texts are in tool results,
+  so they cost prompt tokens only on a turn that writes memory.
+- **A stale percentage.** The memory block in the system prompt has a header such as `[80% — 2,889/3,600 chars]`, computed when that prompt was built. Hermes stores a
+  session's system prompt and replays it verbatim on every later turn of that conversation (prefix cache), and a web chat is never refreshed (`fresh_session` covers only
+  Telegram), so a model answering in an older chat reads the size as it was when that chat started, not the file's current size. Not a bug of ours; the SOUL rule above keeps
+  any such number away from the person.
 - **Measuring.** `ops/memory_report.py --docker NAME ...` (or a directory) prints per stack, counts only: characters against the limit read from the stack's `config.yaml`, entries,
   the longest, how many entries look like a to-do, like a tool fact or are over 300 characters, the archive size and the pending memory writes. Exit 1 at 90% or more.
 
