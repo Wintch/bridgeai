@@ -156,6 +156,12 @@ for d in ["gateways-hernik"] + [f"stacks/{n}/gateways" for n in names if n != "h
             print(f"CHECK provider_status.{d.split('/')[-2] if d.startswith('stacks') else 'hernik'} fail " + ("missing" if a is None else f"{a / 3600:.1f} h old"))
 PY
 st=$(systemctl --user is-active aibridge-waker.service); [ "$st" = active ] && echo "CHECK waker ok active" || echo "CHECK waker fail $st"
+# deploy_ops never restarts the waker (it serves live wakes), so a waker started before its code was replaced keeps running the old code
+# in silence (2026-12-01: the build-age fields were missing from /__wake/all until a restart). Compare its start with its files' mtimes.
+ws=$(systemctl --user show -p ExecMainStartTimestamp --value aibridge-waker.service 2>/dev/null); ws=$(date -d "$ws" +%s 2>/dev/null || echo 0)
+wm=$(stat -c %Y ops/wake/*.py ops/lib/*.py 2>/dev/null | sort -n | tail -1); wm=${wm:-0}
+if [ "$ws" -gt 0 ] && [ "$wm" -gt "$ws" ]; then echo "CHECK waker_code fail running code older than its files (started $(date -d @$ws +%H:%M), files $(date -d @$wm +%H:%M)): systemctl --user restart aibridge-waker when no stack is waking"
+else echo "CHECK waker_code ok running the current code"; fi
 tb=$(journalctl --user -u aibridge-waker.service --since -2h --no-pager -o cat 2>/dev/null | grep -c Traceback)
 [ "$tb" = 0 ] && echo "CHECK waker_tracebacks ok none in 2 h" || echo "CHECK waker_tracebacks fail $tb in 2 h"
 failed=$(systemctl --user --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | tr '\n' ' ')
