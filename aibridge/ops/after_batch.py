@@ -187,6 +187,11 @@ for s in json.load(open("ops/wake/stacks.json"))["stacks"]:
         continue
     e = conf.get(n) if isinstance(conf.get(n), dict) else {}
     want = 106496 if e.get("cloud_direct") is True and e.get("local_only") is not True else 81920
+    # a brain whose model is reached directly (the guest: its config.yaml names the provider, not the local router) has no router on 8650:
+    # nothing to ask (B32: this was a false failure every time the guest was awake)
+    if subprocess.run(["docker", "exec", brain, "sh", "-c", "grep -qs '127.0.0.1:8650' /root/.hermes/config.yaml"]).returncode == 1:
+        print(f"CHECK window.{n} ok no local router (its model is reached directly): nothing to check")
+        continue
     got = None
     for attempt in range(10):   # a brain booted a moment ago (a deploy's recreate) has its router up a few seconds later
         r = subprocess.run(["docker", "exec", brain, "curl", "-s", "-m4", "-H", "Cache-Control: no-cache", "http://127.0.0.1:8650/v1/models"],
@@ -245,6 +250,9 @@ done
 n=$(echo $cs | wc -w)
 [ -z "$bad" ] && echo "CHECK isolation ok $n running bot container(s) match the hardening profile" || echo "CHECK isolation fail off the profile:$bad"
 [ -z "$root" ] && echo "CHECK agents_nonroot ok none of $n runs as root" || echo "CHECK agents_nonroot fail $(echo $root | wc -w) of $n run as root (S7, least privilege):$root"
+# a container caught in a restart loop (2026-11-30: the guest's credential proxy looped ~3 h on a variable its env never had, and nothing said so)
+rl=$(docker ps --filter status=restarting --format '{{.Names}}' | tr '\n' ' ')
+[ -z "${rl// /}" ] && echo "CHECK restart_loop ok no container is restarting in a loop" || echo "CHECK restart_loop fail restarting: $rl(docker logs --tail 20 <name> says why)"
 # body-size limits of the web path per stack (ops/body_limits.py): nginx, the photo box Open WebUI's database stores, Hermes's transport and
 # request caps; a cap below the outer layer's needs the translated 413 (12 photos in one chat lost 11 messages, 2026-11-30)
 [ -f ops/body_limits.py ] && python3 ops/body_limits.py --live 2>/dev/null
