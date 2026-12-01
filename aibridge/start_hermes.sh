@@ -1163,6 +1163,20 @@ if [ -f /app/router.py ] && grep -qE '"(llm|cloud_direct)"' /etc/aibridge/gatewa
   echo "[start_hermes] local-first router on :8650" >&2
 fi
 
+# Degraded mode, layer B (patches/degraded_tool_guard.py, /app/degraded_tool_guard.py): when a fallback model answers instead of this
+# stack's primary, Hermes's tool dispatch limits what its tool calls may do. Per stack, from gateways.json "degraded_guard" ("on" or
+# "strict": any fallback is handled as home mode and "degraded_high_impact" tools are refused outright; ops/gateways_sync.py writes both).
+# Without the key nothing is exported and Hermes behaves as before. Read at every boot, outside the config stamp.
+_dg=$(python3 -c 'import json; v = json.load(open("/etc/aibridge/gateways.json")).get("degraded_guard"); print(v if v in ("on", "strict") else "")' 2>/dev/null)
+if [ -n "$_dg" ]; then
+  export AIBRIDGE_DEGRADED_GUARD=1
+  [ "$_dg" = strict ] && export AIBRIDGE_DEGRADED_STRICT=1
+  _dg_hi=$(python3 -c 'import json, re; d = json.load(open("/etc/aibridge/gateways.json")); print(",".join(h for h in (d.get("degraded_high_impact") or []) if isinstance(h, str) and re.fullmatch(r"(mcp:[\w*-]+|cmd:[\w .-]+|[\w-]+)", h)))' 2>/dev/null)
+  [ -n "$_dg_hi" ] && export AIBRIDGE_DEGRADED_HIGH_IMPACT="$_dg_hi"
+  echo "[start_hermes] degraded-mode tool guard: $_dg${_dg_hi:+ (high impact: $_dg_hi)}" >&2
+fi
+unset _dg _dg_hi
+
 # S7 shared group (B28): the agent's own files in the shared folders must be group-writable for the host's writers. Everything above
 # (keys, synced config) was written with 077; from here the agent and its tools use AGENT_UMASK when the stack sets one (007: owner and
 # group, never others). Only an octal umask that keeps others out is taken.
