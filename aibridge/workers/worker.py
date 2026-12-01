@@ -1791,8 +1791,10 @@ def run_entry(cfg, stack, started_entry, lang):
 
 
 def record_ledger(cfg, stack, e, label, state, reason, started, ended):
-    """`trabajos registrar --origen programado ...` in the person's ledger (/workdir/.trabajos), as a one-shot of the image (root, no
-    network, the workdir mounted), or with the trabajos.py installed next to this file for `apply: direct`. -> its exit code."""
+    """`trabajos record --origin scheduled ...` in the person's ledger (/workdir/.trabajos), as a one-shot of the image (root, no
+    network, the workdir mounted), or with the trabajos.py installed next to this file for `apply: direct`. -> its exit code.
+    It still sends the older Spanish spelling (registrar --origen programado --etiqueta --estado ...), which every trabajos.py accepts;
+    the English flags (AGENDA.md) only once every stack's image has a trabajos.py that knows them."""
     lwd = cfg["people"][stack]["local_workdir"].rstrip("/")
     args = ["registrar", "--origen", "programado", "--agenda", str(e["id"]), "--etiqueta", label, "--estado", state,
             "--inicio", str(started), "--fin", str(ended), "--tipo", LEDGER_KIND.get(e["type"], "other")]
@@ -2173,6 +2175,8 @@ def main(argv):
     sub.add_parser("status")
     g = sub.add_parser("agenda-tick"); g.add_argument("--stack")
     sub.add_parser("agenda-run")     # internal: the detached run of one started entry (stdin), from agenda-tick
+    # `digest` is the English name of the `revista` type; the config key, the cron lines and every person's agenda keep `revista`
+    argv = ["revista" if x == "digest" and i > 0 and argv[i - 1] in ("run", "schedule", "--type") else x for i, x in enumerate(argv)]
     a = ap.parse_args(argv)
     try:
         cfg = load_config()

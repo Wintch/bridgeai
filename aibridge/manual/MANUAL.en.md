@@ -101,7 +101,7 @@ It is the same Hermes on both sides, with your memories and your files. Some thi
 | Rating answers 👍/👎 | react to the answer | thumbs under the answer |
 | `/` commands | all of them | only `/feedback data`; for the rest, ask in words or use the page's buttons |
 | Approving `/produccion` or `/publicar` | yes | no: Telegram only |
-| Desktops and games (`/lugar`, `/machine`) | where they are set up | they open from their own page, which has its own "Guide" |
+| Desktops and games (`/place`, `/machine`) | where they are set up | they open from their own page, which has its own "Guide" |
 | Waking it up | your first message | opening the page or sending a message; the page tells you how long |
 
 - On both sides the answer arrives whole, at the end. To watch what it does while it works, ask it for the "detailed" level; it applies the next time it wakes up.

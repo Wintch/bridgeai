@@ -211,6 +211,18 @@ def run_all(tmp, base):
     um2 = revista_job.user_message("Write my magazine.", "D")
     ok(um2.startswith("(`hub revista` was already run") and "Write my magazine." in um2 and "output of `hub revista`" in um2,
        "user message: a prompt that does not name the command gets the note in front")
+    _real_load = worker.load_config
+    worker.load_config = lambda *a, **k: {"types": {"revista": {"schedule": "*-*-* 07:30:00"}}}
+    _out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(_out):
+            _rc = worker.main(["schedule", "digest"])
+    finally:
+        worker.load_config = _real_load
+    ok(_rc == 0 and _out.getvalue().strip() == "*-*-* 07:30:00", "worker.py schedule digest: the English name of the revista type (config key unchanged)")
+    um3 = revista_job.user_message("Ejecuta en la terminal: hub digest --peek . Luego escribí la revista.", "D")
+    ok(um3.startswith("(`hub revista` was already run") and "hub digest --peek" not in um3 and "Luego escribí la revista." in um3,
+       "user message: a prompt with the English `hub digest` has its run instruction replaced the same way")
     ok(revista_job.chats_of("111, 222,x, -100123") == ["111", "222", "-100123"], "allowed users: numeric chat ids only")
 
     # model order, fallback, timeout (unit level)

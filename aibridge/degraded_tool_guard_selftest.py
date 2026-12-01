@@ -365,6 +365,11 @@ check("N2: `gateway claude` (a task to Claude on another machine) refused as del
 check("N2: a program named by a variable (`g=git; $g push`) refused as built on the fly", refused(TH_FREE, "terminal", T("g=git; $g push"), "al vuelo"))
 check("N2: `gateway mosh` (the datamosh effect, not the mosh shell) runs", runs(TH_FREE, "terminal", T("gateway mosh in.mp4")))
 check("N2: `gateway lugar apagar` refused as power", refused(TH_FREE, "terminal", T("gateway lugar apagar"), "apago"))
+for c in ("gateway place shutdown", "gateway machine apagar gpu1", "gateway desktop freeze", "gateway machine off pc yes"):
+    check(f"N2: `{c}` (the English verb) refused as power like its older name", refused(TH_FREE, "terminal", T(c), "apago"))
+check("N2: `gateway channel borrador` (English verb of canal) refused as publishing; `gateway channel lista` runs",
+      refused(TH_FREE, "terminal", T("gateway channel borrador 'hola'"), "publico") and runs(TH_FREE, "terminal", T("gateway channel lista")))
+check("N2: `tasks new` (English verb of tareas) refused as delegation", refused(TH_FREE, "terminal", T("gateway tasks new 'x' --para bot"), "reparto"))
 check("N2: kill/pkill refused (a restart would forget the episode start)",
       refused(TH_FREE, "terminal", T("kill 1"), "reinicio") and refused(TH_FREE, "terminal", T("pkill -f gateway"), "reinicio"))
 check("N2: `> file` and `cp /dev/null file` (emptying) refused as delete",
@@ -458,12 +463,13 @@ check("unknown model: treated as N2 (git push and execute_code refused, ls runs)
 os.utime(NEW, None)
 N3_OK = ["ls -la", "cat notes.md | grep x | wc -l", "bash scripts/hola.sh", "python3 " + OLD, "find . -name '*.md'",
          "git status", "git log --oneline -5", "gateway image 'un gato'", "gateway maquina encender gpu1", "gateway web estado",
+         "gateway machine list", "gateway map buscar cafe", "gateway data clima", "gateway tasks list",
          "date && pwd", "head -n 5 a.txt; tail b.txt"]
 for c in N3_OK:
     check(f"N3 (home Gemma): `{c}` runs", runs(HOME, "terminal", T(c)), call(HOME, "terminal", T(c))[1])
 N3_NO = ["bash scripts/nuevo.sh", "python3 -c 'print(1)'", "echo hi > f.txt", "cat a >> b", "ls $(pwd)", "ls `pwd`", "sed -i s/a/b/ f",
          "curl https://example.org", "VAR=1 ls", "env ls", "xargs rm < list", "find . -exec cat {} ;", "git push", "git commit -m x",
-         "gateway web publicar", "gateway maquina apagar gpu1", "ls\nrm -rf x", "cp a b", "mkdir x", "touch x", "tee f < a",
+         "gateway web publicar", "gateway maquina apagar gpu1", "gateway machine shutdown gpu1", "gateway desktop open", "ls\nrm -rf x", "cp a b", "mkdir x", "touch x", "tee f < a",
          "bash /tmp/elsewhere.sh", "awk '{print}' f", "sort -o out in", "gateway zabbix problemas", "ls &"]
 for c in N3_NO:
     check(f"N3: `{c!r}` refused", refused(HOME, "terminal", T(c)), call(HOME, "terminal", T(c))[1])
@@ -489,6 +495,8 @@ check("strict at N1: ls and read_file run", runs(CF, "terminal", T("ls")) and ru
 check("strict: any MCP server refused as high impact", refused(CF, "mcp__hostcare__status", {}, "operación"))
 check("strict: a command on the N3 list but in the high-impact list refused (gateway maquina encender)",
       refused(TH_FREE, "terminal", T("gateway maquina encender gpu1"), "operación"))
+check("strict: the operator's cmd:gateway maquina also covers the English verb (gateway machine encender)",
+      refused(TH_FREE, "terminal", T("gateway machine encender gpu1"), "operación"))
 check("strict: a named high-impact tool refused", refused(CF, "zabbix_query", {}, "operación"))
 check("strict: the refusal names the strict mode", "modo estricto" in call(CF, "terminal", T("rm x"))[1])
 check("strict at N0: everything runs (MCP, deploy, rm)",

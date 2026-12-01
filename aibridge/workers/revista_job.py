@@ -46,7 +46,7 @@ SYSTEM = ("This is the scheduled run of the person's morning magazine (the cron 
           "command `hub revista` was already run for you and its output is included in the message below. You cannot run commands. "
           "Follow the job's instructions with that output. Write only the final message: it is sent as it is, as plain text, to the "
           "person on Telegram.")
-RUN_RE = re.compile(r"[^.\n]*`?hub revista`?(?: --[a-z]+)*[^.\n]*\.?")
+RUN_RE = re.compile(r"[^.\n]*`?hub (?:revista|digest)`?(?: --[a-z]+)*[^.\n]*\.?")      # `hub digest`, or its older name in a job's prompt
 
 # ---------------------------------------------------------------- 1. the person's space, read-only
 # Runs as `python3 - PERSIST WORKDIR JOB [GATEWAYS] [STACK_ENV] [nokeys]` (inside a one-shot container: /p /w /g /s). Prints ONE JSON

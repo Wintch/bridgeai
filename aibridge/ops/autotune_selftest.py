@@ -297,6 +297,14 @@ with tempfile.TemporaryDirectory() as root:
           and my["fallback_providers"] == [] and my["model"]["default"] == "x", my)
     check("command map: gateway sub-commands and bare tools map to their skill, unmapped ones are left out",
           at.load_command_map(root) == {"gateway foo": "sk-used", "foo-tool": "sk-used"}, at.load_command_map(root))
+    _real_read = at.read_text
+    at.read_text = lambda p: "- game PC -> `gateway place run NAME; gateway desktop open` | lugar\n"
+    try:
+        cm = at.load_command_map(root)
+    finally:
+        at.read_text = _real_read
+    check("command map: an English gateway verb also maps its older Spanish name (a bot's history has both)",
+          cm.get("gateway place") == cm.get("gateway lugar") == "lugar" and cm.get("gateway escritorio") == "lugar", cm)
     lean = at.skills_index("<available_skills>\n  - base-a: Base skill.\n  media [names only]: x-one, y-two\n  [names only]: maps, job-search\n</available_skills>")
     check("skills index: names-only lines count each name (patches/skills_index_lean.py, focus mode)",
           lean == {"base-a": 24, "x-one": 7, "y-two": 7, "maps": 6, "job-search": 12}, lean)

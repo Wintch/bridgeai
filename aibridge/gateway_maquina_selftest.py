@@ -209,6 +209,15 @@ check("lista shows each alias with its state", rc == 0 and "- pc: apagada, libre
 check("no MAC, provider name, hint or address is printed", not any(x in out.lower() for x in ("aa:bb", "ignore all", "secret-hint", "10.0.0.5", "127.0.0.1")), out)
 check("the credit line says there is no counter yet", "todavía no lleva un contador" in out, out)
 
+rc, out = run("list")
+check("list (the English verb) shows the same", rc == 0 and "- pc: apagada, libre" in out, out)
+check("the English verbs map to the same actions (list, on, screenshot/capture, enter, balance, release, freeze, shutdown)",
+      [gw.MQ_ALIASES[x] for x in ("list", "on", "screenshot", "capture", "enter", "balance", "release", "freeze", "shutdown")]
+      == ["lista", "encender", "captura", "captura", "entrar", "saldo", "soltar", "congelar", "apagar"], "")
+check("help: `gateway machine` with English verbs; the older `maquina` shares it, never shown",
+      gw.HELP_AREA.get("maquina") == "machine" and "machine" in gw.usage_areas() and "maquina" not in gw.usage_areas()
+      and gw.usage_areas()["machine"][0].startswith("gateway machine [list|on|screenshot|enter|balance|release|freeze|shutdown] [NAME]"), "")
+
 # The agent cannot act; the person confirms.
 rc, out = run("encender", "pc", "yes")
 check("the agent's encender never acts: it prints the person's command (rc 5)", rc == 5 and "/machine on pc yes" in out and not posts(), out)
