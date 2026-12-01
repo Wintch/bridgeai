@@ -486,6 +486,45 @@ check("the legends sit right under their headings", ("<h2>Máquinas</h2><p class
 check("every class the cards use has a colour in the CSS", [c for c, _ in ov.MACHINE_LEGEND if not _re.search(r"[},\n]\." + c + r"\{--c:", ov.CSS)], [])
 check("no machines and no bots: no legend", "class=legend" in ov.page(BASE), False)
 
+# ---- build age (A1) and the Modelos block (degraded mode, first slice)
+cb = ov.clean_bots({"stacks": [{"name": "a", "state": "awake", "image": "c8bb2d3e348a", "build": "0ldrev1", "image_created": NOW - 9 * 86400,
+                                "image_since": NOW - 8 * 86400}, {"name": "b", "state": "asleep", "image": "abababababab", "build": "<x>",
+                                "image_created": "soon"}],
+                    "latest": {"image": "abababababab", "build": "b1d9f38", "created": NOW - 3600},
+                    "models": {"a": {"level": 2, "since": NOW - 600, "expected": "Token Harbor <mimo>", "reason": "main-down", "stale": False,
+                                     "if_nvidia_down": {"level": 4, "expected": None}, "pending": None},
+                               "b": {"level": 9, "reason": "rm -rf", "stale": False}, "c": "junk"}})
+check("clean_bots: build, build time and since kept; a build that is not a rev and a time that is not a number dropped",
+      [(r["build"], r["image_created"] is not None, r["image_since"] is not None) for r in cb["stacks"]], [("0ldrev1", True, True), (None, False, False)])
+check("clean_bots: latest and the models, unknown levels and reasons dropped", (cb["latest"]["build"], sorted(cb["models"]), cb["models"]["b"]["level"],
+      cb["models"]["b"]["reason"], cb["models"]["a"]["nvidia_level"]), ("b1d9f38", ["a", "b"], None, None, 4))
+card_a = ov.bot_card({**B0, **cb["stacks"][0]}, cb["latest"], NOW)
+check("bot card: the build, its age marked past 7 days, since when, and behind the newest deployed build",
+      ("build 0ldrev1" in card_a, "<span class=warn>hecha hace 9 d</span>" in card_a, "desde " in card_a, "atrasado: la última es build b1d9f38" in card_a),
+      (True, True, True, True))
+card_b = ov.bot_card({**B0, **cb["stacks"][1]}, cb["latest"], NOW)
+check("bot card: on the newest image, no build tag: the short id, not marked", ("imagen abababababab" in card_b, "atrasado" in card_b, "class=warn" in card_b),
+      (True, False, False))
+mb = ov.models_block(cb["models"], NOW)
+check("Modelos: one row per bot with level, the expected model escaped, the reason in Spanish and the NVIDIA case",
+      ("N2 reducido" in mb, "Token Harbor &lt;mimo&gt;" in mb, "el principal está caído" in mb, "N4 sin modelo" in mb, mb.count("<tr>")),
+      (True, True, True, True, 3))
+check("Modelos: a stale file says so; no models, no block", ("Dato vencido" in ov.models_block({"a": {**cb["models"]["a"], "stale": True}}, NOW), ov.models_block({}, NOW)),
+      (True, ""))
+ms = ov.models_block({"a": {**cb["models"]["a"], "stale": True}}, NOW)
+check("Modelos: a stale row is 'sin datos', its old level only as 'último', never shown as now (and not marked)",
+      ("sin datos (último N2 reducido)" in ms, "<td class=warn>" in ms), (True, False))
+cc = ov.clean_bots({"stacks": [{"name": "t", "state": "asleep", "image": "cccccccccccc", "canary": True}], "latest": {"image": "abababababab"}})
+card_c = ov.bot_card({**B0, **cc["stacks"][0]}, cc["latest"], NOW)
+check("bot card: a canary on its test image is 'canario', not 'atrasado'", ("canario" in card_c, "atrasado" in card_c), (True, False))
+hp2 = ov.page({**BASE, "bots_machine": {"name": "bots", "awake": True}, "bots": {**cb, "stacks": [{**B0, **cb["stacks"][0]}]}})
+check("the page shows the Modelos block under the bots", "<h2>Modelos" in hp2 and hp2.index("<h2>Modelos") > hp2.index("<h2>Bots"), True)
+pb = ov.clean_build({"image": "111111111111", "created": NOW - 10 * 86400, "since": NOW - 86400, "started": "x", "current": False})
+pl = ov.place_build_line(pb, NOW)
+check("place: image, age marked past 7 days, a newer build waiting", ("imagen 111111111111" in pl, "<span class=warn>hecha hace 10 d</span>" in pl,
+      "hay una imagen más nueva" in pl, pb["started"]), (True, True, True, None))
+check("place: no build from the gate, no line; junk is dropped", (ov.place_build_line(ov.clean_build(None), NOW), ov.clean_build({"image": "<x>"})["image"]), ("", None))
+
 
 def contrast(a, b):
     def lum(h):

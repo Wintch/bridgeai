@@ -238,6 +238,82 @@ check("expected values: the shipped example when BUILD_DIR has none", sorted(ab.
 check("expected values: an unreadable file gives none, not a crash", ab.unlock_expect("/nonexistent/unlocks.json"), {})
 check("the battery is not run while the Docker host sleeps (its guest lives there: no false FAIL)",
       ("dh_asleep = bool(conf.get(\"AIBRIDGE_HOST\")) and docker_host_asleep(conf)" in src, "if a.battery and dh_asleep:" in src), (True, True))
+# ---- build age (A1): BUILD lines in, checks and ops-bot alerts out
+NOWB = 1_800_000_000
+iso = lambda t: ab.datetime.datetime.fromtimestamp(t, ab.datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
+H, D = 3600, 86400
+out = "\n".join([
+    "CHECK x ok y", "BUILDLATEST " + json.dumps({"img": "aaaaaaaaaaaa", "rev": "new1234"}),
+    "BUILD " + json.dumps({"kind": "stack", "n": "fresh", "img": "aaaaaaaaaaaa", "latest": "aaaaaaaaaaaa", "rev": "new1234", "built": iso(NOWB - 2 * D),
+                           "since": iso(NOWB - D), "running": False, "started": "0001-01-01T00:00:00Z", "pending_s": None, "canary": False}),
+    "BUILD " + json.dumps({"kind": "stack", "n": "busy", "img": "bbbbbbbbbbbb", "latest": "aaaaaaaaaaaa", "rev": "old5678", "built": iso(NOWB - 9 * D),
+                           "since": iso(NOWB - 9 * D), "running": True, "started": iso(NOWB - 3 * D), "pending_s": 30 * H, "canary": False}),
+    "BUILD " + json.dumps({"kind": "stack", "n": "late", "img": "bbbbbbbbbbbb", "latest": "aaaaaaaaaaaa", "rev": "old5678", "built": iso(NOWB - 3 * D),
+                           "since": iso(NOWB - 3 * D), "running": True, "started": iso(NOWB - H), "pending_s": 8 * H, "canary": False}),
+    "BUILD " + json.dumps({"kind": "stack", "n": "pinned", "img": "cccccccccccc", "latest": "aaaaaaaaaaaa", "rev": "test999", "built": iso(NOWB - D),
+                           "since": iso(NOWB - D), "running": True, "started": iso(NOWB - H), "pending_s": None, "canary": True}),
+    "BUILD " + json.dumps({"kind": "place", "n": "busy", "img": "dddddddddddd", "tag": "bridgeai-place-steam:latest", "current": False, "built": iso(NOWB - 3 * D),
+                           "since": iso(NOWB - 3 * D), "running": True, "started": iso(NOWB - 2 * D), "tag_built": iso(NOWB - 40 * H)}),
+    "BUILD " + json.dumps({"kind": "place", "n": "closed", "img": "eeeeeeeeeeee", "tag": "bridgeai-place:latest", "current": False, "built": iso(NOWB - 3 * D),
+                           "since": iso(NOWB - 3 * D), "running": False, "started": "0001-01-01T00:00:00Z", "tag_built": iso(NOWB - 10 * H)}),
+    "BUILD not json"])
+rows, latest = ab.build_rows(out)
+check("build lines: parsed with epochs, docker's zero time is None, junk skipped", (len(rows), latest, rows[0]["started"], int(rows[0]["built"])),
+      (6, ("aaaaaaaaaaaa", "new1234"), None, NOWB - 2 * D))
+checks, alerts = ab.judge_builds(rows, NOWB, deployed="new1234", deployed_at=NOWB - 32 * H, commit_time=lambda rev: {"old5678": NOWB - 10 * D}.get(rev))
+res = {n: ok for n, ok, _ in checks}
+check("build checks: stacks under docker_host, places under gpu; old builds and reviews fail, a stack merely behind does not (stack.<n> says it)",
+      res, {"docker_host.build.fresh": True, "docker_host.build.busy": False, "docker_host.build.late": False, "docker_host.build.pinned": True,
+            "gpu.build.busy": False, "gpu.build.closed": False})
+keys = sorted(k for k, _, _ in alerts)
+check("build alerts: age by commit date (git) over 7 d, ONE age alert for all old stacks, a review for what is always in use, behind for the rest; "
+      "canary never behind", keys, ["build-age:stacks", "build-behind:late", "build-behind:place-closed", "build-review:busy", "build-review:place-busy"])
+txt = dict((k, t) for k, t, _ in alerts)
+check("the one age alert names every old stack", ("2 stacks run a build older than 7 days" in txt["build-age:stacks"], "busy: build-old5678" in txt["build-age:stacks"],
+      "late: build-old5678" in txt["build-age:stacks"]), (True, True, True))
+check("the review proposes: tell the person, a window, recreate when idle; nothing on its own",
+      all(x in txt["build-review:busy"] for x in ("1. tell the person", "2. a scheduled window", "ops/recreate_hermes.sh busy", "Nothing is done on its own")), True)
+check("a place's review and behind name the recreate on the GPU host", ("bridgeai-place recreate busy" in txt["build-review:place-busy"],
+      "bridgeai-place recreate closed" in txt["build-behind:place-closed"]), (True, True))
+check("quiet times: age a day, behind 6 h, review a week", sorted({k.split(":")[0]: q for k, _, q in alerts}.items()),
+      [("build-age", 86400), ("build-behind", 21600), ("build-review", 604800)])
+c2, a2 = ab.judge_builds([dict(rows[2], pending_s=2 * H)], NOWB, deployed="new1234", deployed_at=NOWB - 2 * H)
+check("behind for less than BEHIND_H: no alert yet", [k for k, _, _ in a2 if k.startswith("build-behind")], [])
+c3, a3 = ab.judge_builds([dict(rows[1], rev=None)], NOWB, deployed="new1234", deployed_at=NOWB - 32 * H)
+check("no build tag: behind by image id against latest, age by build time", sorted(k for k, _, _ in a3), ["build-age:stacks", "build-review:busy"])
+c4, a4 = ab.judge_builds([dict(rows[1], update_failed=True)], NOWB, deployed="new1234", deployed_at=NOWB - 32 * H)
+check("an update the waker tried and failed is not 'in use the whole time': behind, no review (the waker alerted the failure)",
+      sorted(k for k, _, _ in a4 if not k.startswith("build-age")), ["build-behind:busy"])
+ct = {"old5678": NOWB - 10 * D, "new1234": NOWB - 2 * D, "next999": NOWB - H}.get
+c5, a5 = ab.judge_builds([dict(rows[2], n="guest-prueba", rev="next999", pending_s=None)], NOWB, deployed="new1234", deployed_at=NOWB - 32 * H, commit_time=ct)
+check("a stack on a NEWER build than DEPLOYED (a guest after a failed deploy) is not behind", ([k for k, _, _ in a5], c5[0][1], "behind" in c5[0][2]),
+      ([], True, False))
+c6, a6 = ab.judge_builds([dict(rows[2], rev="old5678", pending_s=None)], NOWB, deployed="new1234", deployed_at=NOWB - 32 * H, commit_time=ct)
+check("an older rev than DEPLOYED is still behind", [k for k, _, _ in a6], ["build-behind:late", "build-age:stacks"])
+sent = []
+def fake_ssh(target, script, alias=None, timeout=60, stdin=None):
+    sent.append((target, script, json.loads(stdin))); return 0, "", ""
+check("alerts go through notify on the Docker host, with the units checked (for the resolves)",
+      (ab.send_build_alerts({"AIBRIDGE_HOST": "u@h"}, alerts, {"busy", "place-busy"}, run=fake_ssh), sent[0][0], sent[0][1].startswith("python3 -I -c "),
+       sent[0][2]["checked"], len(sent[0][2]["alerts"])), (True, "u@h", True, ["busy", "place-busy"], 5))
+check("no Docker host configured or nothing checked: nothing sent", (ab.send_build_alerts({}, alerts, {"x"}, run=fake_ssh),
+      ab.send_build_alerts({"AIBRIDGE_HOST": "u@h"}, [], set(), run=fake_ssh), len(sent)), (False, False, 1))
+# the remote resolve step: a fake notify module, run the same code
+nd = tempfile.mkdtemp(); os.makedirs(os.path.join(nd, "aibridge", "ops", "lib"))
+open(os.path.join(nd, "aibridge", "ops", "lib", "notify.py"), "w").write(
+    "import json\nLOG=[]\ndef alert(k,t,quiet=0): LOG.append(('alert',k))\ndef resolve(k,t=None): LOG.append(('resolve',k))\n"
+    "def active(p=''): return [k for k in ('build-age:busy','build-age:fixed','build-behind:place-gone','other:x') if k.startswith(p)]\n"
+    "import atexit\natexit.register(lambda: print(json.dumps(LOG)))\n")
+r = subprocess.run([sys.executable, "-I", "-c", ab.NOTIFY_PY], input=json.dumps({"alerts": [["build-age:busy", "t", 60]], "checked": ["busy", "fixed"]}),
+                   capture_output=True, text=True, env={**os.environ, "HOME": nd})
+check("remote step: alerts sent; a unit checked and fine is resolved; one not checked this pass keeps its alert",
+      json.loads(r.stdout.strip().splitlines()[-1]), [["alert", "build-age:busy"], ["resolve", "build-age:fixed"]])
+check("the Docker host pass reads the waker's failed-update mark", '"update_failed": failed' in ab.DOCKER_HOST_SCRIPT and "update_alerted" in ab.DOCKER_HOST_SCRIPT, True)
+check("the GPU host pass takes a place's tag from .Config.Image (docker ps shows a bare id once the tag moved)",
+      ("{{.Config.Image}}" in ab.GPU_SCRIPT, '"{{.Names}}|{{.Image}}"' in ab.GPU_SCRIPT), (True, False))
+check("main resolves the per-kind age alert only for a kind checked this pass", "checked |= {AGE_UNIT[" in src, True)
+check("the Docker host and GPU host passes print the BUILD lines", ("BUILDLATEST" in ab.DOCKER_HOST_SCRIPT, '"kind": "place"' in ab.GPU_SCRIPT), (True, True))
+
 if fails:
     print("after_batch_selftest: FAIL\n  " + "\n  ".join(fails))
     sys.exit(1)

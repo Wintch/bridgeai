@@ -7,6 +7,12 @@ Description=Measure the cloud providers' uptime (real calls and probes), push it
 # request per provider, rate limited. Alerts go to Zabbix when it takes the values, else to the ops bot. Changes nothing else.
 Type=oneshot
 ExecStart=/usr/bin/python3 %h/aibridge/ops/provider_uptime.py run --jitter 45
+# Right after each run: the routers' avoid files get NVIDIA's measured inference outage (provider_status.py --avoid-only, no fetch), and
+# each stack's predicted model level is recomputed for the operator's overview (degraded_level.py, read-only, host state file only).
+# Each is bounded by `timeout`: TimeoutStartSec covers these steps too, and a slow docker (one `docker cp` per stack, 30 s each at worst) must
+# not push the measuring run past it and fail the unit; a step cut short is ignored ("-") and the next run tries again.
+ExecStartPost=-/usr/bin/timeout 30 /usr/bin/python3 %h/aibridge/ops/provider_status.py --avoid-only
+ExecStartPost=-/usr/bin/timeout 90 /usr/bin/python3 %h/aibridge/ops/degraded_level.py --quiet
 ExecStartPost=-/usr/bin/python3 %h/aibridge/ops/lib/notify.py resolve unit:%n "%n is working again"
 Nice=10
 TimeoutStartSec=300

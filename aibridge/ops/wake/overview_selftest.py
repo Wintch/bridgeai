@@ -129,8 +129,75 @@ stacks = [asleep, busy, recent, stale]
 d = w.overview(stacks, NOW)
 chk([x["name"] for x in d["stacks"]] == ["dormido", "ocupado", "reciente", "viejo"], "every stack, in stacks.json order")
 chk(d["mem_available_mb"] == 4321 and d["max_awake"] == 6 and d["awake"] == 3 and d["ts"] == int(NOW), "host numbers: free memory, max_awake, how many are up")
-chk(all(k in ("ts", "mem_available_mb", "max_awake", "awake", "stacks") for k in d), "no other top-level field")
+chk(all(k in ("ts", "mem_available_mb", "max_awake", "awake", "stacks", "latest", "models") for k in d), "no other top-level field")
+chk(d["latest"] is None and d["models"] == {}, "no latest image read yet and no degraded-level file: null and empty")
 chk(not DOCKER_CALLS, "no docker call at all")
+
+# ---- build age: refresh_images() (the main loop) asks docker once per new image; stack_overview() only reads what it kept
+IMG = "sha256:c8bb2d3e348ac19322031534abb96fffca5bdc72a7c452c5d794129f4ea4d4e5"
+LAT = "sha256:" + "ab" * 32
+calls = []
+def fake_docker(*a, **k):
+    calls.append(a)
+    if a[:2] == ("image", "inspect") and a[-1] == w.LATEST_TAG:
+        return type("R", (), {"returncode": 0, "stdout": LAT + '|2026-11-30T10:00:00.5Z|["aibridge-hermes-agent:latest","aibridge-hermes-agent:build-b1d9f38"]\n'})()
+    if a[:2] == ("image", "inspect"):
+        return type("R", (), {"returncode": 0, "stdout": '2026-11-20T12:00:00Z|["aibridge-hermes-agent:build-0ldrev1"]\n'})()
+    if a[0] == "inspect":
+        return type("R", (), {"returncode": 0, "stdout": IMG + "|2026-11-21T08:30:00-03:00\n"})()
+    raise AssertionError(a)
+w.docker = fake_docker
+busy.brain = "stack-ocupado-hermes"
+w.refresh_images([asleep, busy], now=NOW)
+r = w.stack_overview(busy, NOW)
+import datetime as _dt
+ep = lambda s: _dt.datetime.fromisoformat(s).timestamp()
+chk((r["build"], r["image_created"], r["image_since"]) == ("0ldrev1", ep("2026-11-20T12:00:00+00:00"), ep("2026-11-21T08:30:00-03:00")),
+    "build age: the rev from its build-<rev> tag, the build time, and since when the brain runs it (its container's creation)")
+n1 = len(calls)
+w.refresh_images([asleep, busy], now=NOW + 30)
+chk(len(calls) == n1, "build age: nothing asked again for an image already known, latest not before LATEST_S")
+d = w.overview([busy], NOW)
+chk(d["latest"] == {"image": "abababababab", "created": ep("2026-11-30T10:00:00+00:00"), "build": "b1d9f38"}, "latest: short id, build time and rev")
+open(os.path.join(TMP, "ocupado.booted_image"), "w").write(IMG)
+w.IMAGE_SINCE.clear(); w.refresh_images([busy], now=NOW + 60)
+chk(w.stack_overview(busy, NOW)["image_since"] == os.path.getmtime(os.path.join(TMP, "ocupado.booted_image")),
+    "build age: an image recreate_hermes.sh verified booted takes its marker's time, no container inspect")
+w.docker = lambda *a, **k: (_ for _ in ()).throw(OSError("no docker"))
+os.remove(os.path.join(TMP, "ocupado.booted_image"))
+w.LATEST["at"] = 0; w.IMAGE_SINCE.clear(); w.IMAGE_META.clear(); w.refresh_images([busy], now=NOW)
+chk(True, "build age: docker failing raises nothing out of refresh_images")
+chk(w.IMAGE_SINCE["ocupado"][1] is None and w.IMAGE_META[IMG]["retry_at"] == NOW + w.IMAGE_RETRY_S,
+    "build age: a docker that fails leaves since and the build unknown, with a retry time (not asked again every tick)")
+w.docker = fake_docker; n2 = len(calls)
+w.refresh_images([busy], now=NOW + 60)
+chk(len(calls) == n2, "build age: a failed read is not retried before IMAGE_RETRY_S")
+w.refresh_images([busy], now=NOW + w.IMAGE_RETRY_S + 1)
+chk(w.IMAGE_SINCE["ocupado"][1] is not None, "build age: a failed read is tried again after IMAGE_RETRY_S, never cached for the process's life")
+w.IMAGE_META[IMG] = {"created": None, "build": None, "retry_at": NOW + 5}
+w.refresh_images([busy], now=NOW + 10)
+chk(w.IMAGE_META[IMG]["build"] == "0ldrev1" and "retry_at" not in w.IMAGE_META[IMG], "build age: an image whose inspect failed is asked again later")
+chk(w.docker_time("0001-01-01T00:00:00Z") is None, "docker's zero time is None, not year 1")
+open(os.path.join(TMP, "ocupado.canary"), "w").write("x")
+chk(w.stack_overview(busy, NOW)["canary"] is True, "a canary stack says so (the overview does not call it behind)")
+os.remove(os.path.join(TMP, "ocupado.canary"))
+chk(w.docker_time("garbage") is None and w.build_of(["x:latest"]) is None, "unreadable time or no build tag: None")
+w.docker = no_docker
+
+# ---- models: ops/degraded_level.py's host state passed through, marked stale past expires
+dfile = os.path.join(TMP, "degraded.json")
+w.DEGRADED_STATE = dfile
+json.dump({"written_at": NOW - 60, "expires": NOW + 840, "stacks": {"ocupado": {"level": 2, "since": NOW - 600, "expected": "Token Harbor x",
+           "reason": "main-down", "main": "NVIDIA y", "chain": [{"secret": "not passed"}], "if_nvidia_down": {"level": 4, "expected": None, "reason": "z"}}}},
+          open(dfile, "w"))
+m = w.overview([busy], NOW)["models"]
+chk(m["ocupado"]["level"] == 2 and m["ocupado"]["reason"] == "main-down" and m["ocupado"]["stale"] is False and "chain" not in m["ocupado"]
+    and m["ocupado"]["if_nvidia_down"] == {"level": 4, "expected": None}, "models: level, reason and the NVIDIA case passed; the chain is not")
+chk(w.degraded_levels(NOW + 900)["ocupado"]["stale"] is True, "models: past expires the rows say stale")
+open(dfile, "w").write("{broken")
+chk(w.degraded_levels(NOW) == {}, "models: an unreadable file gives nothing, not an error")
+os.remove(dfile)
+DOCKER_CALLS.clear()
 
 # ---- config
 oc = w.overview_conf
