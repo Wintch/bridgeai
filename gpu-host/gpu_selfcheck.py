@@ -10,6 +10,7 @@ gpu_selfcheck -- does this GPU still perform as unlocked? A check of a few secon
                                          (--accept-baseline: with a torch that cannot do FP16 accumulation there is no ratio, so the first
                                          absolute TFLOPS must be confirmed by the operator as measured on an unlocked card)
   gpu_selfcheck.py status                print the last result and whether a check is due
+  gpu_selfcheck.py unlocks               the unlocks section alone, now (unlocks.py gpu_host: read-only, no gate, no container started)
 
 Why: the unlock (gpu-unlock-dkms + firmware, active only with gpu_unlock.targets=all on the kernel command line) makes FP16
 matmul with FP32 accumulation and TF32 run at full rate on a GeForce Ampere card instead of half. A driver or kernel update, a
@@ -41,6 +42,8 @@ SKIPPED (exit 75) and retried by the timer; it never interrupts anything and nev
 state and the power limit are polled: if the gate ended the bench (a person's session began), the cap changed or the gate stopped
 answering, the probe container is removed at once and the run is skipped without a verdict. SIGTERM does the same.
 Results: $GATE_STATE_DIR/selfcheck.json (the gate shows fixed words from it in GET /state), selfcheck_baseline.json.
+Each check also writes an `unlocks` section into selfcheck.json (unlocks.py: persistence, power caps, CPU driver and EPP, the services'
+flags as run_services.sh creates them, the ComfyUI version; read-only). It never changes the verdict; the gate does not show it yet.
 A host that never produces a result is noticed by the ops bot (ops/gpu_watch.py: the gate answers but has no selfcheck result after
 hours of uptime). A missing GATE_TOKEN (GET /state) or GATE_BENCH_TOKEN (/bench/*) is written as an error result (no_gate_token,
 no_bench_token) and the unit exits 78 so it shows as failed. `run --no-gate` (manual only, `auto` never uses it) skips the bench token, lease check and
@@ -81,6 +84,22 @@ def _load_bench_gate():
 
 BG = _load_bench_gate()
 GateError = BG.GateError
+
+
+def _load_unlocks():
+    spec = importlib.util.spec_from_file_location("gpu_selfcheck_unlocks", os.path.join(HERE, "unlocks.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def unlocks_section(ctx):
+    """unlocks.py's items for this host, or a one-line error: a problem there never stops the check."""
+    try:
+        u = _load_unlocks()
+        return u.gpu_host_section(cmd=ctx["host"].cmd, rd=ctx["host"].read, env=ctx["env"], state_dir=ctx["state_dir"])
+    except Exception as exc:  # noqa: BLE001 (the unlock list is a side report)
+        return {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
 
 # --- thresholds (the reasoning is the point: change them only with a measurement) -------------------------------------------
 # GeForce Ampere tensor cores: FP16 with FP32 accumulate runs at HALF the rate of FP16 with FP16 accumulate; the unlock lifts
@@ -694,6 +713,8 @@ def build_result(ctx, j, probes, samples, applied):
            "run": samples, "efficiency": tflops_per_w(j["tflops"], samples), "torch": good[0].get("torch") if good else None, "probe_rounds": good[0].get("rounds") if good else None,
            "probe_seconds": good[0].get("seconds") if good else None, "extra_cost_pct": pct, "extra_cost_basis": how,
            "probe_errors": [p.get("error") for p in probes if isinstance(p, dict) and p.get("error")]}
+    if facts.get("unlocks") is not None:
+        res["unlocks"] = facts["unlocks"]
     res["_baseline_update"] = j.get("baseline_update")       # persisted by finish(), never part of the result file
     return res
 
@@ -784,9 +805,10 @@ def use_gate_for(ctx, no_gate):
 def execute(ctx, idle_s, no_gate):
     """Gather, check, persist. Exit code: 0 ok, 1 degraded, 2 error, 75 skipped, 78 setup error."""
     ctx["facts"] = facts = gather(ctx["host"], ctx["smi"], ctx["env"], ctx["state_dir"])
+    facts["unlocks"] = unlocks_section(ctx)
     base = {"at": int(ctx["now"]()), "boot_id": facts["boot_id"], "fingerprint": facts["fingerprint"], "driver": facts["gpu"]["driver"],
             "unlock_expected": facts["unlock"]["expected"], "gpu": facts["gpu"], "unlock": facts["unlock"], "reasons": [], "method": "none",
-            "ratio": None, "ratio_tf32": None, "tflops": None, "extra_cost_pct": None, "schema": 1}
+            "ratio": None, "ratio_tf32": None, "tflops": None, "extra_cost_pct": None, "schema": 1, "unlocks": facts["unlocks"]}
     if not facts["smi_ok"]:
         return finish(ctx, dict(base, verdict="error", reasons=["no_gpu"]))
     if not facts["unlock"]["expected"] or not HALF_RATE_GPU.search(facts["gpu"]["name"] or ""):
@@ -832,7 +854,7 @@ def cmd_status(ctx):
 
 def main(argv=None, deps=None):
     ap = argparse.ArgumentParser(description="Does this GPU still perform as unlocked?")
-    ap.add_argument("mode", choices=["auto", "run", "status"])
+    ap.add_argument("mode", choices=["auto", "run", "status", "unlocks"])
     ap.add_argument("--force", action="store_true", help="run: check even if nothing changed")
     ap.add_argument("--no-gate", action="store_true", help="run at the current power limit without the gate's bench; the card must still be free; "
                     "needs --force: no lease check, no cap control, a wake during the probe is not refused")
@@ -851,6 +873,13 @@ def main(argv=None, deps=None):
             signal.signal(sig, bye)
     if args.mode == "status":
         return cmd_status(ctx)
+    if args.mode == "unlocks":
+        sec = unlocks_section(ctx)
+        if sec.get("error"):
+            print("unlocks: " + sec["error"], file=sys.stderr)
+            return 2
+        print("\n".join(_load_unlocks().lines(sec["items"])))
+        return 0
     if args.mode == "auto":
         ctx["facts"] = facts = gather(ctx["host"], ctx["smi"], ctx["env"], ctx["state_dir"])
         last = read_json(os.path.join(ctx["state_dir"], "selfcheck.json"))

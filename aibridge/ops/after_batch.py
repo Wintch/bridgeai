@@ -7,8 +7,15 @@ broke unexpectedly, and tell people about it (ops/feature_status.py) when the fi
   ops/after_batch.py --wake --place NAME
                                      and open + close that place through the gate with its own token (timed; the desktop must answer)
   ops/after_batch.py --chat          also one short message to the guest stack's API (a real model call; a few tokens)
+  ops/after_batch.py --battery chat|full|auto [--battery-since REV] [--battery-if-gpu-awake]
+                                     also the guest test battery (ops/ask_guest.py, ops/guest_battery.json): guest.battery.<task> checks.
+                                     auto: full when a file of media, the gateway, the gate or the router changed since REV, else chat.
+                                     It wakes the guest (test wake); full also uses the GPU host, unless --battery-if-gpu-awake
 
-Each check prints ok / FAIL with a short detail. Against the previous pass (BUILD_DIR/out/after-batch.json) a failure is NEW (was ok:
+Every pass also reads the unlocks (gpu-host/unlocks.py, read-only, no root): unlock.<machine>.<item> for this PC when it runs the home
+model (bridgeai-llm-pc), the Docker host (in its ssh pass) and the GPU host when it is awake. Expected values: BUILD_DIR/unlocks.json, else
+ops/unlocks.json.example; only drift fails. Every pass also judges the pipeline's phase times in deploys.log against ops/stage_expect.json (slow.pipeline.<phase>: slow in each of the
+last 2 deploys that ran it). Each check prints ok / FAIL with a short detail. Against the previous pass (BUILD_DIR/out/after-batch.json) a failure is NEW (was ok:
 the batch probably broke it), STILL (known), or a check is FIXED. A failure that matches a person-facing feature prints the
 feature_status.py line to tell people, for the operator to run (or not). Exit 1 when anything NEW failed.
 
@@ -26,6 +33,10 @@ Host details stay out of the repo: the environment or the untracked BUILD_DIR/af
                     was derived from (guia-sitios@SHA in it); FRONTEND_DESIGN_DIR the installed frontend-design plugin's folder
                     (versions inside; default under ~/.claude/plugins/cache) is compared with skills_vendor/frontend-design
   ARCHIVE_EXEMPT    stacks never flagged for 7 days without use (the operator's own, business bots whose crons are their work)
+  GPU_REPO          the repo checkout on the GPU host: its unlocks are read with that copy and its host.env (unset: unlocks.py and this
+                    repo's power_profiles.conf are sent; the service flags are unknown then, the host's host.env is not seen from here)
+  DOCKER_HOST_MACHINE  the Docker host's name in unlock.<machine> and at the wake service (default pve4)
+  The battery's own settings (GUEST_URL, GUEST_KEY_FILE, ...) are read by ops/ask_guest.py from the same files.
   DOOR_SSH          user@host of the door machine (reads the installed door, never writes); DOOR_URL its public address: the door is
                     checked two ways, the installed program is the repo's gpu-host/door/door.py and the live page carries its design mark
 Never prints a token or a key: the place token is read and used on the GPU host itself, the guest's key on the Docker host itself.
@@ -37,7 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.environ.get("BUILD_DIR", "/mnt/nvme/bridgeai-build")
 STATE = os.path.join(BUILD_DIR, "out", "after-batch.json")
 KEYS = ("AIBRIDGE_HOST", "ARCHIVE_EXEMPT", "GPU_HOST", "GPU_SSH_ALIAS", "GPU_MACHINE", "GPU_ADDR", "WAKE_URL", "GATE_PORT", "PLACES_DIR", "REGISTRY", "REGISTRY_CA", "DESIGN_TOOLS_DIR",
-        "FRONTEND_DESIGN_DIR", "DOOR_SSH", "DOOR_URL")
+        "FRONTEND_DESIGN_DIR", "DOOR_SSH", "DOOR_URL", "GPU_REPO", "DOCKER_HOST_MACHINE")
 # a failing check -> the person-facing feature it means (ops/feature_status.py key) and a draft of the words people would read
 FEATURE_OF = {"gpu.wake": ("escritorio", "El escritorio remoto no está arrancando la máquina por ahora."),
               "place.open": ("escritorio", "El escritorio remoto no abre por ahora."),
@@ -92,10 +103,10 @@ def http(url, timeout=5, ctx=None):
         return 0, str(e).encode()
 
 
-def parse_lines(out, p, prefix):
-    """Remote scripts print `CHECK name ok|fail detail` lines."""
+def parse_lines(out, p, prefix, tag="CHECK"):
+    """Remote scripts print `CHECK name ok|fail detail` lines (unlocks.py: `UNLOCK ...`)."""
     for line in out.splitlines():
-        m = re.match(r"CHECK (\S+) (ok|fail) ?(.*)$", line)
+        m = re.match(tag + r" (\S+) (ok|fail) ?(.*)$", line)
         if m:
             p.add(f"{prefix}.{m.group(1)}", m.group(2) == "ok", m.group(3))
 
@@ -367,6 +378,12 @@ DOCKER_HOST_SCRIPT += r'''
 python3 -I - ~/.local/state/telemetry.db "$PWD" <<'NHPY'
 ''' + NO_HOST_PY + r'''NHPY
 '''
+# The Docker host's unlocks (gpu-host/unlocks.py docker_host: zram, governor, memory; read-only, no root), expected values in $UNLOCKS_EXPECT
+UNLOCKS_PY = os.path.join(os.path.dirname(os.path.dirname(HERE)), "gpu-host", "unlocks.py")
+try:
+    DOCKER_HOST_SCRIPT += 'python3 -I - docker_host --expect-json "$UNLOCKS_EXPECT" <<\'UNLPY\'\n' + open(UNLOCKS_PY, encoding="utf-8").read() + "UNLPY\n"
+except OSError:
+    pass
 DOCKER_HOST_SCRIPT += r'''
 for n in $(python3 -c 'import json; print(" ".join(s["name"] for s in json.load(open("ops/wake/stacks.json"))["stacks"]))'); do
   if [ "$n" = hernik ]; then p=hermes-config; g=gateways-hernik; else p=stacks/$n/persist; g=stacks/$n/gateways; fi
@@ -487,6 +504,88 @@ def last_deploy(path=None):
             except ValueError:
                 end = None
     return (end, stacks) if last_id and end and stacks else None
+
+
+STAGE_EXPECT = os.path.join(HERE, "stage_expect.json")
+
+
+def pipeline_stage(path=None):
+    """The pipeline row of ops/stage_expect.json (E per phase, slack, how many deploys in a row), or None."""
+    try:
+        with open(path or STAGE_EXPECT, encoding="utf-8") as f:
+            rows = json.load(f).get("stages") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    return next((r for r in rows if isinstance(r, dict) and r.get("id") == "pipeline"), None)
+
+
+def phase_values(dep, uncached_over, skip=()):
+    """{phase key: seconds} of one deploy. A build longer than uncached_over is "build_uncached" (its own E); a phase per stack (recreate,
+    health, stop) is the median of that deploy's stacks, a recreate only when it was done (result ok); SKIP: phases left out."""
+    out, per = {}, {}
+    for ph in dep.get("phases") or []:
+        try:
+            secs = float(ph.get("secs"))
+        except (TypeError, ValueError):
+            continue
+        name = ph.get("name")
+        if not name or name in skip:
+            continue
+        if ph.get("stack"):
+            if name != "recreate" or ph.get("result") == "ok":
+                per.setdefault(name, []).append(secs)
+            continue
+        if name == "build" and secs > uncached_over:
+            name = "build_uncached"
+        out[name] = secs
+    for name, v in per.items():
+        out[name] = sorted(v)[len(v) // 2]
+    return out
+
+
+def pipeline_phase_checks(deps, row):
+    """[(check name, ok, detail)] per pipeline phase: slow when each of the last `consecutive` deploys that ran it took more than
+    max(1.5 E, E + a). E is the documented one (e_by), else the median of the earlier deploys (learned; no check until learn_min of them).
+    The wait for the machines to sleep (closing.py) happens after the deploy's total and is never a phase."""
+    if not row:
+        return []
+    k, a, learn_min = int(row.get("consecutive", 2)), float(row.get("a", 60)), int(row.get("learn_min", 3))
+    e_by, over = row.get("e_by") or {}, float(row.get("uncached_over_s", 120))
+    series = {}
+    for dep in deps:
+        for name, secs in phase_values(dep, over, set(row.get("skip") or ())).items():
+            series.setdefault(name, []).append(secs)
+    out = []
+    for name, vals in sorted(series.items()):
+        if len(vals) < k:
+            continue
+        last, earlier = vals[-k:], vals[:-k]
+        if name in e_by:
+            e = float(e_by[name])
+        elif len(earlier) >= learn_min:
+            e = sorted(earlier)[len(earlier) // 2]
+        else:
+            continue
+        limit = max(1.5 * e, e + a)
+        slow = all(v > limit for v in last)
+        detail = f"last {k}: " + ", ".join(f"{v:.0f} s" for v in last) + f"; expected {e:.0f} s ({'documented' if name in e_by else 'learned'}), " \
+                 f"slow over {limit:.0f} s"
+        out.append((f"slow.pipeline.{name}", not slow, detail))
+    return out
+
+
+def check_pipeline_phases(p, path=None, row=None):
+    path = path or os.path.join(BUILD_DIR, "out", "deploys.log")
+    try:
+        text = open(path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return
+    spec = importlib.util.spec_from_file_location("deploy_log", os.path.join(HERE, "deploy_log.py"))
+    dl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dl)
+    deps = [d for d in dl.parse_log(text) if d.get("format") in ("phased", "classic") and d.get("phases")]
+    for name, ok, detail in pipeline_phase_checks(deps, row or pipeline_stage()):
+        p.add(name, ok, detail)
 
 
 def check_registry(conf, p):
@@ -695,23 +794,124 @@ def check_offered(conf, p, gpu_awake_now):
             print(f"      offered.{h}: offered here but not running: {', '.join(miss)} (bots that have them elsewhere are not affected)")
 
 
+UNLOCKS_EXAMPLE = os.path.join(HERE, "unlocks.json.example")
+
+
+def unlock_expect(path=None):
+    """Expected unlock values per role: BUILD_DIR/unlocks.json when it exists, else the shipped example ({} when neither reads)."""
+    for f in ([path] if path else [os.path.join(BUILD_DIR, "unlocks.json"), UNLOCKS_EXAMPLE]):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                d = json.load(fh)
+            return {k: v for k, v in d.items() if isinstance(v, dict)}
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
+def load_unlocks():
+    spec = importlib.util.spec_from_file_location("after_batch_unlocks", UNLOCKS_PY)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def machine_name(name, fallback):
+    """A machine's name for a check: an address is not a name (and stays out of the result)."""
+    return fallback if not name or re.fullmatch(r"[0-9.:]+", name) else name
+
+
+def check_unlocks_local(p, expect=None, u=None, gather=None):
+    """This PC's unlocks (unlock.pc.*), only when it runs the home model's unit (the operator's PC); elsewhere nothing is said."""
+    try:
+        u = u or load_unlocks()
+    except OSError:
+        return
+    e = dict(u.DEFAULTS["pc"], **((expect if expect is not None else unlock_expect()).get("pc") or {}))
+    f = (gather or u.gather_pc)(unit=e["llm_unit"])
+    if not f.get("unit_found"):
+        return
+    caps = u.profile_caps(u.read(os.path.join(os.path.dirname(UNLOCKS_PY), "power_profiles.conf")), f["gpu"].get("name"))
+    for it in u.judge_pc(f, e, caps):
+        p.add(f"unlock.pc.{it['item']}", it["state"] != "drift", it["detail"] if it["state"] == "ok" else f"{it['state']}: {it['detail']}")
+
+
+def gpu_unlocks_cmd(conf, expect=None, u=None):
+    """(remote command, stdin) for the GPU host's unlocks: its own checkout when GPU_REPO is set, else unlocks.py on stdin with this repo's
+    power_profiles.conf. Without GPU_REPO the service flags are unknown: run_services.sh's defaults are not what the host runs when its
+    host.env sets them (LLM_CTX, LLM_SLOTS, ...), and a false drift on every pass would teach nothing."""
+    if conf.get("GPU_REPO"):
+        return f"cd {shlex.quote(conf['GPU_REPO'])} && python3 -I gpu-host/unlocks.py gpu_host", None
+    u = u or load_unlocks()
+    gh = os.path.dirname(UNLOCKS_PY)
+    given = {"services": None,
+             "profiles": u.read(os.path.join(gh, "power_profiles.conf")) or "",
+             "expect": (expect if expect is not None else unlock_expect()).get("gpu_host") or {}}
+    return "python3 -I - gpu_host --expect-json " + shlex.quote(json.dumps(given)), open(UNLOCKS_PY, encoding="utf-8").read()
+
+
+def battery_checks(conf, p, which, since=None, if_gpu_awake=False, ag=None, world=None, files=None):
+    """The guest battery (ops/ask_guest.py) as guest.battery.<task> checks; a skipped task (background busy, GPU asleep with
+    --battery-if-gpu-awake, a task it depends on failed) adds no check, so its last result stays."""
+    if ag is None:
+        spec = importlib.util.spec_from_file_location("after_batch_ask_guest", os.path.join(HERE, "ask_guest.py"))
+        ag = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ag)
+    if which == "auto":
+        if files is None and since:
+            r = subprocess.run(["git", "-C", os.path.dirname(os.path.dirname(HERE)), "diff", "--name-only", since, "HEAD"], capture_output=True, text=True)
+            files = r.stdout.split() if r.returncode == 0 else None
+        which = ag.battery_set_for(files) if files is not None else "chat"
+        print(f"      battery: {which} (" + ("files changed since " + since if since else "no --battery-since: chat") + ")")
+    world = world or ag.World(ag.settings())
+    if not world.conf.get("GUEST_URL"):
+        print("      battery: no GUEST_URL or AIBRIDGE_HOST: not run")
+        return
+    try:
+        world.key = world.key or ag.read_key(world.conf["GUEST_KEY_FILE"])
+        res = ag.run_battery(world, ag.load_battery(), which, if_gpu_awake=if_gpu_awake, out=lambda s: print("      battery " + s, flush=True))
+    except (ValueError, RuntimeError, OSError) as e:
+        p.add("guest.battery.run", False, str(e)[:160])
+        return
+    p.add("guest.battery.run", True, f"{which}: {sum(1 for r in res if r['status'] != 'skipped')} of {len(res)} task(s) run")
+    for r in res:
+        if r["status"] == "skipped":
+            continue
+        if r.get("secs") is None:
+            d = "not asked"
+        else:
+            d = f"{r['secs']} s" + (f" (E {r['e']:.0f} s, slow over {r['limit']:.0f} s)" if r.get("e") is not None else " (E learning)")
+        if r["status"] == "slow":
+            d += " slow twice" if r.get("attempts") == 2 else " slow (not re-run: it continues an earlier task's session)"
+        if r["why"]:
+            d += "; " + "; ".join(r["why"])
+        p.add(f"guest.battery.{r['id']}", r["status"] == "pass", d)
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--wake", action="store_true")
     ap.add_argument("--place")
     ap.add_argument("--chat", action="store_true")
+    ap.add_argument("--battery", choices=("chat", "full", "auto"))
+    ap.add_argument("--battery-since")
+    ap.add_argument("--battery-if-gpu-awake", action="store_true")
     a = ap.parse_args(argv)
     conf = settings()
     p = Pass()
     t_all = time.time()
     known = []
-    if conf.get("AIBRIDGE_HOST") and docker_host_asleep(conf):
+    dh_asleep = bool(conf.get("AIBRIDGE_HOST")) and docker_host_asleep(conf)
+    if dh_asleep:
         # asleep by design (pve4-dormir): its checks are not run and the last pass's results are kept, not counted as failures
         print("      Docker host asleep (wake service): its checks are not run this time; the previous results stay")
     elif conf.get("AIBRIDGE_HOST"):
-        rc, out, err = ssh(conf["AIBRIDGE_HOST"], f"ARCHIVE_EXEMPT={shlex.quote(conf.get('ARCHIVE_EXEMPT', ''))}\n" + DOCKER_HOST_SCRIPT, timeout=120)
+        ue = json.dumps({"expect": unlock_expect().get("docker_host") or {}})
+        rc, out, err = ssh(conf["AIBRIDGE_HOST"], f"ARCHIVE_EXEMPT={shlex.quote(conf.get('ARCHIVE_EXEMPT', ''))}\nUNLOCKS_EXPECT={shlex.quote(ue)}\n"
+                           + DOCKER_HOST_SCRIPT, timeout=120)
         p.add("docker_host.ssh", rc == 0, err.strip()[-120:] if rc else "")
         parse_lines(out, p, "docker_host")
+        parse_lines(out, p, "unlock." + machine_name(conf.get("DOCKER_HOST_MACHINE") or os.environ.get("DOCKER_HOST_MACHINE"), "pve4"), "UNLOCK")
         known = [l[6:] for l in out.splitlines() if l.startswith("KNOWN ") and "no known problems" not in l]
         dep = last_deploy()
         if dep and time.time() - dep[0] < 12 * 3600:
@@ -728,8 +928,10 @@ def main(argv):
             ok = False
         p.add("wake_service", ok, f"/estado answered {code}")
     check_registry(conf, p)
+    check_pipeline_phases(p)
     check_design(conf, p)
     check_door(conf, p)
+    check_unlocks_local(p)
     for line in prompt_budget_lines():
         print("      " + line)
     gh, alias = conf.get("GPU_HOST"), conf.get("GPU_SSH_ALIAS")
@@ -749,6 +951,12 @@ def main(argv):
         if awake:
             rc, out, err = ssh(gh, GPU_SCRIPT, alias)
             parse_lines(out, p, "gpu")
+            try:
+                remote, stdin = gpu_unlocks_cmd(conf)
+                rc, out, err = ssh(gh, remote, alias, timeout=60, stdin=stdin)
+                parse_lines(out, p, "unlock." + machine_name(conf.get("GPU_MACHINE"), "gpu"), "UNLOCK")
+            except OSError as e:
+                print(f"      gpu unlocks: not read ({type(e).__name__})")
             caps = os.path.join(os.path.dirname(os.path.dirname(HERE)), "gpu-host", "host_caps.py")
             if os.path.exists(caps):   # every place image against this host (REQUIREMENTS.md); an image without the label is only noted
                 imgs = ssh(gh, "docker images --format '{{.Repository}}:{{.Tag}}' | grep '^bridgeai-place' | sort", alias)[1].split()
@@ -779,6 +987,10 @@ echo "$r" | grep -q runtime_draining && [ "$w" -lt 20 ] || break; w=$((w+1)); sl
 echo "$r" | grep -q '"content"' && echo "CHECK chat ok answered in ${t} ms (after ${w} retry(ies) while the runtime was attaching)" || echo "CHECK chat fail no answer in ${t} ms: $(echo "$r" | grep -oE '\"code\": *\"[a-z_]+\"' | head -1)"'''
         rc, out, err = ssh(conf["AIBRIDGE_HOST"], script, timeout=520)   # lock 120 s + boot 180 s + attach retries 60 s + chat 120 s
         parse_lines(out, p, "guest")
+    if a.battery and dh_asleep:   # the guest lives there: its wake and file reads would fail, and that is no finding (the last results stay)
+        print("      battery: not run, the Docker host is asleep (the previous results stay)")
+    elif a.battery:
+        battery_checks(conf, p, a.battery, a.battery_since, a.battery_if_gpu_awake)
 
     try:
         prev = json.load(open(STATE)).get("res", {})

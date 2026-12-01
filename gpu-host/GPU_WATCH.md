@@ -146,6 +146,22 @@ the probe) and `tflops_fp16_fp32acc_per_w_net18` (over that draw minus 18 W), wi
 blended figure and only the FP32-accumulate rate (the one models use) is divided by it. It is in the result file and the summary line (`TFLOPS/W gross ... net18`); the gate does not
 show it. Use it to compare drivers and power caps in TFLOPS per watt next to `bench_gate.py`'s per-output figures (`BENCH_GATE.md`).
 
+### Unlocks (the settings around the card)
+
+Each check also writes `unlocks` into `selfcheck.json`: `gpu-host/unlocks.py gpu_host`, read-only and without root. Items: the gpu_unlock
+parameter and boot line, the DKMS build for the running kernel, the last ratio (>= 0.75), persistence, the power limit at rest (only when no
+service runs; with the state of `bridgeai-gpu-power.service`), every non-bench run of the last 7 days in the gate's `usage.jsonl` against
+`power_profiles.conf` (several services at once: the highest cap), the driver/unlock compatibility (`driver_watch.json`), amd_pstate, EPP,
+governor and boost, the `llm`, `imggen` and `vidgen` containers against the flags, environment and tmpfs `run_services.sh` gives them (with
+`host.env`; `docker inspect`, nothing started; only `COMFY_ARGS` and `TRITON_CACHE_DIR` are read from their environment, never a token), the
+ComfyUI checkout's commit against the one `bench_gate.py` last measured images and video on (`~/bench_gate/comfy_benched.json`, written after
+an `imggen` or `vidgen` task; a difference is drift until a bench run confirms it), and the memory from `/run/bridgeai/hwfacts.json` when a
+root oneshot writes it. Each item is ok, drift, unknown or record (no expected value yet); an item never changes the verdict. Expected values:
+`unlocks.py` DEFAULTS under the untracked `gpu-host/unlocks.json` (shape: `aibridge/ops/unlocks.json.example`); a machine's own hardware
+(driver, PCIe link, memory, zram size) is only in that untracked file, so it is recorded until the operator writes it. `gpu_selfcheck.py unlocks` prints
+the lines now; `after_batch.py` reads the same lines over ssh when the host is awake. The gate does not show them yet (its `/state` keeps a fixed
+word list) and `gpu_watch.py` does not alert on them.
+
 Cost wording: for a degraded RTX 3060 Ti the result says about 35 % more time per job and about as much more energy (SDXL-Lightning figure);
 other cards say "slower and more energy per job" without a number until one is measured (`KNOWN_COST`).
 
@@ -305,5 +321,5 @@ yet (an older one) gets no "never"/"stale" alerts.
 `python3 -I gpu-host/upkeep/upkeep_selftest.py` (the update procedure, fake dpkg/apt/dkms/gate, no root command ever started),
 `python3 -I gpu-host/bench_gate_selftest.py` (also the efficiency figures), `python3 -I aibridge/ops/gpu_watch_selftest.py`,
 `python3 -I gpu-host/gtm_selftest.py` (gputaskman folding, the outside-the-gate rules, the gate field, the Zabbix buckets and values against the template, the no-gate mode, the per-job recording with a fake recorder),
-`python3 -I gpu-host/gate/gate_selftest.py` (the `/state` fields), `python3 -I aibridge/gateway_gpu_selftest.py` (the status lines). All offline: fake
+`python3 -I gpu-host/unlocks_selftest.py` (the unlock items, fake reads), `python3 -I gpu-host/gate/gate_selftest.py` (the `/state` fields), `python3 -I aibridge/gateway_gpu_selftest.py` (the status lines). All offline: fake
 `nvidia-smi`, dpkg, apt, docker, torch and gate.

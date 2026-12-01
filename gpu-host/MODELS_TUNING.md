@@ -39,7 +39,7 @@ Read from the host on 2026-11-17 (source S8) unless another source is named.
 | gpu-unlock | on and permanent: `gpu_unlock.targets=all` on the kernel command line, module parameter reads `all`, package `gpu-unlock-dkms` 2.0.0 built per kernel. Effects and A/B in section 5 | S8, S3 |
 | Kernel | 6.12.115 running. After a kernel update the DKMS module must exist for the new kernel before the next reboot (`dkms status`), or the card boots stock | S8, S3 |
 | Clocks at 130 W | about 1320-1455 MHz under load (maximum 2115 MHz), throttle reason "software power cap", 57-59 C. Clocks were never pinned | S7 |
-| CPU governor | `powersave` on all 12 threads with amd-pstate-epp, energy preference `balance_performance`, boost on. No A/B with `performance` (H3 streams 16-21 GB through RAM per job, so it may matter) | S8, S7 |
+| CPU governor | `powersave` on all 12 threads with amd-pstate-epp, energy preference `performance` (since 2026-11-28; it was `balance_performance`), boost on. No A/B yet of the governor `performance` (H3 streams 16-21 GB through RAM per job, so it may matter) | S8, S7 |
 | `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` | set only in the `vidgen` image. `imggen` and `vidpost` do not set it. ComfyUI also adds `cudaMallocAsync` to this variable by default, so the allocator actually in effect is not confirmed. No A/B | S1, S7 |
 | ComfyUI dynamic VRAM | on by default in every ComfyUI-based service (no flag turns it off). A ComfyUI or torch upgrade can change it silently | S7 |
 | `--fast` (fp16 accumulation, autotune) | not passed by any service. Never A/B tested | S1, S7 |
@@ -110,7 +110,7 @@ unless the row says otherwise; section 4 has the details and sources. Checked ag
 | SDXL-Lightning 4 steps (`imggen fast`, the gateway's default since 2026-12-01) | quick | 1024x1024 2.25-2.7 s; about 15 s when the service first has to swap from another tier's model (2026-12-01) | OpenRAIL++ (use restrictions) | in service |
 | FLUX.2 klein 4B (`imggen better`) | follows the request and the style; edits a photo (`--ref`) | 1024x1024 6.5 s, 19 s cold | Apache-2.0 | in service |
 | Z-Image Turbo bf16 (`imggen photo`) | the most realistic | 1024x1024 21.1 s; 832x1216 15.4-15.6 s in production (2026-12-01, n=13), 34 s for the first after an idle stop | Apache-2.0 | in service |
-| Real-ESRGAN general-x4v3 (`upscaler`) | bigger picture (x4) | a 640x360 photo 0.1 s at 100 W | BSD-3 | **not available**: only on the operator's PC, stopped since early November (not reinstalled on the GPU host) |
+| Real-ESRGAN general-x4v3 (`upscaler`) | bigger picture (x4) | a 640x360 photo 0.1 s at 100 W; x4 of a picture through the gateway, end to end, about 11 s | BSD-3 | in service on the GPU host |
 | MiniMax H3-Image w4a8 | pictures with the video model's encoder | 52-94 s per picture | MiniMax H3 Community | evaluated, not installed (section 7) |
 
 **Video**
@@ -118,7 +118,7 @@ unless the row says otherwise; section 4 has the details and sources. Checked ag
 | Model | Makes | Measured | Licence | Status |
 |---|---|---|---|---|
 | MiniMax H3 fl2va int8 + turbo LoRA (`vidgen`) | video with sound from text or a photo | 2 s: 94.8-97.9 s (2026-12-01, n=4, ComfyUI 0.46, torch 2.14 CUDA 13; RAM 10.5-11.4 GB without pinned memory); before, 209-213 s on the older stack. 5 s about 395-418 s (older stack, not re-measured) | MiniMax H3 Community | in service |
-| RIFE v4.26 + Real-ESRGAN general-x4v3 (`vidpost`) | smoother (48 fps) and bigger video | a 5 s 832x480 clip, both steps, 59 s at 100 W | MIT, BSD-3 | **not available**: no container on any host since the GPU host's reinstall |
+| RIFE v4.26 + Real-ESRGAN general-x4v3 (`vidpost`) | smoother (48 fps) and bigger video | a 5 s 832x480 clip, both steps, 59 s at 100 W; a 2 s clip to 48 fps 32.5 s | MIT, BSD-3 | in service on the GPU host |
 | NVENC / SVT-AV1 (`transcoder`) | the same video lighter | 20 s of 1080p: 2.5 s (NVENC), 7.3 s (AV1 on the CPU) | not a model | in service on the GPU host |
 | Datamosh effect (`mosher`) | a glitch effect (CPU) | measured | not a model | **not reinstalled** after the GPU host's reinstall (2026-11-23): no use from 11-12 to 11-30 |
 | Wan 2.2 14B I2V, Wan 2.2 TI2V-5B, SeedVR2 3B, ComfyUI-H3-FaceRefine | video without sound, premium upscale, face repair | section 7 | Apache-2.0 (Wan, SeedVR2) | evaluated, not installed |
@@ -497,9 +497,9 @@ catalog or to re-measure, not something to hide.
 | image | `--quality better` | `1024x1024: 6.5 s (19 s cold)` | test instance 130 W 6.5 s / 19 s (S6); production 130 W warm 7.1 s, 27.5-37.8 s when the container had to wake (S5) |
 | image | `--quality photo` | `1024x1024: about 21 s warm` | bf16 through the gate 21.1 s warm at 130 W (S12) |
 | image | `--quality fast (default)` | `1024x1024: about 2.7 s warm` | 2.65-2.67 s warm at 130 W through the gate (S12) |
-| makevideo | `--secs 2\|3\|5\|8\|10\|15\|20\|30 [--from PHOTO\|VIDEO]` | `measured per job (GPU free, model may need loading): 2 s ~3.7 min, 3 s ~4.3 min, 5 s ~7 min, 10 s ~7.5-15 min, 30 s ~22 min; waiting behind other jobs or a running Resolve comes on top` | section 4 `vidgen` timings: 2 s about 213 s, 3 s about 256 s, 5 s about 418 s, 10 s about 446 s (S5) |
+| makevideo | `--secs 2\|3\|5\|8\|10\|15\|20\|30 [--from PHOTO\|VIDEO]` | `measured per job (GPU free, model may need loading): 2 s ~1.6 min warm on the current video stack; 3 s ~4.3 min, 5 s ~7 min, 10 s ~7.5-15 min, 30 s ~22 min on the older one (not re-measured, likely shorter now); waiting behind other jobs or a running Resolve comes on top` | section 4 `vidgen` timings: 2 s 94.8-97.9 s on the current stack (2026-12-01); older stack: 3 s about 256 s, 5 s about 418 s, 10 s about 446 s (S5) |
 | enhance | `--fps 48 \| --scale 2 \| --slow` | `a 5 s 832x480 clip, both (2x size and 48 fps): about 60 s warm, plus about 1 s to wake the service` | 59.2 s warm at 100 W, ready 1 s after the wake (S11) |
-| upscale | `IN OUT` | `seconds per picture` | 1.1 s for one old job; the current image never ran (S7) |
+| upscale | `IN OUT` | `seconds per picture` | x4 of a picture through the gateway, end to end, about 11 s (2026-12-01); the service alone 0.1 s for a 640x360 photo at 100 W |
 | transcode | `IN OUT` | `depends on length` | NVENC 2.5 s for 20 s of 1080p; AV1 7.3 s (S2) |
 | mosh | `MOTION OUT.mp4` | `depends on length` | 2.7-3.0 s typical (S7) |
 

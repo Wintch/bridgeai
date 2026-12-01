@@ -169,6 +169,75 @@ check("wake service down or odd answer: checked (a real failure stays a failure)
       (ab.docker_host_asleep(cw, est("", 0)), ab.docker_host_asleep(cw, est("not json"))), (False, False))
 check("no WAKE_URL: checked", ab.docker_host_asleep({}, est('{"pve4": {"despierta": false}}')), False)
 check("the saved baseline keeps the results of checks not run this time", '"res": {**prev, **{n: list(v)' in open(ab.__file__).read(), True)
+# ---- pipeline phase times (deploys.log) against ops/stage_expect.json: slow only when each of the last 2 deploys was over the threshold
+row = ab.pipeline_stage()
+check("stage_expect.json has the pipeline row with documented phases", (row or {}).get("e_by", {}).get("smoke"), 40)
+def dep(n, smoke, build=24, recreate=(70, 80), total=300, failed_recreate=None):
+    lines = [f"2026-11-0{n}T10:00:00+00:00 deploy-start id=d{n} build=r{n} delivery=registry",
+             f"2026-11-0{n}T10:00:00+00:00 phase id=d{n} build=r{n} name=build secs={build}",
+             f"2026-11-0{n}T10:01:00+00:00 phase id=d{n} build=r{n} name=smoke secs={smoke}"]
+    lines += [f"2026-11-0{n}T10:02:00+00:00 phase id=d{n} build=r{n} name=recreate stack=s{i} secs={v} result=ok" for i, v in enumerate(recreate)]
+    if failed_recreate:
+        lines.append(f"2026-11-0{n}T10:02:00+00:00 phase id=d{n} build=r{n} name=recreate stack=sx secs={failed_recreate} result=awake")
+    lines.append(f"2026-11-0{n}T10:03:00+00:00 phase id=d{n} build=r{n} name=total secs={total}")
+    lines.append(f"2026-11-0{n}T10:03:00+00:00 rev=r{n} prev=x image=i host=h rc=0 id=d{n} total_s={total} pending=none")
+    return lines
+def phases(*deps_lines):
+    f = os.path.join(tempfile.mkdtemp(), "deploys.log")
+    open(f, "w").write("\n".join(l for d in deps_lines for l in d) + "\n")
+    p = P()
+    p.detail = {}
+    p.add = lambda name, ok, detail="": (p.rows.append((name, bool(ok))), p.detail.__setitem__(name, detail))
+    ab.check_pipeline_phases(p, path=f, row=row)
+    return dict(p.rows), p.detail
+res, det = phases(dep(1, 40), dep(2, 45))
+check("two normal deploys: smoke and build ok; recreate still learning (no check)", res, {"slow.pipeline.build": True, "slow.pipeline.smoke": True})
+res, _ = phases(dep(1, 40), dep(2, 400), dep(3, 41))
+check("one slow smoke then a normal one: ok (needs 2 in a row)", res["slow.pipeline.smoke"], True)
+res, det = phases(dep(1, 40), dep(2, 400), dep(3, 410))
+check("two slow smokes in a row: FAIL with both times and the expected", (res["slow.pipeline.smoke"], "400 s, 410 s" in det["slow.pipeline.smoke"]
+      and "expected 40 s (documented)" in det["slow.pipeline.smoke"]), (False, True))
+res, _ = phases(dep(1, 40, build=400), dep(2, 40, build=420))
+check("an uncached build is judged against its own E (not as a slow cached build)", (res.get("slow.pipeline.build_uncached"), "slow.pipeline.build" in res), (True, False))
+res, det = phases(*[dep(i, 40) for i in range(1, 4)], dep(4, 40, total=900, recreate=(300, 310)), dep(5, 40, total=950, recreate=(320, 330, 700)))
+check("learned phases: after 3 earlier deploys, a per-stack recreate twice over the learned median fails",
+      (res.get("slow.pipeline.recreate"), "learned" in det.get("slow.pipeline.recreate", "")), (False, True))
+check("total grows with how many stacks were recreated: not judged", "slow.pipeline.total" in res, False)
+res, _ = phases(*[dep(i, 40) for i in range(1, 4)], dep(4, 40, failed_recreate=999), dep(5, 40, failed_recreate=999))
+check("a recreate that was not done (awake) is not a time", res.get("slow.pipeline.recreate"), True)
+p0 = P(); ab.check_pipeline_phases(p0, path="/nonexistent/deploys.log", row=row)
+check("no deploys.log: no check, no crash", p0.rows, [])
+check("no stage table: no checks", ab.pipeline_phase_checks([{"phases": [{"name": "smoke", "secs": "999"}]}] * 3, None), [])
+
+# ---- unlocks (gpu-host/unlocks.py): this PC, the Docker host's lines, the GPU host's command
+u = ab.load_unlocks()
+p0 = P(); ab.check_unlocks_local(p0, {}, u, gather=lambda unit: {"unit_found": False})
+check("unlocks here: a machine without the home model's unit says nothing", p0.rows, [])
+pc = {"unit_found": True, "exec": "/x/llama-server -fa on -ub 1024 -b 2048 -c 81920 -np 2 -kvu", "llm_active": True,
+      "gpu": {"name": "NVIDIA GeForce GTX 1070 Ti", "limit_w": 100.0, "driver": "550.163.01", "persistence": "Disabled", "pcie_gen": "3", "pcie_width": "16"},
+      "cap_holders": 1, "cpu": {"governor": "schedutil", "boost": "1"}, "hw": None}
+seen_unit = []
+p0 = P(); ab.check_unlocks_local(p0, {"pc": {"llm_unit": "other.service"}}, u, gather=lambda unit: seen_unit.append(unit) or pc)
+rows = dict(p0.rows)
+check("unlocks here: unlock.pc.<item> checks, the unit name from the expected values; the cap from power_profiles.conf (GTX 1070 Ti llm 100 W)",
+      (seen_unit, rows.get("unlock.pc.llm_cap"), rows.get("unlock.pc.llm_flags"), rows.get("unlock.pc.ram")), (["other.service"], True, False, True))
+check("unlock names: an address is never a machine name", (ab.machine_name("192.0.2.7", "gpu"), ab.machine_name("box", "gpu"), ab.machine_name("", "pve4")),
+      ("gpu", "box", "pve4"))
+p0 = P(); ab.parse_lines("CHECK x ok y\nUNLOCK zram fail drift: off\nUNLOCK governor ok record: x\n", p0, "unlock.pve4", "UNLOCK")
+check("UNLOCK lines parse into unlock.<machine>.<item>; CHECK lines are left to their own prefix", p0.rows, [("unlock.pve4.zram", False), ("unlock.pve4.governor", True)])
+check("the Docker host's pass carries unlocks.py on stdin with the expected values", ("docker_host --expect-json \"$UNLOCKS_EXPECT\"" in ab.DOCKER_HOST_SCRIPT,
+      "def judge_docker_host" in ab.DOCKER_HOST_SCRIPT), (True, True))
+remote, stdin = ab.gpu_unlocks_cmd({"GPU_REPO": "/srv/the repo"}, {})
+check("GPU host with GPU_REPO: its own checkout and host.env", (remote, stdin), ("cd '/srv/the repo' && python3 -I gpu-host/unlocks.py gpu_host", None))
+remote, stdin = ab.gpu_unlocks_cmd({}, {"gpu_host": {"epp": "balance_performance"}})
+given = ab.json.loads(ab.shlex.split(remote)[-1])
+check("GPU host without GPU_REPO: unlocks.py on stdin, this repo's profiles, the expected values; service flags unknown (no host.env here)",
+      (remote.startswith("python3 -I - gpu_host --expect-json "), "def judge_gpu_host" in stdin, given["services"],
+       "[RTX 3060 Ti]" in given["profiles"], given["expect"]), (True, True, None, True, {"epp": "balance_performance"}))
+check("expected values: the shipped example when BUILD_DIR has none", sorted(ab.unlock_expect(ab.UNLOCKS_EXAMPLE)), ["docker_host", "gpu_host", "pc"])
+check("expected values: an unreadable file gives none, not a crash", ab.unlock_expect("/nonexistent/unlocks.json"), {})
+check("the battery is not run while the Docker host sleeps (its guest lives there: no false FAIL)",
+      ("dh_asleep = bool(conf.get(\"AIBRIDGE_HOST\")) and docker_host_asleep(conf)" in src, "if a.battery and dh_asleep:" in src), (True, True))
 if fails:
     print("after_batch_selftest: FAIL\n  " + "\n  ".join(fails))
     sys.exit(1)
