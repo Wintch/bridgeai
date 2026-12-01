@@ -23,7 +23,8 @@ A machine named in OVERVIEW_STACKS_MACHINE or OVERVIEW_GATE_MACHINE that the wak
 answer) is in an unknown state: its service is not asked either. The wake service, the power budget and the game servers are asked at the
 same time, then the waker and the gate at the same time, each with a short timeout, so a page never takes more than about 4 s even with
 everything down.
-The page refreshes itself every 15 s; /overview.json gives the same data. Place and stack names and numbers only: never chat content, names of
+Each machine and bot card's colour says its state (asleep, on its way, awake, working, held, look now), with the same word next to its
+name and a legend under each heading. The page refreshes itself every 15 s; /overview.json gives the same data. Place and stack names and numbers only: never chat content, names of
 people's chats, files, windows or URLs.
 """
 import html, json, math, os, re, socket, threading, time, urllib.error, urllib.request
@@ -387,11 +388,16 @@ def collect():
     return out
 
 
-CSS = """:root{--bg:#1c2233;--surface:#262d42;--line:#3a4360;--text:#ece8de;--muted:#9aa4b8;--amber:#f0b44c;--stop:#e06a5c;--ok:#7fc29b;
+CSS = """:root{--bg:#1c2233;--surface:#262d42;--line:#3a4360;--text:#ece8de;--muted:#9aa4b8;--amber:#f0b44c;--stop:#f07b6b;--ok:#7fc29b;
+--sleep:#7d88a3;--wake:#6cb6f0;--hold:#b79cf2;
 font:15px/1.45 Ubuntu,Cantarell,"Segoe UI",system-ui,sans-serif;color:var(--text);background:var(--bg)}
 body{margin:0;padding:1.4rem;max-width:1200px;margin:auto}h1{font-size:1.6rem;font-weight:500;margin:0 0 .2rem}h2{font-size:1.1rem;font-weight:500;margin:1.4rem 0 .5rem;color:var(--muted)}
 .st{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:.8rem}
-.card{background:var(--surface);border-radius:12px;padding:.8rem 1rem;border-left:4px solid var(--line)}.card.on{border-left-color:var(--amber)}.card.watched{border-left-color:var(--ok)}
+.card{background:var(--surface);border-radius:12px;padding:.8rem 1rem;border-left:4px solid var(--c,var(--line))}
+.on,.s-on{--c:var(--amber)}.watched,.s-busy{--c:var(--ok)}.s-sleep{--c:var(--sleep)}.s-wake{--c:var(--wake)}.s-hold{--c:var(--hold)}.s-alert{--c:var(--stop)}
+.tag{color:var(--c);font-size:.85rem;margin-left:.2rem}.s-sleep .tag{color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:.2rem 1rem;color:var(--muted);font-size:.85rem;margin:-.2rem 0 .6rem}
+.lg::before{content:"";display:inline-block;width:.7rem;height:.7rem;border-radius:2px;background:var(--c);margin-right:.35rem;vertical-align:-.05rem}
 .card b{font-weight:500;font-size:1.05rem}.kv{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}.warn{color:var(--stop)}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:.25rem .6rem .25rem 0;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:400}"""
 
@@ -406,10 +412,72 @@ BOT_STATE_ES = {"awake": "despierto", "asleep": "dormido", "starting": "arrancan
                 "updating": "actualizando", "stopping": "apagándose", "unknown": "sin datos todavía"}
 
 
+# Each card's colour says its state (the left border) and a word next to its name says the same, so colour is never the only signal; one
+# legend line under each heading. The same six classes for the bots and the machines (the desktops and game servers keep on/watched, the
+# same amber and green): s-sleep asleep (expected), s-wake on its way (queued, starting, waking, updating, stopping), s-on awake with
+# nothing running, s-busy something running (a turn, the web in use, the machine working), s-hold awake or waking but held (blocked,
+# maintenance, waiting for power), s-alert look now (hot, not answering, no data, a stale snapshot).
+STALE_S = 120           # a stack snapshot older than this is not trusted for its colour (the card says "dato de hace ...")
+WAKING_S = 300          # a sleeping machine sent a WOL less than this ago (after it was last seen) is waking
+POWER_WAIT_S = 1800     # a wake waiting for power is shown this long
+SILENT_S = 300          # an awake machine the wake service has not seen for this long does not answer
+BOT_WAKE_ES = {"queued": "en cola", "starting": "arrancando", "updating": "actualizando", "stopping": "apagándose"}
+BOT_LEGEND = (("s-sleep", "dormido"), ("s-wake", "en cola, arrancando, actualizando o apagándose"), ("s-on", "despierto sin turno"),
+              ("s-busy", "turno en curso o usando la web"), ("s-alert", "sin datos o dato viejo"))
+MACHINE_LEGEND = (("s-sleep", "dormida"), ("s-wake", "despertando"), ("s-on", "despierta"), ("s-busy", "trabajando"),
+                  ("s-hold", "bloqueada, en mantenimiento o en espera por consumo"), ("s-alert", "caliente o sin respuesta"))
+
+
+def legend(items):
+    return "<p class=legend>" + "".join(f"<span class='lg {c}'>{html.escape(w)}</span>" for c, w in items) + "</p>"
+
+
+def bot_look(s):
+    """(class, word) of a stack's card. queued/starting/updating/stopping are the waker's live flags; awake and asleep come from its last
+    tick, so a stale snapshot is not trusted for them."""
+    if s["state"] in BOT_WAKE_ES:
+        return "s-wake", BOT_WAKE_ES[s["state"]]
+    if s["state"] == "unknown":
+        return "s-alert", "sin datos"
+    if s["seen_s"] is not None and s["seen_s"] > STALE_S:
+        return "s-alert", "dato viejo"
+    if s["turn"]:
+        return "s-busy", "turno en curso"
+    if s["web_in_use"]:
+        return "s-busy", "usando la web"
+    return ("s-on", "despierto") if s["state"] == "awake" else ("s-sleep", "dormido")
+
+
+def machine_look(st, now, gh=None):
+    """(class, word) of a machine's card: the wake service's awake, its WOL and power wait, the power budget's state (admitted: its wake
+    was let in; working: the card draws well above idle) and, for the GPU machine, the gate (heat level, blocked, maintenance, silent)."""
+    pw = (st.get("power") or {}).get("state")
+    if not st.get("awake"):
+        pwt = st.get("power_wait") or {}
+        if pwt.get("t") and now - pwt["t"] < POWER_WAIT_S:
+            return "s-hold", "en espera por consumo"
+        wol = st.get("last_wol_t")
+        if pw == "admitted" or (wol and 0 <= now - wol < WAKING_S and wol >= (st.get("seen") or 0)):
+            return "s-wake", "despertando"
+        return "s-sleep", "dormida"
+    gh = gh or {}
+    if (gh.get("heat") or {}).get("level") == "hot":
+        return "s-alert", "caliente"
+    if gh.get("token") and gh.get("code") is None:
+        return "s-alert", "el gate no responde"
+    if st.get("seen") and now - st["seen"] > SILENT_S:
+        return "s-alert", "sin respuesta"
+    gs = gh.get("state") or {}
+    if gs.get("blocked") in ("vr", "busy"):
+        return "s-hold", "bloqueada"
+    if gs.get("blocked") == "maintenance" or gh.get("maintenance"):
+        return "s-hold", "en mantenimiento"
+    return ("s-busy", "trabajando") if pw == "working" else ("s-on", "despierta")
+
+
 def bot_card(s):
     e = html.escape
-    up = s["state"] in ("awake", "starting", "updating", "stopping")
-    cls = "watched" if s["turn"] or s["web_in_use"] else "on" if up else ""
+    cls, word = bot_look(s)
     head = BOT_STATE_ES[s["state"]] + (" · siempre prendido" if s["always"] and not s["always_suspended"] else "") + (" · tibio" if s["warm"] else "")
     lines = [head]
     if s["turn"]:
@@ -429,7 +497,7 @@ def bot_card(s):
         lines.append(f"imagen {e(s['image'])}" + (" · <span class=warn>actualización pendiente</span>" if s["update_pending"] else ""))
     if s["seen_s"] is not None and s["seen_s"] > 120:
         lines.append(f"<span class=warn>dato de hace {ago(s['seen_s'])}</span>")
-    return f"<div class='card {cls}'><b>{e(s['name'])}</b>" + "".join(f"<div class=kv>{x}</div>" for x in lines) + "</div>"
+    return f"<div class='card {cls}'><b>{e(s['name'])}</b> <span class=tag>{e(word)}</span>" + "".join(f"<div class=kv>{x}</div>" for x in lines) + "</div>"
 
 
 def at(t, fmt="%d/%m %H:%M"):
@@ -526,21 +594,22 @@ def machine_card(m, st, now, gh=None):
     if st.get("next_alarm") and not awake and st["next_alarm"] > now:
         lines.append("se despierta sola a las " + at(st["next_alarm"], "%H:%M"))
     pwt = st.get("power_wait") or {}
-    if not awake and pwt.get("t") and now - pwt["t"] < 1800:
+    if not awake and pwt.get("t") and now - pwt["t"] < POWER_WAIT_S:
         lines.append("<span class=warn>en espera por consumo</span>" + (f" (puesto {pwt['position']})" if pwt.get("position") else "") + f" desde hace {ago(now - pwt['t'])}")
     if awake and gh:
         lines += gpu_lines(gh, now)
     pw = st.get("power") or {}
     if pw.get("est_w") is not None:
         lines.append(f"consumo estimado ≈ {pw['est_w']} W" + (f" · {pw['source']}" if pw.get("source") else ""))
-    return f"<div class='card{' on' if awake else ''}'><b>{e(m)}</b>" + "".join(f"<div class=kv>{x}</div>" for x in lines) + "</div>"
+    cls, word = machine_look(st, now, gh)
+    return f"<div class='card {cls}'><b>{e(m)}</b> <span class=tag>{e(word)}</span>" + "".join(f"<div class=kv>{x}</div>" for x in lines) + "</div>"
 
 
 def page(d):
     e = html.escape
     t = time.strftime("%H:%M:%S", time.localtime(d["ts"]))
     body = f"<h1>Vista general</h1><p class=st>Actualizado {t} · se refresca cada 15 s · <a href=/overview.json style='color:var(--amber)'>JSON</a></p>"
-    body += "<h2>Máquinas</h2>"
+    body += "<h2>Máquinas</h2>" + (legend(MACHINE_LEGEND) if d["machines"] else "")
     pw = d.get("power")
     if pw and pw.get("total_w") is not None:
         cap = f" de {pw['limit_w']} W permitidos (presupuesto {pw['budget_w']} W)" if pw.get("limit_w") is not None and pw.get("budget_w") is not None else ""
@@ -563,7 +632,7 @@ def page(d):
             mem = f"<p class=kv>Memoria libre en la máquina: {round(b['mem_available_mb'] / 1024, 1)} GB</p>" if b.get("mem_available_mb") is not None else ""
             cap = f" (máximo {b['max_awake']})" if b.get("max_awake") is not None else ""
             body += (f"<h2>Bots{where} · {n} de {len(b['stacks'])} despiertos{cap}, {turns} con un turno en curso</h2>"
-                     f"{mem}<div class=grid>" + "".join(bot_card(s) for s in b["stacks"]) + "</div>")
+                     f"{legend(BOT_LEGEND)}{mem}<div class=grid>" + "".join(bot_card(s) for s in b["stacks"]) + "</div>")
         elif bm["awake"] is None:
             body += f"<h2>Bots{where}</h2><p class=st>La máquina de los bots: estado desconocido (el servicio que despierta las máquinas no la conoce o no responde; no se la consulta).</p>"
         elif not bm["awake"]:

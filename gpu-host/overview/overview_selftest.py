@@ -3,7 +3,7 @@
 Quake III server, all on 127.0.0.1. Checks that the bots' machine and the GPU machine are never asked while they sleep, that every answer is
 reduced to the fields the page shows, that every name is escaped, the start of a machine (the gate's heat log, what the machine told the
 wake service, the last WOL) matched with its wake requests, the GPU machine's card (heat, VRAM, limit, services, blocked, maintenance,
-self-check), the estimated watts, and the page's Spanish texts.
+self-check), the estimated watts, each card's state colour with its word and legend (and their contrast), and the page's Spanish texts.
 Run: python3 -I overview_selftest.py"""
 import importlib.util, json, os, socket, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -430,6 +430,76 @@ check("odd values: the page renders, the bad numbers dropped, the out-of-range t
       (None, None, None, None, True, False))
 ov.POWER = ""
 os.remove(tok)
+
+# ==== the colour of each card says its state, with the same word next to the name, and a legend under each heading ====
+import re as _re
+
+
+def look(card):
+    """(class, word) of a rendered card."""
+    m = _re.match(r"<div class='card (s-[a-z]+)'><b>[^<]*</b> <span class=tag>([^<]*)</span>", card)
+    return (m.group(1), m.group(2)) if m else card[:80]
+
+
+B0 = {"name": "x", "state": "asleep", "seen_s": 20, "idle_s": None, "last_human_s": None, "next_cron_s": None, "turn": False, "web_in_use": False,
+      "always": False, "always_suspended": False, "warm": False, "busy": [], "image": None, "update_pending": False}
+for name, over, want in (("asleep", {}, ("s-sleep", "dormido")),
+                         ("queued", {"state": "queued"}, ("s-wake", "en cola")),
+                         ("starting", {"state": "starting"}, ("s-wake", "arrancando")),
+                         ("updating", {"state": "updating"}, ("s-wake", "actualizando")),
+                         ("stopping", {"state": "stopping"}, ("s-wake", "apagándose")),
+                         ("starting with an old snapshot (a live flag: still on its way)", {"state": "starting", "seen_s": 900}, ("s-wake", "arrancando")),
+                         ("awake idle", {"state": "awake", "idle_s": 60}, ("s-on", "despierto")),
+                         ("awake with a turn", {"state": "awake", "turn": True}, ("s-busy", "turno en curso")),
+                         ("awake with the web in use", {"state": "awake", "web_in_use": True}, ("s-busy", "usando la web")),
+                         ("no tick yet", {"state": "unknown", "seen_s": None}, ("s-alert", "sin datos")),
+                         ("awake from a stale snapshot", {"state": "awake", "seen_s": 400}, ("s-alert", "dato viejo")),
+                         ("asleep from a stale snapshot", {"seen_s": 400}, ("s-alert", "dato viejo"))):
+    check(f"bot colour: {name}", look(ov.bot_card({**B0, **over})), want)
+
+M0 = {"awake": True, "seen": NOW, "power": {"state": "awake", "est_w": 40, "source": None}}
+HOST = {"token": True, "code": 200, "state": None, "maintenance": None, "heat": {"t": NOW, "gpu_c": 50.0, "gpu_w": 20.0, "cpu_c": 40.0, "level": "ok"}, "run": None}
+for name, st, gh, want in (
+        ("asleep", {"awake": False, "seen": NOW - 3600, "last_wol_t": NOW - 7000}, None, ("s-sleep", "dormida")),
+        ("asleep, a WOL just sent", {"awake": False, "seen": NOW - 3600, "last_wol_t": NOW - 20}, None, ("s-wake", "despertando")),
+        ("asleep, the WOL older than its last sighting", {"awake": False, "seen": NOW - 10, "last_wol_t": NOW - 60}, None, ("s-sleep", "dormida")),
+        ("asleep, admitted by the power budget", {"awake": False, "power": {"state": "admitted"}}, None, ("s-wake", "despertando")),
+        ("asleep, waiting for power", {"awake": False, "power_wait": {"t": NOW - 60, "position": 1}, "last_wol_t": NOW - 20}, None, ("s-hold", "en espera por consumo")),
+        ("awake", M0, None, ("s-on", "despierta")),
+        ("awake, working", {**M0, "power": {"state": "working"}}, None, ("s-busy", "trabajando")),
+        ("awake, blocked", M0, {**HOST, "state": {"blocked": "vr"}}, ("s-hold", "bloqueada")),
+        ("awake, in maintenance", {**M0, "power": {"state": "working"}}, {**HOST, "maintenance": {"until": None, "why": "", "owner": "operator"}}, ("s-hold", "en mantenimiento")),
+        ("awake, hot (before blocked)", M0, {**HOST, "state": {"blocked": "vr"}, "heat": {**HOST["heat"], "level": "hot"}}, ("s-alert", "caliente")),
+        ("awake, warm only: the word in the card, no alert", M0, {**HOST, "heat": {**HOST["heat"], "level": "warm"}}, ("s-on", "despierta")),
+        ("awake, the gate silent", M0, {**HOST, "code": None, "heat": None}, ("s-alert", "el gate no responde")),
+        ("awake, no token (a page setting, not the machine)", M0, {"token": False}, ("s-on", "despierta")),
+        ("awake but not seen for 10 min", {**M0, "seen": NOW - 600}, None, ("s-alert", "sin respuesta"))):
+    check(f"machine colour: {name}", look(ov.machine_card("m", st, NOW, gh)), want)
+
+BASE = {"ts": NOW, "machines": {}, "gpu_machine": "", "gpu": None, "gpu_host": None, "servers": [], "power": None, "bots_machine": None, "bots": None}
+lp = ov.page({**BASE, "machines": {"m1": M0}, "bots_machine": {"name": "bots", "awake": True},
+              "bots": {"mem_available_mb": None, "max_awake": None, "stacks": [B0]}})
+legends = _re.findall(r"<p class=legend>(.*?)</p>", lp)
+check("one legend under the machines' heading and one under the bots', every state with its word",
+      [_re.findall(r"<span class='lg (s-[a-z]+)'>([^<]*)</span>", x) for x in legends], [list(ov.MACHINE_LEGEND), list(ov.BOT_LEGEND)])
+check("the legends sit right under their headings", ("<h2>Máquinas</h2><p class=legend>" in lp, _re.search(r"<h2>Bots[^<]*</h2><p class=legend>", lp) is not None), (True, True))
+check("every class the cards use has a colour in the CSS", [c for c, _ in ov.MACHINE_LEGEND if not _re.search(r"[},\n]\." + c + r"\{--c:", ov.CSS)], [])
+check("no machines and no bots: no legend", "class=legend" in ov.page(BASE), False)
+
+
+def contrast(a, b):
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+VARS = dict(_re.findall(r"--([a-z]+):(#[0-9a-f]{6})", ov.CSS))
+check("every state word's colour reads on a card (4.5:1 or more; asleep's word uses the muted colour)",
+      {k: round(contrast(VARS[k], VARS["surface"]), 2) for k in ("amber", "ok", "wake", "hold", "stop", "muted") if contrast(VARS[k], VARS["surface"]) < 4.5}, {})
+check("the asleep border stands apart from a card (3:1 or more for a border)", contrast(VARS["sleep"], VARS["surface"]) >= 3, True)
 
 print("ALL OK" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)
