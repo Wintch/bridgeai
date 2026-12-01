@@ -83,7 +83,7 @@ stderr ("the GPU machine is asleep: waking it up (~20 s, waiting up to 45 s)") i
   voices, the next host, "GPU: off"); the failure line names the host `HOST:asleep`;
 - only a machine that does not answer at all on the gate's port (2 s) is taken as asleep; one that refuses or answers there is awake with its
   gate down, so there is nothing to wake and no wait (the old fallback at once, logged as `gate_down`);
-- an idle-time unit (pack ocio, a unit "en_curso" claimed under 30 minutes ago) never wakes a host (HERMES_ARCHITECTURE.md "Idle-time work");
+- an idle-time unit (pack idle, a unit "en_curso" claimed under 30 minutes ago) never wakes a host (HERMES_ARCHITECTURE.md "Idle-time work");
 - one metadata line per wake in the gateway log: `{"gateway": "gpu_wake", "host", "kind", "ok", "seconds", "shared"}` or `"error"` (`wake_service`,
   `timeout`, `idle_time`, `gate_down`), never any content. Tests: gateway_gpu_wake_selftest.py.
 

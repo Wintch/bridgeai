@@ -17,7 +17,7 @@ That constraint is why `gateway web` exists (`HERMES_ARCHITECTURE.md`).
 - `gateway web vista` (being built now): phone and desktop screenshots of the working copy, before anything is published.
 - Pre-commit checks in `web_checks`: deleted files without `--borrar`, junk files, files over 25 MiB, conflict markers,
   a changed `.css`/`.js` still loaded with the same `?v=`; a warning for an AVIF/WebP `og:image`.
-- Skill `SKILL_website.md`, pack `sitio`. Config is one `"web"` block per stack in `gateways.json` (repo, url, branch,
+- Skill `SKILL_website.md`, pack `website`. Config is one `"web"` block per stack in `gateways.json` (repo, url, branch,
   images, author). Several sites per bot are not supported yet (`ops/SITES.md`).
 
 **Publisher side (built, two flavours, neither holds a token in a bot).**

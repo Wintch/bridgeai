@@ -16,11 +16,11 @@ again and "evaluá" means those offers. Do not rescan when a summary from last n
 With `diario` or `nuevo` instead, a cron job named `jobpush` runs at 07:30, a quiet hour for the VM (the stack's timezone, Buenos Aires unless the operator changed it) with **no LLM**, so it costs no tokens: it
 runs the scan by itself (`scheduled-chain.mjs` when the jobfinder has it: `scan.mjs --verify`, Bumeran/ZonaJobs when `portals.yml`
 has a `navent_searches` entry for them, and a liveness check of the tracker's Evaluated/Applied rows; plain `node scan.mjs --verify`
-otherwise), opens each new posting (`buscar-empleos --revisar`: still open, nothing excluded, has
+otherwise), opens each new posting (`job-search --review`: still open, nothing excluded, has
 what they require) and sends the person ONE message with the offers that passed, or stays silent when there is nothing. The
 choice is the person's, set with `/settings alerts` (also `/avisos`, `/alerts`): `diario` (a message every day, also "nothing new"), `nuevo` (only
 when something fits), `noche` (above) or `no`. Without a setting it is `noche` once the jobfinder is set up (`portals.yml` and
-`config/profile.yml` exist), and off before that. `gateway pref avisos` shows the setting in force.
+`config/profile.yml` exist), and off before that. `gateway pref alerts` shows the setting in force.
 
 - The same message may carry two short extras from the chain, each told once: **closing soon** (up to 3 of the person's own
   tracked offers with a closing date in `Notes`, from `closing-soon.mjs`; with one of those a `nuevo` message goes out even

@@ -224,7 +224,7 @@ docker exec $C hermes cron list        # each moved job shows as paused
 
 Paused, not removed: a paused job is skipped by the waker (no wake), stays in the list (nothing recreates it), and is one command from
 coming back. `/workdir/.worker-jobs` (one job name a line) is what keeps it paused: start_hermes.sh resumes `jobnight` at every boot
-when `/avisos` is noche, and `gateway pref avisos noche` resumes it too, unless the file names it (both read it since this change:
+when `/avisos` is noche, and `gateway pref alerts noche` resumes it too, unless the file names it (both read it since this change:
 **the image with it must be deployed first**, or the next boot resumes `jobnight`). The bot's skills say not to resume or recreate a
 job named there. `ops/install_subs_tools.sh` with CRON=1 only creates `subs-nuevos` when it is missing, so a paused one stays.
 

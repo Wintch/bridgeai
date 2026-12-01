@@ -1,4 +1,4 @@
-# The person's Telegram channel (`gateway channel`, pack `difusion`)
+# The person's Telegram channel (`gateway channel`, pack `broadcast`)
 
 A bot (the "marketing" bot of `MULTI_BOT_TASKS.md` section 11.3, or any stack) runs one Telegram channel for its person: it drafts posts, **the owner approves each
 one in their own chat, and code posts it**. Postiz comes later and keeps the same approval step. Tested only against a fake Bot API
@@ -13,7 +13,7 @@ one in their own chat, and code posts it**. Postiz comes later and keeps the sam
 ## How it works
 
 ```
-model:  gateway channel borrador "TEXT" [--foto F | --video F]
+model:  gateway channel draft "TEXT" [--photo F | --video F]
           -> stores the draft in /workdir/.canal/N.json (media copied and hashed)
           -> sends the OWNER (first id of TELEGRAM_ALLOWED_USERS) two messages straight to the Bot API:
                1. the exact post, plain text, no parse_mode, no entities
@@ -28,12 +28,12 @@ The same mechanism covers every operation, each with its own code bound to its e
 
 | Who asks | Operation | What the owner sees | What `/publicar N CODE` does |
 |---|---|---|---|
-| model: `borrador` / `reenviar` | publish | the post | posts it now |
-| model: `programar N "AAAA-MM-DD HH:MM"` | schedule | the post and the time | stores "publish at T" (at least 60 min ahead); `canal_due.py` posts it at T |
-| model: `editar N "TEXT"` (only a post this bot published) | edit | the new text, and the old one | `editMessageText` / `editMessageCaption` |
-| model: `borrar N` (only a post this bot published) | delete | the current post | `deleteMessage` |
+| model: `draft` / `resend` | publish | the post | posts it now |
+| model: `schedule N "YYYY-MM-DD HH:MM"` | schedule | the post and the time | stores "publish at T" (at least 60 min ahead); `canal_due.py` posts it at T |
+| model: `edit N "TEXT"` (only a post this bot published) | edit | the new text, and the old one | `editMessageText` / `editMessageCaption` |
+| model: `delete N` (only a post this bot published) | delete | the current post | `deleteMessage` |
 
-`/publicar N no` cancels whatever is pending or scheduled for N without a code (the safe direction); the model may also `descartar` a draft or a schedule.
+`/publicar N no` cancels whatever is pending or scheduled for N without a code (the safe direction); the model may also `discard` a draft or a schedule.
 There is no publish command in `gateway channel`, and `canal.py due` / `approve` are refused as sub-commands.
 
 **The schedule.** Hermes cron job `canal` (`--no-agent`, `canal_due.py`, every 1 h) is created **paused** by `start_hermes.sh` where the stack has a `canal` block, resumed by
@@ -88,7 +88,7 @@ owner's private chat receives (`sender` is checked wherever the caller knows it)
 1. In the private master (`ops/gateways.json`, never in git) add to the stack: `"canal": {"chat": "@ChannelName", "title": "Name"}` (a private channel: `"-100..."`; optional `"tz"`).
    Run `python3 ops/gateways_sync.py --check`, then without `--check` (it validates and says when it drops an entry).
 2. Create the channel, add the stack's bot as **administrator** with *Post messages*, *Edit messages* and *Delete messages*. Without the rights, Telegram refuses and the owner is told why.
-3. Switch the pack on for that stack: `/settings packs on difusion` (it exists only where the block does), or `ops/stack_packs.py` from the operator side.
+3. Switch the pack on for that stack: `/settings packs on broadcast` (it exists only where the block does), or `ops/stack_packs.py` from the operator side.
 4. Rebuild and recreate the image (new files: `canal.py`, `canal_due.py`, `SKILL_canal.md`; changed: the controls plugin, `gateway.py`, `start_hermes.sh`, the manuals). The cron job `canal`
    appears paused after the first boot. If the stack has no Telegram token at that boot, create it by hand: `hermes cron create "every 1h" --name canal --no-agent --script canal_due.py --deliver telegram --paused`.
 5. Test on a channel made for the test, not the real one, with a draft, `/publicar`, an edit, a delete and a schedule 70 minutes ahead (and check the cron resumes, then pauses).
@@ -96,5 +96,5 @@ owner's private chat receives (`sender` is checked wherever the caller knows it)
 ## Files
 
 `canal.py` (installed as `/usr/local/bin/canal`; `gateway channel` runs it), `canal_due.py` (the cron script), `SKILL_canal.md`, the controls plugin (`/publicar`, `/publish`),
-`gateway_canal_selftest.py` (including forged schedules, 5xx doubt, late approval and the boot sync), `ops/gateways_sync.py` (the validated `canal` entry), `ops/gateways_add_person.py` (a new person never inherits a channel), `skill_packs.json` (pack `difusion`),
+`gateway_canal_selftest.py` (including forged schedules, 5xx doubt, late approval and the boot sync), `ops/gateways_sync.py` (the validated `canal` entry), `ops/gateways_add_person.py` (a new person never inherits a channel), `skill_packs.json` (pack `broadcast`),
 `start_hermes.sh` (the paused cron job).

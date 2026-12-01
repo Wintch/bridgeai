@@ -165,7 +165,7 @@ Per-stack configuration and operator scripts:
 Skill packs:
 
 - `skill_packs.json` is the catalog. `base` is always on. Optional packs include editing, creative, jobs, budget, office, research, programming, codes, site and servers.
-- `skill_packs.py` is installed as `paquetes`. The choice lives in `/workdir/.paquetes.json` and is applied at every boot through `skills.disabled`.
+- `skill_packs.py` is installed as `paquetes`, with the English name `packs`. The choice lives in `/workdir/.paquetes.json` and is applied at every boot through `skills.disabled`.
 - A new stack gets only the base. A stack with no choice file is "legacy" (everything on). Skills in no pack are never touched. A skill in two packs stays on while either is on.
 - The agent may switch a pack on only after the person says yes. Person commands: `/paquetes`, `/paquete NAME si|no`. Host side: `ops/stack_packs.py list|show|on|off|set|all`; it works while
   the stack sleeps.
@@ -352,7 +352,7 @@ Boot estimate and readiness:
 Person controls that work without the model (plugin `aibridge-controls`):
 
 - `/trabajos`, `/parar [subs|channel]`, `/dormir [ya|luego|cancelar]`, `/retomar`, `/archivos TEXT`, `/controles`. Texts follow the stack's `lang` (es or ru; both when absent).
-- `dormir` (`/usr/local/bin/dormir`) lists running work and changes nothing unless `--igual`, `--cuando-termine` or `--cancelar` writes or removes `/workdir/.dormir.json`. The waker's
+- `stack-sleep` (`/usr/local/bin/dormir`) lists running work and changes nothing unless `--anyway`, `--when-done` or `--cancel` writes or removes `/workdir/.dormir.json`. The waker's
   `sleep_decision()` reads it every tick, drops it after 15 min (`REQUEST_MAX_AGE`), gives the asking turn 120 s grace and tells the person on Telegram when it cannot sleep and why
   (`busy_reasons()`).
 - `/dormir` answers "request received". The waker writes the final "💤 Soñando" message only after `docker stop` returned and the container is down. If it is still up it says so and alerts the
@@ -388,7 +388,7 @@ Person controls that work without the model (plugin `aibridge-controls`):
   within 90 s is undone the same way. The ids live in the stack's state file (`sleep_notes`) and the next "ready" deletes them, so a bot
   woken by a cron or a task does not keep saying it sleeps. A `docker stop` that outlives its 90 s timeout no longer fails the tick: the
   waker waits up to 60 s more for the container.
-- The agent says it is going to sleep only when `dormir` printed OK.
+- The agent says it is going to sleep only when `stack-sleep` printed OK.
   Slot pinning (21/11): the router sends a stack's conversation calls to one llama.cpp slot and every auxiliary call (classifier, titles) to the last one (`id_slot`; gateways.json llm entry `"slots"`, default 2; `ROUTER_SLOT_PIN=0` off), because the gate saves every slot at the idle stop and an auxiliary call could take the slot that held the conversation (measured: first turn after a restart read 27-39k tokens again, 150-240 s). The gate's `/state` now lists the tokens saved per slot; the estimate above counts the saved cache only when the conversation's own slot holds it.
 
 Crons: a sleeping Hermes cannot tick, so the waker reads each stack's `cron/jobs.json` (`docker cp`; persisted copy under `persist_dir`) and wakes only when something is due.
@@ -470,7 +470,7 @@ Cloud model choice:
 - Timeouts: 10 s connect; idle windows `IDLE_LOCAL` 240 s, `IDLE_CLOUD` 90 s, `IDLE_VISION` 25 s (Hermes gives up on a vision call at 120 s, so up to four vision models fit; the slowest image answer seen took 19 s). A stream that dies after bytes ends with a
   visible error chunk and `[DONE]`; one that fails before any byte falls to the next backend.
 - Silence means no `data:` line: blank lines and `: comment` lines that a queuing proxy sends while it waits are keepalives and do not count (`is_data`, `next_data` in `router.py`), before the first chunk (the call can still fall over to the next model) and between chunks. Before this (2026-11-22) one turn waited 18 min on a model that had sent no answer, and Hermes dropped it first (its own limit is 15 min).
-- The sharing level typed in the web chat is carried out by the router (`web_control` in `router.py`): the plugin that answers `/commands` runs on Telegram only, and the model once printed a person's memory back for `/compartir todo` and then copied that answer. When the LAST message of a web turn is the person's and is only `/compartir [level]` or `/feedback data [level]` (the reply-language tail the stack adds is ignored), the router runs `opinion compartir` and answers with its text; the model is never asked, whatever the history holds. A tool result or a page is never the last user message, so only the person's own line can trigger it. Telegram is left to its plugin. The SOUL rule for the same command stays as a second line.
+- The sharing level typed in the web chat is carried out by the router (`web_control` in `router.py`): the plugin that answers `/commands` runs on Telegram only, and the model once printed a person's memory back for `/compartir todo` and then copied that answer. When the LAST message of a web turn is the person's and is only `/compartir [level]` or `/feedback data [level]` (the reply-language tail the stack adds is ignored), the router runs `opinion data` and answers with its text; the model is never asked, whatever the history holds. A tool result or a page is never the last user message, so only the person's own line can trigger it. Telegram is left to its plugin. The SOUL rule for the same command stays as a second line.
 - Turn watch (router, `turn_clock` and `scan_db_locks`; `ops/EARLY_ALERT.md` has the weights): every non-auxiliary model call counts for its turn (the person's message and its tool loop). A turn past `ROUTER_LONG_TURN_MIN` (30) minutes, or past `ROUTER_LONG_TURN_CALLS` (100) calls, writes ONE early-alert line per kind (`long_turn`, k minutes or calls, v the number); the clock is read on each call, so a turn stuck inside one call is seen when it ends (the idle windows cut a silent one). Every 5 minutes, on a model call, the router also counts what Hermes logged since its last look about its turn lease on `state.db` (`db_lock` k `stopped` = a turn was cut by "Session turn lease could not be refreshed", k `retry` = a renewal waited for the SQLite lock); the first look starts at the end of the file and a rotated file is read from its start. Only an enum and an integer leave the router. Why: on 2026-11-22 a turn was cut by the lease message and another ran 1 h 30, and the only trace was the log. The cause of the lease loss is not pinned down (that stack's `state.db` was 160 MB, 74 % of it tool results, and the session had compacted many times); these counts are there to find out.
 - Skill headers: `skill_frontmatter_selftest.py` checks that every `SKILL_*.md` opens with a closed front matter, that each quoted top-level value is one well-formed scalar (by hand, so it works without PyYAML) and, with PyYAML, that it parses to a mapping with a `name` and a `description`. A quote inside a quoted description breaks the YAML and the skill is silently not loaded; the suite did not look at this before 2026-11-22.
 - Cooldown: a cloud or vision model that times out or answers 429 goes last for `COOLDOWN` (600 s). Each timeout in a row doubles it up to `COOLDOWN_MAX` (3600 s); one good answer resets it.
@@ -568,7 +568,7 @@ Keys page and optional service keys:
   really changed and `gateway_state.json` shows no active turn; otherwise it says the change applies at the next restart.
 - `SERVICES` in `gateway.py` is the single list of optional per-person service keys (env var, link, what the key adds, what works without it, how to get it), read by the bot, `/estado` and
   the keys page.
-  - `gateway services guardar SVC` reads the key on stdin, verifies with one real call, rewrites only that line of the person's `.env` (0600). `quitar` removes it. Output shows the last 4
+  - `gateway services save SVC` reads the key on stdin, verifies with one real call, rewrites only that line of the person's `.env` (0600). `quitar` removes it. Output shows the last 4
     characters only.
   - `want_key()` prints at most one suggestion per service per week and never after `servicios no SVC`. The agent passes a suggestion on once and never asks for a key in chat.
   - `.env` writers (gateway, keys page) share an flock, keep comments and never rewrite a file they could not read. A pool key saved on the page reaches the router through `router.key()`.
@@ -654,7 +654,7 @@ Enforced settings in `start_hermes.sh` (each applied with `cfg_set`; any new `cf
 - `approvals.*` (see Safety harness), `busy_input_mode steer`, `sessions.auto_prune false`.
 - `tools.tool_search.defer`: rarely used tools leave the tools array (listed in tool_search, called through `tool_call`; Hermes also reroutes a bare call by name, but a backend that constrains tool names to the tools array may not let the model write one): computer_use, image_generate, todo_list, cronjob_manage, manage_connections, browser_vault, delegate_task, skill_manage. clarify, session_search and process_manage stay eager (`tool_defer_selftest.py`).
 - `delegation.gateway_mode background`: a delegation on Telegram detaches and its result comes back as a new message. Hermes's `auto` joined it inside the turn when interim messages are off, but only while `delegate_task` sits in the tools array; deferred, it detaches anyway, so the setting makes that explicit. The web chat still runs it inside the turn (no way to send a message back).
-- The SOUL's capabilities index is cut to the stack's packs at boot and by `paquetes` (`gen_capabilities.py index-for-stack`).
+- The SOUL's capabilities index is cut to the stack's packs at boot and by `packs` (`gen_capabilities.py index-for-stack`).
 - `ffmpeg_shim.py` is installed as `/usr/local/bin/ffmpeg` in the image (see Media). Plugins `aibridge-controls`, `aibridge-feedback`, `aibridge-handoff` and `aibridge-jobs` (which also owns the one output hook, see "Private links in answers") are copied from `hermes_plugins/`
   and enabled by `start_hermes.sh`; `start_hermes_stamp_selftest.py` checks every plugin is copied and enabled. Plugin slash commands log a WARNING line each and leave nothing in chat
   history.
@@ -688,7 +688,7 @@ Enforced settings in `start_hermes.sh` (each applied with `cfg_set`; any new `cf
   and invent tool output when they lack a tool. The fix is a real command plus a skill or SOUL line saying where each tool exists, not a prohibition list.
 - Untrusted content: `content_guard.py` (`content-guard injection|secrets|url|all|selftest|eval`; JSON out, exit 1 on findings, secrets masked) scores English, Spanish and Russian override
   phrasing, hidden zero-width and bidi characters, exfiltration wording, key formats and URL checks (including decimal, hex and octal IPs).
-  - It runs on `browse-page`, `buscar-empleos`, links (blocked ones marked) and uploaded documents (`doc_extractor.py` prepends a warning; zip-bomb and text caps). It fails open if missing.
+  - It runs on `browse-page`, `job-search`, links (blocked ones marked) and uploaded documents (`doc_extractor.py` prepends a warning; zip-bomb and text caps). It fails open if missing.
   - The selftest corpus (`content_guard_corpus.json`) requires 90 % detection and no false positive at medium.
   - It logs one metadata line per hit (tool, score, pattern names, never text).
   - It is one regex layer: paraphrases and multi-step instructions get through. The real defences are least privilege and the approval guard. Skill `untrusted-content`: pages, postings, mail
@@ -809,21 +809,21 @@ Memory and conversations:
     exit code, the files named in its own `done:` lines and the reason it failed; a refused call (exit 2, usage text) leaves nothing. A job queued with `trabajos plan LABEL -- gateway ...`
     is picked up by the same command (or by `TRABAJO_ID`) instead of creating a second entry. The `aibridge-jobs` plugin adds the other background terminal commands (`post_tool_call`,
     `terminal` with `background=true`, not a gateway long verb) with Hermes's process id; the exit code comes from the process registry while it still knows the process.
-  - Reconcile (`trabajos revisar`, also run by `lista`, `contexto`, `aviso`, the plugin and the handoff): a running gateway job whose pid is gone or reused, with no end record, becomes
+  - Reconcile (`trabajos reconcile`, also run by `lista`, `contexto`, `aviso`, the plugin and the handoff): a running gateway job whose pid is gone or reused, with no end record, becomes
     `cortado`; a Hermes-tracked job whose registry entry is gone ends as "listo, exit unknown". The command line and the router have no registry, so they leave a Hermes-tracked job
     running (given up as "ended, no detail" only after a day) and the plugin, which has the registry, records its real exit code and any failure. `/jobs stop` tells the ledger which pids
     it is about to signal BEFORE it signals them: those entries end as `cortado` with `stopped` set, so the gateway's own end record afterwards (it sees its child die) keeps them told
     and nobody is warned about what the person stopped; the model's block says "STOPPED by the person" instead of CUT, and the queue items made before the stop are listed as ON HOLD
-    ("do not start these without asking") in the block, in `trabajos siguiente` and in the handoff note.
+    ("do not start these without asking") in the block, in `trabajos next` and in the handoff note.
   - Masking: known key prefixes, Authorization/Bearer values, `user:pass@` in URLs, `-u/-p/--password` values and `--token`/`KEY=value` are hidden everywhere; a long key-looking token
     only in free text (reasons, tails, commands), never in labels, file names and paths (a long file name is a name). A command with a credential is not queued (the exact command is kept
     whole for a relaunch). The label of a background terminal command is the program, its verb or script and two option names, never the arguments. Text shown to the person (the
     notice) has link and markup syntax taken out. A gateway verb that fails after it contacted the gate or a host is recorded as failed whatever its exit code; only a refusal before
     any network call leaves nothing; the reason is the last line of stdout and stderr together.
   - Readers: `aibridge-jobs` `pre_llm_call` puts a block of at most 1500 characters in front of every model turn on every platform except cron and delegated subagents (running, the queue in
-    order, finished in the last 6 hours; labels and reasons cleaned, quoted and scanned). `/jobs` shows `trabajos lista` first (`/jobs all`: everything kept). The `aibridge-jobs`
+    order, finished in the last 6 hours; labels and reasons cleaned, quoted and scanned). `/jobs` shows `trabajos list` first (`/jobs all`: everything kept). The `aibridge-jobs`
     plugin's `transform_llm_output` puts one line in front of the turn's final answer for a cut or failed job, on Telegram and the web chat alike, in the person's language (their
-    /settings language, else the answer's script), once (`trabajos aviso --peek|--ack`). Not the router: a stack with a pinned model talks to its provider directly and the router never
+    /settings language, else the answer's script), once (`trabajos notice --peek|--ack`). Not the router: a stack with a pinned model talks to its provider directly and the router never
     sees its turns; the router's copy of the notice stays in the code, off unless `ROUTER_LEDGER_NOTICE=1`. A failure that came within 15 s of the start was
     seen by the model that ran the command and is not repeated; a cut or failed job that was redone later (same command or label, running, queued or done) gives no notice and no CUT
     line. The handoff plugin copies the ledger into `.hermes.md`.
@@ -839,9 +839,9 @@ Memory and conversations:
     and adds one correction line to the next turn's context. The reply itself is never changed and never re-asked: the hook cannot re-run the turn and a rewrite would need a translation,
     i.e. a model. `AIBRIDGE_LANG_GUARD=0` switches all three off. The router's own `wrong_lang` check (Cyrillic share) stays for its path. A person who writes in one language and
     wants answers in another should say so once with `/idioma`; until then the guard only prevents languages outside the three.
-  - The SOUL asks the model to queue several requested jobs with `trabajos plan`, start the first, run `trabajos siguiente` when one ends (`makevideo` and `enhance` excepted: they share one GPU line, so all are started), and to check `trabajos lista --todo` and
+  - The SOUL asks the model to queue several requested jobs with `trabajos plan`, start the first, run `trabajos next` when one ends (`makevideo` and `enhance` excepted: they share one GPU line, so all are started), and to check `trabajos list --all` and
     `session_search` before saying it has no record.
-  - Queue ETA (layer 0 of the compute-planning design): every entry keeps a `recipe` (kind plus the options that change the time: `makevideo` by `--secs`, `image` by quality) and a receipt (`queue_wait_s`, `run_s`, `censored` for failed, cut and cancelled runs, `est` at queueing, `pred` at start with p50, p90, n and base); the gateway log lines of long verbs carry `recipe`, `predicted_s` and `queue_wait_s`. `trabajos eta [ID]`, the plan confirmation, the `/jobs` list and the model's ledger block show the position and a LOWER bound ("not before about HH:MM", stack local time (TZ, then HERMES_TZ, then Buenos Aires), floored to the previous 5 minutes so it stays a bound, "seconds or a little more" under 2 minutes, no time for a job on hold, with the condition and "first guess" while a recipe has fewer than 10 finished runs and the measured prior from `gpu-host/MODELS_TUNING.md` speaks). Work of other stacks on the same card is invisible, so no window is promised until the gate exposes an anonymous aggregate. `makevideo` and `enhance` jobs are all started at once and wait in the stack's own GPU line (the ledger hint and `trabajos siguiente` say so); a job waiting there carries `gpu_wait_at` (set by the wait note) and, once it is the head, `gpu_head_at` (`ledger_note("", head=True)`): the estimate sums the jobs in front of a waiting one, run time and the "taking longer than usual" test count from the head, and a job cut while it waited has `run_s` 0. A router and a plugin `wrong_lang` line for the same reply (within 60 s) count once in `ops/early_alert.py`. Selftests: `trabajos_selftest.py`, `jobs_plugin_selftest.py`, `gateway_ledger_selftest.py`, plus the handoff, controls and router ones.
+  - Queue ETA (layer 0 of the compute-planning design): every entry keeps a `recipe` (kind plus the options that change the time: `makevideo` by `--secs`, `image` by quality) and a receipt (`queue_wait_s`, `run_s`, `censored` for failed, cut and cancelled runs, `est` at queueing, `pred` at start with p50, p90, n and base); the gateway log lines of long verbs carry `recipe`, `predicted_s` and `queue_wait_s`. `trabajos eta [ID]`, the plan confirmation, the `/jobs` list and the model's ledger block show the position and a LOWER bound ("not before about HH:MM", stack local time (TZ, then HERMES_TZ, then Buenos Aires), floored to the previous 5 minutes so it stays a bound, "seconds or a little more" under 2 minutes, no time for a job on hold, with the condition and "first guess" while a recipe has fewer than 10 finished runs and the measured prior from `gpu-host/MODELS_TUNING.md` speaks). Work of other stacks on the same card is invisible, so no window is promised until the gate exposes an anonymous aggregate. `makevideo` and `enhance` jobs are all started at once and wait in the stack's own GPU line (the ledger hint and `trabajos next` say so); a job waiting there carries `gpu_wait_at` (set by the wait note) and, once it is the head, `gpu_head_at` (`ledger_note("", head=True)`): the estimate sums the jobs in front of a waiting one, run time and the "taking longer than usual" test count from the head, and a job cut while it waited has `run_s` 0. A router and a plugin `wrong_lang` line for the same reply (within 60 s) count once in `ops/early_alert.py`. Selftests: `trabajos_selftest.py`, `jobs_plugin_selftest.py`, `gateway_ledger_selftest.py`, plus the handoff, controls and router ones.
 - Private links in answers (`aibridge/public_links.py`, installed as the library `/usr/local/lib/aibridge/public_links.py`, not a command): a bot sometimes writes the address it used itself (the task board's Gitea on the LAN, a
   service on `127.0.0.1`, a container name) into a reply. The person is outside that network and cannot open it, and it shows how the installation is wired. A prompt rule is not enough,
   so the final answer is filtered, deterministically, on every platform (Telegram, the web chat, cron).
@@ -870,7 +870,7 @@ Memory and conversations:
     address. The SOUL has one line against writing private URLs. Without the module in the image the command prints no address (fails closed) and the hook returns the answer unchanged.
   - Selftests: `public_links_selftest.py` (IPv4/IPv6, ports, markdown, angle brackets, fences, precedence, es/ru/en, hostile inputs, the jobs notice first), `gateway_tareas_selftest.py`.
 - Delivered files: `archivo` (`/usr/local/bin/archivo`) answers `buscar WORDS` from the disk and every `MEDIA:` path in the history: EXISTE, PERDIDO (sent once, gone), BORRADO (deleted on
-  purpose, with reason) or closest names. `archivo borrar PATH --motivo` is the only allowed deletion and writes a tombstone to `/workdir/.entregas/borrados.jsonl` first. Dated copies go to
+  purpose, with reason) or closest names. `files delete PATH --reason` is the only allowed deletion and writes a tombstone to `/workdir/.entregas/borrados.jsonl` first. Dated copies go to
   `/workdir/.copias`.
 - Blobs stay in the person's workdir and the daily backup. An object store with a "my files" interface (Garage, per-pool buckets, a `gateway blob` verb) is designed, not built:
   `aibridge/BLOB_STORAGE.md`. There is no per-person quota yet. Project folders: one per project under `/workdir/<slug>/`, copied explicitly (`aibridge/SKILL_project_workspace.md`).
@@ -901,7 +901,7 @@ on a stack with a monitoring token. An `/idioma` sent during a running turn can 
   Read-only; names are cut and stripped of control characters. On a stack with `OVERVIEW_URL`, `/estado` (`gateway estado`) ends with the short form.
 - `pref [lang|voice|avisos [VALUE]]` stores `/workdir/.prefs.json`. `pref avisos` pauses or resumes the job check. `ayuda [--menu|--lang]` lists commands.
 - `services`: optional service keys (see Keys). `--json` feeds the keys page.
-- `download ITEM...`: URLs (yt-dlp), plain file links, magnets or `.torrent` (aria2c, no seeding) or `buscar:TEXT`; 4 at a time (`--parallel` up to 8) into `/workdir/descargas`. Refused under
+- `download ITEM...`: URLs (yt-dlp), plain file links, magnets or `.torrent` (aria2c, no seeding) or `search:TEXT`; 4 at a time (`--parallel` up to 8) into `/workdir/descargas`. Refused under
   10 GB free, cut under 5 GB. Plain links are size-checked and resumable. Empty, unfinished or unreadable results are reported `dañada`, never deleted. Runs in the background with a
   completion notice.
 - `map buscar|puntos|ruta|donde|cerca`: search (Geoapify, Photon, Nominatim), routes (Geoapify, public OSRM; transit goes to a Google Maps link), pictures (Geoapify, else Pillow over OSM tiles, max 30). Nearby places by kind use Geoapify Places or OpenStreetMap Overpass and mark open or closed only for common `opening_hours` forms. Never name a street or town from coordinates; a place not found is reported, not guessed; `SKILL_maps.md` forbids hand-drawn maps. `AIBRIDGE_MAP_HOME="lat,lon"` sets a per-stack bias. The CARTO basemap needs the person's own `CARTO_API_KEY` (its terms forbid sharing it), with no tile caching or proxying; a revoked key returns a watermark tile that `static_map` detects. A pasted map link is a PLACE (`map_link`, 2026-11): the coordinates written in it are read (Google's own pin `!3d!4d` before the map centre, `q=`/`ll=`, OpenStreetMap, Apple, Waze); a short link (`maps.app.goo.gl`) is followed for at most 5 redirects, only through hosts of a map service (`MAP_LINK_HOST`), the page it ends on is never read and a refused redirect target is ignored; a link with only a place name searches that name and says so (`src` `link-name`). `donde` prints the distance from the person's last pin.
@@ -912,13 +912,13 @@ on a stack with a monitoring token. An `/idioma` sent during a running turn can 
 - `proxmox` (operator's stack only): read-only, a token-only user with `PVEAuditor`, GET only on a path allowlist, TLS pinned to the host certificate before the token is sent, several hosts, a failing host named while the rest answer.
 - `claude` (stdin to the person's Claude machine, restricted key), `zabbix` (see Ops), `tasks` (task board), `canal` (channel posts: `aibridge/CANAL.md`), `maquina` (machine power and
   sessions: `aibridge/MACHINES.md`).
-- `electricity current|drop|size|coordinate|demand|building|earth|tables|rule|search` (pack `electricidad`, `aibridge/electricidad.py`): offline electrical sums for Argentina, each finding
+- `electricity current|drop|size|coordinate|demand|building|earth|tables|rule|search` (pack `electricity`, `aibridge/electricidad.py`): offline electrical sums for Argentina, each finding
   with the AEA clause it applies; `electricity plan new|validate|draw|single-line|sheets|dxf|status|summary|symbols` (`aibridge/electricidad_plan.py`, installed as
   `electricidad-plan`): a job's survey in `/workdir/electricidad/<job>/survey.json` (filled by the agent from a sketch or a panel photo) drawn as plan, single-line diagram, one
   sheet per circuit or technician (SVG, PNG/PDF via typst, DXF R12; labels in es/ru/en with `--lang`), with progress per circuit. The knowledge they cite is the guide
   `aibridge/electricidad/` (English, 504 rules, `RULES.md` index, Spanish-English `GLOSSARY.md`, checked by `electricidad_guide_selftest.py`), read by `SKILL_electricidad.md`.
   Logs only the subcommand and exit code.
-- `vehicles rule|search|fine|trip` (pack `vehiculos`, `aibridge/vehiculos.py`): the vehicles guide `aibridge/vehiculos/` (English, `VEH-XXX-n` rules, `RULES.md` index,
+- `vehicles rule|search|fine|trip` (pack `vehicles`, `aibridge/vehiculos.py`): the vehicles guide `aibridge/vehiculos/` (English, `VEH-XXX-n` rules, `RULES.md` index,
   Spanish-English `GLOSSARY.md`, checked by `vehiculos_guide_selftest.py`; traffic law, signs, fines, tolls, insurance, paperwork, trips, maintenance, VW Gol 1994), one rule
   by ID or a word search, a fine in fixed units (UF) with the dispute break-even, and fuel and range for a trip. Read by `SKILL_vehiculos.md`. Offline; logs only the subcommand
   and exit code. The traffic-fines and car-ownership pages of the budget library moved here (2026-11-15).
@@ -999,7 +999,7 @@ Images and video:
   is sent as a looping animation. Analyse a video only when the person asks about it. Measured results and tool evaluations: `aibridge/VIDEO_BENCH_RESULTS.md`,
   `aibridge/VIDEO_TOOLS_EVAL.md`, `aibridge/VIDEO_TOOLS.md`.
 - Media delivery: `HERMES_MEDIA_ALLOW_DIRS=/workdir/descargas:/workdir/mapas:/workdir/codigos:/workdir/electricidad` (Hermes only delivers `MEDIA:` files from caches or under 10 minutes old). A channel-post
-  preview is `gateway channel borrador "TEXT" --video FILE` (file and caption as one message, approval under it). Hand video work to the designer stack, not marketing.
+  preview is `gateway channel draft "TEXT" --video FILE` (file and caption as one message, approval under it). Hand video work to the designer stack, not marketing.
 
 Transcoding:
 
@@ -1156,7 +1156,7 @@ Steps 1 and 2 unlock the local engine for everyone. Step 3 or 4 plus step 5 unlo
 
 Job search:
 
-- A person whose `portals.yml` has enabled `job_boards` uses `node scan.mjs --verify` (public feeds filtered locally), then `buscar-empleos --revisar <urls>`. `buscar-empleos "<words>"` is
+- A person whose `portals.yml` has enabled `job_boards` uses `node scan.mjs --verify` (public feeds filtered locally), then `job-search --review <urls>`. `job-search "<words>"` is
   for local Argentine portals (ZonaJobs, Bumeran, Computrabajo, LinkedIn): one at a time, every posting opened, 404 or "listing has ended" text dropped, 401, 403, 429, 5xx or an anti-bot
   page is "could not verify", not dead. Results are cached 15 min. The person's exclusion list is `/workdir/jobfinder/config/buscar-empleos.excluir` (`.requerir` for required terms); every
   drop prints the sentence that matched.
@@ -1171,7 +1171,7 @@ Job search:
     `jobpush.py` also skips a second night run of the same night (`night_done` in its state file) and refuses a `--night` run between 12:00 and 21:00 local
     (Hermes still catches up the fixed 04:30 at the next wake, and an afternoon catch-up must not take the coming night; the waker's `night.after` is clamped to 21:00 or later).
     A `hermes cron run` that times out is checked in the job's `manual_run_at`/`last_run_at` before the night is counted as started or retried. `jobpush.py` (07:30) runs only for `diario` and
-    `nuevo`. `start_hermes.sh` and `gateway pref avisos` pause the other cron so no stack wakes for a job it will not run.
+    `nuevo`. `start_hermes.sh` and `gateway pref alerts` pause the other cron so no stack wakes for a job it will not run.
   - `jobpush.py` is a Hermes `--no-agent` cron script (zero tokens; empty stdout sends nothing), created by `start_hermes.sh` when `/workdir/jobfinder/scan.mjs` exists, delivering to
     Telegram when the stack has a bot, else `local`. It runs `scheduled-chain.mjs --with-liveness`, triages new offers (batches of 8, at most 40), reports deadlines and gone postings once,
     alerts on repeated failures and sends a weekly heartbeat. It touches the busy marker between phases. Logs keep metadata only.
@@ -1376,9 +1376,9 @@ Designs only: live voice calls and meetings (`aibridge/VOICE_CALLS_AND_MEETINGS.
 
 A task class for work that is never urgent (sketches in quantity, tests, variants, renders to compare). It runs only in time that would otherwise be idle,
 never wakes anything, never cuts anything, and a person always goes first. Off for every stack until `"ocio": true` is set for it in `ops/wake/stacks.json`
-and the pack `ocio` is switched on for it (the pack carries the skill).
+and the pack `idle` is switched on for it (the pack carries the skill).
 
-- **Queue:** `gateway idle agregar|listar|siguiente|hecho|bloquear|devolver|nuevos` (`ocio.py`) keeps `/workdir/ocio/queue.json` (one lock, atomic writes) and
+- **Queue:** `gateway idle add|list|next|done|block|back|new` (`ocio.py`) keeps `/workdir/ocio/queue.json` (one lock, atomic writes) and
   the results under `/workdir/ocio/resultados/<n>/`. A unit is small enough to finish in a few minutes: that is the smallest resumable piece. A unit claimed
   and never finished goes back after 30 minutes and is blocked after three tries. Only counts and numbers reach the log, never a title or a result.
 - **When (waker):** at the exact moment the idle rule would stop the brain (nothing busy, nothing in the way) `ocio_before_sleep()` starts ONE unit through the
@@ -1391,7 +1391,7 @@ and the pack `ocio` is switched on for it (the pack carries the skill).
   never makes the router ask the person about the cloud (a 503 instead), and the cloud tokens it uses in a day are capped (`ocio_daily_tokens` in
   gateways.json, default 1.5 M, 0 = off): only a daily total is kept.
 - **Never in a unit:** publishing (no `gateway web produccion`), messages to third parties, spending, deleting. The skill says so and the prompt repeats it.
-- **The person hears about it once:** the skill has the bot mention finished units in one line at the next conversation (`gateway idle nuevos --visto`).
+- **The person hears about it once:** the skill has the bot mention finished units in one line at the next conversation (`gateway idle new --seen`).
 - **Not built yet:** a priority class for the GPU gate (a unit that needs the home GPU waits for a free gate like any lease; it does not queue behind or ahead
   of anyone by itself), and waking a host just for idle-time work (decided: never; the gateway's GPU wake skips it while a unit is running,
   GPU_MEDIA_TOOLS.md "A GPU host that sleeps").

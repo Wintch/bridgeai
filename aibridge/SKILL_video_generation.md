@@ -136,8 +136,8 @@ clips in front of it the right way and says "not before", since they run one aft
   (the command after `--` must be exactly the one you will run). Then start every one as its own background `makevideo` call (and its own notify), in the order the person wants
   them: the ledger marks each running by itself. **There is one line for this assistant's own GPU jobs (`makevideo` and `enhance`):** they run one at a time in the order they were
   started, so starting four together is fine; the three later ones wait in the line (the ledger shows "waiting in this bot's own GPU queue: N job(s) ahead") and start by themselves,
-  and the time spent in that line is never counted against the wait for the machine. Do not start them one by one with `trabajos siguiente` to "avoid a jam", and do not start the same
-  clip twice. The ledger block in the message and `trabajos lista` say what runs, what waits and what failed, so a new conversation still knows the list. Never say "launching the
+  and the time spent in that line is never counted against the wait for the machine. Do not start them one by one with `trabajos next` to "avoid a jam", and do not start the same
+  clip twice. The ledger block in the message and `trabajos list` say what runs, what waits and what failed, so a new conversation still knows the list. Never say "launching the
   next one" without the tool call in the same message: a promise made only in words is lost if the chat restarts. Say how many are in line (`trabajos eta` prints each one's place and
   "not before about HH:MM": a lower bound, not a promise) and that each one arrives when ready. Never loop or retry a failed one by yourself.
 - **"Is the machine busy?"** `gateway gpu status` says it in three parts. `GPU machine NAME: ...` is the state of the computer: NAME is the machine's own name, never a process

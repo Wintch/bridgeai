@@ -29,7 +29,7 @@ privacy walls in section 5 forbid.
 | Telegram | their id is in `TELEGRAM_ALLOWED_USERS` and is the one stored as owner | ids in `TELEGRAM_ALLOWED_USERS` (already a comma list in our scripts) and in a new `controllers` list |
 | Talks to the bot, gives it work, approves its risky steps | yes | yes |
 | Sees the board of this bot, approves merges of this bot's repo | yes | yes, only this bot's repo |
-| Keys page, `gateway servicios guardar`, Telegram bot token | yes | no |
+| Keys page, `gateway services save`, Telegram bot token | yes | no |
 | `/compartir`, `/opinion privado`, `/dormir`, adding or removing a controller | yes | no |
 | Export or wipe of memory and files | owner (through the operator today) | no |
 | Hands the bot to somebody else | yes | no |
@@ -264,22 +264,22 @@ This also fits the public showcase idea: a person's bots, each with a narrow job
 | Any bot on Telegram | Its own BotFather token plus the owner's numeric id | Required for Telegram | `ops/stack_telegram.py`, `keys_server.py`, `ops/provision_stack.sh` |
 | Any bot other bots call (`hermes peer`) | Its own `HERMES_API_KEY`, auto-generated | Generated per stack | `ops/provision_stack.sh`, `CAPABILITIES.md` |
 | Voice notes (base skill `audio-transcription`) | `GROQ_API_KEY` | Opt.; without it only a powered-on home GPU PC understands voice notes | `gateway.py`, `ops/stack_keys.py` |
-| Songs (`mundo`, `edicion`; skill `audio-identify`) | `ACRCLOUD_CREDENTIALS` (one value `host:key:secret`) | Opt.; without one the bot does not name the song | `gateway.py` |
-| Maps and places (`base`, `mundo`) | `GEOAPIFY_API_KEY`, `CARTO_API_KEY` | Opt.; falls back to OpenStreetMap | `gateway.py` |
-| Films and series (`gateway dato pelis`, base `live-data`) | `TMDB_API_KEY` | Opt.; falls back to Wikipedia only | `gateway.py` |
-| Weather, dollar, holidays, news, aircraft (`gateway dato`) | None in the code read | n/a | `gateway.py` |
-| File check (`seguridad`) | `ABUSECH_AUTH_KEY` | Opt.; the only pack with a declared `needs` | `skill_packs.json`, `gateway.py` |
-| Website bot (`sitio`) | A git deploy key with write on one repo, in the stack's `/workdir/.ssh`, plus a `"web"` block in the private master. No hosting, Cloudflare or DNS token | Required for `gateway web` | `ops/install_git_key.sh`, `gateway.py`, `ops/SITES.md`, `ops/gateways.json.example` |
+| Songs (`world`, `editing`; skill `audio-identify`) | `ACRCLOUD_CREDENTIALS` (one value `host:key:secret`) | Opt.; without one the bot does not name the song | `gateway.py` |
+| Maps and places (`base`, `world`) | `GEOAPIFY_API_KEY`, `CARTO_API_KEY` | Opt.; falls back to OpenStreetMap | `gateway.py` |
+| Films and series (`gateway data movies`, base `live-data`) | `TMDB_API_KEY` | Opt.; falls back to Wikipedia only | `gateway.py` |
+| Weather, dollar, holidays, news, aircraft (`gateway data`) | None in the code read | n/a | `gateway.py` |
+| File check (`security`) | `ABUSECH_AUTH_KEY` | Opt.; the only pack with a declared `needs` | `skill_packs.json`, `gateway.py` |
+| Website bot (`website`) | A git deploy key with write on one repo, in the stack's `/workdir/.ssh`, plus a `"web"` block in the private master. No hosting, Cloudflare or DNS token | Required for `gateway web` | `ops/install_git_key.sh`, `gateway.py`, `ops/SITES.md`, `ops/gateways.json.example` |
 | Sysadmin (`sysadmin`) | Zabbix read-only API token and url; Proxmox `PROXMOX_*` url, token and fingerprint in `.env`. The credentials list stores names and dates, never values | Opt.; each tool works only where configured | `gateway.py`, `skill_packs.json` |
-| Remote machines (`maquinas`) | The person's provider key in the `"maquinas"` block of the private master | Required; the pack exists only where the block exists | `gateway.py`, `skill_packs.json`, `ops/gateways.json.example` |
-| Job search (`empleo`) | No portal key or login (public pages; the skill says never to ask for a login) | n/a | `SKILL_job_search.md` |
-| Morning revista, hub reader (`revista`) | No key for reading (public previews and feeds, no login, no bot); the digest uses the stack's own LLM key | LLM only | `hub/collectors.py`, `hub/HUB.md`, `ops/revista_enable.sh` (being added with the revista pack) |
-| Claude Code box (`programacion`) | An ssh key to a claude box (`ssh_config`) | Opt. | `gateway.py` |
-| Home GPU hosts: transcode, upscale, mosh, vidpost (`edicion`, `creativo`) | Per-host bearer token in the private master | Opt. | `gateway.py` |
+| Remote machines (`machines`) | The person's provider key in the `"maquinas"` block of the private master | Required; the pack exists only where the block exists | `gateway.py`, `skill_packs.json`, `ops/gateways.json.example` |
+| Job search (`jobs`) | No portal key or login (public pages; the skill says never to ask for a login) | n/a | `SKILL_job_search.md` |
+| Morning revista, hub reader (`digest`) | No key for reading (public previews and feeds, no login, no bot); the digest uses the stack's own LLM key | LLM only | `hub/collectors.py`, `hub/HUB.md`, `ops/revista_enable.sh` (being added with the digest pack) |
+| Claude Code box (`programming`) | An ssh key to a claude box (`ssh_config`) | Opt. | `gateway.py` |
+| Home GPU hosts: transcode, upscale, mosh, vidpost (`editing`, `creative`) | Per-host bearer token in the private master | Opt. | `gateway.py` |
 | Task board (Gitea bot token) | `write:issue` plus `read:repository` for `bot-<stack>`, one team per stack | DESIGN ONLY (section 2) | this note |
-| Vehicles (`vehiculos`) | None: the guide and its fine/trip sums run offline inside the container | n/a | `vehiculos.py` |
-| Electrical installations (`electricidad`) | None: the guide, the calculator and the plan tool run offline inside the container | n/a | `electricidad.py`, `electricidad_plan.py` |
-| Accounting (`presupuesto`), office (`oficina`), research (`investigacion`), QR (`codigos`) | No service key found beyond the LLM key | n/a | `skill_packs.json` (skill lists only; each skill's own scripts were not audited) |
+| Vehicles (`vehicles`) | None: the guide and its fine/trip sums run offline inside the container | n/a | `vehiculos.py` |
+| Electrical installations (`electricity`) | None: the guide, the calculator and the plan tool run offline inside the container | n/a | `electricidad.py`, `electricidad_plan.py` |
+| Accounting (`budget`), office (`office`), research (`research`), QR (`qr`) | No service key found beyond the LLM key | n/a | `skill_packs.json` (skill lists only; each skill's own scripts were not audited) |
 
 Which of these are owner keys that the pool may hold, and which are never pooled:
 
@@ -292,7 +292,7 @@ Which of these are owner keys that the pool may hold, and which are never pooled
 
 **Exists today** (verified in code, one stack at a time):
 - One stack per person or role: `ops/provision_stack.sh`, `ops/stack_packs.py` (packs on or off per stack, `/workdir/.paquetes.json`), `ops/gateways_add_person.py`.
-- Optional services: `SERVICES` in `gateway.py`, `gateway servicios guardar|quitar|no|si`, the weekly hint, a real-call check of a pasted key. Service keys land in the stack's Hermes `.env` at mode 600 under the same `flock` the keys page uses.
+- Optional services: `SERVICES` in `gateway.py`, `gateway services save|remove|mute|unmute`, the weekly hint, a real-call check of a pasted key. Service keys land in the stack's Hermes `.env` at mode 600 under the same `flock` the keys page uses.
 - LLM keys pasted on the keys page go to Hermes's credential pool (`hermes auth add`, key on stdin) and only the last 4 characters go to `/workdir/.keys-status.json`. The router reads the pool first, then `.env`, then the stack environment.
 - `ops/stack_keys.py`: operator-side injection of one provider into one stack per run, key on stdin only, wakes the stack first. It supports gemini, openrouter, huggingface, nvidia and groq only; the other service keys have no operator-side path.
 - The operator's starter key, written only into a stack of the operator's own account (`provision_stack.sh --operator-account --nim-key`, marked `workdir/.starter-key`); any other new stack starts with no provider key and the person adds their own on the keys page. A key the person pastes wins over it.
@@ -612,7 +612,7 @@ Two lines of `ops/hostcare/HOSTCARE.md` (`backup` profile) must change: drop `pr
 The backup role needs no voice and no big model: text only (no speech, no image or video skills), the smallest LLM that is enough, packs `team` plus
 one narrow backup pack. It is mostly a monitor and reporter: it reads freshness, verify and sync state from the backup system, compares them with a
 short written policy, alerts through Zabbix and the ops-bot path, and otherwise sends only a periodic summary. It only reads, lists and verifies, and tests
-restores into scratch; it holds no delete or write right on any backup target. Anything that would remove data is a proposal through `gateway cerrojo pedir`
+restores into scratch; it holds no delete or write right on any backup target. Anything that would remove data is a proposal through `gateway lock request`
 that the owner arms with the proof of `STEP_UP_AUTH.md`.
 
 Three physically separate places: A production, B a backup server on another machine and admin account, C an off-site copy; plus one offline or immutable copy
@@ -622,7 +622,7 @@ snapshot, verify state, last copy to C, offline-copy age, space on each backup h
 
 ## 12. Two Zabbix-connected bots: news and admin
 
-Both bots see the monitoring, each through **its own Zabbix user and its own read-only API token** and its own focus. The intent is that neither token can change anything in Zabbix; what makes that true is the read-only permission set on the Zabbix user, which the owner configures. The gateway's save-time check only refuses Admin and Super admin roles: a "User" role that was granted write permission cannot be detected from the gateway (its own help text says so). This is already the shape of the existing code: `gateway zabbix` is read-only, takes the url and token from the stack's `.env` (`gateway servicios guardar zabbix`, or the keys page) or from the operator's `"zabbix"` entry, and its save-time check refuses a token whose role is Admin or Super admin.
+Both bots see the monitoring, each through **its own Zabbix user and its own read-only API token** and its own focus. The intent is that neither token can change anything in Zabbix; what makes that true is the read-only permission set on the Zabbix user, which the owner configures. The gateway's save-time check only refuses Admin and Super admin roles: a "User" role that was granted write permission cannot be detected from the gateway (its own help text says so). This is already the shape of the existing code: `gateway zabbix` is read-only, takes the url and token from the stack's `.env` (`gateway services save zabbix`, or the keys page) or from the operator's `"zabbix"` entry, and its save-time check refuses a token whose role is Admin or Super admin.
 
 | | news | admin |
 |---|---|---|
@@ -661,7 +661,7 @@ The rule: **where an order or approval arrives decides whether it counts as huma
 | Zabbix, feeds, advisories, web pages, email, a forwarded Telegram message, a file | untrusted data | no | never |
 | The model's own statement ("the owner approved") | nothing | no | never |
 
-**Never authorizes** covers: deletes, restores over live data, prune and retention changes, OS or version upgrades, and publishing to the public. A bot reading a Gitea task that asks for one of these may call `gateway cerrojo pedir` (13.2); that creates a **proposal**, nothing more.
+**Never authorizes** covers: deletes, restores over live data, prune and retention changes, OS or version upgrades, and publishing to the public. A bot reading a Gitea task that asks for one of these may call `gateway lock request` (13.2); that creates a **proposal**, nothing more.
 
 ### 13.2 What "approved by Telegram" must mean in practice
 
@@ -700,7 +700,7 @@ The delays below are proposals for the operator to set. The proof the owner must
 
 A small **lock service**, run by the operator on a host that is not a bot stack, with one instance per system that holds a dangerous credential (the backup system; each site host for class 3). It is design only.
 
-1. **A fixed catalogue of operations.** Each entry has an id (for example `backup.forget_snapshot`, `host.os_upgrade`, `restore.apply`), typed parameters, its class, its delay, its precondition checks and the fixed argv it runs. An operation not in the catalogue cannot be requested. The bot calls `gateway cerrojo pedir <id> <params>`; `gateway cerrojo estado` lists the bot's own proposals; the gateway has no arm, run or cancel command.
+1. **A fixed catalogue of operations.** Each entry has an id (for example `backup.forget_snapshot`, `host.os_upgrade`, `restore.apply`), typed parameters, its class, its delay, its precondition checks and the fixed argv it runs. An operation not in the catalogue cannot be requested. The bot calls `gateway lock request <id> <params>`; `gateway lock status` lists the bot's own proposals; the gateway has no arm, run or cancel command.
 2. **A request becomes a pending record:** id, class, rendered action, action hash, the chain and source (Telegram, or which Gitea task), created, `not_before`, expiry. A proposal from a Gitea task or from a bot starts as `propuesta` and the clock does not run.
 3. **Arm.** The owner sees the rendered action in Telegram and sends `/armar <id> <code>` (13.2; the code and its binding to the action are specified in `STEP_UP_AUTH.md` section 4, and the executor accepts only an approval signed by this service, section 3 there). The clock starts at arming, not at the proposal. The message says the exact action, the delay and `/cancelar <id>`.
 4. **Wait.** Reminders at the midpoint and one hour before. `/cancelar <id>` works at any moment, from Telegram or the console. Any change to the action (a different parameter) is a new record and restarts everything. At most one irreversible (class 4) operation is armed at a time, and the next one cannot arm until 24 h after the previous one ran (proposals).
@@ -714,7 +714,7 @@ Time comes from the service's own host clock, never from a message. Telegram tex
 
 ### 14.3 What a bot may do instead
 
-Everything a bot needs short of the dangerous step: prepare (a verified copy in scratch, a branch with the fix, a written rollback), propose (through `gateway cerrojo pedir`), explain to the owner in one line what it asks and why, and wait. A bot that cannot continue sets `state/needs-person`.
+Everything a bot needs short of the dangerous step: prepare (a verified copy in scratch, a branch with the fix, a written rollback), propose (through `gateway lock request`), explain to the owner in one line what it asks and why, and wait. A bot that cannot continue sets `state/needs-person`.
 
 ## 17. The designer role: generative media and video editing
 

@@ -257,7 +257,7 @@ For hosts without a Zabbix agent, including client hosts.
 
 ## 10. Upkeep skill
 
-**Name:** `security-watch-upkeep` (Planned: `SKILL_security_watch.md`, a `vigilancia` pack in `skill_packs.json`; the existing `seguridad` pack is unrelated file checking). Gateway command: `gateway secwatch` (Planned), read-only over the vuln_watch state. It does not duplicate `gateway zabbix`.
+**Name:** `security-watch-upkeep` (Planned: `SKILL_security_watch.md`, a `vigilancia` pack in `skill_packs.json`; the existing `security` pack is unrelated file checking). Gateway command: `gateway secwatch` (Planned), read-only over the vuln_watch state. It does not duplicate `gateway zabbix`.
 
 The deterministic jobs are ops-side timers. The skill is the conversational front and needs no hub-write capability itself.
 

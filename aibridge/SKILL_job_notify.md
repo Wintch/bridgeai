@@ -34,7 +34,7 @@ aviso" about something earlier, check it is there; if it is not, it was never se
 |---|---|
 | a message at a time ("a las 18", "mañana 9:30") | `gateway notice at 18:00 "Llamar al dentista"`; `gateway notice at 9:30 tomorrow "..."`; `gateway notice at 10:00 05/12 "..."` |
 | a message after a while ("en 20 min") | `gateway notice in 20m "Sacar la pizza"` (`2h`, `1h30`) |
-| when a job ends | `gateway notice done "Render del video" --pid 1234` (or `--file /workdir/out/x.mp4`, or `--job t12` from `trabajos lista`) `[--max MIN]` |
+| when a job ends | `gateway notice done "Render del video" --pid 1234` (or `--file /workdir/out/x.mp4`, or `--job t12` from `trabajos list`) `[--max MIN]` |
 | when they get near a place (live location) | `gateway notice arrival "Av. Rivadavia 5000, CABA" --radius 800 ["Bajate en la próxima"]` (also `lat,lon` or a map link) |
 | what is set / remove one | `gateway notice list`; `gateway notice remove ID` |
 
@@ -69,7 +69,7 @@ Each person has notice hours (default 08:00-22:00, their time) and a push settin
   "de 9 a 23" -> `gateway notices hours 9-23`; "las novedades no me las mandes" -> `gateway notices push news never`; "los
   trabajos avisame siempre" -> `gateway notices push job always`; "el resumen a las 10" -> `gateway notices digest 10:00`;
   "como estaba" -> `gateway notices reset`; `gateway notices` shows them. Values: always, hours, digest, never; kinds: reminder, follow-up, job, news, problem. Say the result in
-  plain words; never talk about queues, runners or machines. `gateway pref avisos` is something else (the job-offer check).
+  plain words; never talk about queues, runners or machines. `gateway pref alerts` is something else (the job-offer check).
 - A repeating schedule ("todos los días a las 9") is the agenda (`cron-policy` skill), not an aviso.
 
 # Long jobs: /workdir/jobs (what `gateway notice done` writes)

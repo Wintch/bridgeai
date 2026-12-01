@@ -63,7 +63,7 @@ For a Linux host that runs Sunshine, the `maquinas` entry has `kind: moonlight` 
    `/v1` URL, the key (or `user` and `pass`), `credit` (`none` until the provider reports per-person credit, then
    `backend`), and `machines`: an alias per machine with its MAC and its `remote` entry. Then `python3 ops/gateways_sync.py`
    and recreate the stack so `start_hermes.sh` registers `/machine`.
-3. **Pack:** `maquinas` (`skill_packs.json`) exists only on a stack with that block (`gateway_config`); switch it on for
+3. **Pack:** `machines` (`skill_packs.json`) exists only on a stack with that block (`gateway_config`); switch it on for
    the person.
 4. **The machine:** Wake-on-LAN on, the provider's power agent installed, and Sunshine paired with the person's
    Moonlight for `enter`.
