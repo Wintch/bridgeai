@@ -108,9 +108,11 @@ check("provider if NVIDIA falls: where each bot would fall to (pinned: its first
       {"pin": "Token Harbor", "third": "Token Harbor", "weak": "Token Harbor", "nvonly": None, "lan": "Casa (gpu-a)", "noconf": None})
 check("provider labels: every known provider in Spanish-page form; home by host, the PC as PC, an odd host name not shown",
       [dl.provider_label({"provider": p}) for p in ("nvidia", "tokenharbor", "openrouter", "gemini", "groq", "cloudflare", "huggingface", "router", "unknown")]
-      + [dl.provider_label({"provider": "home", "host": h}) for h in ("aishur", "pc", "bridgeai-pc", "<b>", None)],
+      + [dl.provider_label({"provider": "home", "host": h}) for h in ("aishur", "pc", "bridgeai-pc", "<b>", None, "h" * 33)],
       ["NVIDIA", "Token Harbor", "OpenRouter", "Gemini", "Groq", "Cloudflare", "Hugging Face", None, None,
-       "Casa (aishur)", "Casa (PC)", "Casa (PC)", "Casa", "Casa"])
+       "Casa (aishur)", "Casa (PC)", "Casa (PC)", "Casa", "Casa", "Casa"])
+check("the longest host label fits the overview's provider field whole (40 characters, closing parenthesis kept)",
+      len(dl.provider_label({"provider": "home", "host": "h" * 32})) <= 40, True)
 check("a pinned home entry by LAN address: its host from gateways.json's addr; an address nobody lists is plain home",
       (dl.home_host_of("http://192.0.2.10:8630/v1", {"hosts": {"gpu-a": {"addr": "192.0.2.10"}}}), dl.home_host_of("http://192.0.2.99:8630/v1", MASTER)),
       ("gpu-a", None))

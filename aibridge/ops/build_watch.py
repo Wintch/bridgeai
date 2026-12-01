@@ -24,8 +24,8 @@ Settings (environment, or on the Docker host the untracked ~/aibridge/ops/build_
   BUILDS_ZBX_HOST, BUILDS_ZBX_SERVER (else ZBX_SERVER), BUILDS_ZBX_PORT / ZBX_PORT, ZBX_SENDER, ZBX_SENDER_ARGS
                      (always-on machine, optional) as in after_batch.py: run pushes the judged units to the "bridgeai builds" host and,
                      when Zabbix took them, leaves build-age to Zabbix (after_batch.zabbix_owned), exactly like an after_batch pass.
-                     Set them here whenever the build machine has them, or a stack's age is told twice (Zabbix's High from
-                     after_batch's push and this watch's ops-bot alert). The always-on machine's address goes in {$BUILDS.TRAPPER.HOSTS}.
+                     With BUILD_ALERTS=watch after_batch pushes only the places, so the stacks' numbers come only from here (one
+                     source per unit). The always-on machine's address goes in {$BUILDS.TRAPPER.HOSTS}.
 Privacy: stack names, short image ids, revs, times and flags only; the receiver drops anything else.
 """
 import argparse, fcntl, importlib.util, json, os, re, socket, subprocess, sys, tempfile, time

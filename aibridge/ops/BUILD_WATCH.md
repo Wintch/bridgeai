@@ -46,8 +46,9 @@ always-on machine, and it never wakes a host.
   numbers to the `bridgeai builds` host, with after_batch's own code (`send_build_zabbix`). When Zabbix took them it owns `build-age`
   (High per unit through the hook action): the watch then sends no age alert and closes an open one saying Zabbix follows it.
   When Zabbix refused or did not answer, the watch sends the age alert itself. `build-behind` and `build-review` stay the watch's.
-  This is one small TCP push to the Zabbix server per run; still nothing is woken. Set it whenever the build machine has it, or a
-  stack's age is told twice (ZABBIX.md, "With the build watch"). Add the always-on machine's address to `{$BUILDS.TRAPPER.HOSTS}`.
+  This is one small TCP push to the Zabbix server per run; still nothing is woken. With `BUILD_ALERTS=watch` the stacks' numbers come
+  only from here (after_batch pushes the places' only), so without these settings the stacks are not in Zabbix (ZABBIX.md, "With the
+  build watch"). Add the always-on machine's address to `{$BUILDS.TRAPPER.HOSTS}`.
 - **Desktop places:** no GPU host pushes yet, because it has no door to the always-on machine. So places are still judged only by
   after_batch when it sees the GPU host awake. `build_watch.py snapshot --places`, `push --places` and `receive gpu` exist for when
   that door is added.

@@ -142,10 +142,17 @@ check("send_build_alerts passes the handed kinds", sent[0]["handed"], ["build-ag
 src = open(os.path.join(HERE, "after_batch.py")).read()
 m = src[src.index("def main("):]
 check("main: judge_builds fills units, Zabbix is pushed before notify, notify gets what Zabbix does not own",
-      [m.index(x) for x in ("commit_time_of, units)", "send_build_zabbix(conf, units)", "zabbix_owned(alerts, zbx)", "handed=handed)")] ==
-      sorted(m.index(x) for x in ("commit_time_of, units)", "send_build_zabbix(conf, units)", "zabbix_owned(alerts, zbx)", "handed=handed)")), True)
+      [m.index(x) for x in ("commit_time_of, units)", "send_build_zabbix(conf, ", "zabbix_owned(alerts, zbx)", "handed=handed)")] ==
+      sorted(m.index(x) for x in ("commit_time_of, units)", "send_build_zabbix(conf, ", "zabbix_owned(alerts, zbx)", "handed=handed)")), True)
 order = [m.index(x) for x in ("zabbix_owned(alerts, zbx)", "alerts, checked = for_watch(alerts, checked)", "handed=handed)")]
-check("main with BUILD_ALERTS=watch: Zabbix's numbers and ownership for every unit first, then the watch split, then notify", order == sorted(order), True)
+check("main with BUILD_ALERTS=watch: Zabbix's numbers and ownership first, then the watch split, then notify", order == sorted(order), True)
+check("main with BUILD_ALERTS=watch pushes only the places' numbers (the watch pushes the stacks': one source per unit)",
+      "send_build_zabbix(conf, units_for_watch(units) if watch else units)" in m, True)
+mixed = []
+ab.judge_builds([{"n": "a", "kind": "stack", "rev": "r1", "built": 1.0}, {"n": "desk", "kind": "place", "built": 1.0, "current": True}],
+                10 * 86400.0, units=mixed)
+check("units_for_watch: only the place units stay, as build_unit made them",
+      ([u["unit"] for u in mixed], [u["unit"] for u in ab.units_for_watch(mixed)]), (["a", "place-desk"], ["place-desk"]))
 both = [("build-age:stacks", "t", 1), ("build-age:places", "t", 1), ("build-behind:late", "t", 1), ("build-behind:place-desk", "t", 1)]
 al2, handed2 = ab.zabbix_owned(both, (True, "ok"))
 al2, ck2 = ab.for_watch(al2, {"stacks", "places", "late", "place-desk"})

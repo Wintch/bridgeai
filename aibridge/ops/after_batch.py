@@ -34,9 +34,10 @@ pass also pushes, per unit checked, bridgeai.build.age_days / behind / behind_h 
 host made by `ops/zabbix/provision.py builds-host`). When Zabbix took the values it owns the age alert (High per unit, the existing hook
 action) and the ops bot's build-age alert is not sent (an open one is closed saying Zabbix follows it); otherwise this script sends it as
 before. build-behind and build-review stay here (Zabbix shows behind as Warning: yellow, dashboard only). Skipped quietly when unset.
-Both together (BUILD_ALERTS=watch and Zabbix): this pass pushes the numbers of every unit it checked (places and stacks: Zabbix keeps the
-freshest view, git commit dates included) and applies the Zabbix ownership first, then keeps only the places' ops-bot alerts. The watch
-pushes the stacks' numbers itself with the same settings (build_watch.py run) and applies the same ownership to its own alerts.
+Both together (BUILD_ALERTS=watch and Zabbix): one source per unit. This pass pushes only the places' numbers and keeps only the places'
+ops-bot alerts; the watch pushes the stacks' numbers itself with the same settings (build_watch.py run) and applies the same ownership to
+its own alerts. Two sources for a stack would make its High flap (this pass dates a build by its commit, the watch by the image build
+time, days apart for a rebuilt rev) and, with Zabbix set only here, tell a stack's age twice (Zabbix's High and the watch's alert).
 
 Host details stay out of the repo: the environment or the untracked BUILD_DIR/after_batch.env (KEY=VALUE, read, never run):
   AIBRIDGE_HOST     user@host of the Docker host
@@ -711,6 +712,12 @@ def for_watch(alerts, checked):
     return [a for a in alerts if place(a[0].split(":", 1)[1])], {u for u in checked if place(u)}
 
 
+def units_for_watch(units):
+    """BUILD_ALERTS=watch: the places' Zabbix numbers only (build_unit dicts); the watch pushes the stacks', so each unit has one source
+    (two would flap the High: commit date here, image build time there) and a watch without Zabbix never doubles a stack's age alert."""
+    return [u for u in units if u.get("kind") == "place"]
+
+
 # ---- build age in Zabbix (template "bridgeai builds", ops/zabbix/template_bridgeai_builds.yaml; provision.py builds-host)
 # One owner per alert: build-age is Zabbix's (High per unit, through the existing hook action) whenever Zabbix took this pass's values;
 # when Zabbix is not configured or refused them, after_batch's own notify sends it as before (the fallback). build-behind and
@@ -1284,15 +1291,16 @@ def main(argv):
             p.add(name, ok, detail)
         checked = {r["n"] if r.get("kind", "stack") == "stack" else f"place-{r['n']}" for r in builds}
         checked |= {AGE_UNIT[r.get("kind", "stack")] for r in builds}      # the per-kind build-age alert
-        # Zabbix first, for every unit checked (places and stacks, also with BUILD_ALERTS=watch: the numbers are not alerts), then its
-        # ownership (build-age leaves notify when Zabbix took the values), then the watch split (only the places' ops-bot alerts here).
-        zbx = send_build_zabbix(conf, units)
+        # Zabbix first, then its ownership (build-age leaves notify when Zabbix took the values), then the watch split. With
+        # BUILD_ALERTS=watch both the numbers and the ops-bot alerts here are the places' only: the watch owns the stacks in both.
+        watch = conf.get("BUILD_ALERTS") == "watch"
+        zbx = send_build_zabbix(conf, units_for_watch(units) if watch else units)
         alerts, handed = zabbix_owned(alerts, zbx)
-        if conf.get("BUILD_ALERTS") == "watch":
+        if watch:
             alerts, checked = for_watch(alerts, checked)
         sent = send_build_alerts(conf, alerts, checked, handed=handed) if not dh_asleep else False
         print(f"      build age: {len(builds)} checked, {len(alerts)} alert(s)" + (" sent to the ops bot" if sent else " (not sent)")
-              + (" (stacks: the build watch)" if conf.get("BUILD_ALERTS") == "watch" else "")
+              + (" (stacks: the build watch)" if watch else "")
               + ("" if zbx is None else f"; Zabbix: {zbx[1]}" + ("" if zbx[0] else " (after_batch sends the age alert itself)")))
     if a.chat and conf.get("AIBRIDGE_HOST"):
         # The guest may be asleep (the waker manages it): start it under its recreate lock (the waker then leaves it alone), wait for /health;

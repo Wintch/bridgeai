@@ -9,7 +9,7 @@ zabbix_export:
       name: 'bridgeai builds'
       description: |
         The build each stack's brain and each desktop place runs, pushed by ops/after_batch.py (every pass: by hand after a batch, or
-        its timer) and by ops/build_watch.py run (the stacks, every 6 h on the always-on machine) with the built-in trapper protocol
+        its timer) and by ops/build_watch.py run (the stacks, every 6 h on the always-on machine; after_batch then pushes the places only) with the built-in trapper protocol
         when BUILDS_ZBX_HOST and BUILDS_ZBX_SERVER (or ZBX_SERVER) are set. One discovered
         unit per stack (its name) and per place (place-<name>), only the units checked in that pass (a host asleep keeps its last values).
         The same rules as judge_builds and the overview page's colours: age from the rev's commit date (else the image's build time),

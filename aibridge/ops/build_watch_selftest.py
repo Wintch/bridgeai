@@ -233,7 +233,8 @@ a2, c2 = ab.for_watch(al, {"busy", "stacks", "places", "place-desk", "late"})
 check("after_batch BUILD_ALERTS=watch: only the places' alerts and units stay", ([k for k, _, _ in a2], sorted(c2)),
       (["build-age:places", "build-behind:place-desk"], ["place-desk", "places"]))
 abs_src = open(os.path.join(HERE, "after_batch.py")).read()
-check("after_batch reads BUILD_ALERTS and applies it before sending", ('"BUILD_ALERTS")' in abs_src, 'if conf.get("BUILD_ALERTS") == "watch":' in abs_src), (True, True))
+check("after_batch reads BUILD_ALERTS and applies it before sending", ('"BUILD_ALERTS")' in abs_src, 'watch = conf.get("BUILD_ALERTS") == "watch"' in abs_src,
+      "alerts, checked = for_watch(alerts, checked)" in abs_src), (True, True, True))
 check("after_batch's ssh passes still carry the shared collectors", (ab.STACK_BUILDS_PY.strip() in ab.DOCKER_HOST_SCRIPT,
       ab.PLACE_BUILDS_PY.strip() in ab.GPU_SCRIPT), (True, True))
 

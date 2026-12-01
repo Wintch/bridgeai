@@ -59,7 +59,7 @@ HOST_PROVIDER = {urllib.parse.urlparse(d["base"]).hostname: p for p, d in provid
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 PROVIDER_LABELS = {"nvidia": "NVIDIA", "tokenharbor": "Token Harbor", "openrouter": "OpenRouter", "gemini": "Gemini", "groq": "Groq",
                    "cloudflare": "Cloudflare", "huggingface": "Hugging Face"}
-HOST_RE = re.compile(r"[A-Za-z0-9._-]{1,40}")
+HOST_RE = re.compile(r"[A-Za-z0-9._-]{1,32}")      # "Casa (<host>)" stays within the overview's 40-character provider field
 
 
 # ---------------------------------------------------------------- reading

@@ -275,14 +275,14 @@ and `build-review` (behind for a day while in use, with a proposal) stay after_b
 never both send. Trade-off to know: Zabbix's age problem is one per unit, so a week with no new build opens one High problem per stack and
 place (after_batch's fallback sends one per kind).
 
-**With the build watch (`BUILD_ALERTS=watch`, BUILD_WATCH.md).** Both push the same items to the same host, and both apply the same owner
-rule to their own alerts. after_batch pushes every unit it checked (stacks and places, ages from git commit dates) and then sends only
-the places' ops-bot alerts. `build_watch.py run` on the always-on machine pushes the stacks from the rows it keeps (ages from the image
-build time, a little younger) and leaves `build-age` to Zabbix when Zabbix took them. Give the watch the same `BUILDS_ZBX_*` settings
-(its environment or `BUILD_WATCH_ENV`), and put both machines in `{$BUILDS.TRAPPER.HOSTS}` (`--addr` takes a comma list). With
-Zabbix set only on the build machine, a stack's age would be told twice: Zabbix's High from after_batch's push and the watch's alert.
-The watch's discovery lists only the stacks; the places it leaves out stay enabled (lost for at most 30 days, refreshed by each
-after_batch pass that sees the GPU host).
+**With the build watch (`BUILD_ALERTS=watch`, BUILD_WATCH.md).** One source per unit, and both apply the same owner rule to their own
+alerts. after_batch pushes only the places (ages from git commit dates) and sends only the places' ops-bot alerts. `build_watch.py run`
+on the always-on machine pushes the stacks from the rows it keeps (ages from the image build time) and leaves `build-age` to Zabbix when
+Zabbix took them. Two sources for a stack would make its High open and close in turn (the commit date and the image build time can be
+days apart, a rebuilt rev). Give the watch the same `BUILDS_ZBX_*` settings (its environment or `BUILD_WATCH_ENV`) and put both
+machines in `{$BUILDS.TRAPPER.HOSTS}` (`--addr` takes a comma list); without them the stacks are simply not in Zabbix and the watch
+sends their age alert itself (never twice). Each discovery lists only its own units; the others stay enabled (lost for at most 30 days,
+refreshed by the other's next push).
 
 Provisioning, by the operator (Super admin token, `ZBX_URL`, `ZBX_TOKEN`). The command is a **dry run unless `--apply`** (it prints the host,
 the items and the triggers with their severity, from the template file, and calls nothing):
