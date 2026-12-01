@@ -274,6 +274,37 @@ Gemma 4 E4B on the 1660 read a long prompt slower than Qwen (189-190 vs 211 tok/
 | Sources | S3, S4 |
 | Status | measured, before the gate and before gpu-unlock. Re-measure only if the local model comes back into service |
 
+#### The home model on a GTX 1070 Ti (Pascal 8 GB, no gate), 2026-12-01
+
+The LAN pool's first member while a test bot runs in **lan** mode: the same Gemma 4 E4B Q4_0 + vision, llama.cpp v0.7.0 (the image built
+with `CUDA_ARCH` 61). It runs by hand on that machine (a user unit, installed and **not enabled**: started and stopped by hand), with
+`--slot-save-path` so a stop saves the conversations' prompt cache and a start restores it. All numbers below were taken with nothing
+else on the card (both slots idle, no selftest battery, load under 1), one cold read of a ~24k-token prompt on the auxiliary slot.
+
+| Options | Prompt read | Generation | VRAM |
+|---|---|---|---|
+| `-fa on` (default batch 512) | 487 tok/s (24,131 tokens in 49.5 s) | 37.6 tok/s | 5.8 GB |
+| **`-fa on -ub 1024 -b 2048` (chosen)** | **505 tok/s (47.8 s)** | **37.4 tok/s** | 6.0 GB |
+| `-fa on -ub 2048 -b 2048` | 488 tok/s | 36.7 tok/s | 6.5 GB |
+| `-fa off` | 658 tok/s (36.7 s) | 20.5 tok/s | 7.3 GB |
+| `-fa off -ub 1024` | did not start (out of VRAM) | - | - |
+
+Without flash attention a cold read is 35% faster but every answer is generated at about half the speed and the card is left with
+0.7 GB: most turns are warm (only the new message is read), where generation dominates, so flash attention stays on.
+
+Power cap (`-fa on`, a ~19k-token cold read; the card measured 93-109 W on average): 100 W 67.2 s / 1.74 Wh, 140 W 64.7 s / 1.84 Wh,
+180 W 64.1 s / 1.94 Wh. 180 W is 5% faster for 12% more energy, so the `llm = 100` profile stays. During a read at 100 W the card is at
+100% use with the power cap active (about 1420 MHz of 1911) but its memory controller at 11-14%: the long-context attention on a
+card without tensor cores is what sets the speed, not the memory nor the watts. (A first run of this table, 295 tok/s at 100 W,
+overlapped a real conversation's read on the other slot and is not used.)
+
+**The prompt cache and `--no-cache-idle-slots`.** With a unified KV (`-kvu`), llama.cpp by default saves the idle slot to its RAM prompt
+cache and clears it whenever the other slot takes a task; Gemma's slot never came back from there, so every small auxiliary call (a
+title, the memory review) made the next turn read the whole conversation again: 51k tokens, about 170 s, on every turn of the test
+bot. Measured with 20k tokens and one 17-token call on slot 1 in between: 20,477 tokens re-read in 40 s without the flag, 14 tokens in
+0.3 s with it. `--swa-full` (full-size SWA cache) was not the cause and does not fit 80k on 8 GB (3.2 GB more; with a q8_0 cache it
+fits at 7.5 GB but still re-read and reads slower). `run_services.sh` passes the flag on every host since then.
+
 ### `tts`
 
 Piper text to speech on the CPU, voice chosen by the text's language. No GPU use.
