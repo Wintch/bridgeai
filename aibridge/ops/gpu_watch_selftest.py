@@ -223,6 +223,25 @@ with contextlib.redirect_stdout(out):
     gw.run(master, fetch, None, dry=True)
 check("dry run prints and uses no notify", "gpu-degraded:gpu-a" in out.getvalue(), True)
 
+# unlock drift (gate selfcheck.unlock_drift): an alert naming what moved, daily; cleared by an empty list; None changes nothing
+n = Notify()
+one(st(selfcheck={"unlock_drift": ["epp", "rest_cap"]}), n)
+txt = n.open.get("gpu-unlocks:gpu-a", "")
+check("unlocks: drift opens gpu-unlocks with what moved, daily", ("EPP" in txt, "power limit at rest" in txt, "2 setting(s)" in txt, quiet_of(n, "gpu-unlocks:gpu-a")),
+      (True, True, True, gw.DAY))
+one(st(selfcheck={"unlock_drift": None}), n)
+check("unlocks: a gate without the list (None) leaves the alert as it is", "gpu-unlocks:gpu-a" in n.open, True)
+one(OK, n)
+check("unlocks: a selfcheck without the field leaves it too", "gpu-unlocks:gpu-a" in n.open, True)
+one(st(selfcheck={"unlock_drift": []}), n)
+check("unlocks: an empty list resolves it", "gpu-unlocks:gpu-a" in n.open, False)
+n = Notify()
+one(st(selfcheck={"unlock_drift": ["evil /home/x", "made_up", 7]}), n)
+check("unlocks: unknown or odd names are not alerts and never reach the text", list(n.open), [])
+n = Notify()
+one(st(selfcheck={"unlock_drift": ["driver_compat"]}), n)
+check("unlocks: the text carries only fixed words and the host name", "/" in n.open["gpu-unlocks:gpu-a"].replace("gpu-host/", "").replace("amd_pstate", ""), False)
+
 if fails:
     print("\n".join("FAIL " + f for f in fails))
     sys.exit(1)

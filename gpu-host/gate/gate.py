@@ -9,10 +9,10 @@ containers of the table below and one fixed `sudo -n /usr/bin/nvidia-smi -pl W`;
 
   GET  /healthz     "ok gate" (no token)
   GET  /state       {"gpu": {name, limit_w, default_w, min_w, max_w, free_mb}, "blocked": null|"vr"|"busy"|"maintenance", "maintenance": null|{until, why},
-                     "services": {name: {port, running, leases, mode, idle_left_s}}, "bench": null|{id, watts, started},
+                     "services": {name: {port, running, leases, mode, idle_left_s, last_ready_s}}, "bench": null|{id, watts, started},
                      "queue": {waiting, services: {name: n}, oldest_s}  (the shared line, counts only; each QUEUED service also has jobs, slots),
                      "up_s": seconds the host has been up (the gate's own age when /proc/uptime is unreadable),
-                     "selfcheck": null|{verdict, reasons, age_s, driver, extra_cost_pct},
+                     "selfcheck": null|{verdict, reasons, age_s, driver, extra_cost_pct, unlock_drift},
                      "driver_watch": null|{age_s, updates, newest, security, update_class, security_fix, unlock_upstream, kernel_pending,
                                            dkms_gap, boot_low, unlock_mismatch, apt_stale},
                      "outside": null|{status, count, vram_mib, kinds, age_s}}
@@ -22,6 +22,8 @@ containers of the table below and one fixed `sudo -n /usr/bin/nvidia-smi -pl W`;
                     unlock_upstream: none|stable_newer|beta_only|unknown, security_fix: the version a bulletin fixes (or null)
                     selfcheck / driver_watch are the last results of gpu_selfcheck.py and driver_watch.py (gpu-host/GPU_WATCH.md), read
                     from the state dir and cut down to fixed words and numbers; null when never run or not readable
+                    unlock_drift: null (no unlocks section) | the names of UNLOCK_ITEMS in drift (gpu-host/unlocks.py), [] when none
+                    last_ready_s: seconds from the gate's last start of that service to its first /healthz 200 (null when never timed)
                     outside: the last look of gpu_outside.py at GPU use that did not go through the gate. status ok|pending|outside|no_tool|error,
                     kinds from host_process|unknown_container|service_not_leased; process and container names stay in its file
   POST /wake        {"port", "stack", "mode": "interactive"|"batch", "batch": str|null, "jobs": int|null, "bench": str|null,
@@ -47,7 +49,9 @@ containers of the table below and one fixed `sudo -n /usr/bin/nvidia-smi -pl W`;
   POST /bench/start {"stack", "watts"}  200 {"bench": id} | 409 {"why": "busy_jobs"|"bench"|"vr"|"busy"} | 503 power_failed
   POST /bench/watts {"bench", "watts"}  change the cap of the running bench; /bench/end {"bench"} restores the old limit
   Bearer GATE_TOKEN on everything but /healthz and /bench/*. /bench/* takes ONLY Bearer GATE_BENCH_TOKEN (a different value; never the
-  stacks' token): 403 {"why": "bench_disabled"} while GATE_BENCH_TOKEN is unset or equals GATE_TOKEN. 400 bad body, 401 bad token, 413 body over 4 KB. Answers carry fixed
+  stacks' token): 403 {"why": "bench_disabled"} while GATE_BENCH_TOKEN is unset or equals GATE_TOKEN. GATE_VIEW_TOKEN (the operator's
+  overview page) reads GET /state, /host/overview, /host/thermal and /host/maintenance and nothing else: 403 {"why": "view_only"} on any
+  other path or any POST; off while unset or equal to any other token (the stacks', host, bench, power or a place token). 400 bad body, 401 bad token, 413 body over 4 KB. Answers carry fixed
   words only: no process names, no paths.
 
 A wake on a service that was started a moment ago answers 202 with the time left of its ready budget until its own /healthz
@@ -85,6 +89,7 @@ flight, then every /wake without the bench id gets 409 "bench", the cap is the b
 /bench/end (or GATE_BENCH_TTL_S, default 3600 s, or a person's session starting) restores the limit found before.
 
 Config: gpu-host/host.env (KEY=VALUE lines, never sourced here) and the environment (wins). Keys: GATE_TOKEN (required), GATE_BENCH_TOKEN (for /bench/*; unset = bench mode off),
+GATE_VIEW_TOKEN (read-only overview; unset = off), GATE_READY_POLL_S 1 (how often a fresh start's /healthz is asked to time ready_s),
 GATE_PORT 8700, GATE_BIND (default GPU_BIND_ADDR or 0.0.0.0), GATE_IDLE_S 600, GATE_IDLE_<SERVICE> (e.g. GATE_IDLE_VIDGEN),
 GATE_BATCH_TTL_S 7200, GATE_EXT_CLOSE_WAIT_S 60, GATE_BENCH_TTL_S 3600, GATE_IDLE_RESOLVE 300, GATE_BLOCK_PROCS (comma-separated regexes; each is matched against the program path, argv[0], and
 a "cmd:" prefix matches the whole command line instead), GATE_SOCKET_TIMEOUT_S 10, GATE_MAX_CONNS 64, GATE_STOP_WAIT_S 3, GATE_STATE_DIR
@@ -96,7 +101,8 @@ Operator busy switch: the file $GATE_STATE_DIR/busy (run_services.sh busy on|off
 Operator maintenance (B29): $GATE_STATE_DIR/maintenance (run_services.sh maint on [MIN] [WHY] | off | status, maintenance.py) refuses every new
 wake and every desktop place start with 409 {"why": "maintenance", "until"}, and turns itself off at its end time, across reboots.
 State (the power limit found before the first start) survives a restart in $GATE_STATE_DIR/power.json; the usage ledger is
-$GATE_STATE_DIR/usage.jsonl, one line per service run, with no person data (job_s, job_n: seconds of one job of the shared line in that run).
+$GATE_STATE_DIR/usage.jsonl, one line per service run, with no person data (job_s, job_n: seconds of one job of the shared line in that run;
+ready_s: seconds from the start decision to the first /healthz 200 of a run the gate started, or ready_miss when it never answered in time).
 """
 import configparser
 import hmac
@@ -178,6 +184,9 @@ DRIVER_UPDATES = ("none", "same_branch", "newer_branch")
 DRIVER_SECURITY = ("current", "fix_available", "fix_not_in_repo", "unknown")     # driver_watch.py: the installed driver against NVIDIA's bulletins
 UPDATE_CLASSES = ("none", "security", "performance", "unknown")                  # of the available update: urgent / measure before adopting
 UNLOCK_UPSTREAM = ("none", "stable_newer", "beta_only", "unknown")
+# gpu_selfcheck.py's `unlocks` section (gpu-host/unlocks.py gpu_host items): /state shows only these names, the ones in drift
+UNLOCK_ITEMS = ("unlock_param", "unlock_dkms", "unlock_effect", "persistence", "rest_cap", "profile_cap", "driver_compat", "cpu_driver", "epp",
+                "governor", "boost", "llm_flags", "imggen_flags", "vidgen_flags", "comfy_version", "ram")
 VERSION_RE = re.compile(r"^[0-9][0-9.]{0,15}$")
 INFLIGHT_MAX_S = 1800                                        # a wake with no done older than this no longer counts as a running job
 # The shared line (opt-in by "queue" in the /wake body): services that run one job at a time and that the bots share. A job of these waits
@@ -186,6 +195,9 @@ QUEUED = {"imggen": 1, "vidgen": 1, "vidpost": 1}
 EST_DEFAULT = {"imggen": 30, "vidgen": 420, "vidpost": 300}  # seconds of one job when nothing better is known (the gateway's AVG_S)
 COLD_COST = {"imggen": 40, "vidgen": 120, "vidpost": 60}     # a stopped service loads its model before its first job
 LEDGER_SEED_BYTES = 65536                                    # the tail of usage.jsonl read at start for the last job_s of each service
+# GET paths the view token (GATE_VIEW_TOKEN) may read; a query string is allowed (/host/thermal?minutes=N)
+VIEW_PATHS = ("/state", "/host/overview", "/host/thermal", "/host/maintenance")
+READY_WATCH_X = 3                                            # a start is timed until /healthz answers or 3x its ready budget passed
 
 
 def log(msg):
@@ -237,6 +249,17 @@ class Config:
         self.power_token = self.get("GATE_POWER_TOKEN", "")
         if self.power_token in (self.token, self.host_token, self.bench_token):
             self.power_token = ""
+        # the operator's overview page: GET /state, /host/overview, /host/thermal and /host/maintenance only (no games, power, wake or
+        # bench). Off while unset or equal to any other token (view_clash says so at start).
+        self.view_token = self.get("GATE_VIEW_TOKEN", "")
+        self.view_clash = bool(self.view_token) and self.view_token in (self.token, self.host_token, self.bench_token, self.power_token,
+                                                                       self.get("GATE_HOST_TOKEN", ""), self.get("GATE_BENCH_TOKEN", ""),
+                                                                       self.get("GATE_POWER_TOKEN", ""))
+        if self.view_clash:
+            self.view_token = ""
+        # how often a fresh start's /healthz is asked, to time ready_s; at least 0.1 s (0 would spin on a refused port, a negative
+        # value would end the timing thread in time.sleep)
+        self.ready_poll_s = max(0.1, float(self.get("GATE_READY_POLL_S", "1")))
         self.port = int(self.get("GATE_PORT", "8700"))
         self.bind = self.get("GATE_BIND", "") or self.get("GPU_BIND_ADDR", "") or "0.0.0.0"
         self.idle_s = float(self.get("GATE_IDLE_S", "600"))
@@ -386,7 +409,8 @@ def load_watch(state_dir, now=None):
         cost = sc.get("extra_cost_pct")
         sc = {"verdict": sc["verdict"], "reasons": [r for r in why if r in SELFCHECK_REASONS], "age_s": age(sc),
               "driver": drv if isinstance(drv, str) and VERSION_RE.match(drv) else None,
-              "extra_cost_pct": int(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) and 0 <= cost <= 300 else None}
+              "extra_cost_pct": int(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) and 0 <= cost <= 300 else None,
+              "unlock_drift": unlock_drift(sc.get("unlocks"))}
     else:
         sc = None
     dw = read_json_file(os.path.join(state_dir, DRIVER_WATCH_FILE))
@@ -403,6 +427,14 @@ def load_watch(state_dir, now=None):
     else:
         dw = None
     return sc, dw
+
+
+def unlock_drift(u):
+    """The unlock items in drift, in UNLOCK_ITEMS order (names only, never their detail); None when the section is missing or
+    unreadable (an older selfcheck, or unlocks.py failed), [] when every item is ok, unknown or record."""
+    if not isinstance(u, dict) or not isinstance(u.get("drift"), list):
+        return None
+    return [i for i in UNLOCK_ITEMS if i in u["drift"]]
 
 
 def load_outside(state_dir, now=None):
@@ -476,7 +508,8 @@ class Gate:
         self.svc_busy_at = {}                                # service -> the last time its own /status said busy (the hold grace counts from it)
         self.dones = 0                                       # every /done: a head refused for room is tried again after one
         self.est_ewma = {}                                   # service -> seconds of one job, measured here from grant to /done
-        self.est_seed = self._ledger_seed()                  # service -> the last job_s of the ledger
+        self.last_ready = {}                                 # service -> seconds from its last start to its first /healthz 200 (ready_s)
+        self.est_seed = self._ledger_seed()                  # service -> the last job_s of the ledger (and last_ready from its ready_s)
         self.blocked_cache = (-1e18, None)                   # (time, value) of the last blocked(), for the polls of waiting tickets
 
     # ---- docker ----
@@ -725,12 +758,41 @@ class Gate:
                 del self.leases[l.id]
 
     # ---- runs and ledger ----
-    def start_run(self, svc, info=None, adopted=False):
+    def start_run(self, svc, info=None, adopted=False, t_wake=None):
         info = info or {}
         now = time.time()
         self.runs[svc] = {"service": svc, "start": now, "act": now, "wh": 0.0, "limit_w": info.get("limit_w"), "stacks": {},
                           "adopted": adopted, "ready": adopted,      # ready: its /healthz answered (or it was already up)
+                          "t_wake": t_wake or now,                   # when the gate decided to start it (before docker start): ready_s counts from here
                           "bench": self.bench["id"] if self.bench else None}
+
+    def note_ready(self, svc, run):
+        """Lock held. The run's first /healthz 200: ready_s, once, for a container the gate started itself (an adopted run or an
+        external service has no start to time)."""
+        if "ready_s" in run or run.get("adopted") or svc in EXTERNAL or self.runs.get(svc) is not run:
+            return
+        run["ready_s"] = round(max(0.0, time.time() - run["t_wake"]), 1)
+        self.last_ready[svc] = run["ready_s"]
+        log(f"{svc} ready after {run['ready_s']:g} s")
+
+    def ready_watch(self, svc, run):
+        """A fresh start's clock (own thread): asks its /healthz every GATE_READY_POLL_S until it answers (note_ready), the run ends, or
+        READY_WATCH_X times its ready budget passed (ready_miss in the ledger). Only times; never changes what a wake answers."""
+        limit = run["t_wake"] + READY_WATCH_X * SERVICES[svc][2]
+        while True:
+            with self.lock:
+                if self.runs.get(svc) is not run or "ready_s" in run:
+                    return
+            if self.service_healthy(svc):                    # HTTP outside the lock
+                with self.lock:
+                    self.note_ready(svc, run)
+                return
+            if time.time() >= limit:
+                with self.lock:
+                    if self.runs.get(svc) is run:
+                        run["ready_miss"] = True
+                return
+            time.sleep(self.cfg.ready_poll_s)
 
     def note_stack(self, svc, lease):
         run = self.runs.get(svc)
@@ -752,6 +814,10 @@ class Gate:
         bench = run.get("bench") or (self.bench["id"] if self.bench else None)
         if bench:
             rec["bench"] = bench
+        if "ready_s" in run:                                 # seconds from the start decision to its first /healthz 200
+            rec["ready_s"] = run["ready_s"]
+        elif run.get("ready_miss"):
+            rec["ready_miss"] = True                         # its /healthz never answered within READY_WATCH_X x its budget
         if run.get("job_s"):                                 # seconds of one job (grant to /done, per unit) measured in this run
             rec["job_s"] = int(round(sum(run["job_s"]) / len(run["job_s"])))
             rec["job_n"] = len(run["job_s"])
@@ -993,6 +1059,8 @@ class Gate:
             if run is None or ok:
                 if run is not None:
                     run["ready"] = True
+                    if ok:
+                        self.note_ready(svc, run)
                 return 200, {"lease": lid, "running": True, "eta_s": 0}
             if time.time() - run["start"] >= SERVICES[svc][2]:
                 run["ready"] = True                          # budget over: the caller sees the truth itself
@@ -1003,14 +1071,16 @@ class Gate:
         self.power_sync()                                    # counts svc: it is in `starting`
         rc, _ = run_cmd(["docker", "start", svc], 120)
         info = self.gpu.info() if rc == 0 else None
+        run = None
         with self.lock:
-            self.starting.pop(svc, None)
+            t_wake = self.starting.pop(svc, None)
             if rc != 0:
                 self.detach(svc)                             # leases that joined while it was starting
             else:
                 self.running.add(svc)
                 self.gen += 1
-                self.start_run(svc, info)
+                self.start_run(svc, info, t_wake=t_wake)
+                run = self.runs[svc]
                 lease = self.lease_for(body)
                 self.attach(lease, svc, time.time(), body.get("job"), body.get("units", 1))
                 for l in self.holders(svc):
@@ -1020,6 +1090,7 @@ class Gate:
             self.power_sync()
             return 503, {"why": "start_failed"}
         log(f"start {svc} ({body['mode']})")
+        threading.Thread(target=self.ready_watch, args=(svc, run), daemon=True).start()
         if svc == "llm" and self.cfg.llm_slots_dir and self.llm_saved():
             restored = self.llm_restore()                    # waits for its /health (a few s): the caller's first call finds the cache
             with self.lock:
@@ -1308,6 +1379,9 @@ class Gate:
                 continue
             if not isinstance(d, dict):
                 continue
+            r = d.get("ready_s")
+            if d.get("service") in SERVICES and isinstance(r, (int, float)) and not isinstance(r, bool) and 0 <= r <= 3600:
+                self.last_ready[d["service"]] = r            # /state last_ready_s survives a gate restart
             v = d.get("job_s")
             if d.get("service") in QUEUED and type(v) is int and 1 <= v <= INFLIGHT_MAX_S:
                 seed[d["service"]] = v
@@ -1526,7 +1600,8 @@ class Gate:
                 if running and not self.batch_holds(n):
                     act = self.runs.get(n, {}).get("act", now)
                     left = max(0, int(self.cfg.service_idle(n) - (now - act)))
-                svcs[n] = {"port": self.cfg.service_port(n), "running": running, "leases": len(hs), "mode": mode, "idle_left_s": left}
+                svcs[n] = {"port": self.cfg.service_port(n), "running": running, "leases": len(hs), "mode": mode, "idle_left_s": left,
+                           "last_ready_s": self.last_ready.get(n)}
                 if n == "llm" and self.cfg.llm_slots_dir:
                     saved = self.llm_saved(now)
                     svcs[n]["saved"] = {k: saved.get(k) for k in ("stack", "tokens", "at", "slots")} if saved else None   # slots: tokens per slot, so a router can tell WHICH conversation is kept
@@ -1921,11 +1996,25 @@ def make_handler(gate):
                 log("maintenance of the power budget lifted")
             return self._send(200, {"lifted": lifted, "maintenance": mt.info(cfg.state_dir)})
 
-        def _host(self, method):
-            """/host/*: only the host token (never the stacks' token); 403 host_disabled while GATE_HOST_TOKEN is unset or equals GATE_TOKEN."""
-            if not cfg.host_token:
+        def _viewer(self):
+            """True when the request carries the view token (GATE_VIEW_TOKEN, the operator's overview page)."""
+            return bool(cfg.view_token) and self._auth(cfg.view_token)
+
+        def _view(self):
+            """A request with the view token: the few reads of VIEW_PATHS (GET only), else 403 view_only. Never a fallback to another token."""
+            base = self.path.partition("?")[0]
+            if base not in VIEW_PATHS:
+                return self._send(403, {"why": "view_only"})
+            if base == "/state":
+                return self._send(200, gate.state())
+            return self._host("GET", viewer=True)
+
+        def _host(self, method, viewer=False):
+            """/host/*: only the host token (never the stacks' token); 403 host_disabled while GATE_HOST_TOKEN is unset or equals GATE_TOKEN.
+            viewer: the view token already passed (_view), for one of the reads of VIEW_PATHS."""
+            if not viewer and not cfg.host_token:
                 return self._send(403, {"why": "host_disabled"})
-            if not self._auth(cfg.host_token):
+            if not viewer and not self._auth(cfg.host_token):
                 return self._send(401, {"why": "token"})
             hc = _host_control()
             if method == "GET" and self.path == "/host/games":
@@ -2153,6 +2242,8 @@ def make_handler(gate):
         def do_GET(self):
             if self.path == "/healthz":
                 return self._send(200, None, "ok gate")
+            if not self.path.startswith("/place/") and self._viewer():
+                return self._view()
             if self.path.startswith("/power/"):
                 return self._power("GET")
             if self.path.startswith("/host/"):
@@ -2166,6 +2257,8 @@ def make_handler(gate):
             self._send(404, {"why": "not_found"})
 
         def do_POST(self):
+            if not self.path.startswith("/place/") and self._viewer():
+                return self._send(403, {"why": "view_only"})     # the view token reads; it never writes anything
             if self.path.startswith("/power/"):
                 return self._power("POST")
             if self.path.startswith("/host/"):
@@ -2300,6 +2393,12 @@ def main():
         log("GATE_BENCH_TOKEN equals GATE_TOKEN: bench mode stays off (it needs its own value)")
     elif not cfg.bench_token:
         log("GATE_BENCH_TOKEN is not set: /bench/* is refused")
+    if cfg.view_clash:
+        log("GATE_VIEW_TOKEN equals another token: the view token stays off (it needs its own value)")
+    pl = _places(cfg.state_dir)
+    if cfg.view_token and pl is not None and pl.find_by_token(cfg.view_token) is not None:
+        cfg.view_token, cfg.view_clash = "", True
+        log("GATE_VIEW_TOKEN equals a place token: the view token stays off (it needs its own value)")
     gate = Gate(cfg)
     gate.docker_ps()
     gate.tick()
@@ -2328,10 +2427,9 @@ def main():
                 except PermissionError:
                     pass
         threading.Thread(target=orphan_exit, daemon=True).start()
-    if cfg.host_token:                                       # /host/* is on: keep a minute-by-minute heat log next to the gate's state
+    if cfg.host_token or cfg.view_token:                     # /host/* is on (or the overview reads it): keep a minute-by-minute heat log
         _host_control().CAPTURE_PATH = os.environ.get("HOST_CAPTURE_FILE") or os.path.join(cfg.state_dir, "capture.json")
         _host_control().start_thermal_log(os.path.join(cfg.state_dir, "thermal.csv"), float(os.environ.get("HOST_THERMAL_S", "60")))
-    pl = _places(cfg.state_dir)
     if pl is not None:                                       # places on this host: the idle clock (warn, then close) runs here
         _place_control().start_clock(pl, float(os.environ.get("PLACE_TICK_S", "60")), log)
         log(f"places: {len(pl.names())} with a gate token, idle limit {pl.idle_s / 60:g} min")

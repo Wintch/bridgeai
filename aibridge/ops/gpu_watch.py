@@ -26,6 +26,9 @@ ops/gateways.json that has a gate_token and tells the operator through the ops b
                           prints the exact steps, and the text says "do not update yet" when gpu-unlock excludes that driver
   gpu-unlock-new:HOST     a newer STABLE gpu-unlock release exists upstream (performance/feature: measure before adopting). A pre-release is
                           never an alert and never recommended
+  gpu-unlocks:HOST        a setting around the card moved away from its expected value (gpu-host/unlocks.py items the gate shows as
+                          selfcheck.unlock_drift: boot parameter, DKMS build, power limits, CPU driver/EPP/governor, container flags, ...).
+                          Daily while it lasts; resolved when the next check finds none. A gate that does not report the list changes nothing
   (GPU use outside the gate is paged by Zabbix, template "GPU host usage", not here: the gate's /state still carries "outside")
 
 Not alerts: a pending kernel (it is not installed, so a reboot does not boot it, and DKMS builds at install time; the host report
@@ -54,6 +57,16 @@ WHY = {"ratio_low": "FP16 with FP32 accumulate runs at the factory speed (half)"
        "no_gpu": "the card could not be read", "cap_mismatch": "the card ran at a different power limit than requested",
        "no_reference": "nothing to compare with (no FP16/FP32 ratio and no baseline confirmed by the operator)", "no_gate_token": "GATE_TOKEN is missing on the host",
        "no_bench_token": "GATE_BENCH_TOKEN is missing on the host (or the gate rejects it): without it nothing can be measured", "bench_ttl_short": "GATE_BENCH_TTL_S is too short for a measurement"}
+
+
+# gate selfcheck.unlock_drift names (gpu-host/gate/gate.py UNLOCK_ITEMS) -> what moved, for the alert text
+UNLOCK_WHAT = {"unlock_param": "the gpu_unlock boot parameter", "unlock_dkms": "the gpu-unlock DKMS build for the running kernel",
+               "unlock_effect": "the measured unlock ratio", "persistence": "persistence mode", "rest_cap": "the power limit at rest",
+               "profile_cap": "the power limit during runs (power_profiles.conf)", "driver_compat": "the driver against gpu-unlock's supported versions",
+               "cpu_driver": "the CPU driver (amd_pstate)", "epp": "the CPU energy preference (EPP)", "governor": "the CPU governor",
+               "boost": "CPU boost", "llm_flags": "the llm container's flags", "imggen_flags": "the imggen container's flags",
+               "vidgen_flags": "the vidgen container's flags", "comfy_version": "the ComfyUI version (not the one the bench measured)",
+               "ram": "the memory speed or layout"}
 
 
 def fetch_state(addr, port, token, timeout=8):
@@ -125,6 +138,15 @@ def evaluate(host, state):
                      f"({up / 3600:.0f} h up) either (the card always busy or the timer stopped).", WEEK))
     else:
         acts.append(("clear", f"gpu-selfcheck:{host}", None, 0))
+    drift = sc.get("unlock_drift") if sc else None
+    if isinstance(drift, list):                       # None: an older gate or no unlocks section yet; nothing opened or cleared
+        moved = [UNLOCK_WHAT[w] for w in words(drift) if w in UNLOCK_WHAT]
+        if moved:
+            acts.append(("alert", f"gpu-unlocks:{host}", f"GPU {host}: {len(moved)} setting(s) around the card moved away from the expected value: "
+                         + "; ".join(moved) + ". Nothing failed, but jobs can be slower or cost more energy. On the host: "
+                         "`python3 gpu-host/gpu_selfcheck.py unlocks` shows each line; expected values: gpu-host/unlocks.json.", DAY))
+        else:
+            acts.append(("clear", f"gpu-unlocks:{host}", None, 0))
     dw_age = num(dw.get("age_s")) if dw else None
     if (dw is None and up_enough) or (dw is not None and dw_age is not None and dw_age > DW_STALE_S and up_enough and dw_age > up):
         acts.append(("alert", f"gpu-driverwatch:{host}", f"GPU {host}: the weekly driver and kernel report is not generated or not renewed "

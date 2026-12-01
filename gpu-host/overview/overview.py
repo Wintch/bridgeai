@@ -6,13 +6,14 @@ Runs on the always-on machine (the wake service's VM), bound to its LAN address 
     while it slept (motivos), the last Wake-on-LAN and the next alarm a machine set for itself (it never wakes anything);
   - the power budget on this same machine (aibridge/ops/power, OVERVIEW_POWER_URL, default http://127.0.0.1:8795/power, "" = off): the
     estimated watts of each machine and the total against the budget; skipped quietly when it does not answer;
-  - the GPU gate with the host token (file OVERVIEW_GATE_TOKEN_FILE, 0600), all skipped when that machine is asleep: /host/overview (the
+  - the GPU gate with its read-only view token (file OVERVIEW_GATE_VIEW_TOKEN_FILE, 0600: GATE_VIEW_TOKEN on the gate) when there is one,
+    else with the host token (file OVERVIEW_GATE_TOKEN_FILE, 0600), all skipped when that machine is asleep: /host/overview (the
     machine's load and every place: state, watchers, game, countdown, CPU, memory, VRAM, the image it runs and whether a newer build of it
     waits for a recreate, from the gate's last tick), /host/maintenance,
     /host/thermal (the gate's heat log, a row a minute while the machine is up and none while it sleeps: its newest gap is the last wake,
     so the page knows when the machine woke without asking it anything new; read at most once a minute) and /state (the card's power
-    limit, free VRAM, services and leases, blocked, self-check: today the gate gives it to the stacks' token only, so a refusal is
-    remembered and /state is asked again only every 10 min). A start is matched with the wake requests and the last WOL to say why the
+    limit, free VRAM, services and leases, blocked, self-check: the view token reads it, the host token does not, so a refusal is
+    remembered and /state is asked again only every 10 min). The view token reads only those four: the page can drop the host token. A start is matched with the wake requests and the last WOL to say why the
     machine started, or that nobody asked for it;
   - the bots' waker (aibridge/ops/wake/waker.py, "overview" in its stacks.json) at OVERVIEW_STACKS_URL (http://<bots host>:<port>/__wake/all):
     every Hermes stack's state (asleep, awake, starting...), idle time, a turn running, the person's last turn, the next cron wake and the
@@ -39,7 +40,8 @@ LISTEN = os.environ.get("OVERVIEW_LISTEN", "127.0.0.1:8097")
 WAKE = os.environ.get("OVERVIEW_WAKE_URL", "http://127.0.0.1:8090/estado")
 GATE = os.environ.get("OVERVIEW_GATE_URL", "")                     # e.g. http://<gpu host>:8700
 GATE_MACHINE = os.environ.get("OVERVIEW_GATE_MACHINE", "")         # its name in the wake service, to skip it while asleep
-TOKEN_FILE = os.environ.get("OVERVIEW_GATE_TOKEN_FILE", "")
+TOKEN_FILE = os.environ.get("OVERVIEW_GATE_TOKEN_FILE", "")             # the gate's host token (games, power too): the fallback
+VIEW_TOKEN_FILE = os.environ.get("OVERVIEW_GATE_VIEW_TOKEN_FILE", "")   # the gate's view token (reads only): preferred
 STACKS = os.environ.get("OVERVIEW_STACKS_URL", "")                 # e.g. http://<bots host>:8662/__wake/all
 STACKS_MACHINE = os.environ.get("OVERVIEW_STACKS_MACHINE", "")     # the bots host's name in the wake service, to skip it while asleep
 SERVERS = [s.split("=", 1) for s in os.environ.get("OVERVIEW_GAME_SERVERS", "").split(",") if "=" in s]
@@ -192,11 +194,20 @@ def installed_counts(g):
     return g
 
 
-def gate_token():
+def read_token(path):
     try:
-        return open(TOKEN_FILE).read().strip() if TOKEN_FILE else ""
+        return open(path).read().strip() if path else ""
     except OSError:
         return ""
+
+
+def gate_token():
+    """(token, kind): the view token when its file has one ("view"), else the host token ("host"), else ("", None)."""
+    for path, kind in ((VIEW_TOKEN_FILE, "view"), (TOKEN_FILE, "host")):
+        tok = read_token(path)
+        if tok:
+            return tok, kind
+    return "", None
 
 
 def clean_asks(v):
@@ -290,7 +301,7 @@ def gate_thermal(token):
 
 
 def gate_state(token):
-    """The gate's /state with the host token, or None. Refused (the gate gives /state to the stacks' token only): asked again in 10 min."""
+    """The gate's /state, or None. Refused (the host token cannot read it, the view token can): asked again in 10 min."""
     with LOCK:
         if time.time() - CACHE["state_refused_at"] < STATE_RETRY_S:
             return None
@@ -302,8 +313,8 @@ def gate_state(token):
 
 
 def gate_host():
-    """The GPU machine's own facts for its card, all from the gate with the host token, asked at the same time."""
-    token = gate_token()
+    """The GPU machine's own facts for its card, all from the gate with the view token (else the host token), asked at the same time."""
+    token, kind = gate_token()
     if not token:
         return {"token": False}
     base = GATE.rstrip("/")
@@ -315,7 +326,7 @@ def gate_host():
         code, overview = ov.result()
         state, maint, thermal = st.result(), mt.result(), th.result()
     last = thermal["rows"][-1] if thermal and thermal["rows"] else None
-    return {"token": True, "code": code, "overview": overview, "state": state,
+    return {"token": True, "kind": kind, "code": code, "overview": overview, "state": state,
             "maintenance": state["maintenance"] if state else clean_maint(maint.get("maintenance")) if isinstance(maint, dict) else None,
             "heat": last if last and time.time() - last["t"] <= 180 else None, "run": awake_run(thermal, time.time())}
 
@@ -778,7 +789,9 @@ def page(d):
     elif d.get("gpu_machine_awake") is None and d.get("gpu_machine"):
         body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios: estado desconocido (el servicio que despierta las máquinas no la conoce o no responde; no se la consulta).</p>"
     elif d.get("gpu_machine_awake") and (d.get("gpu_host") or {}).get("token") is False:
-        body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está despierta, pero esta página no tiene el token del host (gate.token).</p>"
+        body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está despierta, pero esta página no tiene el token del host (gate-view.token o gate.token).</p>"
+    elif d.get("gpu_machine_awake") and (d.get("gpu_host") or {}).get("code") in (401, 403) and (d.get("gpu_host") or {}).get("kind") == "view":
+        body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está despierta, pero el gate rechaza el token de lectura (revisar gate-view.token y GATE_VIEW_TOKEN).</p>"
     elif d.get("gpu_machine_awake") and (d.get("gpu_host") or {}).get("code") in (401, 403):
         body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está despierta, pero el gate rechaza el token del host (revisar gate.token y GATE_HOST_TOKEN).</p>"
     elif d.get("gpu_machine_awake"):

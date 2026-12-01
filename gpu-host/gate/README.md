@@ -52,6 +52,33 @@ The power calls run `sudo -n systemctl suspend` and `sudo -n systemctl poweroff`
 while held, `/state` has `sleep_ok: false` with `task:NAME` in `sleep_why` and `tasks: [NAME]`, no bench may start, and a `NAME = W` line in
 `power_profiles.conf` (only when measured) sets the power limit like a service's.
 
+## View token (`GATE_VIEW_TOKEN`, the operator's overview page)
+
+A read-only token for `gpu-host/overview/overview.py`, so the page no longer needs the host token (which also runs games, records and
+switches the machine off). It reads `GET /state`, `GET /host/overview`, `GET /host/thermal[?minutes=N]` and `GET /host/maintenance`, and
+nothing else: any other path and every POST answer 403 `view_only` (no games, power, suspend, wake, bench, maintenance change, place or
+power-budget call). Off while unset, or while it equals any other token (`GATE_TOKEN`, `GATE_HOST_TOKEN`, `GATE_BENCH_TOKEN`,
+`GATE_POWER_TOKEN` or a place token): the gate logs that and the value opens nothing. With it set, the gate keeps its minute heat log
+(`/host/thermal`) even when `GATE_HOST_TOKEN` is unset.
+
+Operator steps (no value is ever printed or pasted into a chat):
+
+1. On the GPU host, from the gate's checkout, add the token to `gpu-host/host.env` (0600):
+   `umask 077; printf 'GATE_VIEW_TOKEN=%s\n' "$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" >> gpu-host/host.env`
+2. Restart the gate (a user unit, no root): `systemctl --user restart bridgeai-gate.service` (or run `gpu-host/gate/install_gate.sh` again).
+   The log must not say `GATE_VIEW_TOKEN equals`: `journalctl --user -u bridgeai-gate -n 20`.
+3. Copy it to the overview machine by an inside path, from the operator's terminal (the value only goes from one ssh pipe to the other):
+   `ssh GPU_HOST "sed -n 's/^GATE_VIEW_TOKEN=//p' CHECKOUT/gpu-host/host.env" | ssh OVERVIEW_HOST 'umask 077; cat > ~/gate-view.token; wc -c < ~/gate-view.token'`
+   then on the overview machine: `sudo install -m 600 -o root -g root ~/gate-view.token /etc/bridgeai-overview/gate-view.token && shred -u ~/gate-view.token`.
+4. On the overview machine, install the new page and unit from this checkout: `sudo install -m 644 gpu-host/overview/overview.py
+   /usr/local/lib/bridgeai-overview/overview.py`, and copy `gpu-host/overview/bridgeai-overview.service` over the installed unit
+   (`systemctl cat bridgeai-overview` shows where it is). An older unit has neither the `OVERVIEW_GATE_VIEW_TOKEN_FILE` line nor the
+   `gate-view.token` line. In it, uncomment `LoadCredential=gate-view.token:...` only now that the file exists (systemd fails the
+   unit when a credential's absolute path is missing), then `sudo systemctl daemon-reload && sudo systemctl restart bridgeai-overview`. The page now reads `/state` too (the
+   card's power limit, services and self-check).
+5. Once the page works with the view token: remove the `LoadCredential=gate.token` line and `/etc/bridgeai-overview/gate.token`, so the
+   page holds nothing that can start a game or switch the machine off.
+
 ## Desktop places (`/place/*`, `place_control.py`)
 
 A person's browser desktop (`gpu-host/places/`) opened and closed from the bot. Each place has its own token: the gate keeps only its sha256 in `PLACES_ROOT/NAME/.gate.hash` (`place.py gate-token NAME` makes it), so a token reads and drives that one place and nothing else; the stacks' token and the host token get 401, and a place token gets 401 on `/host/*`. Off (403 `places_disabled`) while `PLACES_ROOT` (default `/srv/bridgeai/places`) does not exist.
@@ -94,6 +121,8 @@ A clock thread (every `PLACE_TICK_S`, 60) closes a place after `PLACE_IDLE_S` (1
 | `GATE_IDLE_RESOLVE` | 300 | idle seconds before resolve gets a close request |
 | `GATE_BENCH_TOKEN` | unset | Bearer token for `/bench/*` only (a value different from `GATE_TOKEN`). Unset, or equal to `GATE_TOKEN`: `/bench/*` answers 403 `bench_disabled`; the stacks' token is never accepted there |
 | `GATE_BENCH_TTL_S` | 3600 | a bench that is not ended restores the old limit after this long |
+| `GATE_VIEW_TOKEN` | unset: off | Bearer token for the overview page's reads only (`/state`, `/host/overview`, `/host/thermal`, `/host/maintenance`), see "View token". Equal to any other token counts as unset |
+| `GATE_READY_POLL_S` | 1 | how often a service the gate just started is asked for its `/healthz`, to time `ready_s` |
 | `GATE_STATE_DIR` | `~/.local/state/bridgeai-gate` | busy switch, saved power limit, usage ledger |
 | `GATE_POWER_PROFILES` | `gpu-host/power_profiles.conf` | per-GPU limits |
 | `GATE_SLOTS_<SERVICE>` | 1 | jobs at once of a service in the shared line (imggen, vidgen, vidpost) |
@@ -230,10 +259,18 @@ restore fails it is retried every tick. The tick also ends a running bench (and 
 starting (loading its model), any lease is held, a bench is open or a ticket waits in the shared line, and `sleep_why` lists those
 (`running:llm`, `starting:imggen`, `lease:llm`, `bench`, `queue`). The host's sleeper asks it before suspending; when the gate does not answer it keeps its own GPU check.
 
+`GET /state` gives each service `last_ready_s`: the seconds from the gate's last start of it to its first `/healthz` 200 (null until one is timed;
+a run the gate adopted or an external service has none). The gate asks that `/healthz` itself every `GATE_READY_POLL_S` after a start, so the
+time does not depend on a second wake; a fresh gate takes the last value of the ledger. The gate only records: `ops/gpu_watch.py` is the place
+to compare it with the expected stage times.
+
 `GET /state` also carries `selfcheck` and `driver_watch`: the last results of `gpu_selfcheck.py` and `driver_watch.py` (`gpu-host/GPU_WATCH.md`), read from
 `selfcheck.json` and `driver_watch.json` in `GATE_STATE_DIR` and cut down to fixed words and numbers (verdict, reason words, ages in seconds, driver
 version, booleans for a pending kernel, a DKMS gap, low `/boot` space, and the security words `security`, `update_class`, `security_fix`, `unlock_upstream`: whether the installed
-driver is below what NVIDIA's bulletins fix and whether an update is urgent or measure-first). Null when never run or unreadable. The selfcheck measures inside the bench mode above,
+driver is below what NVIDIA's bulletins fix and whether an update is urgent or measure-first), and `selfcheck.unlock_drift`: the names of the
+settings around the card (`gpu-host/unlocks.py`: boot parameter, DKMS build, power limits, CPU driver, EPP, governor, boost, container flags,
+ComfyUI version, memory) that moved away from their expected value, from a fixed list (`UNLOCK_ITEMS`), never their detail; `[]` when none,
+null when the selfcheck has no `unlocks` section. Null when never run or unreadable. The selfcheck measures inside the bench mode above,
 with `GATE_BENCH_TOKEN` (it refuses to run without it).
 
 ## API
@@ -247,7 +284,9 @@ without them gets today's answers.
 
 `$GATE_STATE_DIR/usage.jsonl`: one line per service run (`service`, `start`, `end`, `seconds`, `wh`, `limit_w`, per-stack job
 counts and batch ids, `stop_reason`, `bench` when written during a bench, and `job_s` / `job_n` when jobs of the shared line said
-`/done` in that run: seconds of one job per unit, measured from grant to the end of its work, the estimate a fresh gate starts from). Energy comes from `power.draw` sampled every 10 s, split evenly among the services running
+`/done` in that run: seconds of one job per unit, measured from grant to the end of its work, the estimate a fresh gate starts from; `ready_s`
+for a run the gate started: seconds from its start decision to the first `/healthz` 200, or `ready_miss: true` when that never came within 3 times
+the service's ready budget). Energy comes from `power.draw` sampled every 10 s, split evenly among the services running
 at that moment. No file names and no person data.
 
 ## Test
@@ -259,4 +298,6 @@ PATH, fake service servers and a fake `/proc`. Nothing real is touched. `queue_u
 gate process) cover the shared line: slots, round-robin order, no overtaking, exclusive and vram as tickets, never-queued refusals, TTL,
 cancel, chained and lost-grant jobs, a killed client, a chain segment past the grace, batch leases and outside memory (immediate
 refusal), no eviction of a transcoder mid-call, `try`, `queue_off`, a passed-over dead head, the job time, caps, ETA and the ledger seed,
-`/state` in counts only, and a slow head start that never stalls the other polls.
+`/state` in counts only, and a slow head start that never stalls the other polls. `view_token_unit` / `view_token_scenario` cover the view
+token (its four reads, every other GET and every POST refused, nothing changed, clashes with each other token and a place token),
+`ready_s_scenario` the start timing (probe, ledger, seed, adopted run, `ready_miss`) and `unlock_drift_unit` the unlock names in `/state`.
