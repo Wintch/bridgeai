@@ -20,17 +20,28 @@ Level of a call (operator decision 2026-12-01: absolute, by the model that is an
       -m, a heredoc or a pipe into an interpreter); a script or a program in PATH written or changed during the outage (mtime or ctime),
       or a relative script the guard cannot find, cannot be run; write_file/patch cannot touch the guard's own inputs (/app, Hermes's
       config.yaml/.env/code, /etc/aibridge, PATH folders) or .git, nor delete or empty a file; cron jobs can only be created paused;
-      unknown tools refused (positive list; MCP tools allowed unless strict).
+      unknown tools refused (positive list).
+      No skill writes at all (operator decision 2026-12-01): skill_manage is refused whatever the action (create, edit, patch, delete,
+      write_file, remove_file), and so are write_file/patch into a skills folder (Hermes's skills/ under HERMES_HOME and ~/.hermes,
+      /hermes-persist/skills, a project's .hermes/skills or .agents/skills, Hermes's skills.external_dirs, AIBRIDGE_DEGRADED_SKILL_DIRS)
+      and a terminal line that names one or runs inside one, unless it only reads. Reading skills (skill_view, skills_list, read_file,
+      cat/grep/find) stays allowed.
+      MCP tools are DENIED by default (operator decision 2026-12-01): only the stack's allowlist passes (AIBRIDGE_DEGRADED_MCP_ALLOW,
+      from gateways.json "degraded_mcp_allow": "mcp:SERVER" or "mcp:SERVER:TOOL"; anything else in it is ignored). A tool allowed by its
+      server only is still refused when its name says it deploys, deletes, mails, powers off or runs commands; one named exactly
+      (mcp:SERVER:TOOL) passes. Empty or absent: every MCP tool is refused at N2.
   N3  positive list only: read/search tools, images and speech, and terminal commands that read (ls, cat, grep, find without -delete/-exec,
       git status/log/diff...), a few gateway read/compute verbs, and scripts that already existed under the workdir before the outage.
       No write_file/patch/execute_code/memory/skill writes, no redirections, no $(...) or backticks, nothing unparseable.
 Strict profile (AIBRIDGE_DEGRADED_STRICT=1, tecnico): any level other than N0 is handled as N3, and the stack's high-impact tools
 (AIBRIDGE_DEGRADED_HIGH_IMPACT: tool names, "mcp:SERVER" or "mcp:*", "cmd:FIRST WORDS") are refused even when N3 would allow them.
+N3 and strict refuse every MCP tool; the N2 allowlist does not apply there.
 
 Honest limits: the terminal rules of N2 are patterns over the command text plus the structural checks above (an old script, a build
 tool such as make/npm run, `mv` or sed's `e` command can still hide an action); N3 and strict are a
-positive list over a shell parse (what is not understood is refused), which is much stronger but still a parse of shell. execute_code,
-delegate_task, write_file, memory and MCP refusals are structural (the call never runs). A refusal returns {"error": text}: the model reads
+positive list over a shell parse (what is not understood is refused), which is much stronger but still a parse of shell; a skills folder
+is recognised in the terminal by its path in the text or the shell's directory, so a path built at run time or an old script can still
+reach one. execute_code, delegate_task, skill_manage, write_file, memory and MCP refusals are structural (the call never runs). A refusal returns {"error": text}: the model reads
 in its own language what is paused until the usual model is back, and one metadata line (tool name, category, level; never the arguments)
 goes to the gateway log (GATEWAY_LOG, the same telemetry file as content_guard and gateway.py).
 
@@ -133,15 +144,18 @@ ACTION = {
     "es": {"publish": "publicar o subir algo", "delete": "borrar", "mail": "mandar un mail", "delegate": "repartir una tarea",
            "code": "correr código nuevo (execute_code, python -c, algo pasado a un intérprete)", "self": "cambiar mi propia configuración o reiniciarme", "new_script": "correr un script escrito durante el corte", "files": "cambiar un archivo",
            "power": "apagar una máquina", "remote": "conectarme a otra máquina", "high_impact": "usar {tool}", "tool": "usar {tool}",
-           "command": "correr ese comando", "memory": "cambiar la memoria", "cron": "cambiar una tarea programada", "guard": "usar {tool}", "dynamic": "correr un comando armado al vuelo"},
+           "command": "correr ese comando", "memory": "cambiar la memoria", "cron": "cambiar una tarea programada", "guard": "usar {tool}", "dynamic": "correr un comando armado al vuelo",
+           "skills": "crear, cambiar o borrar una habilidad (skill)", "mcp": "usar {tool}"},
     "ru": {"publish": "публикация или отправка наружу", "delete": "удаление", "mail": "отправка письма", "delegate": "передача задачи",
            "code": "запуск нового кода (execute_code, python -c, текст, переданный интерпретатору)", "self": "изменение моих собственных настроек или перезапуск", "new_script": "запуск скрипта, написанного во время сбоя", "files": "изменение файла",
            "power": "выключение машины", "remote": "подключение к другой машине", "high_impact": "{tool}", "tool": "{tool}",
-           "command": "эта команда", "memory": "изменение памяти", "cron": "изменение задания по расписанию", "guard": "{tool}", "dynamic": "команда, собранная на лету"},
+           "command": "эта команда", "memory": "изменение памяти", "cron": "изменение задания по расписанию", "guard": "{tool}", "dynamic": "команда, собранная на лету",
+           "skills": "создание, изменение или удаление навыка (skill)", "mcp": "{tool}"},
     "en": {"publish": "publishing or pushing", "delete": "deleting", "mail": "sending mail", "delegate": "handing off a task",
            "code": "running new code (execute_code, python -c, text fed to an interpreter)", "self": "changing my own configuration or restarting myself", "new_script": "running a script written during the outage", "files": "changing a file",
            "power": "switching a machine off", "remote": "connecting to another machine", "high_impact": "using {tool}", "tool": "using {tool}",
-           "command": "running that command", "memory": "changing memory", "cron": "changing a scheduled task", "guard": "using {tool}", "dynamic": "running a command built on the fly"},
+           "command": "running that command", "memory": "changing memory", "cron": "changing a scheduled task", "guard": "using {tool}", "dynamic": "running a command built on the fly",
+           "skills": "creating, changing or deleting a skill", "mcp": "using {tool}"},
 }
 VERB = {
     "es": {"publish": "no publico ni subo nada", "delete": "no borro archivos", "mail": "no mando mails", "delegate": "no reparto tareas",
@@ -150,21 +164,27 @@ VERB = {
            "tool": "solo uso las herramientas de la lista segura", "command": "solo corro comandos de lectura y scripts que ya existían",
            "memory": "no cambio la memoria", "cron": "no cambio tareas programadas (solo puedo crearlas en pausa)",
            "guard": "no uso herramientas mientras no se pueda comprobar el modelo",
-           "dynamic": "no corro comandos armados al vuelo (eval, $(...) con un intérprete, algo pasado a bash por un pipe)"},
+           "dynamic": "no corro comandos armados al vuelo (eval, $(...) con un intérprete, algo pasado a bash por un pipe)",
+           "skills": "no creo, cambio ni borro habilidades (skills); leerlas sí puedo",
+           "mcp": "solo uso las herramientas externas (MCP) permitidas para este modo"},
     "ru": {"publish": "не публикую и не отправляю наружу", "delete": "не удаляю файлы", "mail": "не отправляю письма", "delegate": "не передаю задачи другим",
            "code": "не запускаю новый код", "self": "не меняю свои настройки и правила и не перезапускаюсь", "new_script": "не запускаю скрипты, написанные во время сбоя", "files": "не меняю файлы вручную",
            "power": "не выключаю машины", "remote": "не подключаюсь к другим машинам", "high_impact": "не пользуюсь инструментами администрирования (серверы, развёртывание, мониторинг)",
            "tool": "пользуюсь только инструментами из безопасного списка", "command": "запускаю только команды чтения и уже готовые скрипты",
            "memory": "не меняю память", "cron": "не меняю задания по расписанию (могу только создать их на паузе)",
            "guard": "не пользуюсь инструментами, пока нельзя проверить модель",
-           "dynamic": "не запускаю команды, собранные на лету (eval, $(...) с интерпретатором, передача в bash через pipe)"},
+           "dynamic": "не запускаю команды, собранные на лету (eval, $(...) с интерпретатором, передача в bash через pipe)",
+           "skills": "не создаю, не меняю и не удаляю навыки (skills); читать их могу",
+           "mcp": "пользуюсь только внешними инструментами (MCP), разрешёнными для этого режима"},
     "en": {"publish": "don't publish or push anything", "delete": "don't delete files", "mail": "don't send mail", "delegate": "don't hand tasks to others",
            "code": "don't run new code", "self": "don't change my own configuration or rules, or restart myself", "new_script": "don't run scripts written during the outage", "files": "don't change files by hand",
            "power": "don't switch machines off", "remote": "don't connect to other machines", "high_impact": "don't use operations tools (servers, deploys, monitoring)",
            "tool": "only use the tools on the safe list", "command": "only run read commands and scripts that already existed",
            "memory": "don't change memory", "cron": "don't change scheduled tasks (I can only create them paused)",
            "guard": "don't use tools while the model cannot be checked",
-           "dynamic": "don't run commands built on the fly (eval, $(...) with an interpreter, text piped into bash)"},
+           "dynamic": "don't run commands built on the fly (eval, $(...) with an interpreter, text piped into bash)",
+           "skills": "don't create, change or delete skills (I can still read them)",
+           "mcp": "only use the external (MCP) tools allowed in this mode"},
 }
 TEMPLATE = {
     "es": "🔒 No hice esto: {accion}. Mientras contesta un modelo suplente ({modo}) {verbo}; queda en pausa hasta que vuelva el modelo de siempre. Decíselo así a la persona y no lo intentes por otro camino.",
@@ -192,6 +212,15 @@ def strict():
 def high_impact():
     raw = os.environ.get("AIBRIDGE_DEGRADED_HIGH_IMPACT", "")
     return [x.strip() for x in raw.split(",") if x.strip()]
+
+
+MCP_ALLOW_ENTRY = re.compile(r"mcp:[\w-]+(:[\w-]+)?")
+
+
+def mcp_allow():
+    """The stack's N2 MCP allowlist ("mcp:SERVER" or "mcp:SERVER:TOOL"); a malformed entry is ignored (gateways_sync notes it)."""
+    raw = os.environ.get("AIBRIDGE_DEGRADED_MCP_ALLOW", "")
+    return [x.strip() for x in raw.split(",") if MCP_ALLOW_ENTRY.fullmatch(x.strip())]
 
 
 def script_roots():
@@ -591,6 +620,8 @@ def terminal_verdict(args, level, since, is_strict, hi):
     command = (args or {}).get("command")
     if not isinstance(command, str):
         return "command" if level >= 3 else None
+    if terminal_skill_write(command, args, since):
+        return "skills"
     segs = segments(command)
     bases = base_dirs(args)
     # a line made only of plain read commands (cat, grep, ls...) is not scanned: `grep deploy notes.md` is not a deploy
@@ -631,15 +662,71 @@ def terminal_verdict(args, level, since, is_strict, hi):
 
 
 # ---------------------------------------------------------------- per-tool decision
+def _homes():
+    return {os.path.realpath(h) for h in (os.environ.get("HERMES_HOME"), os.path.expanduser("~/.hermes"), "/root/.hermes") if h}
+
+
 def protected_roots():
     """What a fallback model must not write at N2: the guard's own inputs (its rules, the tiers, Hermes's config and code, the stack's
     gateways.json) and programs in PATH. Writing them would raise its own level or switch the guard off at the next restart."""
-    homes = {os.path.realpath(h) for h in (os.environ.get("HERMES_HOME"), os.path.expanduser("~/.hermes"), "/root/.hermes") if h}
+    homes = _homes()
     dirs = ["/app", "/etc/aibridge", "/usr/local/bin", "/usr/bin", "/bin"]
     dirs += [os.path.join(h, d) for h in homes for d in ("hermes-agent", "plugins", "memories")]
     files = [os.path.join(h, f) for h in homes for f in ("config.yaml", ".env", "auth.json")]
     extra = [p for p in os.environ.get("AIBRIDGE_DEGRADED_PROTECTED", "").split(":") if p.strip()]
     return [os.path.realpath(d) for d in dirs + extra], [os.path.realpath(f) for f in files]
+
+
+PROJECT_SKILLS = re.compile(r"/\.(hermes|agents)/skills(/|$)")
+SKILLS_TEXT = re.compile(r"\.(hermes|agents)/skills(?![\w.-])|/hermes-persist/skills(?![\w.-])")
+
+
+def skill_roots():
+    """Every skills folder Hermes loads from: skills/ under its homes, the persisted copy start_hermes.sh restores, Hermes's own
+    skills.external_dirs, and AIBRIDGE_DEGRADED_SKILL_DIRS. A project's .hermes/skills and .agents/skills are matched by name."""
+    dirs = [os.path.join(h, "skills") for h in _homes()] + [os.path.join(os.environ.get("PERSIST_DIR") or "/hermes-persist", "skills")]
+    try:
+        from agent.skill_utils import get_external_skills_dirs
+        dirs += [str(p) for p in get_external_skills_dirs()]
+    except Exception:
+        pass
+    dirs += [p for p in os.environ.get("AIBRIDGE_DEGRADED_SKILL_DIRS", "").split(":") if p.strip()]
+    out = []
+    for d in dirs:
+        r = os.path.realpath(os.path.expanduser(d))
+        if r not in out:
+            out.append(r)
+    return out
+
+
+def in_skills(path, roots=None):
+    """True when this path (made real) is inside a skills folder."""
+    r = os.path.realpath(os.path.expanduser(path))
+    roots = skill_roots() if roots is None else roots
+    return any(r == d or r.startswith(d + os.sep) for d in roots) or bool(PROJECT_SKILLS.search(r))
+
+
+def terminal_skill_write(command, args, since):
+    """True when a terminal text may write into a skills folder: it names one (or runs with the shell inside one) and is not made only
+    of read commands (cat, grep, find without -delete/-exec, git log...: the N3 list without scripts)."""
+    segs = segments(command)
+    bases = base_dirs(args)
+    if segs:
+        reads = True
+        for w in segs:
+            if script_word(w) is not None or not n3_command_ok(w, args, since, bases):
+                reads = False
+                break
+            bases = follow_cd(w, bases)
+        if reads:
+            return False
+    roots = skill_roots()
+    if SKILLS_TEXT.search(command) or any(r in command for r in roots):
+        return True
+    bases = base_dirs(args)
+    for words, _ in loose_segments(command):
+        bases = follow_cd(words, bases)
+    return any(in_skills(b, roots) for b in bases)
 
 
 def path_verdict(path, args):
@@ -653,6 +740,8 @@ def path_verdict(path, args):
         r = os.path.realpath(c)
         if r in files or any(r == d or r.startswith(d + os.sep) for d in dirs):
             return "self"
+        if in_skills(r):
+            return "skills"               # no skill writes at N2 (operator decision 2026-12-01)
         if "/.git/" in r + "/":
             return "code"                 # hooks and config are code git runs by itself (core.pager, aliases, pre-commit)
     return None
@@ -705,6 +794,32 @@ def _mcp_server(name):
         return ""
 
 
+def _mcp_tool(name):
+    m = re.match(r"mcp__.+?__(.+)$", name)
+    return m.group(1) if m else name
+
+
+def _norm(x):
+    return str(x or "").replace("-", "_").lower()
+
+
+def mcp_allowed(name, allow):
+    """"tool" when the allowlist names this MCP tool exactly (mcp:SERVER:TOOL), "server" when it allows its whole server, else None."""
+    srv, tool = _norm(_mcp_server(name)), _norm(_mcp_tool(name))
+    if not srv:
+        return None
+    found = None
+    for e in allow:
+        parts = e.split(":")
+        if len(parts) < 2 or _norm(parts[1]) != srv:
+            continue
+        if len(parts) == 2:
+            found = found or "server"
+        elif _norm(parts[2]) == tool:
+            return "tool"
+    return found
+
+
 def _hi_tool(name, hi):
     if name in hi:
         return True
@@ -746,9 +861,9 @@ def unwrap(name, args):
     return out or [("tool_call", args)]
 
 
-def verdict(name, args, level, since, is_strict=False, hi=()):
+def verdict(name, args, level, since, is_strict=False, hi=(), allow=()):
     """(category or None, new_args or None) for one real tool call at this level. new_args is set when the call may run changed
-    (a cron job created paused)."""
+    (a cron job created paused). allow is the N2 MCP allowlist."""
     if level <= 0:
         return None, None
     eff = 3 if is_strict else level
@@ -769,9 +884,7 @@ def verdict(name, args, level, since, is_strict=False, hi=()):
             return "memory", None
         return ("delete", None) if "remove" in _memory_ops(args) else (None, None)
     if name == "skill_manage":
-        if eff >= 3:
-            return "files", None
-        return ("delete", None) if str((args or {}).get("action", "")).lower() == "delete" else (None, None)
+        return "skills", None             # every action writes (create, edit, patch, delete, write_file, remove_file)
     if name == "cronjob_manage":
         act = str((args or {}).get("action", "")).lower()
         if act == "list":
@@ -792,11 +905,16 @@ def verdict(name, args, level, since, is_strict=False, hi=()):
     if eff == 2 and name in N2_TOOLS:
         return None, None
     if eff == 2 and _is_mcp(name):
-        # MCP tools are opaque: at N2 one whose name says it deploys, deletes, mails, powers off or runs commands is refused (by name only)
-        tool = name.split("__")[-1]
-        for cat, rx in MCP_RISKY:
-            if rx.search(tool):
-                return cat, None
+        # MCP tools are opaque: denied at N2 unless the stack's allowlist names them; one allowed by its server only is still refused
+        # when its name says it deploys, deletes, mails, powers off or runs commands (by name only)
+        how = mcp_allowed(name, allow)
+        if how is None:
+            return "mcp", None
+        if how == "server":
+            tool = _mcp_tool(name)
+            for cat, rx in MCP_RISKY:
+                if rx.search(tool):
+                    return cat, None
         return None, None
     return ("high_impact" if _is_mcp(name) and eff >= 3 else "tool"), None
 
@@ -832,11 +950,11 @@ def check(agent, name, args, now=None):
     since = episode_start(agent, level, now)
     if level == 0:
         return None, args
-    is_strict, hi = strict(), high_impact()
+    is_strict, hi, allow = strict(), high_impact(), mcp_allow()
     calls = unwrap(name, args)
     new_args = None
     for inner, a in calls:
-        cat, changed = verdict(inner, a, level, since, is_strict, hi)
+        cat, changed = verdict(inner, a, level, since, is_strict, hi, allow)
         if cat:
             log_refusal(inner, cat, level)
             return refusal_text(cat, inner, level, is_strict), args

@@ -250,6 +250,15 @@ def build(master, name):
                 print(f"note: {name}: \"degraded_high_impact\" entries ignored (tool name, mcp:SERVER, mcp:* or cmd:WORDS)")
             if ok:
                 out["degraded_high_impact"] = ok
+        ma = allowed.get("degraded_mcp_allow")   # the MCP tools a fallback may still use at N2 (all others are refused there)
+        if isinstance(ma, list):
+            ok = [m for m in ma if isinstance(m, str) and re.fullmatch(r"mcp:[\w-]+(:[\w-]+)?", m)]
+            if len(ok) != len(ma):
+                print(f"note: {name}: \"degraded_mcp_allow\" entries ignored (mcp:SERVER or mcp:SERVER:TOOL)")
+            if ok:
+                out["degraded_mcp_allow"] = ok
+        elif ma is not None:
+            print(f"note: {name}: \"degraded_mcp_allow\" ignored (a list of mcp:SERVER or mcp:SERVER:TOOL)")
     elif dg is not None:
         print(f"note: {name}: \"degraded_guard\" ignored (\"on\" or \"strict\")")
     if isinstance(allowed.get("zabbix"), dict) and allowed["zabbix"].get("url") and allowed["zabbix"].get("token"):

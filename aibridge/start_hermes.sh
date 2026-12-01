@@ -1165,7 +1165,7 @@ fi
 
 # Degraded mode, layer B (patches/degraded_tool_guard.py, /app/degraded_tool_guard.py): when a fallback model answers instead of this
 # stack's primary, Hermes's tool dispatch limits what its tool calls may do. Per stack, from gateways.json "degraded_guard" ("on" or
-# "strict": any fallback is handled as home mode and "degraded_high_impact" tools are refused outright; ops/gateways_sync.py writes both).
+# "strict": any fallback is handled as home mode and "degraded_high_impact" tools are refused outright; ops/gateways_sync.py writes them).
 # Without the key nothing is exported and Hermes behaves as before. Read at every boot, outside the config stamp.
 _dg=$(python3 -c 'import json; v = json.load(open("/etc/aibridge/gateways.json")).get("degraded_guard"); print(v if v in ("on", "strict") else "")' 2>/dev/null)
 if [ -n "$_dg" ]; then
@@ -1173,9 +1173,12 @@ if [ -n "$_dg" ]; then
   [ "$_dg" = strict ] && export AIBRIDGE_DEGRADED_STRICT=1
   _dg_hi=$(python3 -c 'import json, re; d = json.load(open("/etc/aibridge/gateways.json")); print(",".join(h for h in (d.get("degraded_high_impact") or []) if isinstance(h, str) and re.fullmatch(r"(mcp:[\w*-]+|cmd:[\w .-]+|[\w-]+)", h)))' 2>/dev/null)
   [ -n "$_dg_hi" ] && export AIBRIDGE_DEGRADED_HIGH_IMPACT="$_dg_hi"
-  echo "[start_hermes] degraded-mode tool guard: $_dg${_dg_hi:+ (high impact: $_dg_hi)}" >&2
+  # "degraded_mcp_allow": the only MCP tools a fallback may use at N2 ("mcp:SERVER" or "mcp:SERVER:TOOL"); without it every MCP tool is refused there
+  _dg_mcp=$(python3 -c 'import json, re; d = json.load(open("/etc/aibridge/gateways.json")); print(",".join(m for m in (d.get("degraded_mcp_allow") or []) if isinstance(m, str) and re.fullmatch(r"mcp:[\w-]+(:[\w-]+)?", m)))' 2>/dev/null)
+  [ -n "$_dg_mcp" ] && export AIBRIDGE_DEGRADED_MCP_ALLOW="$_dg_mcp"
+  echo "[start_hermes] degraded-mode tool guard: $_dg${_dg_hi:+ (high impact: $_dg_hi)}${_dg_mcp:+ (MCP allowed at N2: $_dg_mcp)}" >&2
 fi
-unset _dg _dg_hi
+unset _dg _dg_hi _dg_mcp
 
 # S7 shared group (B28): the agent's own files in the shared folders must be group-writable for the host's writers. Everything above
 # (keys, synced config) was written with 077; from here the agent and its tools use AGENT_UMASK when the stack sets one (007: owner and
