@@ -110,6 +110,33 @@ check("no_host: an unreadable telemetry fails", subprocess.run([sys.executable, 
       capture_output=True, text=True).stdout.strip(), "CHECK gpu_no_host fail telemetry unreadable (OperationalError)")
 check("no_host: the host script runs it", "<<'NHPY'" in ab.DOCKER_HOST_SCRIPT and "telemetry.db" in ab.DOCKER_HOST_SCRIPT, True)
 shutil.rmtree(nh)
+# ---- B37: the firewall barrier (docker-user-fw active, DOCKER-USER drops guests to the private ranges and ends in drop)
+import shutil as _sh, stat as _stt
+_sc = ab.DOCKER_HOST_SCRIPT
+FW_SH = _sc[_sc.index("# The bots' only barrier"):_sc.index("fi\n", _sc.index("CHECK fw_barrier fail docker-user-fw")) + 3]
+GOOD = """table ip filter {
+	chain DOCKER-USER {
+		ip saddr 172.28.3.0/24 ip daddr 192.0.2.10 tcp dport 8700 counter packets 0 bytes 0 return
+		ip saddr 172.28.0.0/16 ip daddr 10.0.0.0/8 counter packets 0 bytes 0 drop
+		ip saddr 172.28.0.0/16 ip daddr 172.16.0.0/12 counter packets 0 bytes 0 drop
+		ip saddr 172.28.0.0/16 ip daddr 192.168.0.0/16 counter packets 0 bytes 0 drop
+		counter packets 0 bytes 0 drop
+	}
+}
+"""
+def fw_run(unit, ruleset):
+    d = tempfile.mkdtemp()
+    stubs = {"systemctl": "#!/bin/sh\necho " + unit + "\n", "sudo": ('#!/bin/sh\ncat "$RULES"\n' if ruleset is not None else "#!/bin/sh\nexit 1\n")}
+    for name, body in stubs.items():
+        open(os.path.join(d, name), "w").write(body); os.chmod(os.path.join(d, name), 0o755)
+    rf = os.path.join(d, "rules"); open(rf, "w").write(ruleset or "")
+    out = subprocess.run(["bash", "-c", FW_SH], capture_output=True, text=True, env=dict(os.environ, PATH=d + ":/usr/bin:/bin", RULES=rf)).stdout.strip()
+    _sh.rmtree(d)
+    return out
+check("fw_barrier: active, the three private-range drops and a final drop is ok", fw_run("active", GOOD).startswith("CHECK fw_barrier ok"), True)
+check("fw_barrier: the unit failed (B37) fails even with the rules loaded", fw_run("failed", GOOD).startswith("CHECK fw_barrier fail docker-user-fw: failed"), True)
+check("fw_barrier: a chain that ends in accept fails", fw_run("active", GOOD.replace("\t\tcounter packets 0 bytes 0 drop\n", "\t\tcounter packets 0 bytes 0 accept\n")).startswith("CHECK fw_barrier fail"), True)
+check("fw_barrier: rules it cannot read fail (no silent ok)", fw_run("active", None).startswith("CHECK fw_barrier fail cannot read"), True)
 # ---- the guest chat check waits for /health even when the guest looks running (a boot the waker is putting to sleep), restarts it if it stops
 import inspect
 src = inspect.getsource(ab.main)

@@ -253,6 +253,16 @@ n=$(echo $cs | wc -w)
 # a container caught in a restart loop (2026-11-30: the guest's credential proxy looped ~3 h on a variable its env never had, and nothing said so)
 rl=$(docker ps --filter status=restarting --format '{{.Names}}' | tr '\n' ' ')
 [ -z "${rl// /}" ] && echo "CHECK restart_loop ok no container is restarting in a loop" || echo "CHECK restart_loop fail restarting: $rl(docker logs --tail 20 <name> says why)"
+# The bots' only barrier to the LAN today (layered firewall pending): docker-user-fw active, and DOCKER-USER still drops guest traffic to the
+# private ranges and ends in a drop. Read through the one sudo line for it (sudoers 91-aibridge-min). B37, 2026-12-01: the unit fell into
+# start-limit-hit after several restarts in a row and nobody would have known (the rules happened to stay loaded).
+fw=$(systemctl is-active docker-user-fw.service 2>/dev/null)
+rules=$(sudo -n /usr/sbin/nft list ruleset 2>/dev/null | awk '/chain DOCKER-USER \{/{f=1;next} f&&/^[[:space:]]*\}/{f=0} f')
+lan=$(printf '%s\n' "$rules" | grep -cE 'ip saddr 172\.28\.0\.0/16 ip daddr (10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16) .*drop')
+last=$(printf '%s\n' "$rules" | grep -vE '^[[:space:]]*$' | tail -1)
+if [ -z "$rules" ]; then echo "CHECK fw_barrier fail cannot read DOCKER-USER (sudo nft list ruleset) or the chain is empty (docker-user-fw: ${fw:-unknown})"
+elif [ "$fw" = active ] && [ "$lan" -ge 3 ] && printf '%s' "$last" | grep -qE 'drop$'; then echo "CHECK fw_barrier ok docker-user-fw active, guests dropped to the 3 private ranges, chain ends in drop"
+else echo "CHECK fw_barrier fail docker-user-fw: ${fw:-unknown}, private-range drops: $lan of 3, last rule: $(printf '%s' "$last" | sed 's/counter packets [0-9]* bytes [0-9]* //' | cut -c1-80)"; fi
 # body-size limits of the web path per stack (ops/body_limits.py): nginx, the photo box Open WebUI's database stores, Hermes's transport and
 # request caps; a cap below the outer layer's needs the translated 413 (12 photos in one chat lost 11 messages, 2026-11-30)
 [ -f ops/body_limits.py ] && python3 ops/body_limits.py --live 2>/dev/null
