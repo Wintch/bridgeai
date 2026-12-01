@@ -37,7 +37,7 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 - job offers -> `buscar-empleos "query"; browse-page URL` | job-search
 - does a link open (check before showing/saving) -> `gateway enlaces URL...|--file PATH (= gateway links)` | job-search
 - the person's Telegram channel posts -> `gateway canal borrador|lista|ver (the owner approves)` | canal
-- hand a task to another of the person's bots -> `gateway tareas listar|ver|nueva|comentar` | tareas
+- hand a task to another of the person's bots -> `gateway tasks list|show|new|comment` | tareas
 - queue idle-time work: sketches, tests, variants -> `gateway ocio agregar|listar|nuevos` | ocio
 - repeating task -> `gateway agenda add TYPE "CRON"|list|pause|remove` | cron-policy
 - reminder; promise to write later -> `gateway aviso hora|en|fin|llegada|lista|borrar` | job-notify
@@ -71,7 +71,7 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 - vehiculos: vehiculos
 - sitio: website, frontend-design, design-guide
 - sysadmin: sysadmin, network-diagnostics, proxmox
-- equipo: tareas
+- team: tareas
 - ocio: ocio
 - difusion: canal
 - maquinas: machines

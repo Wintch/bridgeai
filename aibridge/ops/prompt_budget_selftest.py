@@ -122,6 +122,7 @@ try:
     check("an unknown pack name stops with a message", False)
 except SystemExit as e:
     check("an unknown pack name stops with a message", "nope" in str(e))
+check("an older pack name counts as the new one (equipo -> team)", pb.pack_choice("equipo,empleo") == {"team", "empleo"})
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     rc = pb.main(["--sets", "--json"])

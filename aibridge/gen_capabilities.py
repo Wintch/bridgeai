@@ -72,7 +72,7 @@ ROWS = [
         ("job offers", "buscar-empleos \"query\"; browse-page URL", "job-search"),
         ("does a link open (check before showing/saving)", "gateway enlaces URL...|--file PATH (= gateway links)", "job-search"),
         ("the person's Telegram channel posts", "gateway canal borrador|lista|ver (the owner approves)", "canal"),
-        ("hand a task to another of the person's bots", "gateway tareas listar|ver|nueva|comentar", "tareas"),
+        ("hand a task to another of the person's bots", "gateway tasks list|show|new|comment", "tareas"),
         ("queue idle-time work: sketches, tests, variants", "gateway ocio agregar|listar|nuevos", "ocio"),
         ("repeating task", "gateway agenda add TYPE \"CRON\"|list|pause|remove", "cron-policy"),
         ("reminder; promise to write later", "gateway aviso hora|en|fin|llegada|lista|borrar", "job-notify"),
@@ -104,7 +104,7 @@ ALWAYS_ROWS = ("gateway enlaces", "gateway video", "gateway song", "gateway tran
 FILTERED_TITLE = "## Capabilities index (generated; the rows for the packs on here: `paquetes list` shows the others)"
 ROW_RE = re.compile(r"^(- .* -> `.*`) \| ([a-z0-9-]+)$")
 # Wrappers that are not a line of their own: gateway is the verbs above, the rest are named inside a row or an alias.
-WRAPPER_SEEN_IN_ROWS = {"gateway", "zabbix", "ffmpeg", "yt-dlp"}
+WRAPPER_SEEN_IN_ROWS = {"gateway", "zabbix", "ffmpeg", "yt-dlp", "tareas"}    # tareas: the program behind `gateway tasks` (older name `gateway tareas`)
 
 
 def read(name):

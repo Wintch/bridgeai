@@ -39,6 +39,8 @@ missing = [v for v in verbs if not re.search(r"gateway " + re.escape(v) + r"\b",
 check(f"every `gateway <cmd>` of the usage text is in the index (missing: {missing or 'none'})", not missing)
 cmds = re.search(r"cmds = \{(.*?)\}", read("gateway.py"), re.S).group(1)
 code_verbs = re.findall(r'"([a-z_-]+)":', cmds)
+HIDDEN_ALIASES = {"tareas"}     # older Spanish names kept in the dispatch table as hidden aliases of an English verb (never shown in the index)
+code_verbs = [v for v in code_verbs if v not in HIDDEN_ALIASES]
 check("every verb of gateway.py's dispatch table is in the index",
       all(re.search(r"gateway " + re.escape(v) + r"\b", text) for v in code_verbs))
 
@@ -149,7 +151,7 @@ json.dump({"packs": ["empleo"]}, open(state, "w"))
 rc, out = for_stack(env)
 check("index-for-stack {empleo}: exit 0, much shorter than the whole index", rc == 0 and 0 < len(out) < len(full) - 2000)
 check("index-for-stack {empleo}: canal, tareas and gateway image rows are left out",
-      "gateway canal" not in out and "gateway tareas" not in out and "gateway image" not in out and "| canal" not in out)
+      "gateway canal" not in out and "gateway tasks" not in out and "gateway image" not in out and "| canal" not in out)
 check("index-for-stack {empleo}: the job-search rows stay with their skill", "buscar-empleos \"query\"; browse-page URL` | job-search" in out
       and "`gateway enlaces URL...|--file PATH (= gateway links)` | job-search" in out)
 check("index-for-stack {empleo}: base rows stay (downloads, reminders, repeating tasks, live data)",

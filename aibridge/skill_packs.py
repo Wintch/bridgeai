@@ -57,14 +57,16 @@ def save_state(packs):
 
 def available(pack):
     """A pack with "gateway_config": KEY exists only on a stack whose gateways.json has that block (the operator set it up, e.g. an
-    account on the machine-power provider): not on by default on a legacy stack, and the person cannot switch it on without it."""
+    account on the machine-power provider): not on by default on a legacy stack, and the person cannot switch it on without it.
+    KEY may be a list: the block under any of those names (a block renamed in English keeps its older name there, e.g. ["tasks", "tareas"])."""
     key = pack.get("gateway_config")
     if not key:
         return True
     try:
         with open(GATEWAYS) as f:
-            return isinstance(json.load(f).get(key), dict)
-    except (OSError, ValueError):
+            conf = json.load(f)
+        return any(isinstance(conf.get(k), dict) for k in (key if isinstance(key, list) else [key]))
+    except (OSError, ValueError, AttributeError):
         return False
 
 

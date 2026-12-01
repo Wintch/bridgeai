@@ -500,7 +500,8 @@ def analyse_stack(s, root, days, now, cat, skill_pack, base_skills, cmd_map, tel
     ren = cat.get("renamed") or {}
     chosen = {ren.get(p, p) for p in chosen} if chosen is not None else None
     for pname, p in (cat.get("packs") or {}).items():
-        if p.get("gateway_config") and not isinstance(gws.get(p["gateway_config"]), dict):
+        gk = p.get("gateway_config")
+        if gk and not any(isinstance(gws.get(k), dict) for k in (gk if isinstance(gk, list) else [gk])):
             continue
         on = chosen is None or pname in chosen
         if not on:
