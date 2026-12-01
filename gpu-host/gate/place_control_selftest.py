@@ -81,6 +81,9 @@ cat <<XML
 XML
 ''')
 os.chmod(os.path.join(bindir, "nvidia-smi"), 0o755)
+open(os.path.join(bindir, "sudo"), "w").write(f'#!/bin/sh\necho "$*" >> {os.path.join(fakes, "sudo.txt")!r}\nexit 1\n')   # recorded, never real (B36)
+os.chmod(os.path.join(bindir, "sudo"), 0o755)
+open(os.path.join(tmp, "no-profiles.conf"), "w").close()     # never the repo's power_profiles.conf (it names the operator PC's card)
 
 
 def fake(name, state="exited", idle="5000", cpu="1.0"):
@@ -448,8 +451,9 @@ with socket.socket() as s:
     s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
 fake("alpha"); fake("beta")
 env = {k: v for k, v in os.environ.items() if not k.startswith("GATE_")}
-env.update(GATE_TOKEN="stack-token-for-tests-xx", GATE_HOST_TOKEN="host-token-for-tests-xx", GATE_PORT=str(port), GATE_BIND="127.0.0.1", GATE_ENV_FILE=os.path.join(tmp, "none.env"),
-           GATE_STATE_DIR=os.path.join(tmp, "gstate"), HOME=tmp, PLACES_ROOT=root, PLACE_TICK_S="3600", GATE_TICK_S="5")
+env.update(GATE_TEST_PARENT=str(os.getpid()), GATE_TOKEN="stack-token-for-tests-xx", GATE_HOST_TOKEN="host-token-for-tests-xx", GATE_PORT=str(port), GATE_BIND="127.0.0.1", GATE_ENV_FILE=os.path.join(tmp, "none.env"),
+           GATE_STATE_DIR=os.path.join(tmp, "gstate"), HOME=tmp, PLACES_ROOT=root, PLACE_TICK_S="3600", GATE_TICK_S="5",
+           GATE_POWER_PROFILES=os.path.join(tmp, "no-profiles.conf"))
 log = open(os.path.join(tmp, "gate.log"), "w+")
 proc = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "gate.py")], env=env, stdout=log, stderr=subprocess.STDOUT)
 for _ in range(80):
@@ -513,6 +517,7 @@ try:
     check("http: pin with nothing waiting is 409; a bad pin is 400", (rq("/place/moonlight/pin", TOK_A, body=json.dumps({"pin": "1234"}).encode())[0], rq("/place/moonlight/pin", TOK_A, body=json.dumps({"pin": "abcd"}).encode())[0]), (409, 400))
     check("http: unpair by id", rq("/place/moonlight/unpair", TOK_A, body=json.dumps({"device": "aaaabbbb"}).encode()), (200, {"revoked": 1, "device": "phone"}))
     check("http: the gate says how many places it watches", "places: 2 with a gate token" in (log.flush() or open(log.name).read()), True)
+    check("http: the gate never ran sudo (B36)", os.path.exists(os.path.join(fakes, "sudo.txt")), False)
 finally:
     proc.terminate()
     try:

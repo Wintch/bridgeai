@@ -7,6 +7,8 @@ import atexit as _st_atexit, shutil as _st_shutil, signal as _st_signal, sys as 
 os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp(prefix="selftest-")
 _st_atexit.register(_st_shutil.rmtree, tempfile.tempdir, True)
 _st_signal.signal(_st_signal.SIGTERM, lambda *_: _st_sys.exit(143))
+_GATES = []                                                  # every gate.py this test started: killed at exit, BEFORE the rmtree above
+_st_atexit.register(lambda: [g.p.kill() for g in _GATES if g.p.poll() is None])   # (atexit runs last-registered first; B36)
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -197,8 +199,11 @@ class Gate:
         self.clock, self.shift = os.path.join(env.d, f"clock-{self.port}"), 0.0
         open(self.clock, "w").write("0")
         e["GATE_TEST_CLOCK"] = self.clock                    # advance() moves the gate's clock instead of sleeping
+        e["GATE_TEST_PARENT"] = str(os.getpid())             # the gate exits if this test dies first (B36: no orphan on the real docker)
+        self.e = e
         self.log = tempfile.NamedTemporaryFile("w+", delete=False)
         self.p = subprocess.Popen([sys.executable, "-I", GATE_PY], env=e, stdout=self.log, stderr=subprocess.STDOUT)
+        _GATES.append(self)
         if wait:
             for _ in range(60):
                 try:
@@ -305,6 +310,9 @@ def llm_slots_unit():
     sys.path.insert(0, HERE)
     import gate as G
     import tempfile
+    stubs = Env()                                            # state() runs docker ps and nvidia-smi: the stubs, never the host's (B36)
+    keep = {k: os.environ.get(k) for k in ("PATH", "STUB_STATE")}
+    os.environ.update(PATH=stubs.bin + os.pathsep + os.environ.get("PATH", ""), STUB_STATE=stubs.sp)
     d = tempfile.mkdtemp()
     slots, state = os.path.join(d, "slots"), os.path.join(d, "state")
     os.makedirs(slots)
@@ -338,6 +346,8 @@ def llm_slots_unit():
     g2 = G.Gate(G.Config({"GATE_TOKEN": "x", "GATE_ENV_FILE": os.path.join(d, "none.env"), "GATE_STATE_DIR": state,
                           "GATE_POWER_PROFILES": os.path.join(d, "none.conf")}))
     check("llm slots: off without GATE_LLM_SLOTS_DIR (no 'saved' in /state)", "saved" in g2.state()["services"]["llm"], False)
+    for k, v in keep.items():                                 # a crash above leaves the stubs first in PATH: the safe side
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
 def main_scenario():
@@ -553,6 +563,31 @@ def main_scenario():
     for f in fakes.values():
         f.srv.shutdown()
     g.stop()
+
+
+def orphan_scenario():
+    """B36: a gate whose test is gone exits by itself (its temp folder with the docker/sudo stubs may be gone too, and then its PATH
+    reaches the real ones). A short-lived parent starts a gate with GATE_TEST_PARENT = its own pid and exits at once."""
+    env = Env()
+    g = Gate(env)
+    try:
+        e = dict(g.e, GATE_PORT=str(free_port()))
+        code = ("import subprocess, sys, os, json; e = json.loads(sys.argv[1]); e['GATE_TEST_PARENT'] = str(os.getpid()); "
+                "p = subprocess.Popen([sys.executable, '-I', sys.argv[2]], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, "
+                "start_new_session=True); print(p.pid)")
+        child = int(subprocess.run([sys.executable, "-c", code, json.dumps(e), GATE_PY], capture_output=True, text=True, timeout=20).stdout.strip())
+        def gone():
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                return True
+            return open(f"/proc/{child}/stat").read().split()[2] == "Z" if os.path.exists(f"/proc/{child}/stat") else True
+        check("B36: a gate whose test died exits by itself within seconds", wait_until(gone, 8.0), True)
+        if not gone():
+            os.kill(child, 9)
+        check("B36: a gate whose test is alive keeps running", g.p.poll(), None)
+    finally:
+        g.p.terminate(); g.p.wait(10)
 
 
 def watch_state_scenario():
@@ -2004,7 +2039,7 @@ def run_services_scenario():
 
 
 if __name__ == "__main__":
-    for fn in (power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
+    for fn in (power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
                busy_stop_scenario, evict_scenario, power_retry_scenario, block_match_scenario, socket_scenario, install_scenario,
                run_services_scenario):
         try:

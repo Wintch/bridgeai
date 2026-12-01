@@ -984,6 +984,22 @@ def update_kind(u, allowed):
     return "real", msg
 
 
+
+def run_hook(path, env, timeout):
+    """A hook with its whole process tree: its own process group, and on the timeout the group is killed, not only the hook's shell (a hung
+    hook's `sleep` or network call outlived the timeout before; B36's battery check found it, 2026-12-01). Same result as subprocess.run."""
+    p = subprocess.Popen([path], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        p.communicate()
+        raise
+    return subprocess.CompletedProcess([path], p.returncode, out, err)
+
 class Stack:
     # Defaults of the warm package's state (set for real in __init__): a Stack made without __init__ (the offline tests do that) is a plain,
     # non-warm one, and every warm code path is a no-op for it.
@@ -2425,7 +2441,7 @@ class Stack:
             if os.path.isfile(path) and os.access(path, os.X_OK):
                 try:
                     env = dict(os.environ, WAKE_NAME=self.name, WAKE_REASON=reason, WAKE_CHAT_ID=str(chat_id or ""))
-                    r = subprocess.run([path], env=env, capture_output=True, text=True, timeout=120)
+                    r = run_hook(path, env, 120)
                     log(f"[{self.name}] hook {f}: rc={r.returncode}")
                     if reason == "task":   # the run starter's own lines (stack, counts, error class, never text or keys) belong in the journal
                         for line in r.stdout.splitlines()[-3:]:
@@ -2859,7 +2875,7 @@ class Stack:
                 if not (os.path.isfile(path) and os.access(path, os.X_OK)):
                     continue
                 try:
-                    r = subprocess.run([path], env=dict(os.environ, WAKE_NAME=self.name), capture_output=True, text=True, timeout=SLEEP_HOOK_TIMEOUT)
+                    r = run_hook(path, dict(os.environ, WAKE_NAME=self.name), SLEEP_HOOK_TIMEOUT)
                     last = (r.stdout.strip().splitlines() or [""])[-1][:200]
                     log(f"[{self.name}] sleep hook {f}: rc={r.returncode} {last}")
                 except Exception as exc:

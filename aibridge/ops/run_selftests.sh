@@ -76,9 +76,45 @@ command -v node >/dev/null && tests+=("node buscar_empleos_selftest.cjs" "node b
 SERIAL='gate_integration_selftest|gateway_virus_selftest'
 JOBS=${SELFTEST_JOBS:-$(n=$(nproc 2>/dev/null || echo 4); [ "$n" -gt 8 ] && echo 8 || echo "$n")}
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+# Real host binaries a test must never CHANGE anything with (B36, 2026-12-01: an orphaned test gate stopped the operator's llm and set
+# the real power limit). Each test puts its own stubs before these. Reads pass through to the real binary (148 `docker ps`, a few
+# `docker inspect` and `nvidia-smi --query-gpu` in the battery today: harmless); every sudo, and every docker or nvidia-smi call that
+# changes state, is logged here, answers 99 and fails the battery.
+mkdir -p "$work/realbin"; : > "$work/realbin.log"
+trapped() {   # name, real path, read-only test (a shell case on "$@")
+  cat > "$work/realbin/$1" <<EOF
+#!/bin/sh
+real='$2'
+$3
+echo "$1 \$* (ppid \$PPID, cwd \$(pwd))" >> '$work/realbin.log'
+echo "selftest trap: a call that changes state reached the REAL $1" >&2
+exit 99
+EOF
+  chmod +x "$work/realbin/$1"
+}
+trapped sudo "" ':'
+trapped docker "$(command -v docker || true)" '[ -n "$real" ] || exit 127
+case "$1 ${2:-}" in
+  "ps "*|"inspect "*|"images "*|"version "*|"info "*|"logs "*|"stats "*|"port "*|"top "*|"image inspect"|"image ls"|"network ls"|"network inspect"|"volume ls"|"volume inspect") exec "$real" "$@" ;;
+esac
+if [ "$1" = compose ]; then   # options may come first (-p X -f Y --env-file Z): a read when a read verb is there and no verb that changes
+  rd=; ch=
+  for a in "$@"; do case "$a" in config|version|ps|ls|images) rd=1 ;; up|down|rm|stop|start|restart|kill|create|run|exec|pull|push|build|pause|unpause|cp|scale|watch) ch=1 ;; esac; done
+  [ -n "$rd" ] && [ -z "$ch" ] && exec "$real" "$@"
+fi'
+trapped nvidia-smi "$(command -v nvidia-smi || true)" '[ -n "$real" ] || exit 127
+for a in "$@"; do case "$a" in -pl|--power-limit*|-pm|--persistence-mode*|-r|--gpu-reset|-ac|--applications-clocks*|-rac|-lgc|-rgc|-lmc|-rmc|-c|--compute-mode*|-e|--ecc-config*) w=1 ;; esac; done
+[ -n "${w:-}" ] || exec "$real" "$@"'
+export PATH="$work/realbin:$PATH"
 run_one() {   # index, command
-  local s=$SECONDS rc=0
-  timeout 300 $2 > "$work/$1.out" 2>&1 || rc=$?
+  local s=$SECONDS rc=0 tp
+  timeout 300 $2 > "$work/$1.out" 2>&1 & tp=$!      # timeout leads its own process group: pgid = $tp
+  wait "$tp" || rc=$?
+  for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -g "$tp" >/dev/null 2>&1 || break; sleep 0.2; done   # 2 s of grace: a child on its way out is no leak
+  if pgrep -g "$tp" >/dev/null 2>&1; then             # a gate (or any child) left running after its test ended
+    { echo "LEAK: the test left processes running (killed):"; ps -eo pid=,pgid=,etime=,args= | awk -v g="$tp" '$2 == g'; } >> "$work/$1.out"
+    pkill -KILL -g "$tp"; [ "$rc" = 0 ] && rc=1
+  fi
   echo "$rc $((SECONDS - s))" > "$work/$1.rc"
 }
 t0=$SECONDS
@@ -131,6 +167,9 @@ command -v node >/dev/null || echo "note: node not found, buscar_empleos_selftes
 echo
 if [ "$(repo_cfg_sum "$repo_cfg")" != "$cfg_before" ]; then
   echo "FAIL a selftest changed the repository config $repo_cfg: check it (core.bare, core.worktree, user.*, remotes) before anything else"; exit 1
+fi
+if [ -s "$work/realbin.log" ]; then
+  echo "FAIL a selftest reached the REAL sudo, or a docker / nvidia-smi call that changes state (its stub was missing or gone):"; sed 's/^/  /' "$work/realbin.log"; exit 1
 fi
 if [ ${#fail[@]} -gt 0 ]; then echo "${#fail[@]} of ${#tests[@]} selftests FAILED: ${fail[*]}"; exit 1; fi
 echo "all ${#tests[@]} selftests passed"

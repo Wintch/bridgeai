@@ -61,7 +61,8 @@ GATE_PORT 8700, GATE_BIND (default GPU_BIND_ADDR or 0.0.0.0), GATE_IDLE_S 600, G
 GATE_BATCH_TTL_S 7200, GATE_EXT_CLOSE_WAIT_S 60, GATE_BENCH_TTL_S 3600, GATE_IDLE_RESOLVE 300, GATE_BLOCK_PROCS (comma-separated regexes; each is matched against the program path, argv[0], and
 a "cmd:" prefix matches the whole command line instead), GATE_SOCKET_TIMEOUT_S 10, GATE_MAX_CONNS 64, GATE_STOP_WAIT_S 3, GATE_STATE_DIR
 (~/.local/state/bridgeai-gate), GATE_POWER_PROFILES (default gpu-host/power_profiles.conf). Tests also use GATE_TICK_S,
-GATE_PORT_<SERVICE> (port of a service), GATE_SERVICE_HOST, GATE_PROC_DIR, GATE_GPU_INDEX and GATE_TEST_CLOCK (a fake clock shift).
+GATE_PORT_<SERVICE> (port of a service), GATE_SERVICE_HOST, GATE_PROC_DIR, GATE_GPU_INDEX, GATE_TEST_CLOCK (a fake clock shift) and
+GATE_TEST_PARENT (the test's pid: the gate exits once that process is gone).
 Operator busy switch: the file $GATE_STATE_DIR/busy (run_services.sh busy on|off) refuses every new wake.
 Operator maintenance (B29): $GATE_STATE_DIR/maintenance (run_services.sh maint on [MIN] [WHY] | off | status, maintenance.py) refuses every new
 wake and every desktop place start with 409 {"why": "maintenance", "until"}, and turns itself off at its end time, across reboots.
@@ -1878,6 +1879,21 @@ def main():
                 log(f"tick error: {type(e).__name__}")
 
     threading.Thread(target=loop, daemon=True).start()
+    test_parent = os.environ.get("GATE_TEST_PARENT", "")
+    if test_parent.isdigit():                                # selftests only, never set in production (B36, 2026-12-01)
+        def orphan_exit(pid=int(test_parent)):
+            # A gate whose test died (a crash, the battery's timeout) outlived its temp folder, so its PATH fell through to the real
+            # docker and sudo: two such orphans stopped a real container and reset the card's power limit on the operator's PC
+            while True:
+                time.sleep(1)
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    log(f"the test that started this gate (pid {pid}) is gone: exiting")
+                    os._exit(0)
+                except PermissionError:
+                    pass
+        threading.Thread(target=orphan_exit, daemon=True).start()
     if cfg.host_token:                                       # /host/* is on: keep a minute-by-minute heat log next to the gate's state
         _host_control().CAPTURE_PATH = os.environ.get("HOST_CAPTURE_FILE") or os.path.join(cfg.state_dir, "capture.json")
         _host_control().start_thermal_log(os.path.join(cfg.state_dir, "thermal.csv"), float(os.environ.get("HOST_THERMAL_S", "60")))
