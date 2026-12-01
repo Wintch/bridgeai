@@ -30,7 +30,8 @@ Host details stay out of the repo: the environment or the untracked BUILD_DIR/af
                     checked two ways, the installed program is the repo's gpu-host/door/door.py and the live page carries its design mark
 Never prints a token or a key: the place token is read and used on the GPU host itself, the guest's key on the Docker host itself.
 """
-import argparse, datetime, importlib.util, json, os, re, shlex, subprocess, sys, time, urllib.request, ssl
+import argparse
+import socket, datetime, importlib.util, json, os, re, shlex, subprocess, sys, time, urllib.request, ssl
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.environ.get("BUILD_DIR", "/mnt/nvme/bridgeai-build")
@@ -596,6 +597,104 @@ def gpu_awake(conf):
     return subprocess.run(["ping", "-c1", "-W1", conf["GPU_ADDR"]], capture_output=True).returncode == 0
 
 
+# What the bots are offered but cannot get (operator's idea, 2026-12-01): each gateway service a host offers in the master, to which bots,
+# against what that host really has. A gated host starts a service's container on demand, so the container has to exist there; a host
+# without a gate (the operator's PC) starts nothing, so its port has to answer. upscale and enhance were offered to most bots for weeks with
+# no container anywhere, and only a person's request would have shown it (gpu_no_host reports after the fact). Counts only, no tokens.
+SVC_CONTAINER = {"transcode": "transcoder", "upscale": "upscaler", "stt": "stt", "tts": "tts", "llm": "llm", "image": "imggen",
+                 "video": "vidgen", "vidpost": "vidpost", "mosh": "mosher"}
+OFFERED_PY = r"""
+import json, os
+d = json.load(open(os.path.expanduser("~/aibridge/ops/gateways.json")))
+hosts = {h: {"addr": e.get("addr"), "gated": bool(e.get("gate_token")), "svc": {k: v for k, v in e.items() if isinstance(v, int) and not isinstance(v, bool)}}
+         for h, e in d.get("hosts", {}).items() if isinstance(e, dict)}
+stacks = {n: {"gpu": e.get("gpu") or [], "voice": e.get("voice") or [], "gpu_only": e.get("gpu_only") or {}}
+          for n, e in d.get("stacks", {}).items() if isinstance(e, dict)}
+print(json.dumps({"hosts": hosts, "stacks": stacks}))
+"""
+
+
+def offered_gaps(master, have):
+    """[(host, service, [bots], state)] for every service a host offers to at least one bot. have[host] is the set of container names
+    on a gated host, a {service: bool} of answering ports on a host without a gate, or None when it was not looked at (asleep)."""
+    out = []
+    for h, e in sorted(master.get("hosts", {}).items()):
+        for svc, cont in SVC_CONTAINER.items():
+            if svc not in e.get("svc", {}):
+                continue
+            bots = []
+            for n, st in sorted(master.get("stacks", {}).items()):
+                only = st.get("gpu_only", {}).get(h)
+                if h in st.get("gpu", []) and (not isinstance(only, list) or svc in only):
+                    bots.append(n)
+                elif h in st.get("voice", []) and svc in ("stt", "tts"):
+                    bots.append(n)
+            if not bots:
+                continue
+            got = have.get(h)
+            state = "unknown" if got is None else ("ok" if (cont in got if isinstance(got, set) else got.get(svc)) else "missing")
+            out.append((h, svc, bots, state))
+    return out
+
+
+def uncovered(gaps):
+    """{service: [bots]} for the bots that have a service in their list and no host serving it (missing everywhere; a host not looked at
+    counts as serving: never a failure from a sleeping host)."""
+    served, wanted = {}, {}
+    for h, svc, bots, state in gaps:
+        for b in bots:
+            wanted.setdefault((svc, b), True)
+            if state in ("ok", "unknown"):
+                served[(svc, b)] = True
+    out = {}
+    for (svc, b) in sorted(wanted):
+        if (svc, b) not in served:
+            out.setdefault(svc, []).append(b)
+    return out
+
+
+def check_offered(conf, p, gpu_awake_now):
+    if not conf.get("AIBRIDGE_HOST"):
+        return
+    rc, out, err = ssh(conf["AIBRIDGE_HOST"], "python3 -I -", timeout=30, stdin=OFFERED_PY)
+    try:
+        master = json.loads(out)
+    except ValueError:
+        p.add("offered.read", False, (err or out).strip()[-120:]); return
+    gh, alias = conf.get("GPU_HOST"), conf.get("GPU_SSH_ALIAS")
+    gpu_addr = conf.get("GPU_ADDR") or (gh.split("@")[-1] if gh else "")
+    have = {}
+    for h, e in master["hosts"].items():
+        if not any(k in SVC_CONTAINER for k in e["svc"]):
+            continue
+        if e["gated"]:
+            if e["addr"] == gpu_addr and gpu_awake_now:
+                names = ssh(gh, "docker ps -a --format '{{.Names}}'", alias, timeout=20)[1].split()
+                have[h] = set(names)
+            else:
+                have[h] = None                                  # asleep or not our GPU host: never woken for this
+        else:
+            have[h] = {}
+            for svc, port in e["svc"].items():
+                if svc in SVC_CONTAINER:
+                    try:
+                        socket.create_connection((e["addr"], port), timeout=2).close(); have[h][svc] = True
+                    except OSError:
+                        have[h][svc] = False
+    gaps = offered_gaps(master, have)
+    for svc, bots in uncovered(gaps).items():
+        p.add(f"offered.{svc}", False, f"{len(bots)} bot(s) have it in their list and no machine serves it: {', '.join(bots)}")
+    by_host = {}
+    for h, svc, bots, state in gaps:
+        by_host.setdefault(h, []).append((svc, bots, state))
+    for h, rows in sorted(by_host.items()):
+        miss = [svc for svc, bots, st in rows if st == "missing"]
+        if all(st == "unknown" for _, _, st in rows):
+            print(f"      offered.{h}: asleep, not checked ({len(rows)} services offered)")
+        elif miss:
+            print(f"      offered.{h}: offered here but not running: {', '.join(miss)} (bots that have them elsewhere are not affected)")
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--wake", action="store_true")
@@ -664,6 +763,7 @@ def main(argv):
                 parse_lines(out, p, "place")
         else:
             print("      gpu host asleep: not checked (--wake to wake it)")
+    check_offered(conf, p, bool(gh) and awake)
     if a.chat and conf.get("AIBRIDGE_HOST"):
         # The guest may be asleep (the waker manages it): start it under its recreate lock (the waker then leaves it alone), wait for /health;
         # once the lock is let go the waker puts it back to sleep. /health is waited for even when the guest looks running: right after a

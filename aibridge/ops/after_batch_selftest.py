@@ -137,6 +137,21 @@ check("fw_barrier: active, the three private-range drops and a final drop is ok"
 check("fw_barrier: the unit failed (B37) fails even with the rules loaded", fw_run("failed", GOOD).startswith("CHECK fw_barrier fail docker-user-fw: failed"), True)
 check("fw_barrier: a chain that ends in accept fails", fw_run("active", GOOD.replace("\t\tcounter packets 0 bytes 0 drop\n", "\t\tcounter packets 0 bytes 0 accept\n")).startswith("CHECK fw_barrier fail"), True)
 check("fw_barrier: rules it cannot read fail (no silent ok)", fw_run("active", None).startswith("CHECK fw_barrier fail cannot read"), True)
+# ---- offered but not served (2026-12-01): a gated host needs the container, a host without a gate needs the port; asleep never fails
+M = {"hosts": {"g": {"addr": "a", "gated": True, "svc": {"image": 1, "upscale": 2, "llm": 3}},
+               "pc": {"addr": "b", "gated": False, "svc": {"upscale": 4, "transcode": 5}},
+               "zz": {"addr": "c", "gated": True, "svc": {"video": 6}}},
+     "stacks": {"one": {"gpu": ["g", "pc"], "voice": [], "gpu_only": {}}, "two": {"gpu": ["pc"], "voice": [], "gpu_only": {}},
+                "lim": {"gpu": ["g"], "voice": [], "gpu_only": {"g": ["image"]}}, "far": {"gpu": ["zz"], "voice": [], "gpu_only": {}}}}
+gaps = ab.offered_gaps(M, {"g": {"imggen", "llm"}, "pc": {"upscale": False, "transcode": True}, "zz": None})
+st = {(h, s): (b, x) for h, s, b, x in gaps}
+check("offered: a gated host's service is there when its container exists, missing when not",
+      (st[("g", "image")][1], st[("g", "upscale")][1]), ("ok", "missing"))
+check("offered: gpu_only limits who is offered what", st[("g", "image")][0], ["lim", "one"])
+check("offered: a host without a gate is judged by its port", (st[("pc", "upscale")][1], st[("pc", "transcode")][1]), ("missing", "ok"))
+check("offered: a host not looked at (asleep) is unknown", st[("zz", "video")][1], "unknown")
+check("offered: uncovered = bots with no host serving it; a sleeping host never makes a failure",
+      ab.uncovered(gaps), {"upscale": ["one", "two"]})
 # ---- the guest chat check waits for /health even when the guest looks running (a boot the waker is putting to sleep), restarts it if it stops
 import inspect
 src = inspect.getsource(ab.main)
