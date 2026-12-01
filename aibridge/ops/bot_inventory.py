@@ -26,6 +26,14 @@ in every persist dir). It is counted apart, not as the bot's own. A skill shared
 Triage: content_guard (injection at medium, secret shapes) over the memories and the learned and own skills. The image's own
 skills and the inherited ones are the same in every bot and were looked at once (S10 step 5, 2026-11-30): not reported again.
 A file is named in the JSON by its relative path only. The CHECK lines carry numbers and names of files that need a look.
+Coverage: "nothing flagged" covers only what was read. Each file the triage could not read whole is listed in triage.coverage with why:
+size cap (only the first TEXT_MAX bytes were scanned), not UTF-8 (over 1 % undecodable: scanned as far as it decodes), binary (NUL
+bytes), unsupported (an archive, image, PDF, executable or other media by its first bytes: content_guard cannot look inside) or
+unreadable (an OS error; it no longer stops the whole inventory). The CHECK line says "N of M" and names them. A memory or a markdown
+file (SKILL.md, its references) not read whole fails the line: that is text the agent reads and follows, so an unexamined one is not a
+clean one; an incidental binary (an icon in a skill folder) leaves it ok, named. Idea: NVIDIA SkillSpector's
+scan-completeness ledger (a partial scan is never reported SAFE; required SKILL.md content that cannot be read is fatal),
+https://github.com/NVIDIA/SkillSpector, commit aadffa3 (2026-11-29), docs/scan-completeness.md, Apache-2.0, read 2026-12-01; reimplemented.
 """
 import hashlib, importlib.util, json, os, sys
 
@@ -34,7 +42,7 @@ W = os.environ.get("INV_WORKDIR", "/w")
 IMAGE_LIST = os.environ.get("INV_IMAGE_SKILLS", "/app/image-skills.json")
 GUARD = os.environ.get("INV_CONTENT_GUARD", "/app/content_guard.py")
 SCRIPT_EXT = (".py", ".sh", ".js", ".cjs", ".mjs")
-TEXT_MAX = 1_000_000
+TEXT_MAX = int(os.environ.get("INV_TEXT_MAX", "1000000"))   # bytes of one file the triage reads
 SKIP_WALK = {".git", "__pycache__", ".cache", "cache"}
 
 
@@ -67,7 +75,10 @@ def skills():
             rel = os.path.relpath(p, root)
             if rel.startswith(".") or not os.path.isfile(p):
                 continue
-            h = sha(p)
+            try:
+                h = sha(p)
+            except OSError:   # named in the triage's coverage as unreadable instead of stopping the whole inventory
+                h = "unreadable"
             if image is None or rel not in image:
                 out["own"].append([rel, h])
             elif h == image[rel]:
@@ -100,6 +111,44 @@ def workdir():
     return {"files_per_top": dict(sorted(per_top.items(), key=lambda x: -x[1])), "scripts": scripts, "third_party": sorted(trees)}
 
 
+# first bytes of formats content_guard cannot read inside (archives, images, media, documents)
+MAGIC = [(b"PK\x03\x04", "zip"), (b"\x1f\x8b", "gzip"), (b"7z\xbc\xaf\x27\x1c", "7z"), (b"\xfd7zXZ\x00", "xz"), (b"(\xb5/\xfd", "zstd"),
+         (b"Rar!", "rar"), (b"%PDF", "pdf"), (b"\x89PNG", "png"), (b"\xff\xd8\xff", "jpeg"), (b"GIF8", "gif"), (b"RIFF", "riff"),
+         (b"\x7fELF", "elf"), (b"OggS", "ogg"), (b"ID3", "mp3"), (b"\x1aE\xdf\xa3", "matroska"), (b"SQLite format 3\x00", "sqlite")]
+
+
+def read_text(p):
+    """(text or None, why it was not read whole or None). The text is the first TEXT_MAX bytes when the file is bigger."""
+    try:
+        size = os.path.getsize(p)
+        with open(p, "rb") as f:
+            raw = f.read(TEXT_MAX)
+    except OSError as e:
+        return None, f"unreadable ({type(e).__name__})"
+    kind = next((k for m, k in MAGIC if raw.startswith(m)), None)
+    if kind is None and raw[4:8] == b"ftyp":
+        kind = "mp4"
+    if kind is None and raw[257:262] == b"ustar":
+        kind = "tar"
+    if kind:
+        return None, f"unsupported ({kind})"
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        t = raw.decode("utf-16", "replace")
+    else:
+        if b"\x00" in raw[:8192]:
+            return None, "binary"
+        t = raw.decode("utf-8", "replace")
+        bad = t.count("\ufffd")
+        if bad > max(8, len(t) // 100):   # more than 1 % undecodable: scanned as far as it reads, but not as the agent would read it
+            return t, f"not UTF-8 ({bad} undecodable characters)"
+    return t, (f"size cap (first {TEXT_MAX} of {size} bytes)" if size > TEXT_MAX else None)
+
+
+def required(label):
+    """A file whose text the agent reads and follows: a memory or any markdown (SKILL.md and its references). Not read whole = fail."""
+    return label.startswith("memories/") or label.lower().endswith(".md")
+
+
 def triage(paths):
     try:
         spec = importlib.util.spec_from_file_location("content_guard", GUARD)
@@ -107,13 +156,12 @@ def triage(paths):
         spec.loader.exec_module(cg)
     except Exception as e:   # no detector: say so instead of reporting a clean triage
         return {"error": f"content_guard unavailable ({type(e).__name__})"}
-    flagged, secrets = [], []
+    flagged, secrets, partial = [], [], []
     for label, p in paths:
-        try:
-            if os.path.getsize(p) > TEXT_MAX:
-                continue
-            t = open(p, errors="replace").read()
-        except OSError:
+        t, why = read_text(p)
+        if why:
+            partial.append({"file": label, "why": why, "required": required(label)})
+        if t is None:
             continue
         r = cg.scan_injection(t, "medium")
         h = hashlib.sha256(t.encode("utf-8", "replace")).hexdigest()
@@ -122,7 +170,7 @@ def triage(paths):
         s = cg.scan_secrets(t)
         if s["count"]:
             secrets.append({"file": label, "sha": h, "types": sorted({x["type"] for x in s["findings"]})})
-    return {"scanned": len(paths), "flagged": flagged, "secrets": secrets}
+    return {"scanned": len(paths), "flagged": flagged, "secrets": secrets, "coverage": {"files": len(paths), "not_whole": partial}}
 
 
 def inventory():
@@ -147,6 +195,8 @@ def lines(name, inv, common=frozenset(), reviewed=None):
         tr["secrets"] = [s for s in tr["secrets"] if ok(s)]
         tr["scanned"] = len(keep)
         tr["reviewed"] = n_rev
+        cov = tr.get("coverage")   # absent in an inventory made by an older image: said so, never read as full
+        tr["not_whole"] = [c for c in cov["not_whole"] if c["file"] in keep] if cov else None
     own_tops = sorted({r.split("/")[0] for r in own})
     out = [f"CHECK inventory.{name} ok skills {sk['image']} image, {inherited} inherited, {len(sk['learned'])} learned, {len(own)} own"
            + (f" ({', '.join(own_tops[:6])}{'…' if len(own_tops) > 6 else ''})" if own_tops else "")
@@ -154,13 +204,31 @@ def lines(name, inv, common=frozenset(), reviewed=None):
            + f"{len(wd['third_party'])} third-party tree(s)" + ("" if sk["image_list"] else "; no image skill list: every skill counted as own")]
     if "error" in tr:
         out.append(f"CHECK triage.{name} fail {tr['error']}")
-    elif tr["flagged"] or tr["secrets"]:
+        return out
+    nw = tr.get("not_whole")
+    whole = tr["scanned"] - len(nw or [])
+    cover = (f"{whole} of {tr['scanned']}" if nw else f"{tr['scanned']}") + " memories and non-image skills"
+    # what was not read whole, by reason, with the first names: a clean result covers only the rest
+    gap = ""
+    if nw is None:
+        gap = "; coverage not reported (inventory from an older image): nothing flagged covers only what it read"
+    elif nw:
+        why = {}
+        for c in nw:
+            why.setdefault(c["why"].split(" (")[0], []).append(c["file"])
+        gap = "; not read whole: " + ", ".join(f"{len(v)} {k}" for k, v in sorted(why.items())) + " (" \
+              + ", ".join(c["file"] for c in sorted(nw, key=lambda c: (not c["required"], c["file"]))[:5]) + ")"
+    req = [c["file"] for c in nw or [] if c["required"]]
+    if tr["flagged"] or tr["secrets"]:
         names = [f["file"] for f in tr["flagged"]] + [s["file"] for s in tr["secrets"]]
-        out.append(f"CHECK triage.{name} fail {len(tr['flagged'])} flagged, {len(tr['secrets'])} with secret shapes, of {tr['scanned']} "
-                   f"memories and non-image skills: {', '.join(sorted(set(names))[:5])} (read them before trusting the bot's memory)")
+        out.append(f"CHECK triage.{name} fail {len(tr['flagged'])} flagged, {len(tr['secrets'])} with secret shapes, of {cover}: "
+                   f"{', '.join(sorted(set(names))[:5])} (read them before trusting the bot's memory){gap}")
+    elif req:
+        out.append(f"CHECK triage.{name} fail {len(req)} memory or markdown file(s) not read whole, so not known clean: {', '.join(req[:5])}; "
+                   f"nothing flagged in {cover}{gap}")
     else:
-        out.append(f"CHECK triage.{name} ok {tr['scanned']} memories and non-image skills scanned, nothing flagged"
-                   + (f" ({tr['reviewed']} reviewed finding(s) unchanged)" if tr.get("reviewed") else ""))
+        out.append(f"CHECK triage.{name} ok {cover} scanned, nothing flagged"
+                   + (f" ({tr['reviewed']} reviewed finding(s) unchanged)" if tr.get("reviewed") else "") + gap)
     return out
 
 
