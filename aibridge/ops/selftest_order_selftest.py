@@ -79,42 +79,62 @@ check("results still print in the list's order", pl[:3] == ["a_selftest.py", "b_
 t = so.load(os.path.join(common, "selftest-times"))
 check("the run's times are recorded for every test", len(t) == 6 and "python3 -I b_selftest.py" in t, t)
 
-# the pass is answered even while another battery holds the lane: no wait
-holder = subprocess.Popen(["bash", "-c", f". {ab}/ops/lib/lane_lock.sh; lane_lock selftests 5 && echo held && sleep 8"], env=renv,
-                          stdout=subprocess.PIPE, text=True)
-holder.stdout.readline()
-t0 = time.time(); r = battery(); took = time.time() - t0
+# No fixed sleeps below: a holder keeps the lane until the test closes its stdin, and the runner's "waiting" line on stderr says it reached
+# the lock. With sleeps a loaded machine (a 2 s `node --version` before the first check) failed the test: the runner read the pass back
+# before it ever waited.
+def hold():
+    h = subprocess.Popen(["bash", "-c", f". {ab}/ops/lib/lane_lock.sh; lane_lock selftests 5 && echo held && read _"], env=renv,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    check("the holder took the lane", h.stdout.readline().strip() == "held")
+    return h
+
+
+def release(h):
+    h.stdin.close(); h.wait(timeout=20)
+
+
+def start_waiting():   # a runner that has reached the held lane: returns it and the stderr line that says so
+    p = subprocess.Popen(["bash", runner], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=renv)
+    return p, p.stderr.readline()
+
+
+# the pass is answered even while another battery holds the lane: no wait (the holder only lets go after the answer)
+holder = hold()
+t0 = time.time()
+try:
+    r = subprocess.run(["bash", runner], capture_output=True, text=True, env=renv, timeout=30)   # a runner that waits never ends here
+except subprocess.TimeoutExpired as e:
+    txt = lambda b: b.decode(errors="replace") if isinstance(b, bytes) else (b or "")
+    r = subprocess.CompletedProcess(e.cmd, -1, txt(e.stdout), txt(e.stderr) + " (still waiting after 30 s)")
+took = time.time() - t0
 check("a cached pass answers at once while another battery holds the lane (no wait)",
-      r.returncode == 0 and "already passed" in r.stdout and "waiting" not in r.stderr and took < 4 and started() == [], (round(took, 1), r.stdout, r.stderr))
+      r.returncode == 0 and "already passed" in r.stdout and "waiting" not in r.stderr and holder.poll() is None and started() == [],
+      (round(took, 1), r.stdout, r.stderr))
 
 # no pass yet: it waits; the battery it waited for passes this same code meanwhile -> the check under the lock answers, nothing runs
 passes = [f for f in os.listdir(os.path.join(common, "selftest-pass")) if f != "last-full-tree"]
 moved = os.path.join(tmp, "pass-aside"); os.makedirs(moved)
 for f in passes:
     shutil.move(os.path.join(common, "selftest-pass", f), moved)
-w = subprocess.Popen(["bash", runner], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=renv)
-time.sleep(1.5)
+w, first = start_waiting()
 for f in passes:
     shutil.move(os.path.join(moved, f), os.path.join(common, "selftest-pass", f))
-holder.wait(timeout=20)
+release(holder)
 out, err = w.communicate(timeout=60)
 check("waiting for the lane, then the pass the other battery recorded answers under the lock (nothing run twice)",
-      w.returncode == 0 and "waiting" in err and "already passed" in out and started() == [], (out, err))
+      w.returncode == 0 and "waiting" in first and "already passed" in out and started() == [], (first, out, err))
 
 # the tree changes while it waits (no pass for the old one either): the key is computed again under the lock, the new code is tested
 for f in os.listdir(os.path.join(common, "selftest-pass")):
     shutil.move(os.path.join(common, "selftest-pass", f), os.path.join(moved, f + ".old"))
-holder = subprocess.Popen(["bash", "-c", f". {ab}/ops/lib/lane_lock.sh; lane_lock selftests 5 && echo held && sleep 3"], env=renv,
-                          stdout=subprocess.PIPE, text=True)
-holder.stdout.readline()
-w = subprocess.Popen(["bash", runner], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=renv)
-time.sleep(1)
+holder = hold()
+w, first = start_waiting()
 open(os.path.join(ab, "d_selftest.py"), "w").write("import os\nopen(os.environ['ORDER_LOG'], 'a').write('d\\n')\n")
 git("add", "-A"); git("commit", "-qm", "new test")
-holder.wait(timeout=20)
+release(holder)
 out, err = w.communicate(timeout=60)
 check("a tree that changed during the wait is the one tested, and its new test starts first",
-      w.returncode == 0 and "waiting" in err and f"all {N + 1} selftests passed" in out and started()[:1] == ["d"], (out[-400:], err[-300:]))
+      w.returncode == 0 and "waiting" in first and f"all {N + 1} selftests passed" in out and started()[:1] == ["d"], (first, out[-400:], err[-300:]))
 tree = git("rev-parse", "HEAD^{tree}").stdout.strip()
 check("the pass recorded names the tree that ran", open(os.path.join(common, "selftest-pass", "last-full-tree")).read().strip() == tree
       and len([f for f in os.listdir(os.path.join(common, "selftest-pass")) if f != "last-full-tree"]) == 1)
