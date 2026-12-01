@@ -13,8 +13,9 @@ level 2 all the time. A second walk with NVIDIA down answers "what if NVIDIA fal
 
 Chains:
   * router stacks (config.yaml's model.base_url is the stack's own router on loopback): gateways.json "local_only" = home only;
-    "cloud_direct" = the cloud order (the stack's "cloud_order" names first, then router.py's CLOUD, read from its source); otherwise
-    home first, then the cloud order. "cloud_mode": "explore" is flagged: each new conversation may start on another candidate.
+    "cloud_direct" = the cloud order (the stack's "cloud_order" names first, then router.py's CLOUD, read from its source), with the home
+    model after it when "local_last" is true too (so a fallen cloud there is the home tier, not N4); otherwise home first, then the
+    cloud order. "cloud_mode": "explore" is flagged: each new conversation may start on another candidate.
   * pinned stacks (any other model.provider): model.default, then fallback_providers in their order.
 Hysteresis: a stack's level changes only after HOLD evaluations in a row agree (both ways), so one bad probe moves nothing.
 
@@ -237,7 +238,9 @@ def chain_of(cfg, entry, master, cloud, candidates):
         first = [by[n] for n in dict.fromkeys(names) if n in by]
         order = first + [c for c in cloud if c not in first]
         cl = [{"name": n, "provider": provider_of_name(n) or "unknown", "model": m} for n, m in order]
-        return "router", (cl if entry.get("cloud_direct") is True else home + cl), explore
+        if entry.get("cloud_direct") is True:     # "local_last": the home model after the whole cloud order (router.py local_last)
+            return "router", (cl + home if entry.get("local_last") is True else cl), explore
+        return "router", home + cl, explore
     out = []
     if cfg.get("default"):
         p = main_p

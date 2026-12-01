@@ -111,6 +111,7 @@ is not built yet (design pending: `/modelo lan | third`, and a setting per kind 
 | Mode (name for the person) | Master keys | Chat goes to | When the home model cannot take a turn |
 |---|---|---|---|
 | **third** (default of every bot) | `"cloud_direct": true` | the providers, best first (`cloud_order`) | not used |
+| **third, home last** | `"cloud_direct": true` + `"local_last": true` | the providers, best first; the home model only when every provider is unusable for that call | not used while a provider answers; with the whole cloud down, plain chat at home behind a "⚓ Modo casa" line, tool work waits |
 | **lan** | neither key | the home models of the bot's `llm` list (the LAN pool), with no question | the usual 🔒 notice: the person accepts, then a provider answers |
 | **submarine** | `"local_only": true` | the home models only; nothing leaves | "⚓ Modo submarino… mandá el mensaje de nuevo en un rato" |
 
@@ -133,6 +134,19 @@ bots stay in third. What the router logs per call (`route`: `local`, `nube`, `as
 the seconds; never a text) shows how far the home model gets alone: which turns go to a provider, why, and how long home takes.
 That is the evidence for the submarine drill (section 4).
 
+**Third, home last (from 2026-12-01, `local_last`).** For a bot whose providers can all fall at once (one key, one provider). The cloud
+order is unchanged; only a call for which every provider is unusable (no key, the status-page avoid list, cooling after a timeout or a
+429, an allowance used up, or each one failing on this call) goes to the home model, started through the GPU gate the same way lan
+starts it, within the gate's power and VRAM rules. There is no 🔒 question (operator decision): the answer starts with "⚓ Modo casa: la
+nube no responde ahora…" (es / ru / en). The home model only chats, as in lan: a tool call outside `HOME_TOOLS` or a reply that claims
+work ends the turn with a wait text, and since no queue resumes such a task yet, the text tells the person to ask again when the cloud
+is back. Delegated subagents and runs no person answers (cron, idle-time work, board tasks) never wake the home host; Hermes's own
+small calls use it only while it is already up. With every provider cooling, the cloud is skipped and walked again once per
+`LOCAL_LAST_RECHECK_S` (5 min); a provider that answers there is walked again on every call after it. The router logs each decision with `route` `local-last` (reasons: home, needs-tools, home-failed,
+subagent, automated, aux-asleep), and `ops/degraded_level.py` counts such a bot at the home tier, not N4, when its cloud is down. The
+bot's `llm` list must hold a home host (the stack's `gpu` list in the master), or there is nothing to fall to. `/router/state` shows
+`"local_last": true`.
+
 **If the internet line goes down:** the providers do not answer. Bots in third fail every turn; bots in lan answer from home
 (the 🔒 notice cannot be fulfilled). To keep everyone working, put the bots in **submarine** (`local_only` on each stack, sync): the
 person gets home answers or the plain submarine note instead of provider errors. Telegram needs the internet too, so only the
@@ -143,4 +157,4 @@ every turn, and bots in submarine answer with the submarine note. Put them back 
 host is back, or add another home host to their `llm` list.
 
 **Check that a switch reached the bot:** the bot's `gateways.json` holds the key (`gateways_sync.py --check` prints it), and
-`/router/state` inside the bot answers `"direct"` and `"local_only"` as expected.
+`/router/state` inside the bot answers `"direct"`, `"local_only"` (and `"local_last"` when on) as expected.

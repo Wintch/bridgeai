@@ -227,6 +227,11 @@ def build(master, name):
         out["cloud_direct"] = True
     if allowed.get("local_only") is True:       # submarine mode (SUBMARINE_MODE.md): home models only; the router and the gateway read it,
         out["local_only"] = True                # and it wins over cloud_direct there (until 2026-12-01 the master's value never reached the bots)
+    if allowed.get("local_last") is True:       # cloud first, the home model only when the whole cloud is down (router.py local_last);
+        if allowed.get("cloud_direct") is True:  # it only means something next to cloud_direct (a lan stack already tries home first)
+            out["local_last"] = True
+        else:
+            print(f"note: {name}: \"local_last\" ignored (it needs \"cloud_direct\": true)")
     if allowed.get("cloud_mode") == "explore":  # each new conversation on another cloud model, to evaluate them (router.py)
         out["cloud_mode"] = "explore"
     if isinstance(allowed.get("explore_skip"), list):  # models left out of the explore experiment (router.py explore_skip)

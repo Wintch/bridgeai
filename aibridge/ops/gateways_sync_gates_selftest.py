@@ -101,5 +101,16 @@ with contextlib.redirect_stdout(io.StringIO()):
 check("local_only true is copied (next to cloud_direct; the router lets it win), a non-true value or none is not",
       ((bs["sub"] or {}).get("local_only"), (bs["sub"] or {}).get("cloud_direct"), "local_only" in (bs["no"] or {}), "local_only" in (bs["plain"] or {})),
       (True, True, False, False))
+# local_last: copied only next to cloud_direct (true only); without cloud_direct a note is printed and nothing is written
+mll = {"hosts": {}, "stacks": {"last": {"cloud_direct": True, "local_last": True}, "lanlast": {"local_last": True},
+                               "notrue": {"cloud_direct": True, "local_last": 1}, "plain": {"cloud_direct": True}}}
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    bl = {n: gs.build(mll, n) for n in ("last", "lanlast", "notrue", "plain")}
+check("local_last true next to cloud_direct is copied; without cloud_direct, non-true or absent it is not",
+      ((bl["last"] or {}).get("local_last"), "local_last" in (bl["lanlast"] or {}), "local_last" in (bl["notrue"] or {}), "local_last" in (bl["plain"] or {})),
+      (True, False, False, False))
+check("local_last without cloud_direct: one note names the stack", buf.getvalue().count('note: lanlast: "local_last" ignored'), 1)
+check("the flag changes nothing else in the stack's file", {k: v for k, v in bl["last"].items() if k != "local_last"} == bl["plain"], True)
 print("gateways_sync_gates_selftest: " + ("FAILED: " + "; ".join(FAIL) if FAIL else "all ok"))
 sys.exit(1 if FAIL else 0)
