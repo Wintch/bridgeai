@@ -109,20 +109,20 @@ check("tools: TOOLS less what each newly deferred tool saved", pb.tools_chars() 
       and pb.tools_chars() < pb.TOOLS, f"{pb.tools_chars()}")
 check("Hermes's text: the old skills header out, the short one in", pb.HERMES_TEXT - pb.SKILLS_HEADER_OLD < pb.hermes_text_chars() < pb.HERMES_TEXT - 700,
       f"{pb.hermes_text_chars()}")
-fb, fe, fa, fl = (pb.fixed_estimate(x) for x in ("base", "empleo", "all", None))
+fb, fe, fa, fl = (pb.fixed_estimate(x) for x in ("base", "jobs", "all", None))
 check("per stack: base < job search < every pack; legacy is the default and the worst case",
       fb["tokens"] < fe["tokens"] < fa["tokens"] and fl == pb.fixed_estimate() == pb.fixed_estimate("legacy") and fl["chars"] >= fb["chars"],
       f"{fb['tokens']} {fe['tokens']} {fa['tokens']} {fl['tokens']}")
 check("per stack: only the SOUL index and the skills list change with the packs",
       all(fb["parts"][k] == fa["parts"][k] for k in ("hermes_text", "memory", "tools")) and fb["parts"]["soul"] < fa["parts"]["soul"]
       and fb["parts"]["skills_list"] < fa["parts"]["skills_list"])
-check("per stack: an indexed skill costs less than a described one", pb.stack_parts({"difusion"})[1] - pb.stack_parts(set())[1] < pb.SKILL_LINE)
+check("per stack: an indexed skill costs less than a described one", pb.stack_parts({"broadcast"})[1] - pb.stack_parts(set())[1] < pb.SKILL_LINE)
 try:
     pb.pack_choice("nope,empleo")
     check("an unknown pack name stops with a message", False)
 except SystemExit as e:
     check("an unknown pack name stops with a message", "nope" in str(e))
-check("an older pack name counts as the new one (equipo -> team)", pb.pack_choice("equipo,empleo") == {"team", "empleo"})
+check("an older pack name counts as the new one (equipo -> team, empleo -> jobs)", pb.pack_choice("equipo,empleo") == {"team", "jobs"})
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     rc = pb.main(["--sets", "--json"])
@@ -131,7 +131,7 @@ check("--sets --json: one row per typical stack, legacy last", rc == 0 and len(r
       and rows[-1]["tokens"] == fl["tokens"], f"{rows[-1]}")
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
-    rc = pb.main(["--packs", "empleo"])
+    rc = pb.main(["--packs", "jobs"])
 check("--packs empleo prints its row", rc == 0 and f" {fe['tokens']} " in out.getvalue(), out.getvalue())
 
 # --- today's numbers: the table, and any early warning (a WARN line, not a failure) ---

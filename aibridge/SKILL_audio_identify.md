@@ -41,8 +41,8 @@ provider as "to try" when its key is not there, and do not try one by hand outsi
      person, and offer another moment or say plainly that there is no other way here.
    - `not set up` (no key): say plainly that without a service the song cannot be named, and explain the 💡 path in the
      output: the person gets their own ACRCloud key (console.acrcloud.com) and saves it on the `/keys/` page of their Hermes, or with the administrator
-     (`gateway services guardar`). A key is never pasted in the chat and you never ask for one there. Tell it once, in
-     one sentence, no insistence. If they say they are not interested: `gateway services no acrcloud`.
+     (`gateway services save`). A key is never pasted in the chat and you never ask for one there. Tell it once, in
+     one sentence, no insistence. If they say they are not interested: `gateway services mute acrcloud`.
    - A line saying the key was not accepted, an allowance used up or the service not answering: tell the person that, once.
      Do not retry in a loop.
 4. Do not save the result in memory or notes unless the person asks.

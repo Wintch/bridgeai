@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""paquetes: which groups of skills this stack has switched on.
+"""packs: which groups of skills this stack has switched on (the program is installed as /usr/local/bin/paquetes; `packs` is its English name).
 
-  paquetes list                 every pack, on or off, with what it is for (this is what /paquetes prints)
-  paquetes on NAME [NAME...]    switch packs on  (applies from the next conversation: /new)
-  paquetes off NAME [NAME...]   switch packs off
-  paquetes set NAME [NAME...]   exactly these packs (the operator); `paquetes set --none` = only the base
-  paquetes apply [--first-boot] write the result into Hermes's config (skills.disabled); run at every boot
+  packs list                    every pack, on or off, with what it is for (this is what /settings packs prints)
+  packs on NAME [NAME...]       switch packs on  (applies from the next conversation: /new)
+  packs off NAME [NAME...]      switch packs off
+  packs set NAME [NAME...]      exactly these packs (the operator); `packs set --none` = only the base
+  packs apply [--first-boot]    write the result into Hermes's config (skills.disabled); run at every boot
 Each of on/off/set/apply also cuts the capabilities index of SOUL.md to the packs that are on (refresh_soul).
 
 Why: Hermes ships ~80 skills and every one of them puts its name and description into the model's context on every conversation and
@@ -162,7 +162,7 @@ def env_has(name):
 
 def missing_keys(pack):
     """The services of this pack whose key the person has not loaded yet: [{service, env, optional}]. A pack with no `needs` needs nothing.
-    Keys are personal (CAPABILITIES.md): the catalog only names the service; how to get the key is what `gateway servicios` explains."""
+    Keys are personal (CAPABILITIES.md): the catalog only names the service; how to get the key is what `gateway services` explains."""
     return [n for n in pack.get("needs", []) if not env_has(n["env"])]
 
 
@@ -177,7 +177,7 @@ def listing(cat, state):
         lines.append(f"{'✅' if name in on else '⬜'} {name} — {p['title']} ({len(p['skills'])}): {p['about']}{key}")
     lines += ["", "Activar: /settings packs on NOMBRE · Desactivar: /settings packs off NOMBRE · Se aplica en la conversación nueva (/new)."]
     if any(missing_keys(p) for p in cat["packs"].values()):
-        lines.append("🔑 Las claves son tuyas y solo las usa tu Hermes (el administrador no las usa ni las comparte): «gateway servicios» explica cómo sacar cada una, paso a paso, y cómo quitarla.")
+        lines.append("🔑 Las claves son tuyas y solo las usa tu Hermes (el administrador no las usa ni las comparte): «gateway services» explica cómo sacar cada una, paso a paso, y cómo quitarla.")
     if state is None:
         lines.append("(Todavía no elegiste: están todos activos.)")
     return "\n".join(lines)
@@ -223,7 +223,7 @@ def main(argv):
         hint = " Cuando ya no lo uses, /settings packs off NOMBRE lo quita: menos texto en cada conversación y menos que el modelo pueda tocar." if cmd == "on" else ""
         need = [n for name in names for n in missing_keys(cat["packs"][name])] if cmd == "on" else []
         key = (" Falta tu clave de " + ", ".join(sorted({n["service"] for n in need})) + (" (opcional: sin ella sigue andando lo que no la necesita)" if all(n.get("optional") for n in need) else "")
-               + ". Es tuya, solo la usa tu Hermes y la podés quitar cuando quieras: «gateway servicios» te explica cómo sacarla.") if need else ""
+               + ". Es tuya, solo la usa tu Hermes y la podés quitar cuando quieras: «gateway services» te explica cómo sacarla.") if need else ""
         print(f"Listo. Activos: {', '.join(sorted(new)) or 'solo el base'}. Se aplica desde la conversación nueva: escribe /new.{hint}{key}")
         return 0
     print(__doc__)

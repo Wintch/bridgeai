@@ -96,7 +96,7 @@ An unreadable file is moved to `.agenda.json.bad` by the next writer (gateway) a
    exit code), never the job's output. It prints the entry id. The same `--agenda` and `--start` again updates that entry (a retry
    never makes two). The older spelling (`registrar --origen programado --etiqueta --estado listo|fallo --inicio --fin --tipo
    --archivos --motivo`) is still accepted, and the runner still sends it until every stack's image knows the English flags. The
-   entry gets `origin: "programado"` and `agenda_id` (stored values: `scheduled` is `programado`, `done|failed` are `listo|fallo`); `trabajos lista` shows it as "🕖 Programado: <label>"
+   entry gets `origin: "programado"` and `agenda_id` (stored values: `scheduled` is `programado`, `done|failed` are `listo|fallo`); `trabajos list` shows it as "🕖 Programado: <label>"
    (ru "🕖 По расписанию:", en "🕖 Scheduled:"), and the block the model reads says it was a scheduled run, not asked in that chat.
 6. **Anything it sends or leaves for the person** starts with the header `🕖 Programado · <label>` (ru `🕖 По расписанию · <label>`,
    en `🕖 Scheduled · <label>`; the language is `lang` of `/workdir/.prefs.json`, es by default), so it is never taken for the bot's
@@ -119,7 +119,7 @@ Built (2026-11-27):
 - **Reminders that cannot get lost quietly** (2026-12-01): retries before giving up (section 4); sent late (the machine was off) it
   says both times, `🕖 Programado · <label> · programado 09:00 · enviado 11:20` (ru `по плану … · отправлено …`, en `scheduled … ·
   sent …`), never why; more than 24 h late (`MAX_LATE_S` in worker.py) it is not sent: `omitido too_late`, a FAILED line in the
-  person's ledger that the bot reads on its next turn (the jobs block shows the last 6 h; after that `trabajos lista --todo`), the
+  person's ledger that the bot reads on its next turn (the jobs block shows the last 6 h; after that `trabajos list --all`), the
   operator told. Every 30 min the runner checks it can deliver through each
   stack's bot (the same check as a send, plus `getMe` through `bot_api`) and writes `/workdir/.agenda-send` (`{"ts", "send": ok |
   no_bot | no_route}`); `gateway notice at|in` and `gateway agenda add reminder|digest` refuse at once on `no_bot` or
@@ -137,7 +137,7 @@ Built (2026-11-27):
   only for the person's next message (the aibridge-jobs plugin puts it in front of the next answer). WORKERS.md section 13.
 
 Open:
-- `gateway pref avisos noche` and start_hermes.sh still resume the stack's `jobnight` cron (unless `.worker-jobs` names it) instead
+- `gateway pref alerts noche` and start_hermes.sh still resume the stack's `jobnight` cron (unless `.worker-jobs` names it) instead
   of writing an agenda entry.
 - The jobnight summary is jobpush's own file: it does not carry the 🕖 Programado header.
 - The revista from the agenda still reads its prompt from the stack's paused Hermes job `revista` (`no_job` without it).

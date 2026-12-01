@@ -11,14 +11,21 @@ true; only "in use" does not (a host asleep has nobody using it). BUILD_WATCH.md
   build_watch.py push [--places]       (Docker host: hourly timer while awake, and the waker's on_sleep.d/70-build-watch after every stack
                                        stop) the snapshot, through the restricted ssh door, to the always-on machine
   build_watch.py receive LABEL         (always-on machine, the door's forced command) check the payload on stdin and keep it
-  build_watch.py run [--dry-run]       (always-on machine, timer every 6 h) judge the kept rows, alert the ops bot, write the done stamp
+  build_watch.py run [--dry-run]       (always-on machine, timer every 6 h) judge the kept rows, alert the ops bot, write the done stamp;
+                                       with the Zabbix settings below also push the units' numbers (after_batch.send_build_zabbix)
   build_watch.py status                ages of the kept rows and the last stamp
 
-Fast and light: no docker, ssh or network on the always-on side apart from the ops bot's message; a run reads two small files.
+Fast and light: no docker, ssh or network on the always-on side apart from the ops bot's message and, when set, one Zabbix trapper push;
+a run reads two small files.
 Settings (environment, or on the Docker host the untracked ~/aibridge/ops/build_watch.env, KEY=VALUE, read, never run):
   BUILD_WATCH_PUSH   user@host of the always-on machine's door (unset: push says so and does nothing)
   BUILD_WATCH_KEY    the door key (ssh -i; IdentitiesOnly)
   BUILD_WATCH_STATE  where the always-on side keeps the rows and stamps (default ~/.local/state/aibridge-build-watch)
+  BUILDS_ZBX_HOST, BUILDS_ZBX_SERVER (else ZBX_SERVER), BUILDS_ZBX_PORT / ZBX_PORT, ZBX_SENDER, ZBX_SENDER_ARGS
+                     (always-on machine, optional) as in after_batch.py: run pushes the judged units to the "bridgeai builds" host and,
+                     when Zabbix took them, leaves build-age to Zabbix (after_batch.zabbix_owned), exactly like an after_batch pass.
+                     With BUILD_ALERTS=watch after_batch pushes only the places, so the stacks' numbers come only from here (one
+                     source per unit). The always-on machine's address goes in {$BUILDS.TRAPPER.HOSTS}.
 Privacy: stack names, short image ids, revs, times and flags only; the receiver drops anything else.
 """
 import argparse, fcntl, importlib.util, json, os, re, socket, subprocess, sys, tempfile, time
@@ -41,6 +48,8 @@ TARGET = re.compile(r"^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$")    # user@host, never 
 # ssh's own words for a door that will never let us in (rc 255 like a host that is down, but no next tick fixes these)
 SSH_REFUSED = ("Permission denied", "Host key verification failed", "REMOTE HOST IDENTIFICATION HAS CHANGED", "no matching host key")
 
+ZBX_KEYS = ("BUILDS_ZBX_SERVER", "BUILDS_ZBX_PORT", "BUILDS_ZBX_HOST", "ZBX_SERVER", "ZBX_PORT", "ZBX_SENDER", "ZBX_SENDER_ARGS")
+
 NAME = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,62}$")
 IMG = re.compile(r"^[0-9a-f]{12}$")
 REV = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$")
@@ -58,7 +67,7 @@ def settings():
                 conf[k.strip()] = v.strip().strip('"').strip("'")
     except OSError:
         pass
-    conf.update({k: os.environ[k] for k in ("BUILD_WATCH_PUSH", "BUILD_WATCH_KEY") if os.environ.get(k)})
+    conf.update({k: os.environ[k] for k in ("BUILD_WATCH_PUSH", "BUILD_WATCH_KEY") + ZBX_KEYS if os.environ.get(k)})
     return conf
 
 
@@ -220,11 +229,12 @@ def unit_label(key):
     return "gpu" if unit.startswith("place-") or unit == ab.AGE_UNIT["place"] else "docker_host"
 
 
-def judge(snaps, now):
-    """(checks, alerts, checked units) over every kept snapshot, through after_batch.judge_builds. Pure."""
+def judge(snaps, now, units=None):
+    """(checks, alerts, checked units) over every kept snapshot, through after_batch.judge_builds. Pure. units: a list that gets the
+    numbers of each unit for Zabbix (after_batch.build_unit)."""
     rows = [r for label in LABELS if label in snaps for r in project(snaps[label], now)]
     deployed = ((snaps.get("docker_host") or {}).get("latest") or [None, None])[1]
-    checks, alerts = ab.judge_builds(rows, now, deployed=deployed, deployed_at=None, commit_time=None)
+    checks, alerts = ab.judge_builds(rows, now, deployed=deployed, deployed_at=None, commit_time=None, units=units)
     out = []
     for key, text, quiet in alerts:
         s = snaps.get(unit_label(key)) or {"taken": now}
@@ -236,8 +246,9 @@ def judge(snaps, now):
     return checks, out, checked
 
 
-def send(notify, alerts, checked):
-    """after_batch.NOTIFY_PY's logic, here: alert each, resolve an open build alert whose unit was checked and is fine now."""
+def send(notify, alerts, checked, handed=()):
+    """after_batch.NOTIFY_PY's logic, here: alert each, resolve an open build alert whose unit was checked and is fine now (saying Zabbix
+    follows it when its kind was handed to Zabbix this run)."""
     keep = set()
     for key, text, quiet in alerts:
         # quiet - SLACK_S: with a 6 h quiet and a 6 h timer that starts up to 10 min late, the exact quiet skipped every other run
@@ -246,7 +257,10 @@ def send(notify, alerts, checked):
     resolved = 0
     for k in notify.active("build-"):
         if k not in keep and k.split(":", 1)[1] in checked:
-            resolved += bool(notify.resolve(k))
+            if k.split(":", 1)[0] in handed:
+                resolved += bool(notify.resolve(k, "Now followed in Zabbix (problem 'Build ... older than 7 days', the ops hook sends it): " + k))
+            else:
+                resolved += bool(notify.resolve(k))
     return resolved
 
 
@@ -266,7 +280,8 @@ def write_stamp(stamp):
     return path
 
 
-def run(dry_run=False, now=None, notify=None):
+def run(dry_run=False, now=None, notify=None, conf=None, push=None):
+    """push: the Zabbix sender for tests (after_batch.send_build_zabbix's push); conf: the settings (default settings())."""
     started = time.time()
     now = now or started
     snaps = load_snaps()
@@ -277,17 +292,24 @@ def run(dry_run=False, now=None, notify=None):
     if not snaps:
         print("      no rows kept yet: the Docker host pushes them while it is awake (build-snapshot.timer); nothing to judge")
     else:
-        checks, alerts, checked = judge(snaps, now)
+        units = []
+        checks, alerts, checked = judge(snaps, now, units)
         for name, ok, detail in checks:
             print(f"{'ok  ' if ok else 'FAIL'}  {name}: {detail}")
         counts.update(units=len(checks), alerts=len(alerts), failing=sum(1 for _, ok, _ in checks if not ok))
+        zbx = None
         if dry_run:
             for key, text, _ in alerts:
                 print(f"      would alert {key}: {text.splitlines()[0][:160]}")
         else:
-            counts["resolved"] = send(notify or load_notify(), alerts, checked)
+            # Zabbix first (the same numbers and ownership as an after_batch pass: build-age is Zabbix's when it took the values)
+            zbx = ab.send_build_zabbix(settings() if conf is None else conf, units, push=push)
+            alerts, handed = ab.zabbix_owned(alerts, zbx)
+            counts["zabbix"] = None if zbx is None else bool(zbx[0])
+            counts["resolved"] = send(notify or load_notify(), alerts, checked, handed)
         print(f"      build watch: {len(checks)} unit(s), {len(alerts)} alert(s)" + (" (dry run: nothing sent)" if dry_run else " to the ops bot")
-              + (f", {counts['resolved']} resolved" if counts["resolved"] else ""))
+              + (f", {counts['resolved']} resolved" if counts["resolved"] else "")
+              + ("" if zbx is None else f"; Zabbix: {zbx[1]}" + ("" if zbx[0] else " (the watch sends the age alert itself)")))
     if not dry_run:
         stamp = {"job": "build-watch", "run_id": f"build-watch-{int(started)}", "host": socket.gethostname(), "started": int(started),
                  "finished": int(time.time()), "rc": 0, "counts": counts}

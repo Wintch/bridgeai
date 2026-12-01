@@ -78,9 +78,9 @@ Must be tested on Garage: that an expired object's disk space is really freed (s
 ## 6. `gateway blob` (narrow command, stdlib)
 
 ```
-gateway blob put FILE [--para ROL] [--dias N]   -> blob:<sha256>/<name>  sha256=<hex>  bytes=<n>
+gateway blob put FILE [--to ROLE] [--days N]   -> blob:<sha256>/<name>  sha256=<hex>  bytes=<n>
 gateway blob get blob:<sha256>/<name> OUT        streams to OUT.part, checks size and sha256, then renames
-gateway blob ls [--mios]                         names, sizes, who, age (never contents)
+gateway blob ls [--mine]                         names, sizes, who, age (never contents)
 gateway blob link blob:...  [--min M]            presigned GET for a GPU host or a LAN tool (not for people outside)
 ```
 

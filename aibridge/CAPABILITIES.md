@@ -1,6 +1,6 @@
 # Capabilities: packs, personal keys and delegation between agents
 
-Status: `needs` in `skill_packs.json` (shown by `paquetes`), the hash lookup (`gateway virus`, tier 1) and the local ClamAV scan (`gateway virus --deep`,
+Status: `needs` in `skill_packs.json` (shown by `packs`), the hash lookup (`gateway virus`, tier 1) and the local ClamAV scan (`gateway virus --deep`,
 tier 2, a host service next to the waker) are built; tier 3 (Ghidra) and the specialist stack are not. See "Security tiers". Policy this follows:
 bridgeai is MIT and public; the operator cannot provide third-party keys because of the services' terms, so each person gets, pays for and answers
 for their own; a module is switched on when the person asks for it.
@@ -8,12 +8,12 @@ for their own; a module is switched on when the person asks for it.
 ## The four rules
 
 1. **A key is personal.** The person loads it, only their Hermes uses it, it never leaves their stack, and no other agent or person sees it (the
-   operator does not either: it lives in the stack's `.env`, loaded through the keys page or `gateway services guardar`). The repo never carries a key.
+   operator does not either: it lives in the stack's `.env`, loaded through the keys page or `gateway services save`). The repo never carries a key.
    The operator's own key works on the operator's own stack only. No loan to anybody else, not even a temporary one: until a person loads theirs, the
    module runs on what needs no key and says what is missing.
 2. **A module is a pack plus what it needs.** A pack in `skill_packs.json` may list `needs`: `[{"service": "abusech", "env": "ABUSECH_AUTH_KEY", "optional": true}]`.
    `service` is an id of `SERVICES` in `gateway.py`, which already holds the person-facing text in es/ru/en (`gives`, `without`, `how`, `note`, the link) and
-   the check that validates a pasted key with a real call. `paquetes list` marks a pack whose key is missing ("🔑 falta tu clave"), and `paquetes on` says
+   the check that validates a pasted key with a real call. `packs list` marks a pack whose key is missing ("🔑 falta tu clave"), and `packs on` says
    what is missing. Everything that needs no key keeps working. A service is added to `SERVICES` only together with the command that uses it.
 3. **Delegating to another agent is for what needs no personal key.** Two cases:
    - A specialist stack run by the operator that offers only local, keyless capabilities (ClamAV, YARA-X, capa, Ghidra later). Allowed.
@@ -71,9 +71,9 @@ documents: a hash tells a third party the file exists), backs off on any limit a
    Not verified: whether there is a sign-up with only an email.
 3. Under "Optional", the profile has an **Auth Key** field: copy it. Not verified: the exact click that generates or reveals it was not visible in the page we
    were given; the first person who does it should correct this line.
-4. Paste it in the keys page of their Hermes, or give it to the agent only if the person decides to (`gateway services guardar abusech`, which checks it with
+4. Paste it in the keys page of their Hermes, or give it to the agent only if the person decides to (`gateway services save abusech`, which checks it with
    a real call before storing it).
-5. To remove it: `gateway services quitar abusech`, and delete or regenerate it in the abuse.ch profile. Removing it never breaks anything else.
+5. To remove it: `gateway services remove abusech`, and delete or regenerate it in the abuse.ch profile. Removing it never breaks anything else.
 
 API facts (https://bazaar.abuse.ch/api/): header `Auth-Key`, POST form `query=get_info&hash=<sha256|md5|sha1>` to `https://mb-api.abuse.ch/api/v1/`;
 `query_status` is `ok` (with `data`: a list of one record) or `hash_not_found` when unknown (also `illegal_hash`, `no_hash_provided`, `http_post_expected`).
@@ -122,7 +122,7 @@ Keys are not used or shared by the administrator, but some free models run on a 
 ## Tier 2, the local ClamAV scan
 
 `gateway virus --deep FILE` (agent side, `gateway.py`) and `ops/scan/scanner.py` (host side, a `--user` service next to the waker). They talk through files in the stack's
-own `/workdir/.scan/`, the same way `dormir` talks to the waker: `scanner.json` (heartbeat), `req-ID.json` (from the agent: only the file's path inside its container and
+own `/workdir/.scan/`, the same way `stack-sleep` talks to the waker: `scanner.json` (heartbeat), `req-ID.json` (from the agent: only the file's path inside its container and
 the language, the id being the first 16 hex of its SHA-256), `st-ID.json` and `res-ID.json` (from the host: a few validated fields). The file never travels in a request;
 the host copies it out of the container with `docker cp` (a tar stream, size-capped at 300 MB, symlinks refused, path checked), puts it in a private temp dir and scans it in a
 throw-away container: `clamav/clamav` pinned by digest, `--network none --read-only --cap-drop ALL --no-new-privileges --user 100:101 --memory 2g`, the file and the

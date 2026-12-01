@@ -2,7 +2,7 @@
 title: Image pipeline (build, smoke, guest, canary, deploy)
 scope: how a change to the Hermes image reaches every stack
 when_to_use: any change to the Dockerfiles, start_hermes.sh, router.py, gateway.py, patches/ or a pinned version
-related: [build_local.sh, staging_local.sh, image_smoke.sh, redeploy_router.sh, recreate_hermes.sh, deploy_ops.sh, deploy_sched.py, deploy_log.py, lib/pipeline_env.sh, wake/waker.py, canary_selftest.py, ../security/DEBIAN13_MIGRATION.md]
+related: [build_local.sh, staging_local.sh, image_smoke.sh, redeploy_router.sh, recreate_hermes.sh, deploy_ops.sh, deploy_sched.py, deploy_log.py, run_selftests.sh, lib/pipeline_env.sh, lib/lane_lock.sh, lib/ssh_mux.sh, wake/waker.py, canary_selftest.py, pipeline_overlap_selftest.py, ../security/DEBIAN13_MIGRATION.md]
 ---
 # Image pipeline
 
@@ -16,10 +16,45 @@ parallel containers) runs on the operator's machine; the Docker host only loads 
 | guest | `AIBRIDGE_HOST=... ops/pipeline.sh guest [TAR]` | Docker host, guest `prueba` only | the load fails or the guest does not answer `/health` |
 | canary | `AIBRIDGE_HOST=... ops/pipeline.sh canary TAR STACK` | Docker host, one real stack | the stack, the host's canary support, the disk, the backup (must list `state.db`) or the recreate fails |
 | canary-undo | `AIBRIDGE_HOST=... ops/pipeline.sh canary-undo STACK [--restore]` | Docker host, that stack | no marker, a missing backup (`--restore`), or the recreate fails |
-| deploy | `AIBRIDGE_HOST=... ops/pipeline.sh deploy [TAR] [stack ...] [--include-canary]` | Docker host, every stack except canaries | nothing is left once the canary stacks are skipped, the tar is not this commit's, origin does not have it, or `deploy_ops.sh` / `redeploy_router.sh` fails |
+| deploy | `AIBRIDGE_HOST=... ops/pipeline.sh deploy [TAR] [stack ...] [--include-canary]` | Docker host, every stack except canaries | the test battery has not passed for this tree, nothing is left once the canary stacks are skipped, the tar is not this commit's, origin does not have it, or `deploy_ops.sh` / `redeploy_router.sh` fails |
+| prepare | `AIBRIDGE_HOST=... ops/pipeline.sh prepare` | build machine (battery, build, smoke) and guest `prueba` | the tree is not committed, a stage fails, or the battery fails (the build is then discarded) |
 
 `ops/pipeline.sh all` runs build and smoke and prints the guest and deploy commands: those two touch the Docker host and
 run only when the operator says so.
+
+The fast order for a commit is `ops/pipeline.sh prepare`, then `git push origin main` (the pre-push hook finds the battery's pass
+remembered), then `ops/pipeline.sh deploy` (see "Prepare: the battery beside the build").
+
+## Prepare: the battery beside the build
+
+Measured on 2026-12-01: the push's test battery took 161-234 s, then build 46-92 s, smoke 41-57 s and guest 44-49 s ran one after the other,
+so 292-432 s passed before the deploy could start. Build, smoke and guest do not need the battery's verdict to run, only the deploy does.
+`ops/pipeline.sh prepare` (committed, clean tree) therefore:
+
+1. starts the battery of HEAD's tree in the background (`ops/run_selftests.sh`, log `BUILD_DIR/logs/selftests-<rev>.log`; it takes the
+   `selftests` lane and remembers its pass by tree, as always); `PREPARE_SELFTEST_JOBS` sets how many tests run at once (default: the battery's own);
+2. runs `build`, `smoke` and `guest` as their own stages (each with its lane lock), smoke and guest on this revision's build; smoke is told
+   (`SMOKE_SELFTESTS=0`) to leave the selftests to the battery beside it;
+3. checks the battery before each stage: once it has failed, the next stage does not start (a guest is never touched for a failed tree);
+4. waits for the battery at the end.
+
+A failed battery **discards** the build: its files in `BUILD_DIR/out` (tar, digest, phases) are removed, so no later deploy can pick them,
+and guest `prueba`, when the guest stage had put it on the build, is put back on `latest` (recreated, or, when it is awake, left an update note
+for the waker as `redeploy_router.sh` does). Nothing was deployed: no stack but the guest saw the build. A stage that fails stops `prepare`;
+the battery then goes on alone and its pass, if any, is still remembered.
+
+The deploy stage keeps the old guarantee: before anything is logged or touched it runs `ops/run_selftests.sh` for this tree (the battery
+gate). A remembered pass answers at once; a battery of the same tree still running is waited for through its lane lock and its pass read
+afterwards (`run_selftests.sh` looks for a remembered pass before it waits for the lane and again once it has it, so a caller never waits
+minutes behind a battery whose answer it already has: smoke and `deploy_ops.sh` waited up to 4.4 and 3 minutes that way on 2026-12-01);
+no pass runs the battery there.
+
+The trade: the battery and smoke share this machine's cores. The battery runs `min(CPUs, 8)` tests at once and smoke two image checks
+(Chromium, and a CPU Blender render with `BLENDER_DIR`) in staging, so both run somewhat slower side by side than alone. The lane locks
+that matter stay: one battery at a time (two batteries were ~1.5x slower and broke timing tests), one build, one smoke, one deploy. The
+battery's timing-sensitive tests still run alone after the parallel ones, and a test that fails among the parallel ones is retried alone
+(a pass alone is FLAKY, not a failure). Lower `PREPARE_SELFTEST_JOBS` when the battery gets flaky beside smoke. The guest stage puts a
+build whose battery has not ended yet on guest `prueba` only (never on a person's stack); a failed battery takes it back.
 
 ## The pipeline at a glance
 
@@ -81,7 +116,13 @@ flowchart LR
 - **Guest stage**: the tar is loaded, `aibridge-hermes-agent:latest` is put back on the image it had (so no stack changes and
   the deploy's rollback tag stays right), and the guest is recreated on `aibridge-hermes-agent:build-<rev>` through
   `guests/prueba/image.override.yml`. A person then tries it: a normal chat, a document (PDF in and out), an image or video,
-  a QR. The deploy stage removes the override and puts the guest back on `latest`.
+  a QR. The deploy stage removes the override and puts the guest back on `latest`. When the guest stage saw the guest answer `/health`
+  on this build (it writes `ops/wake/guest-prueba.guest_stage_ok`, the build and the image id, only then; cleared when the stage starts and
+  with the override) and the guest (managed by the waker) still runs that image, the deploy does not recreate it a second time: it is left out of `redeploy_router.sh`'s list,
+  and once `latest` is that same image it is only recorded as booted on it (`ops/wake/guest-prueba.booted_image`, the waker's first-boot
+  estimate; an older update note is dropped). When `latest` turns out to be another image (a tar fallback, a failed pull) it is recreated
+  as before (an update note when it is awake). A guest stage that FAILED (no note) leaves the guest to `redeploy_router.sh`, recreated
+  and checked as before, never recorded as booted. Asked for alone (`deploy TAR guest-prueba`) it is recreated as asked.
 - **Canary stage**: one real stack on a new image while every other stack and `latest` stay where they are (the guest stage's idea,
   on a person's data; use it for a change that needs real history, such as a Hermes upgrade). In order:
   1. Refusals before the stack is touched: bad name (`hernik` has no per-stack compose and cannot be a canary), an earlier canary of
@@ -110,7 +151,19 @@ flowchart LR
   build; its tar, when there is one, as `IMAGE_TAR` for the fallback) or `IMAGE_TAR`:
   every sleeping stack is recreated and verified; an awake one gets `ops/wake/<name>.update_pending` and the waker applies it
   when the stack is idle (exit code 3 means some were left to the waker). Restart the waker only when `deploy_ops.sh` says
-  its unit or code changed, and never while an update is running.
+  its unit or code changed, and never while an update is running. It starts only after the battery gate (see "Prepare"). The image
+  prune (old `build-*` and `prev-*` tags, unused build cache) runs after the last recreate (it took 6-21 s on the way to the first one;
+  the disk guard still prunes before the pull when the host is short of space), and `recreate_hermes.sh` compares the persisted copy with
+  the container at once and then every second, still up to 120 s (it slept 5 s first, and nearly every stack agreed at the first look).
+- **One ssh connection**: the stages that reach the Docker host (guest, canary, canary-undo, deploy) open one ssh connection once the host
+  answers and share it with every `ssh` and `scp` they run, also inside `deploy_ops.sh`, `redeploy_router.sh` and `deploy_sched.py`'s host reads
+  (`ops/lib/ssh_mux.sh`: a private folder under `XDG_RUNTIME_DIR` holds the socket and two wrappers first on `PATH`; the socket is named
+  by ssh's `%C` hash of the destination, so only an ssh to the Docker host rides on it and `git fetch` to an ssh remote or another machine
+  connects on its own; ended and removed when
+  the stage exits; the master ends by itself after 2 idle minutes, so one left behind never keeps the host awake for long, and after ~60 s
+  without an answer from the host, so a cut link fails the sessions on it instead of hanging every later ssh). A deploy opened ~120 connections, each with its own key exchange.
+  Each recreate (minutes long) keeps its own connection, so the shared one carries only a few sessions at once (sshd's `MaxSessions`). No
+  master (the host asleep, no `XDG_RUNTIME_DIR`, `SSH_MUX=0`): every ssh connects on its own as before.
 - **Changelog**: when the deploy went through (exit 0 or 3), the stage records the build. `ops/changelog.py add` puts an entry at the top
   of `aibridge/CHANGELOG.md` (the commit subjects since the revision it replaced, the image id, a note when some stacks were left to
   the waker); `ops/changelog.py show [N]` prints the newest entries. The file is left changed in the tree: commit it with the next
@@ -159,6 +212,9 @@ least `DEPLOY_LAUNCH_GAP_S` (3) apart so the load and memory show the previous b
 gap (its recreate only refuses it); with nothing in flight one starts anyway (the deploy always moves on). `DEPLOY_MAX_INFLIGHT=1` gives the old one-by-one order. A failed recreate never stops the others: each stack's lines are
 printed (prefixed with its name) when it ends, then a table of every stack's result. The skip of awake stacks and their
 `update_pending` notes are unchanged; `redeploy_router.sh` exits 1 when any recreate failed, else 3 when any stack was left to the waker.
+The limits in use, `max_inflight` (0: no cap) and `load_per_cpu`, are printed by `deploy_sched.py` and the pipeline (`deploy: recreate
+limits ...`) and written on the `recreates` phase line and on the deploy's start and end lines in `deploys.log`, so a trial such as
+`DEPLOY_MAX_INFLIGHT=3` shows in the log next to its times. Their defaults are unchanged.
 
 A recreated stack nobody used goes back to sleep at the waker's first tick after `recreate_hermes.sh` released its lock and nothing runs
 in it (`waker.py`, `sleep_after_recreate`); before, the boot counted as activity and the idle rule kept it up ~10 minutes. The scheduler
@@ -182,10 +238,20 @@ under "For the bots", "Hosts" and "Docs and tests", so what people may notice is
 the build's own `BUILD_DIR/out/<name>.phases`, `smoke`, `deploy_ops`, `selftests`, `ship`, `pull` or `load`, `prune`, per stack
 `recreate` (result ok / awake / failed), `health` and `stop`, `recreates` (wall time), `guest`, `total`), then the end: the classic
 `<iso> rev=... prev=... image=... host=... rc=...` line for a deploy that went through, with `delivery`, `recreated`, `skipped_awake`,
-`failed`, `results` (stack:result) and `total_s` added before `pending=` (still the rest of the line), or a `deploy-end` line for one
+`failed`, `results` (stack:result), `total_s`, `max_inflight` and `load_per_cpu` added before `pending=` (still the rest of the line), or a `deploy-end` line for one
 that did not. New lines never carry a `rev=` key, so a reader of the classic lines sees what it saw before. The counts are what the deploy
 itself did; `pending=` stays the notes left on the host at the end. `python3 ops/deploy_log.py show [N]` prints the last deploys with
 their phases (it reads the older line shapes too).
+
+## The test battery and the lanes
+
+`ops/run_selftests.sh` (the pre-push hook, `smoke`, `deploy_ops.sh`, `redeploy_router.sh`) remembers a pass per clean tree. It reads that
+cached pass BEFORE it takes the `selftests` lane lock (`ops/lib/lane_lock.sh`): a caller whose exact code already passed answers at once
+instead of waiting for a battery that runs for another session (`smoke` and `deploy_ops` waited up to 4.4 and 3 min that way). Under the
+lock it computes the key again from the tree as it is then and checks once more, so a caller that waited for a battery of the same code
+reads its pass instead of running it twice, and a pass is only ever recorded for the tree the tests ran on. The tests start longest first:
+the last run's time per test is kept in `<git common dir>/selftest-times` and `ops/selftest_order.py` orders by it (a test with no time yet
+starts first); the results still print in the list's order. `ops/selftest_order_selftest.py` checks all of this in a throwaway repo.
 
 ## After every batch: checks, and telling people what is known broken
 
@@ -228,7 +294,8 @@ host up). It ends with `CIERRE OK` or what is pending; with NEW failures the blo
 
 ## Rules
 
-- Commit before building what you mean to deploy; push before the deploy stage.
+- Commit before building what you mean to deploy; push before the deploy stage. `prepare` may run before the push: the deploy waits for
+  the battery's pass of the tree either way.
 - No redeploy while other work is editing the tree: `redeploy_router.sh` ships the working tree's files.
 - When the main checkout holds someone else's uncommitted work, build, push and deploy from a clean worktree of main
   (`git worktree add ../bridgeai-wt-deploy main`); `ops/run_selftests.sh` drops git's hook variables, so the pre-push

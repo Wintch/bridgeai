@@ -4,7 +4,7 @@ run against a simulated Docker host (stacks booting, taking memory, failing, fou
 
   python3 -I ops/deploy_sched_selftest.py
 """
-import atexit, os, shutil, sys, tempfile
+import atexit, os, shutil, subprocess, sys, tempfile
 tempfile.tempdir = tempfile.mkdtemp(prefix="selftest-"); atexit.register(shutil.rmtree, tempfile.tempdir, True)
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -177,5 +177,18 @@ chk(rc == 0 and [p["result"] for p in ph if p["name"] == "stop"] == ["left-up"] 
 # an always-on stack stays up by design: no stop awaited
 rc, got, ph, lines, h, clk = go({"hx": (30, 0, 500)}, always=("hx",))
 chk(rc == 0 and not any(p["name"] == "stop" for p in ph) and any("always-on" in l for l in lines), "run: an always-on stack is not expected to stop")
+
+# the limits in use are on the recreates phase line (deploys.log) and printed; --limits prints them for ops/pipeline.sh
+rc, got, ph, lines, h, clk = go({"a": (30, 0, 500)})
+rp = [p for p in ph if p["name"] == "recreates"]
+chk(rp and rp[0].get("max_inflight") == "0" and rp[0].get("load_per_cpu") == str(ds.CFG_DEFAULTS["load_per_cpu"]) and any("max in flight no cap" in l for l in lines),
+    "run: the recreates phase line and the printed line carry the limits (max_inflight, load_per_cpu)", (rp, lines[:2]))
+lim = subprocess.run([sys.executable, "-I", os.path.join(HERE, "deploy_sched.py"), "--limits"], env={**os.environ, "DEPLOY_MAX_INFLIGHT": "3", "DEPLOY_LOAD_PER_CPU": "0.6"},
+                     capture_output=True, text=True)
+chk(lim.returncode == 0 and lim.stdout.strip() == "max_inflight=3 load_per_cpu=0.6", "--limits: prints the limits the environment sets", lim.stdout + lim.stderr)
+# under the pipeline's shared ssh connection each long recreate session gets its own (sshd's MaxSessions stays far away)
+chk("ControlPath=none" in ds.recreate_cmd("u@h", "demo", {"SSH_MUX_DIR": "/run/x"}) and "ControlPath=none" not in " ".join(ds.recreate_cmd("u@h", "demo", {}))
+    and ds.recreate_cmd("u@h", "demo", {})[-2:] == ["u@h", "cd ~/aibridge && ops/recreate_hermes.sh demo"],
+    "recreate: its own ssh connection under the shared one, the same command as before without it")
 
 print("ALL OK" if ok else "SOME FAILED"); sys.exit(0 if ok else 1)

@@ -6,13 +6,15 @@
  * real-Chromium, normal-fingerprint setup as browse-page, lists each portal's postings (text of the card + URL), drops the
  * ones that match the person's exclusions, and opens each remaining posting to check it is still open.
  *
- *   buscar-empleos "devops" [--zona "capital federal"] [--n 6] [--portales zonajobs,bumeran,computrabajo,linkedin]
- *                  [--excluir "ai,ia,3d,render"] [--query-file F] [--no-verificar] [--sin-cache] [--json]
+ *   job-search "devops" [--zone "capital federal"] [--n 6] [--portals zonajobs,bumeran,computrabajo,linkedin]
+ *              [--exclude "ai,ia,3d,render"] [--query-file F] [--no-verify] [--no-cache] [--json]
+ * (job-search is the English name of this program, installed as /usr/local/bin/buscar-empleos; the older Spanish name and flags --zona,
+ * --portales, --excluir, --requerir, --max-dias, --no-verificar, --sin-cache, --revisar, --texto stay accepted, never shown)
  * Read a posting in full afterwards with:  browse-page <url> --max 6000
  *
  * What a week of one person's real use taught (see HERMES_ARCHITECTURE.md "Job search"):
  *   - Exclusions ("no AI", "no 3D") were asked for five times and kept being ignored by the model: they are filtered HERE, on
- *     the card text and on the posting text, from --excluir plus the person's file (EXCLUDE_FILE, one term per line).
+ *     the card text and on the posting text, from --exclude plus the person's file (EXCLUDE_FILE, one term per line).
  *   - Dead links ("This listing has ended", 404) reached the person over and over: each posting is opened and dropped if it is
  *     gone, and every printed link says it was checked today. A posting that could not be checked is printed as such.
  *   - A flag typed with a long dash ("—3D") or a stray quote used to become search words or crash the shell: unknown options
@@ -26,7 +28,10 @@ const fs = require("fs");
 const os = require("os");
 
 const FLAGS = { zona: 1, n: 1, portales: 1, excluir: 1, requerir: 1, "query-file": 1, "max-dias": 1, json: 0, "no-verificar": 0, "sin-cache": 0, revisar: 0, texto: 0, help: 0 };
-const USAGE = 'usage: buscar-empleos "words" [--zona "text"] [--n 6] [--portales a,b] [--excluir "ai,ia,3d"] [--query-file F] [--no-verificar] [--sin-cache] [--json]\n       buscar-empleos --revisar <url> [<url> ...] [--excluir "ai,3d"] [--requerir "remote,relocation"] [--max-dias 21] [--json [--texto]]   (triage of postings you already have: still open? how old? mentions an excluded term?)';
+// The English flags (shown) -> the older Spanish names the code uses (still accepted, hidden: jobpush.py and bots' memories send them).
+const FLAG_EN = { zone: "zona", portals: "portales", exclude: "excluir", require: "requerir", "max-days": "max-dias", "no-verify": "no-verificar",
+  "no-cache": "sin-cache", review: "revisar", text: "texto" };
+const USAGE = 'usage: job-search "words" [--zone "text"] [--n 6] [--portals a,b] [--exclude "ai,ia,3d"] [--query-file F] [--no-verify] [--no-cache] [--json]\n       job-search --review <url> [<url> ...] [--exclude "ai,3d"] [--require "remote,relocation"] [--max-days 21] [--json [--text]]   (triage of postings you already have: still open? how old? mentions an excluded term?)';
 const EXCLUDE_FILE = process.env.BUSCAR_EMPLEOS_EXCLUIR || "/workdir/jobfinder/config/buscar-empleos.excluir";
 const REQUIRE_FILE = process.env.BUSCAR_EMPLEOS_REQUERIR || "/workdir/jobfinder/config/buscar-empleos.requerir";
 const CACHE_FILE = process.env.BUSCAR_EMPLEOS_CACHE || (fs.existsSync("/workdir") ? "/workdir/.buscar-empleos-cache.json" : path.join(os.tmpdir(), "buscar-empleos-cache.json"));
@@ -57,13 +62,13 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], m = /^(?:--|—|–)(.+)$/.exec(a);
     if (!m) { out.positional.push(a); continue; }
-    const name = m[1].toLowerCase();
+    const name = FLAG_EN[m[1].toLowerCase()] || m[1].toLowerCase();
     if (!(name in FLAGS)) {
-      out.errors.push(`unknown option: ${a}. To exclude words use --excluir "3d,render,ui" (comma separated), do not put them in the search.`);
+      out.errors.push(`unknown option: ${a}. To exclude words use --exclude "3d,render,ui" (comma separated), do not put them in the search.`);
       continue;
     }
     if (FLAGS[name]) {
-      if (i + 1 >= argv.length) { out.errors.push(`${a} necesita un valor`); continue; }
+      if (i + 1 >= argv.length) { out.errors.push(`${a} needs a value`); continue; }
       out.opts[name] = argv[++i];
     } else out.opts[name] = true;
   }
@@ -204,7 +209,7 @@ async function main() {
   if (!(N >= 1 && N <= 50)) parsed.errors.push("--n must be a number between 1 and 50");
   const REVISAR = !!parsed.opts.revisar;
   const URLS = REVISAR ? parsed.positional.filter((u) => /^https?:\/\//i.test(u)) : [];
-  if (REVISAR && !URLS.length) parsed.errors.push("--revisar needs at least one http(s) URL");
+  if (REVISAR && !URLS.length) parsed.errors.push("--review needs at least one http(s) URL");
   if (!query && !REVISAR) parsed.errors.push("the search is missing");
   const PORTAL_DEFS = PORTALS(query, parsed.opts.zona || "");
   const WANT = (parsed.opts.portales || "zonajobs,bumeran,computrabajo,linkedin").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -362,8 +367,8 @@ async function main() {
     if (JSONOUT) { console.log(JSON.stringify(results.map(({ candidates, ...rest }) => rest), null, 1)); return 0; }
     for (const r of results) {
       console.log(`\n== ${r.portal}${r.total ? " — " + r.total + " resultados" : ""}  (${r.search_url})`);
-      if (r.cached_min) console.log(`   (result from ${r.cached_min} min ago; --sin-cache to repeat the search)`);
-      if (r.zona_ignorada) console.log("   zone ignored: this site does not filter by --zona, the results are from the whole country");
+      if (r.cached_min) console.log(`   (result from ${r.cached_min} min ago; --no-cache to repeat the search)`);
+      if (r.zona_ignorada) console.log("   zone ignored: this site does not filter by --zone, the results are from the whole country");
       if (r.error) console.log("   ⚠️ " + r.error);
       if (r.zero_streak >= ZERO_STREAK) console.log(`   ⚠️ ${r.portal} returned nothing in ${r.zero_streak} different searches in a row: try another source or more general words, do not repeat this one.`);
       r.offers.forEach((o, i) => console.log(`${i + 1}. ${o.resumen}\n   ${o.url}${VERIFY ? (o.verificada ? `\n   ✔ open and verified on ${o.verificada}; ${o.publicada ? "posted " + o.publicada : "posting date not visible"}` : "\n   ⚠️ could not verify whether it is still open") : ""}`));

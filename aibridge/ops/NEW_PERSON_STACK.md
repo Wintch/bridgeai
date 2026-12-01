@@ -83,7 +83,7 @@ Moving the stack to another Docker host later (verified copy, about a minute of 
 
 ## Optional services for a stack: Zabbix, Groq... (`ops/stack_service.py`)
 Every entry of `SERVICES` in `gateway.py` (what `gateway services` and the keys page list) can be loaded by the administrator the
-same way, with the value on stdin: it runs `gateway services guardar SERVICE` inside the stack's container, which makes the real
+same way, with the value on stdin: it runs `gateway services save SERVICE` inside the stack's container, which makes the real
 call that proves the value before storing it, and prints the gateway's own answer (never the value). It starts a sleeping stack.
 Monitoring for a support bot (Zabbix 6.4 or newer; the token of a User-role user with read access to only the host groups the
 bot should see; the value is "ADDRESS TOKEN [HOST GROUP]", the group is the default focus):

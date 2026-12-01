@@ -7,7 +7,7 @@ related: [skill_packs.py, skill_packs.json, SOUL_bridgeai.md (skill packs rule),
 # Knowledge gaps and suggested topics
 
 Operator's direction (2026-11-26/27). **The source is our own packs**: the modules built in bridgeai (vehicles, electricity, office,
-job search...). Connecting one means switching it on for the person (`paquetes on NAME`, as copying a pack in). Nothing is pushed:
+job search...). Connecting one means switching it on for the person (`packs on NAME`, as copying a pack in). Nothing is pushed:
 a pack is offered only when the person asks for something of that kind and does not have it. A small model then does not try it
 with whatever tools it has and lose the person's time. It can also spare the cloud: with the pack's guide, the home model may be
 enough.
@@ -18,9 +18,9 @@ enough.
   "parking fine"). `off_packs_for(text)` returns at most two packs whose hints match the person's message and that are off for
   them.
   - Never on a legacy stack: with no choice file, every pack is on.
-  - Never a pack that needs the operator's set-up (`gateway_config`: lugar, maquinas, team...).
+  - Never a pack that needs the operator's set-up (`gateway_config`: place, machines, team...).
 - **The note for the model.** A message that matches gets a short note after it, on the outgoing copy only (Hermes's history
-  never stores it): the pack covers this and is off; say so in one line and offer it; after a yes run `paquetes on NAME` and ask
+  never stores it): the pack covers this and is off; say so in one line and offer it; after a yes run `packs on NAME` and ask
   for /new; if they already said no, answer without it.
   - Every matching message keeps its note, so the prompt cache holds (as with the reply-language note).
   - It is not added to aux calls, subagents, cron runs or Hermes's own prompts.
@@ -30,7 +30,7 @@ enough.
 - **The record.** One line per matching message in the stack's own `/workdir/.sugerencias.jsonl`: `{ts, caso: "pack", tema: NAME}`.
   It holds the pack name only, never text. Nothing is written under `/compartir nada`. It stays in the stack: no message to the
   operator (decision 1).
-- The SOUL rule on packs (name it, ask, `paquetes on` after a yes, /new) is unchanged; the note makes the model apply it at the
+- The SOUL rule on packs (name it, ask, `packs on` after a yes, /new) is unchanged; the note makes the model apply it at the
   right moment.
 
 ## 2. Hints: keep them narrow

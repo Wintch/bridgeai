@@ -2,7 +2,7 @@
 title: Autotune: find what a bot has switched on but does not use, and advise or switch it off
 scope: the read-only report (ops/autotune.py), the person's autotune modes, what may be switched off automatically and how it is undone, the message, cadence, operator overrides; auto mode is a design here, not built
 when_to_use: a bot feels slow or heavy; adding something every stack carries (a pack, a skill, an MCP server, a cron, a flag); building the auto mode; reading the weekly report
-related: [ops/autotune.py, ops/autotune_selftest.py, skill_packs.py, skill_packs.json, KNOWLEDGE_GAPS.md, NOTICES.md, ops/memory_report.py, ops/EARLY_ALERT.md, ops/wake/waker.py, start_hermes.sh (MCP parking, paquetes apply), SKILL_cron_policy.md]
+related: [ops/autotune.py, ops/autotune_selftest.py, skill_packs.py, skill_packs.json, KNOWLEDGE_GAPS.md, NOTICES.md, ops/memory_report.py, ops/EARLY_ALERT.md, ops/wake/waker.py, start_hermes.sh (MCP parking, packs apply), SKILL_cron_policy.md]
 ---
 # Autotune
 
@@ -53,10 +53,10 @@ prompt, so a stack that has not started a conversation since a pack change shows
 
 - **The catalog leaks.** Five bundled skills in no pack (airtable, docx, notion, powerpoint, xlsx) are offered on nearly every stack and were
   never loaded anywhere; long-tasks, ascii-art and ascii-branding on half of them. Every stack pays ~100-150 tokens per turn for them. This is
-  the operator's fix, not each person's: put them in `oficina` (or `retired`) in `skill_packs.json`.
+  the operator's fix, not each person's: put them in `office` (or `retired`) in `skill_packs.json`.
 - **Failing MCP servers.** On one stack three ssh MCP servers (89 tools between them) were never called, and each failed to connect 26
   times in the window. That is the clearest AUTO case: park them until the person asks for them.
-- **Legacy packs.** The one stack with no pack choice carries every pack. Four were never used (~275 tokens per turn); `programacion`
+- **Legacy packs.** The one stack with no pack choice carries every pack. Four were never used (~275 tokens per turn); `programming`
   (~310 tokens per turn) was used twice. ADVISE: it is legacy, so the person decides.
 - **Crons waking the host.** In the window one cron (paused since 2026-11-27, its work moved to a worker) set most of the host's
   wake-up alarms and kept it awake for hours. It is the pattern autotune must catch while the cron is still on.
@@ -91,7 +91,7 @@ Common guards for any AUTO change:
 | Item | AUTO when | Done with | Undo |
 |---|---|---|---|
 | Hermes cron | it duplicates a worker; or failed 3 runs in a row; or it woke the host and delivered nothing in the window | `hermes cron pause ID` | `hermes cron resume ID` |
-| Skill pack | chosen by the person or operator, unused in the window | `paquetes off NAME` | `paquetes on NAME` (the knowledge-gap note offers it back when the person asks for that kind of thing) |
+| Skill pack | chosen by the person or operator, unused in the window | `packs off NAME` | `packs on NAME` (the knowledge-gap note offers it back when the person asks for that kind of thing) |
 | MCP server | never called in the window, and its host refused connects | `enabled: false`, name kept in `/workdir/.autotune-parked` | enabled again; the boot's own reachability check (start_hermes.sh) only re-enables servers it parked itself |
 | A bundled skill in no pack | unused on this stack, not made by the agent or the person | add to `skills.disabled` | remove it |
 
@@ -129,10 +129,10 @@ Never the token or RAM figures at normal level; "lighter and faster" is enough. 
 
 Every change, automatic or agreed, is one line in `/workdir/.autotune.jsonl`: `{ts, mode, kind, item, before, after, why}` (names and
 counts only, 0644 like `.prefs.json`, so the host can read it).
-- `gateway autotune deshacer` undoes the last run; `deshacer todo` undoes every change still in place; `gateway autotune lista` shows
+- `gateway autotune undo` undoes the last run; `undo all` undoes every change still in place; `gateway autotune list` shows
   them.
-- An item undone, or switched back on by hand (`paquetes on`, `hermes cron resume`), goes on the stack's keep list and is never a
-  candidate again; `gateway autotune olvidar ITEM` clears that.
+- An item undone, or switched back on by hand (`packs on`, `hermes cron resume`), goes on the stack's keep list and is never a
+  candidate again; `gateway autotune forget ITEM` clears that.
 
 ## 6. Cadence: never wake a host for it
 

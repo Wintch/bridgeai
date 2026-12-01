@@ -1701,7 +1701,7 @@ def person_platform(msgs):
     return not any(m.get("role") == "system" and any(p not in _PERSON_PLATFORMS for p in _PLATFORM.findall(text_of(m))) for m in msgs)
 
 
-# ---- idle-time work (pack ocio; the waker starts one unit when a stack would sleep, ops/wake/ocio_run.py) ----
+# ---- idle-time work (pack idle; the waker starts one unit when a stack would sleep, ops/wake/ocio_run.py) ----
 # Its run opens with this line (human_turn() already skips a "[SYSTEM..." text, so it never counts as the person using the stack). The router
 # then holds such a run to what was agreed: it never asks the person about the cloud (a refusal instead), and the cloud tokens it uses in a day are
 # capped (gateways.json "ocio_daily_tokens", default 1.5 M; 0 turns idle-time work off for this stack). Only a total is kept, never text.

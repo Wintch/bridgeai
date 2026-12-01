@@ -20,25 +20,26 @@ Mientras trabaja, podés seguir escribiendo; nada se pierde. Si algo se pierde, 
 
 **Grupos que se prenden cuando vos querés.** Al principio solo está lo básico. Si pedís algo que no está, Hermes te dice qué grupo hace falta y te pregunta. Nunca prende uno solo.
 
-- `edicion`: editar y convertir video, audio e imágenes; entender un video; identificar canciones.
-- `mundo`: reconocer la canción que suena en un video o una nota de voz (con tu propia clave de ACRCloud); más adelante, intérprete. Los mapas y el clima ya vienen siempre.
-- `revista`: cada mañana, lo importante de los canales de Telegram, blogs y noticias que seguís, con los avisos urgentes primero.
-- `creativo`: generar imágenes, infografías, diagramas, animaciones, música y GIFs.
-- `empleo`: buscar y evaluar ofertas, adaptar tu CV, seguir postulaciones.
-- `presupuesto`: impuestos, servicios y gastos del día a día en Argentina; seguimiento de precios.
-- `oficina`: PDF, Word, Excel, PowerPoint, reuniones, correo, Google Workspace y similares.
-- `investigacion`: papers, citas con fuente, wiki propia, seguimiento de competidores y de X.
-- `programacion`: agentes de código, revisión, pruebas, GitHub.
-- `codigos`: leer y crear códigos QR y de barras desde fotos o videos.
-- `seguridad`: buscar virus en un archivo bajado o enviado: si figura como amenaza conocida (solo viaja el hash; la segunda lista pide tu propia clave gratis de abuse.ch, opcional) y un análisis del contenido en este servidor (de segundos a unos minutos; el archivo no sale de acá). Un resultado sin detecciones no prueba que sea seguro.
-- `electricidad`: obras eléctricas en Argentina: normas, cálculos, tableros, seguridad y planos; revisa la foto de un tablero.
-- `vehiculos`: tu auto en Argentina: tránsito y señales, multas, TelePASE, seguro, papeles y VTV, viajes, mantenimiento; el Gol cuadrado a fondo.
-- `sitio`: editar y publicar tu sitio web, solo donde está configurado.
+- `editing`: editar y convertir video, audio e imágenes; entender un video; identificar canciones.
+- `world`: reconocer la canción que suena en un video o una nota de voz (con tu propia clave de ACRCloud); más adelante, intérprete. Los mapas y el clima ya vienen siempre.
+- `digest`: cada mañana, lo importante de los canales de Telegram, blogs y noticias que seguís, con los avisos urgentes primero.
+- `creative`: generar imágenes, infografías, diagramas, animaciones, música y GIFs.
+- `jobs`: buscar y evaluar ofertas, adaptar tu CV, seguir postulaciones.
+- `budget`: impuestos, servicios y gastos del día a día en Argentina; seguimiento de precios.
+- `office`: PDF, Word, Excel, PowerPoint, reuniones, correo, Google Workspace y similares.
+- `research`: papers, citas con fuente, wiki propia, seguimiento de competidores y de X.
+- `programming`: agentes de código, revisión, pruebas, GitHub.
+- `qr`: leer y crear códigos QR y de barras desde fotos o videos.
+- `security`: buscar virus en un archivo bajado o enviado: si figura como amenaza conocida (solo viaja el hash; la segunda lista pide tu propia clave gratis de abuse.ch, opcional) y un análisis del contenido en este servidor (de segundos a unos minutos; el archivo no sale de acá). Un resultado sin detecciones no prueba que sea seguro.
+- `electricity`: obras eléctricas en Argentina: normas, cálculos, tableros, seguridad y planos; revisa la foto de un tablero.
+- `vehicles`: tu auto en Argentina: tránsito y señales, multas, TelePASE, seguro, papeles y VTV, viajes, mantenimiento; el Gol cuadrado a fondo.
+- `website`: editar y publicar tu sitio web, solo donde está configurado.
 - `sysadmin`: cuidar tus sitios y servidores: qué ve cualquiera de tu sitio, aviso antes de que venza una clave, consejos que citan la guía de seguridad. Red y Proxmox donde está configurado. (Antes `servidores`.)
-- `maquinas`: una máquina remota con crédito: ver su estado y su pantalla. Encenderla, entrar y soltarla lo hacés vos con `/machine on`, `/machine enter` y `/machine off`. Solo donde el administrador te dio una cuenta.
+- `machines`: una máquina remota con crédito: ver su estado y su pantalla. Encenderla, entrar y soltarla lo hacés vos con `/machine on`, `/machine enter` y `/machine off`. Solo donde el administrador te dio una cuenta.
 - `team`: dejarle una tarea a otro de tus bots en un tablero de Gitea y ver las que te dejaron. Solo viaja el texto, y el administrador puede leerlo. Solo donde él lo configuró.
-- `ocio`: bocetos y pruebas en cola para los ratos libres, sin interrumpir a nadie. Solo si el administrador lo activó.
-- `difusion`: tu canal de Telegram. El bot redacta los posts y vos los aprobás desde tu chat con `/publicar NÚMERO CÓDIGO` (el código te llega solo a vos); recién entonces salen. Solo donde el administrador configuró el canal.
+- `idle`: bocetos y pruebas en cola para los ratos libres, sin interrumpir a nadie. Solo si el administrador lo activó.
+- `broadcast`: tu canal de Telegram. El bot redacta los posts y vos los aprobás desde tu chat con `/publicar NÚMERO CÓDIGO` (el código te llega solo a vos); recién entonces salen. Solo donde el administrador configuró el canal.
+- `place`: tu propia PC de juegos por streaming: abrir un juego por su nombre, ver cuándo está lista para entrar, congelarla o apagarla. Solo donde el administrador te la dio.
 
 Para ver la lista: `/settings packs`. Para prender uno: `/settings packs on NOMBRE`. Para apagarlo: `/settings packs off NOMBRE`. Se aplica en la próxima conversación, o sea con `/new`.
 

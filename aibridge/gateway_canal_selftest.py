@@ -283,7 +283,7 @@ check("replaying the same command does nothing", "no corresponde" in canal.appro
 rc, out = run("lista")
 check("lista now shows it as published with its link", "1 | published" in out and "t.me/TestChannel/" in out)
 rc, out = run("descartar", "1")
-check("a published post cannot be discarded (only deleted with approval)", rc == 2 and "borrar" in out)
+check("a published post cannot be discarded (only deleted with approval)", rc == 2 and "`delete`" in out)
 rc, out = run("reenviar", "1")
 check("a published post cannot be re-sent as a draft", rc == 2)
 
@@ -705,7 +705,7 @@ addp = load("gateways_add_person", os.path.join(HERE, "ops", "gateways_add_perso
 cp = addp.add_person({"stacks": {"a": {"canal": {"chat": "@MyChannel1", "title": "x"}, "gpu": ["h"]}}}, "b", "a")
 check("a new person's stack never inherits another person's channel", "canal" not in cp["stacks"]["b"] and cp["stacks"]["b"].get("gpu") == ["h"])
 packs = json.load(open(os.path.join(HERE, "skill_packs.json")))["packs"]
-check("the pack difusion: title, skill canal, gated on the canal config", packs["difusion"]["title"] == "Broadcast: your channel" and packs["difusion"]["skills"] == ["canal"] and packs["difusion"]["gateway_config"] == "canal")
+check("the pack broadcast (older id difusion): title, skill canal, gated on the canal config", packs["broadcast"]["title"] == "Broadcast: your channel" and packs["broadcast"]["skills"] == ["canal"] and packs["broadcast"]["gateway_config"] == "canal")
 skill = open(os.path.join(HERE, "SKILL_canal.md"), encoding="utf-8").read()
 check("the skill has the frontmatter name canal", re.match(r'---\nname: canal\ndescription: "', skill) is not None)
 check("the skill never asks for the code, never claims publication early, and names the limits", "Never ask the person to type, paste, read out or send you the approval code" in skill
@@ -735,6 +735,22 @@ check("the Dockerfile installs canal, its cron script and the skill", "COPY cana
       and "COPY SKILL_canal.md /root/.hermes/skills/productivity/canal/SKILL.md\n" in dock and "chmod 755 /usr/local/bin/canal" in dock)
 sh = open(os.path.join(HERE, "start_hermes.sh")).read()
 check("start_hermes.sh creates the cron job paused, only where a canal block exists", "--name canal --no-agent --script canal_due.py" in sh and "--paused" in sh.split("--name canal")[1].split("\n")[0] + sh.split("--name canal")[1].split("\n")[1])
+# ------------------------------------------------------------------------------------------------ English sub-commands (shown) and the older ones (hidden)
+reset_calls()
+rc, out = run("draft", "English draft", "--photo", put("en.jpg", jpeg()))
+check("draft --photo (English) stores a photo draft like borrador --foto", rc == 0 and ST["calls"] and ST["calls"][0][0] == "sendPhoto")
+en_id = int(re.search(r"draft (\d+)", out).group(1))
+rc1, out1 = run("list")
+rc2, out2 = run("lista")
+check("list and lista (older) print the same", rc1 == rc2 == 0 and out1 == out2 and "English draft" in out1)
+rc1, out1 = run("show", str(en_id))
+rc2, out2 = run("ver", str(en_id))
+check("show and ver (older) print the same", rc1 == rc2 == 0 and out1 == out2)
+rc, out = run("discard", str(en_id))
+check("discard (English) drops the draft", rc == 0 and rec(en_id)["state"] != "draft")
+rc, out = run("nope")
+check("the usage shows the English sub-commands only", rc == 2 and "gateway channel draft" in out and "--photo" in out and "borrador" not in out and "--foto" not in out)
+
 gw = load("gateway_mod", os.path.join(HERE, "gateway.py"))
 gw.CONF = os.path.join(tmp, "missing.json")
 with contextlib.redirect_stdout(io.StringIO()) as o:
@@ -742,7 +758,7 @@ with contextlib.redirect_stdout(io.StringIO()) as o:
 check("gateway canal answers at once, starting nothing, where no canal is configured", rcg == 3 and "has no channel configured" in o.getvalue())
 gsrc = open(os.path.join(HERE, "gateway.py")).read()
 check("gateway.py dispatches `canal` (the older name) and `channel` (English, documented)", '"canal": cmd_canal' in gsrc and '"channel": "canal"' in gsrc
-      and "gateway channel borrador" in gsrc and "  gateway canal " not in gw.__doc__)
+      and "gateway channel draft" in gsrc and "  gateway canal " not in gw.__doc__ and "channel borrador" not in gw.__doc__)
 
 print()
 if fails:

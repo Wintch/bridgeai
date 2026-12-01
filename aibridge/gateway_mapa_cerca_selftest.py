@@ -49,7 +49,9 @@ def run(argv):
     return rc, out.getvalue()
 
 rc, out = run(["cerca", "-34.6037 -58.3816"])
-check("coordinates alone: exit 2 and the right usage", rc == 2 and "--cerca" in out and "gateway mapa cerca supermercado" in out and "mapa donde" in out, out[:200])
+check("coordinates alone: exit 2 and the right usage (English verbs)", rc == 2 and "--near" in out and "gateway map near supermercado" in out and "map where" in out, out[:200])
+rc2, out2 = run(["near", "-34.6037 -58.3816"])
+check("map near (English) answers the same as mapa cerca (older)", (rc2, out2) == (rc, out))
 check("coordinates alone: no confusing 'no sé qué tipo'", "No sé qué tipo" not in out)
 check("coordinates alone: nothing was searched", "near" not in seen)
 

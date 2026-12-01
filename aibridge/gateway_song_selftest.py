@@ -410,7 +410,7 @@ check("a missing subcommand (older verb name): one line naming the English one",
 rc, out = cli("help", "song")
 check("gateway help song prints the song entry only", rc == 0 and out.startswith("gateway song FILE") and "gateway map" not in out and "gateway qr" not in out and len(out) < 1500)
 rc, out = cli("help", "mapa")
-check("gateway help mapa (older name) prints every map entry", rc == 0 and "gateway map buscar" in out and "gateway map ruta" in out and "gateway data" not in out)
+check("gateway help mapa (older name) prints every map entry, in English", rc == 0 and "gateway map search" in out and "gateway map route" in out and "gateway data" not in out and "buscar" not in out)
 rc, out = cli("help", "nope")
 check("gateway help of an unknown area: one line, exit 2", rc == 2 and out.startswith("unknown: nope;") and len(out.strip().splitlines()) == 1)
 rc, out = cli("help")

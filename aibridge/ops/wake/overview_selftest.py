@@ -188,11 +188,14 @@ w.docker = no_docker
 dfile = os.path.join(TMP, "degraded.json")
 w.DEGRADED_STATE = dfile
 json.dump({"written_at": NOW - 60, "expires": NOW + 840, "stacks": {"ocupado": {"level": 2, "since": NOW - 600, "expected": "Token Harbor x",
-           "reason": "main-down", "main": "NVIDIA y", "chain": [{"secret": "not passed"}], "if_nvidia_down": {"level": 4, "expected": None, "reason": "z"}}}},
+           "reason": "main-down", "main": "NVIDIA y", "provider": "tokenharbor", "provider_label": "Token Harbor", "chain": [{"secret": "not passed"}],
+           "if_nvidia_down": {"level": 3, "expected": "casa m", "reason": "z", "provider": "home", "provider_label": "Casa (gpu-a)"}}}},
           open(dfile, "w"))
 m = w.overview([busy], NOW)["models"]
 chk(m["ocupado"]["level"] == 2 and m["ocupado"]["reason"] == "main-down" and m["ocupado"]["stale"] is False and "chain" not in m["ocupado"]
-    and m["ocupado"]["if_nvidia_down"] == {"level": 4, "expected": None}, "models: level, reason and the NVIDIA case passed; the chain is not")
+    and m["ocupado"]["if_nvidia_down"] == {"level": 3, "expected": "casa m", "provider": "Casa (gpu-a)"},
+    "models: level, reason and the NVIDIA case passed; the chain is not")
+chk(m["ocupado"]["provider"] == "Token Harbor", "models: the provider of the expected model passed (its label), now and in the NVIDIA case")
 chk(w.degraded_levels(NOW + 900)["ocupado"]["stale"] is True, "models: past expires the rows say stale")
 open(dfile, "w").write("{broken")
 chk(w.degraded_levels(NOW) == {}, "models: an unreadable file gives nothing, not an error")

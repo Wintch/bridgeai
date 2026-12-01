@@ -1,7 +1,7 @@
 # Argentine portals, LinkedIn and reading job pages (job-search)
 
 - **Web access (read this before saying a site "can't be reached")**:
-  - **To look for job offers on the Argentine portals, run `buscar-empleos "<palabras>" [--zona "<texto>"] [--n 6]` in the terminal** (first read "Which search tool" above: a person whose `portals.yml` has job boards enabled is searched with `scan.mjs`, not with this). One
+  - **To look for job offers on the Argentine portals, run `job-search "<palabras>" [--zone "<texto>"] [--n 6]` in the terminal** (first read "Which search tool" above: a person whose `portals.yml` has job boards enabled is searched with `scan.mjs`, not with this). One
     command, ~25s: it searches ZonaJobs, Bumeran, Computrabajo and LinkedIn and prints each portal's postings with their
     URLs (`--portales zonajobs,linkedin` to limit). Then read one in full with `browse-page <url> --max 6000`. Do not
     improvise with `web_extract` or `browser_exec` for these portals: it took 200-330s of trial and error and Cloudflare blocks
@@ -9,14 +9,14 @@
   - **The person's filters live in a file, not in your memory** (a "no AI" request repeated five
     times was still ignored). The first time a person states what they never want to see (AI, 3D, a technology, a
     sector), write one term per line to `/workdir/jobfinder/config/buscar-empleos.excluir` (create it if missing; `#`
-    starts a comment). `buscar-empleos` applies that file on every run, to the posting card AND to the posting's own text,
-    and lists what it dropped with the sentence that matched. One-off exclusions: `--excluir "ai,3d"`. Never put "-3D"
+    starts a comment). `job-search` applies that file on every run, to the posting card AND to the posting's own text,
+    and lists what it dropped with the sentence that matched. One-off exclusions: `--exclude "ai,3d"`. Never put "-3D"
     or "no AI" into the search words, and never type an option with a long dash (`—3D`): unknown options are an error.
-  - **Every link `buscar-empleos` prints was opened.** `✔ open and verified on <date>` means it was open that day; a
+  - **Every link `job-search` prints was opened.** `✔ open and verified on <date>` means it was open that day; a
     posting that is gone (404, "listing has ended", redirect) is dropped and counted. `⚠️ could not verify whether it is still open` means the
     portal refused or failed (LinkedIn answers 429 when asked fast): say exactly that, never call it verified. Do not
     hand over a link from `web_search` or from memory without opening it first (`browse-page <url> --max 3000`): ended
-    and 404 listings are the most frequent complaint. `--no-verificar` is for a quick look only.
+    and 404 listings are the most frequent complaint. `--no-verify` is for a quick look only.
   - **Do not repeat a search that came back empty.** Results are cached 15 minutes. If a portal says it returned nothing
     for several different searches in a row, it is the wrong source for this person (ZonaJobs/Bumeran/Computrabajo are
     Argentine portals: a person who wants remote or worldwide work, in illustration for instance, finds nothing there):
@@ -27,7 +27,7 @@
     "https://www.zonajobs.com.ar/empleos-busqueda-devops.html" --links --scroll 1`; then open a posting's URL for the
     detail. Prefer this over `web_extract` and over `browser_exec` (the only browser tool left in Hermes v0.23): both are blocked by Cloudflare on ZonaJobs
     ("Sorry, you have been blocked") and `web_extract` returned an error page.
-  - Search URL recipes behind `buscar-empleos` (verified; do not guess others, guessed ones returned empty pages):
+  - Search URL recipes behind `job-search` (verified; do not guess others, guessed ones returned empty pages):
     - ZonaJobs: `https://www.zonajobs.com.ar/empleos-busqueda-<palabras-con-guiones>.html` (e.g. `...-busqueda-devops.html`)
     - Bumeran: `https://www.bumeran.com.ar/empleos-busqueda-<palabras-con-guiones>.html` (same platform as ZonaJobs)
     - Computrabajo: `https://ar.computrabajo.com/trabajo-de-<palabras>` and `...-en-<zona>` (e.g. `trabajo-de-devops-en-capital-federal`)
@@ -50,7 +50,7 @@
 Whenever the person mentions LinkedIn (looking for jobs there, a LinkedIn posting link, "search LinkedIn"), this skill
 applies. **Do the search first**, then talk:
 
-- Jobs: `buscar-empleos "<palabras>" --portales linkedin [--zona "<texto>"]`, then `browse-page <posting-url> --max 6000`
+- Jobs: `job-search "<palabras>" --portals linkedin [--zone "<texto>"]`, then `browse-page <posting-url> --max 6000`
   for the detail of the ones that fit. A pasted `linkedin.com/jobs/view/...` link: `browse-page` it directly.
 - LinkedIn has no usable open API (job/profile/message APIs are partner-only) and the public pages need no login:
   do not say "LinkedIn has no API" or "I have no access" as the answer, and **do not ask for a LinkedIn login or

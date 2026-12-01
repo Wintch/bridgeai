@@ -17,5 +17,19 @@ shown_old = [o for o in older if o not in ("tareas",) and re.search(r"^  gateway
 print(f"older Spanish verbs still shown as a usage entry: {shown_old or 'none'}")
 if shown_old:
     sys.exit(1)
+# the sub-verbs and flags of map, data, services, idle, channel and download are shown in English only (the older ones stay hidden aliases)
+OLD_SUBS = {"map": r"buscar|puntos|donde|cerca|ruta|--modo|--cerca|--radio|\bpie\b|transporte", "data": r"clima|dolar\b|feriados|economia|aviones|noticias|pelis|--dias|mundo",
+            "services": r"guardar|quitar|`no SVC`|`si SVC`", "idle": r"agregar|listar|siguiente|hecho|bloquear|nuevos|--detalle|--visto",
+            "channel": r"borrador|\blista\b|reenviar|descartar|programar|editar|--foto", "download": r"buscar:"}
+areas = {}
+for line in doc.splitlines():
+    m2 = re.match(r"  gateway (\S+)", line)
+    if m2:
+        areas.setdefault(m2.group(1), []).append(line)
+old_shown = {a: re.findall(pat, "\n".join(areas.get(a, []))) for a, pat in OLD_SUBS.items()}
+old_shown = {a: v for a, v in old_shown.items() if v}
+print(f"older sub-verbs or flags in the usage lines of map/data/services/idle/channel/download: {old_shown or 'none'}")
+if old_shown or not all(areas.get(a) for a in OLD_SUBS):
+    sys.exit(1)
 print(f"{len(keys)} verbs, missing from the usage text: {missing or 'none'}")
 sys.exit(1 if (missing or not keys) else 0)

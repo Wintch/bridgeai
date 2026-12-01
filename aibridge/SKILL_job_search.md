@@ -51,7 +51,7 @@ The person is waiting while you work. Keep the turn short: few calls, batched (b
   long it takes, and ask them to write again after that time; then read the result (`tail -3 data/scan-run-output.log`, or
   `process_manage`). Never say "te aviso" on the web.
 - Never wait with `sleep`, `process wait` or a `ps` loop. Code runs without asking (also `python3 -c`, `node -e` on the web).
-- **Fast means batching, never skipping the check**: one `buscar-empleos --revisar` call with every link (about 2 s each) before
+- **Fast means batching, never skipping the check**: one `job-search --review` call with every link (about 2 s each) before
   any list. A list built from search results in a minute, with 3 of 4 offers closed or a month old, cost the person more than the wait.
 
 ## Which search tool (decide this first)
@@ -66,10 +66,10 @@ gets "0 resultados" again and again, while the person's own engine is never run)
      `title_filter.positive` (a timeout once "fixed" that way dropped almost every posting after). Change `portals.yml` only
      when the person asks, one change at a time, after a dated copy (`mkdir -p /workdir/.copias && cp portals.yml
      /workdir/.copias/portals.yml-$(date +%Y%m%d-%H%M)`), and tell them what changed. Never rewrite it by hand.
-   - Triage the new links: `buscar-empleos --revisar <url> [<url> ...]` opens each posting and says `✔` (open, nothing
+   - Triage the new links: `job-search --review <url> [<url> ...]` opens each posting and says `✔` (open, nothing
      excluded, has what they require) or why not. Show only the `✔` ones (company, role, link, one line why it fits); for
      the rest, how many and why. Titles alone are not enough ("Character Artist" is usually a 3D job).
-2. **No enabled job boards, or local Argentine work:** `buscar-empleos "<palabras>"` (`references/argentine-portals-linkedin.md`).
+2. **No enabled job boards, or local Argentine work:** `job-search "<palabras>"` (`references/argentine-portals-linkedin.md`).
 
 Do not run both tools for one question. The person's rules live in files both tools read (one term per line, `#` comments):
 `config/buscar-empleos.excluir` (never show: ai, 3d, render...) and `config/buscar-empleos.requerir` (must mention one of:
@@ -79,7 +79,7 @@ Title-level exclusions also go in `title_filter.negative` of `portals.yml` (`wor
 ## Many offers at once (batches: it is the person's real search)
 
 One night of triage once took 29 minutes and ~140 calls: 57 pages opened one by one and 52 separate edits. In batches:
-- **Check several postings in ONE call**: `buscar-empleos --revisar <url> <url> ...` (up to ~20), or `gateway links URL URL
+- **Check several postings in ONE call**: `job-search --review <url> <url> ...` (up to ~20), or `gateway links URL URL
   ...` for plain links. `browse-page` is for reading ONE posting in full when you evaluate it, never for triage.
 - **Pending items in `data/pipeline.md`**: first the liveness sweep of `modes/pipeline.md` (one `node check-liveness.mjs
   --file <list>`, no tokens) and drop the expired ones. Find items with `grep -n '^- \[ \] ' data/pipeline.md`; never read the
@@ -95,7 +95,7 @@ One night of triage once took 29 minutes and ~140 calls: 57 pages opened one by 
 
 ## A list of offers for the person (firm rules)
 
-- **Rows come only from `✔` lines of `buscar-empleos --revisar` run in THIS turn** (or `scan.mjs --verify` of this turn).
+- **Rows come only from `✔` lines of `job-search --review` run in THIS turn** (or `scan.mjs --verify` of this turn).
   `web_search`, `web_extract`, memory, an earlier turn or a file are leads: put their links through `--revisar` first.
 - **Every row shows the posting date `--revisar` printed** ("posted 2026-11-20 (9 days ago)") or "date not visible on the page".
   `--revisar` already drops what is older than 21 days or past its closing date (`vieja`); do not bring those back.
@@ -112,7 +112,7 @@ A link that does not exist, shown as "verified", costs the person an afternoon. 
 page or source you show or save:
 - **Check every link in the same turn**: `gateway links URL [URL ...]`: `ok`; `blocked` (exists but refuses robots: "exists,
   open it in a browser", never "verified"); `unclear` ("could not confirm, open it in a browser"); `dead` (no resolve, refused,
-  TLS, 404/410, timeout); `invalid` = not a web address, pass the full link. Links from `buscar-empleos --revisar` or
+  TLS, 404/410, timeout); `invalid` = not a web address, pass the full link. Links from `job-search --review` or
   `scan.mjs --verify` were opened that day; everything else (web_search, memory, an earlier turn, a file) is checked first.
 - **A dead link is not shown** (or shown as "could not open" with what failed) and **never saved** to a tracker or note.
 - **Never build a URL by guessing a pattern** (`submit.<org>.org`, `/apply`): find it on the organisation's own page, then

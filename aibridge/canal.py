@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """canal: the person's Telegram channel, run by the bot. The bot drafts, the OWNER approves in their own chat, the code posts.
 
-Model-facing commands (`gateway canal ...` runs this file; pack "difusion", skill "canal"):
+Model-facing commands (`gateway channel ...` runs this file; pack "broadcast", skill "canal"):
 
-  canal borrador "TEXTO" [--foto FILE | --video FILE]     store a draft and send it to the OWNER's chat, exactly as it would appear,
-                                                           with a one-time approval command. TEXTO "-" reads stdin.
-  canal lista | ver ID                                     the drafts and posts of this bot (no codes, they are not stored)
-  canal reenviar ID                                        a fresh approval message for a draft (the code lasts 24 h)
-  canal descartar ID                                       drop a draft (or cancel its schedule). Not for published posts.
-  canal programar ID "AAAA-MM-DD HH:MM"                    ask the owner to approve "publish at T" (at least 60 min ahead)
-  canal editar ID "TEXTO"                                  ask the owner to approve a new text for a post THIS bot published
-  canal borrar ID                                          ask the owner to approve deleting a post THIS bot published
+  channel draft "TEXT" [--photo FILE | --video FILE]      store a draft and send it to the OWNER's chat, exactly as it would appear,
+                                                           with a one-time approval command. TEXT "-" reads stdin.
+  channel list | show ID                                   the drafts and posts of this bot (no codes, they are not stored)
+  channel resend ID                                        a fresh approval message for a draft (the code lasts 24 h)
+  channel discard ID                                       drop a draft (or cancel its schedule). Not for published posts.
+  channel schedule ID "YYYY-MM-DD HH:MM"                   ask the owner to approve "publish at T" (at least 60 min ahead)
+  channel edit ID "TEXT"                                   ask the owner to approve a new text for a post THIS bot published
+  channel delete ID                                        ask the owner to approve deleting a post THIS bot published
+
+The older Spanish names stay accepted, never shown (borrador, lista, ver, reenviar, descartar, programar, editar, borrar, --foto; `gateway canal`);
+the log keeps the older name of each sub-command.
 
 There is no `publicar`. Publishing, scheduling, editing and deleting happen only when the owner sends `/publicar ID CODIGO` in their
 own Telegram chat (plugin aibridge-controls, answered by code BEFORE the model sees it) or, for a schedule, when canal_due.py (a
@@ -72,7 +75,7 @@ S = {
     "badconf": "The channel configuration is badly written (it needs chat: @name or -100..., and title). Tell the operator.",
     "noowner": "I do not know who owns this bot (TELEGRAM_ALLOWED_USERS is missing). Tell the operator; do not ask for it in the chat.",
     "notoken": "The Telegram bot token is missing in this stack. Tell the operator; do not ask for it in the chat.",
-    "usage": "Usage: gateway canal borrador \"TEXT\" [--foto FILE | --video FILE] | lista | ver ID | reenviar ID | descartar ID | programar ID \"YYYY-MM-DD HH:MM\" | editar ID \"TEXT\" | borrar ID\n"
+    "usage": "Usage: gateway channel draft \"TEXT\" [--photo FILE | --video FILE] | list | show ID | resend ID | discard ID | schedule ID \"YYYY-MM-DD HH:MM\" | edit ID \"TEXT\" | delete ID\n"
              "Publishing, scheduling, editing and deleting are approved by the owner from their own Telegram chat: there is no command to publish and never ask anyone for the code.",
     "nopublish": "That command does not exist. Publishing is approved by the owner with the code they received in their Telegram chat; you only prepare the draft. Do not try another way.",
     "empty": "The text of the post is missing.",
@@ -91,7 +94,7 @@ S = {
     "badid": "The number is not valid.",
     "notdraft": "That item is no longer a draft (it is published or discarded).",
     "notpub": "I can only edit or delete posts that this bot published and that are still in the channel.",
-    "ispub": "That post is already published: to remove it use `borrar`, which the person approves.",
+    "ispub": "That post is already published: to remove it use `delete`, which the person approves.",
     "badwhen": "The date must be YYYY-MM-DD HH:MM, between 60 minutes and 60 days from now.",
     "sent": "Done: draft {id} sent to your owner for approval, in their Telegram chat. It is NOT published yet. Do not say it was published until the person confirms that it is out. Do not ask for or use any code.",
     "sent_sched": "Done: your owner was asked to approve publishing draft {id} on {when}. It is NOT scheduled yet: it becomes scheduled when the person approves it in their chat.",
@@ -729,7 +732,7 @@ def guard_caps():
 
 
 def cmd_borrador(cfg, argv):
-    pos, opts = parse(argv, valued=("--foto", "--video"))
+    pos, opts = parse(["--foto" if a == "--photo" else a for a in argv], valued=("--foto", "--video"))
     if "--foto" in opts and "--video" in opts:
         raise Fail(S["media_both"], 2)
     if len(pos) != 1:
@@ -913,10 +916,13 @@ def cmd_borrar(cfg, argv):
 
 COMMANDS = {"borrador": cmd_borrador, "lista": cmd_lista, "ver": cmd_ver, "reenviar": cmd_reenviar, "descartar": cmd_descartar,
             "programar": cmd_programar, "editar": cmd_editar, "borrar": cmd_borrar}
+# The English sub-commands (shown); the older Spanish names above stay accepted and stay the log's name, so nothing stored changes.
+SUB_EN = {"draft": "borrador", "list": "lista", "show": "ver", "resend": "reenviar", "discard": "descartar", "schedule": "programar",
+          "edit": "editar", "delete": "borrar"}
 
 
 def main(argv):
-    sub = argv[0] if argv else ""
+    sub = SUB_EN.get(argv[0], argv[0]) if argv else ""
     if sub in ("publicar", "aprobar", "approve", "publish", "due"):
         print(S["nopublish"])
         log("?", False, 2)

@@ -25,7 +25,8 @@ def run(*argv):
 d.running_work = lambda: ["proceso 1: python3 /usr/local/bin/subs-fetch --lang ru-orig URL DIR"]
 code, out = run()
 check("work running: refuses (exit 3), lists it and writes NOTHING", code == 3 and "WORK IS RUNNING" in out and not os.path.exists(d.REQ))
-check("it tells the agent to ask and how to resume subtitles", "dormir --igual" in out and "subs-fetch --all" in out)
+check("it tells the agent to ask and how to resume subtitles, with the English flags", "stack-sleep --anyway" in out and "stack-sleep --when-done" in out
+      and "subs-fetch --all" in out and "--igual" not in out)
 code, out = run("--igual")
 req = json.load(open(d.REQ))
 check("--igual writes a forced 'ahora' request and says what gets cut", code == 0 and req["mode"] == "ahora" and req["force"] is True and "OK" in out and "1 running process" in out)
@@ -109,6 +110,23 @@ e3 = next(x for x in tj.load()["entries"] if x["id"] == _b)
 check("the entry is cortado and told after the stop, and the gateway's later end record does not undo it",
       e3["state"] == "cortado" and e3["notified"] is True and e3["reason"] == "stopped by the person" and e3.get("stopped") is True and _b not in tj.aviso_peek(tj.load())["ids"])
 check("the stop time is in the ledger", isinstance(tj.load().get("stopped_at"), int))
+# English flags (shown in the help) and the older Spanish ones (hidden) do the same
+d.running_work = lambda: []
+run("--cancel")
+code, out = run("--when-done")
+check("--when-done (English for --cuando-termine) writes that mode", code == 0 and json.load(open(d.REQ))["mode"] == "cuando-termine")
+code, out = run("--status", "--user")
+check("--status --user (English for --estado --usuario) lists what runs and the pending request", out.startswith("nada corriendo") and "Apagado pendiente" in out)
+code, out = run("--cancel")
+check("--cancel (English for --cancelar) removes the request", code == 0 and not os.path.exists(d.REQ))
+d.running_work = lambda: ["proceso 1: x"]
+code, out = run("--anyway")
+check("--anyway (English for --igual) writes a forced request", code == 0 and json.load(open(d.REQ))["force"] is True)
+run("--cancel")
+code, out = run("--stop", "nadaquecoincida")
+check("--stop (English for --parar) with a filter that matches nothing stops nothing", "nothing to stop" in out)
+check("the help shows the English name and flags only", all(w in d.__doc__ for w in ("stack-sleep --anyway", "--when-done", "--status", "--cancel", "--stop", "--user"))
+      and not any(w in d.__doc__ for w in ("--igual", "--cuando-termine", "--estado", "--cancelar", "--parar", "--usuario")))
 d.ledger_stopped(["not-a-pid"])
 check("ledger_stopped swallows a bad argument", True)
 print("\n".join(fails) or "dormir_selftest: all ok")

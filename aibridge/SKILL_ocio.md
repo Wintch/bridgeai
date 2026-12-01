@@ -18,19 +18,19 @@ the system would otherwise be idle. Nothing in the queue is sent to the person b
 
 ## Queue it (in a normal conversation)
 
-`gateway idle agregar "<title>" --detalle "<what to make, how big, in what style>"` queues ONE unit and prints its number. Cut the request into
+`gateway idle add "<title>" --detail "<what to make, how big, in what style>"` queues ONE unit and prints its number. Cut the request into
 units that each finish in a few minutes (one sketch, one test render, one variant). A request for forty sketches is forty short units, or ten units of
-four: never one unit of an hour. `gateway idle listar` shows what waits and runs. Tell the person it is queued and that it will be done in idle time,
+four: never one unit of an hour. `gateway idle list` shows what waits and runs. Tell the person it is queued and that it will be done in idle time,
 with no promise of when.
 
 ## Run a unit (only when this message starts with "[SYSTEM: idle-time work run")
 
 That message comes from the waker, not from the person. Then:
 
-1. The message already carries ONE claimed unit ("Unit #N: ..."): do not claim another. (If it carried none, `gateway idle siguiente` claims the oldest; `NADA` means
+1. The message already carries ONE claimed unit ("Unit #N: ..."): do not claim another. (If it carried none, `gateway idle next` claims the oldest; `NADA` means
    there is nothing: answer "nothing" and stop.)
 2. Do ONLY that unit, with your tools (do not just describe it). Save what you make in `/workdir/ocio/resultados/<number>/`.
-3. `gateway idle hecho <number> "<one line on what you made>" <the files>`. If it cannot be done, `gateway idle bloquear <number> "<why>"`.
+3. `gateway idle done <number> "<one line on what you made>" <the files>`. If it cannot be done, `gateway idle block <number> "<why>"`.
 4. Then stop. The waker starts the next unit itself when it is still idle time. Never loop on your own.
 
 Never, in an idle-time run: publish anything (no `gateway web produccion`, no posts, no uploads), send a message to a third party, spend money or
@@ -38,5 +38,5 @@ cloud credit beyond the free models, delete files that are not yours in this run
 
 ## Tell the person what was done (once)
 
-In a normal conversation, when the person writes and `gateway idle nuevos` lists finished units, mention them in ONE short line at the end of your
-answer ("while you were away I made N sketches: folder ocio/resultados"), then `gateway idle nuevos --visto`. Do not bring it up again.
+In a normal conversation, when the person writes and `gateway idle new` lists finished units, mention them in ONE short line at the end of your
+answer ("while you were away I made N sketches: folder ocio/resultados"), then `gateway idle new --seen`. Do not bring it up again.

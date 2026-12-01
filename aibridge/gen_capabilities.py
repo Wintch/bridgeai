@@ -33,8 +33,8 @@ HEADER = [
 # (section, [(intent, command, skill or "")]). The commands are spelled as the agent types them; `gateway VERB` is how coverage is counted.
 ROWS = [
     ("Look up", [
-        ("weather, dollar, holidays, wiki, planes, news, cinema", "gateway data clima|dolar|economia|feriados|wiki|aviones|noticias|pelis", "live-data"),
-        ("places, routes, \"around me\"", "gateway map buscar|cerca|puntos|ruta|donde", "maps"),
+        ("weather, dollar, holidays, wiki, planes, news, cinema", "gateway data weather|dollar|economy|holidays|wiki|planes|news|movies", "live-data"),
+        ("places, routes, \"around me\"", "gateway map search|near|points|route|where", "maps"),
         ("alerts, how a server is doing", "gateway zabbix hosts|problems|host|item|events|focus; zabbix (same)", ""),
         ("Proxmox, backups, LAN machines (read-only)", "gateway proxmox; gateway lan", "proxmox"),
         ("own site as visitors see it, own server audit", "gateway sysadmin web DOMAIN|creds|connect|audit", "sysadmin"),
@@ -44,7 +44,7 @@ ROWS = [
         ("speech to text", "gateway transcribe FILE [es|ru|en]", "audio-transcription"),
         ("which song plays in a clip", "gateway song FILE (never gateway video for this)", "audio-identify"),
         ("what a video shows and says", "gateway video FILE \"question\" [--audio-only]", "video-understanding"),
-        ("read or make a QR code or barcode", "gateway qr FILE|LINK; gateway qr crear TEXT", "codes"),
+        ("read or make a QR code or barcode", "gateway qr FILE|LINK; gateway qr create TEXT", "codes"),
         ("electrical sums; plans from a survey", "gateway electricity current|drop|size|rule; electricidad-plan", "electricidad"),
         ("cars in Argentina: law, fines, tolls, papers, trips", "gateway vehicles rule|search|fine|trip; vehiculos", "vehiculos"),
         ("is a downloaded file known malware", "gateway virus --deep FILE", "file-check"),
@@ -67,13 +67,13 @@ ROWS = [
     ("Files, jobs, other bots", [
         ("download URLs, torrents, YouTube", "gateway download ITEM...|status; yt-dlp only for one-offs", "downloads"),
         ("channel subtitles (--all resumes); digest of new ones", "subs-fetch [--all /workdir/descargas]; subs-digest", "downloads"),
-        ("find a sent or downloaded file; delete with record", "archivo buscar|lista|borrar (else find /workdir -iname)", ""),
-        ("background jobs: list, queue, start the next", "trabajos lista [--todo]|plan LABEL -- gateway ...|siguiente|cancelar", ""),
-        ("job offers", "buscar-empleos \"query\"; browse-page URL", "job-search"),
+        ("find a sent or downloaded file; delete with record", "files search|list|delete (else find /workdir -iname)", ""),
+        ("background jobs: list, queue, start the next", "trabajos list [--all]|plan LABEL -- gateway ...|next|cancel", ""),
+        ("job offers", "job-search \"query\"; browse-page URL", "job-search"),
         ("does a link open (check before showing/saving)", "gateway links URL...|--file PATH", "job-search"),
-        ("the person's Telegram channel posts", "gateway channel borrador|lista|ver (the owner approves)", "canal"),
+        ("the person's Telegram channel posts", "gateway channel draft|list|show (the owner approves)", "canal"),
         ("hand a task to another of the person's bots", "gateway tasks list|show|new|comment", "tareas"),
-        ("queue idle-time work: sketches, tests, variants", "gateway idle agregar|listar|nuevos", "ocio"),
+        ("queue idle-time work: sketches, tests, variants", "gateway idle add|list|new", "ocio"),
         ("repeating task", "gateway agenda add TYPE \"CRON\"|list|pause|remove", "cron-policy"),
         ("reminder; promise to write later", "gateway notice at|in|done|arrival|list|remove", "job-notify"),
         ("notice hours; push per kind (night, digest)", "gateway notices [show]|hours 8-22|push TYPE VALUE|reset", "job-notify"),
@@ -84,12 +84,12 @@ ROWS = [
     ]),
     ("The person and this bot", [
         ("what works now and where; their commands", "gateway estado; gateway ayuda", ""),
-        ("language, voice, alerts, verbosity", "gateway pref lang|voice|avisos|verbosidad", ""),
+        ("language, voice, alerts, verbosity", "gateway pref lang|voice|alerts|verbosity", ""),
         ("optional services and keys (keys only via the /keys/ page)", "gateway services", ""),
-        ("skill packs", "paquetes list|on|off", ""),
+        ("skill packs", "packs list|on|off", ""),
         ("welcome guide PDF", "manual --pdf", ""),
         ("feedback, what the administrator may see", "opinion TEXT; opinion data [none|usage|all]", ""),
-        ("go to sleep", "dormir", ""),
+        ("go to sleep", "stack-sleep", ""),
     ]),
 ]
 NOT_HERE = [
@@ -101,10 +101,12 @@ NOT_HERE = [
 ]
 # Rows that stay when their skill's pack is off: the command is part of the base, the pack only adds its skill.
 ALWAYS_ROWS = ("gateway links", "gateway video", "gateway song", "gateway transcode")
-FILTERED_TITLE = "## Capabilities index (generated; the rows for the packs on here: `paquetes list` shows the others)"
+FILTERED_TITLE = "## Capabilities index (generated; the rows for the packs on here: `packs list` shows the others)"
 ROW_RE = re.compile(r"^(- .* -> `.*`) \| ([a-z0-9-]+)$")
 # Wrappers that are not a line of their own: gateway is the verbs above, the rest are named inside a row or an alias.
 WRAPPER_SEEN_IN_ROWS = {"gateway", "zabbix", "ffmpeg", "yt-dlp", "tareas", "canal", "ocio", "electricidad"}   # programs behind gateway tasks|channel|idle|electricity (older verb names)
+# Wrappers with a Spanish file name are shown by their English name, a symlink next to them in the Dockerfile (the older name stays accepted).
+WRAPPER_EN = {"dormir": "stack-sleep", "archivo": "files", "paquetes": "packs", "buscar-empleos": "job-search"}
 
 
 def read(name):
@@ -170,11 +172,12 @@ def build(gateway_src=None, dockerfile=None, catalog=None):
         if not re.search(r"gateway " + re.escape(verb) + r"\b", curated) and verb not in ("estado", "ayuda"):
             extra.append(f"- {first_clause(text)} -> `gateway {verb}` (uncurated: `gateway {verb}` with no arguments prints how)")
     for name in wrappers(dockerfile):
-        if name not in WRAPPER_SEEN_IN_ROWS and not re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", curated):
+        shown = WRAPPER_EN.get(name, name)
+        if name not in WRAPPER_SEEN_IN_ROWS and not re.search(r"(?<![\w-])" + re.escape(shown) + r"(?![\w-])", curated):
             extra.append(f"- (command) -> `{name}` (uncurated)")
     if extra:
         lines += ["### Other"] + extra
-    lines.append("### Packs (`paquetes list` says which are on)")
+    lines.append("### Packs (`packs list` says which are on)")
     lines.append("- base (always on; its skills are always in the skills list)")
     for name, p in cat["packs"].items():
         lines.append(f"- {name}: " + ", ".join(p["skills"]))

@@ -26,6 +26,11 @@
 #                                         ops/wake/stacks.json). --include-canary ends those canaries (marker + override removed, backups
 #                                         kept) after every check, so the deploy moves them to the new latest too
 #   ops/pipeline.sh all                   build + smoke, then prints the guest and deploy commands (those need the operator's go)
+#   ops/pipeline.sh prepare               build, smoke and guest of HEAD (committed, clean) WHILE the test battery of the same tree runs in the
+#                                         background (PREPARE_SELFTEST_JOBS at a time, default the battery's own): smoke leaves the selftests to
+#                                         it. A battery that fails discards the build (its files in BUILD_DIR/out removed, guest prueba back on
+#                                         latest) and nothing is deployed. Then `git push` finds the pass already remembered and the deploy
+#                                         stage, which always waits for the battery's pass of this exact tree first, goes straight on
 #
 # TAR is a build's tar or .digest file and defaults to the newest of them in BUILD_DIR/out: with a .digest (the build pushed to the
 # registry) the hosts pull the image by digest, and the tar of the same revision, when there is one, is the fallback if the registry
@@ -125,9 +130,13 @@ stage_smoke() {
     return 0
   fi
   tar=$(pick_tar "${1:-}") || exit 1; new="aibridge-hermes-agent:build-$(rev_of "$tar")"
-  ops/run_selftests.sh >"$LOGS/selftests-$(rev_of "$tar").log" 2>&1 || { echo "selftests FAILED (log: $LOGS/selftests-$(rev_of "$tar").log)" >&2; exit 1; }
-  echo "selftests: ok"
-  grep -E '^  [^ ]+: WARN ' "$LOGS/selftests-$(rev_of "$tar").log" | sed 's/^  /selftests early warning: /' || true   # run_selftests.sh lists them
+  if [ "${SMOKE_SELFTESTS:-1}" = 0 ]; then   # ops/pipeline.sh prepare: the battery runs beside this stage, and the deploy waits for its pass
+    echo "selftests: left to the battery running beside (ops/pipeline.sh prepare); the deploy stage waits for its pass"
+  else
+    ops/run_selftests.sh >"$LOGS/selftests-$(rev_of "$tar").log" 2>&1 || { echo "selftests FAILED (log: $LOGS/selftests-$(rev_of "$tar").log)" >&2; exit 1; }
+    echo "selftests: ok"
+    grep -E '^  [^ ]+: WARN ' "$LOGS/selftests-$(rev_of "$tar").log" | sed 's/^  /selftests early warning: /' || true   # run_selftests.sh lists them
+  fi
   ops/staging_local.sh up >/dev/null || exit 1
   staging_get "$tar" || { echo "could not bring $(basename "$tar") into staging" >&2; exit 1; }   # always: a -dirty tag names no content
   base="${BASELINE:-}"
@@ -189,6 +198,7 @@ set -o pipefail
 cd ~/aibridge || exit 1
 # held until this stage's checks end: otherwise the waker puts a guest started outside it back to sleep at once (it manages guest-prueba)
 exec 9>ops/wake/guest-prueba.recreate.lock; flock -w 600 9 || { echo "guest-prueba: another recreate holds its lock"; exit 1; }
+rm -f ops/wake/guest-prueba.guest_stage_ok   # written below only once this build answered /health (the deploy's guest_booted reads it)
 printf 'services:\n  hermes:\n    image: aibridge-hermes-agent:build-$rev\n' > guests/prueba/image.override.yml
 NR=; [ -e guests/prueba/nonroot ] && NR="-f guests/nonroot.override.yml"   # S7: the guest runs as the unprivileged uid (ops/stack_nonroot.sh)
 [ -e guests/prueba/credproxy/credproxy.env ] && NR="\$NR -f guests/credproxy.override.yml"   # S11: the credential proxy (ops/credproxy.py)
@@ -196,6 +206,7 @@ docker compose -p guest-prueba -f guests/docker-compose.guest.yml -f guests/prue
 [ "\$(docker inspect -f '{{.Config.Image}}' guest-prueba)" = aibridge-hermes-agent:build-$rev ] || { echo "guest-prueba is not on build-$rev"; exit 1; }
 ok=0; for i in \$(seq 1 60); do docker exec guest-prueba sh -c 'curl -fsS -m 3 http://127.0.0.1:8642/health' >/dev/null 2>&1 && { ok=1; break; }; sleep 5; done
 [ \$ok = 1 ] || { echo "guest-prueba did not answer /health in 5 minutes:"; docker logs --tail 30 guest-prueba 2>&1; exit 1; }
+echo "build-$rev \$(docker inspect -f '{{.Image}}' guest-prueba)" > ops/wake/guest-prueba.guest_stage_ok
 docker inspect -f 'guest-prueba {{.State.Status}} {{.Config.Image}}' guest-prueba
 EOS
   echo "guest prueba runs build-$rev and answers /health. Try it as a person: a normal chat, a document (PDF in and out), an image or video, a QR."
@@ -204,11 +215,62 @@ EOS
   echo "  ssh \$AIBRIDGE_HOST 'cd ~/aibridge && rm guests/prueba/image.override.yml && NR=; [ ! -e guests/prueba/nonroot ] || NR=1; CP=; [ ! -e guests/prueba/credproxy/credproxy.env ] || CP=1; docker compose -p guest-prueba -f guests/docker-compose.guest.yml \${NR:+-f guests/nonroot.override.yml} \${CP:+-f guests/credproxy.override.yml} --env-file guests/prueba/.env up -d'"
 }
 
+# The image id guest prueba runs when the guest stage put it on build-<rev>, saw it answer /health on it (its note guest_stage_ok names
+# that build and image) and the waker manages it (empty otherwise): the deploy then does not recreate it again (PIPELINE.md, "Deploy
+# stage"). A guest stage that FAILED leaves its override but no note: that guest is recreated and checked as before, never vouched for.
+guest_booted() {   # rev
+  ssh "$AIBRIDGE_HOST" bash -s -- "$1" 2>/dev/null <<'EOS'
+cd ~/aibridge 2>/dev/null || exit 0
+grep -q '"guest-prueba"' ops/wake/stacks.json 2>/dev/null || exit 0
+grep -qxF "    image: aibridge-hermes-agent:build-$1" guests/prueba/image.override.yml 2>/dev/null || exit 0
+a=$(docker inspect -f '{{.Image}}' guest-prueba 2>/dev/null) && b=$(docker image inspect -f '{{.Id}}' "aibridge-hermes-agent:build-$1" 2>/dev/null) \
+  && [ -n "$a" ] && [ "$a" = "$b" ] && grep -qxF "build-$1 $a" ops/wake/guest-prueba.guest_stage_ok 2>/dev/null && echo "$a"
+exit 0
+EOS
+}
+# Guest prueba back on latest, the override of the guest stage removed. MODE:
+#   deploy   a guest the waker manages was handled by redeploy_router.sh like any stack: only the override goes; one it does not manage is
+#            started again on latest (compose)
+#   skipped  ID: the deploy left it out because the guest stage booted it on ID: when latest is now ID it is only recorded (booted_image, the
+#            waker's first-boot estimate; any older update note dropped), else it is recreated
+#   discard  the build is thrown away (prepare: the battery failed): recreated on latest
+# A recreate refused because the guest is awake (exit 3) leaves the waker an update note, as redeploy_router.sh does.
+guest_to_latest() {   # mode [id]
+  ssh "$AIBRIDGE_HOST" bash -s -- "$1" "${2:-}" <<'EOS'
+MODE=$1; ID=$2
+cd ~/aibridge || exit 1
+rm -f guests/prueba/image.override.yml ops/wake/guest-prueba.guest_stage_ok
+if ! grep -q '"guest-prueba"' ops/wake/stacks.json 2>/dev/null; then
+  NR=; [ ! -e guests/prueba/nonroot ] || NR='-f guests/nonroot.override.yml'
+  [ ! -e guests/prueba/credproxy/credproxy.env ] || NR="$NR -f guests/credproxy.override.yml"
+  docker compose -p guest-prueba -f guests/docker-compose.guest.yml $NR --env-file guests/prueba/.env up -d 2>&1 | tail -1
+  exit "${PIPESTATUS[0]}"
+fi
+[ "$MODE" = deploy ] && exit 0
+lat=$(docker image inspect -f '{{.Id}}' aibridge-hermes-agent:latest) || exit 1
+if [ "$MODE" = skipped ] && [ -n "$ID" ] && [ "$lat" = "$ID" ] && [ "$(docker inspect -f '{{.Image}}' guest-prueba 2>/dev/null)" = "$ID" ]; then
+  printf '%s\n' "$ID" > ops/wake/guest-prueba.booted_image.tmp && mv -f ops/wake/guest-prueba.booted_image.tmp ops/wake/guest-prueba.booted_image
+  rm -f ops/wake/guest-prueba.update_pending
+  echo "guest-prueba: runs latest already (${ID:7:12}, booted by the guest stage): not recreated"
+  exit 0
+fi
+[ "$MODE" = skipped ] && echo "guest-prueba: latest is not the image the guest stage booted: recreating it"
+ops/recreate_hermes.sh guest-prueba </dev/null 2>&1 | tail -3; rc=${PIPESTATUS[0]}
+if [ "$rc" = 3 ]; then
+  printf '{"image": "sha256:%s", "ts": %s}\n' "$(echo "$lat" | cut -c8-19)" "$(date +%s)" > ops/wake/guest-prueba.update_pending.tmp \
+    && mv -f ops/wake/guest-prueba.update_pending.tmp ops/wake/guest-prueba.update_pending \
+    && echo "guest-prueba is awake: the waker puts it on latest when it is idle (update note written)"
+  exit 0
+fi
+exit "$rc"
+EOS
+}
+
 # After a deploy went through: the public changelog entry (what the build brought, from the commits since the revision it replaced) and
 # one line in the private deploy log next to the tars (which image, which host, which stacks were left to the waker). The changelog is
 # left changed in the tree on purpose: commit it with the next change. A failure here never fails the deploy.
-record_build() {   # prev rev rc [deploy id] [phases file] [delivery]
-  local prev="$1" rev="$2" rc="$3" dep_id="${4:-}" phases="${5:-}" delivery="${6:-}" image pend note=""
+record_build() {   # prev rev rc [deploy id] [phases file] [delivery] [recreate limits "k=v k=v"]
+  local prev="$1" rev="$2" rc="$3" dep_id="${4:-}" phases="${5:-}" delivery="${6:-}" lim="${7:-}" image pend note=""
   image=$(ssh "$AIBRIDGE_HOST" "docker image inspect -f '{{.Id}}' aibridge-hermes-agent:latest" 2>/dev/null | sed 's/^sha256://' | cut -c1-12)
   pend=$(ssh "$AIBRIDGE_HOST" 'cd ~/aibridge && for f in ops/wake/*.update_pending; do [ -e "$f" ] && basename "$f" .update_pending; done' 2>/dev/null | tr '\n' ' ')
   [ "$rc" -eq 3 ] && note="Some stacks were awake and update when idle"
@@ -216,7 +278,7 @@ record_build() {   # prev rev rc [deploy id] [phases file] [delivery]
     || echo "changelog: could not record $rev (the deploy itself went through)" >&2
   # the classic line (unchanged up to rc=), with the deploy's counts and total between rc= and pending=, after the deploy's phase lines
   if [ -n "$dep_id" ] && python3 ops/deploy_log.py finish "$OUT/deploys.log" --id "$dep_id" --build "$rev" --phases "$phases" \
-       --rev-line "rev=$rev prev=${prev:-none} image=${image:-?} host=$AIBRIDGE_HOST rc=$rc" --pending "$pend" delivery="$delivery"; then
+       --rev-line "rev=$rev prev=${prev:-none} image=${image:-?} host=$AIBRIDGE_HOST rc=$rc" --pending "$pend" delivery="$delivery" $lim; then
     return 0
   fi
   printf '%s rev=%s prev=%s image=%s host=%s rc=%s pending=%s\n' "$(date -Is)" "$rev" "${prev:-none}" "${image:-?}" "$AIBRIDGE_HOST" "$rc" "${pend:-none}" >> "$OUT/deploys.log"
@@ -234,11 +296,25 @@ closing() {
     || echo "(el cierre encontró fallas NUEVAS: arriba)"
 }
 
+# The deploy never starts before the test battery passed for this exact tree: a pass remembered by ops/run_selftests.sh (the pre-push hook's,
+# or the battery `prepare` ran beside build, smoke and guest) answers at once; a battery of this tree still running is waited for (its lane
+# lock), then its pass is read; no pass at all runs the battery here. Checked before anything is logged or touched on the host.
+battery_gate() {
+  local log; log="$LOGS/selftests-$(git rev-parse --short HEAD).log"
+  echo "deploy: the test battery of this tree (a pass already remembered answers at once; one still running is waited for)..."
+  ops/run_selftests.sh >"$log.gate" 2>&1 197>&- || { echo "the test battery did not pass for this tree (log: $log.gate): not deploying" >&2; exit 1; }
+  tail -1 "$log.gate" | sed 's/^/deploy: /'
+}
+# The recreate limits of this deploy (DEPLOY_MAX_INFLIGHT, DEPLOY_LOAD_PER_CPU as ops/deploy_sched.py reads them): on the console and on the
+# deploy's start and end lines in deploys.log, so a trial of other values shows in the log.
+sched_limits() { python3 -B ops/deploy_sched.py --limits 2>/dev/null; return 0; }   # -B: no __pycache__ in the tree
+
 stage_deploy_hosts() {
   local rev dep_id phases t_dep=$SECONDS t
   rev=$(git rev-parse --short HEAD)
   [ -z "$(git status --porcelain -- .)" ] || { echo "the working tree differs from HEAD: commit or stash first" >&2; exit 1; }
   git fetch -q origin && git merge-base --is-ancestor HEAD origin/main || { echo "origin/main does not have $rev yet: push first" >&2; exit 1; }
+  battery_gate
   echo "deploy: nothing that goes into the image changed since $(cat "$OUT/DEPLOYED"): hosts only (no image, no stack recreated)"
   dep_id="$(date +%Y%m%d-%H%M%S)-$rev"; phases="$(mktemp)"
   python3 ops/deploy_log.py start "$OUT/deploys.log" --id "$dep_id" --build "$rev" delivery=hosts-only || true
@@ -293,15 +369,17 @@ stage_deploy() {
   git fetch -q origin && git merge-base --is-ancestor HEAD origin/main \
     || { echo "origin/main does not have $rev yet: push first (git push origin main)" >&2; exit 1; }
   while read -r c _; do [ -z "$c" ] || valid_stack "$c" || { echo "odd canary marker name '$c': not deploying" >&2; exit 1; }; done <<<"$canaries"
+  battery_gate
   # From here it is a deploy: its start, every phase and its end go to deploys.log (ops/deploy_log.py; `ops/deploy_log.py show` reads it).
-  local dep_id phases delivery=tar dig t_dep=$SECONDS t
+  local dep_id phases delivery=tar dig t_dep=$SECONDS t lim
   dep_id="$(date +%Y%m%d-%H%M%S)-$rev"; phases="$(mktemp)"
   dig=$(digest_of "$tar"); [ -n "$dig" ] && delivery=registry
-  python3 ops/deploy_log.py start "$OUT/deploys.log" --id "$dep_id" --build "$rev" delivery="$delivery" || true
+  lim=$(sched_limits); [ -n "$lim" ] && echo "deploy: recreate limits $lim"
+  python3 ops/deploy_log.py start "$OUT/deploys.log" --id "$dep_id" --build "$rev" delivery="$delivery" $lim || true
   grep -h "name=" "$OUT/aibridge-hermes-agent-$rev.phases" >> "$phases" 2>/dev/null   # the build's own phases (build, push, smoke)
   deploy_failed() {   # rc: the deploy-end line, the phases so far
     python3 ops/deploy_log.py phase "$phases" total $((SECONDS - t_dep)) || true
-    python3 ops/deploy_log.py finish "$OUT/deploys.log" --id "$dep_id" --build "$rev" --phases "$phases" rc="$1" delivery="$delivery" || true
+    python3 ops/deploy_log.py finish "$OUT/deploys.log" --id "$dep_id" --build "$rev" --phases "$phases" rc="$1" delivery="$delivery" $lim || true
     rm -f "$phases"
   }
   t=$SECONDS
@@ -318,15 +396,31 @@ stage_deploy() {
   # The image: pulled by digest when the build was pushed (its tar, if any, is the fallback should the registry not answer), else the tar.
   local itar; itar=$(tar_of "$tar")
   [ -n "$dig" ] || [ -n "$itar" ] || { echo "no tar and no pushed build of $rev" >&2; deploy_failed 1; exit 1; }
+  # The guest stage already booted this very build on guest prueba (its container runs the image of build-<rev>): the deploy does not
+  # recreate it a second time. It is left out of redeploy_router.sh's list and checked against the new latest below.
+  local gskip; gskip=$(guest_booted "$rev")
+  if [ -n "$gskip" ]; then
+    local all=("$@") rest=()
+    [ ${#all[@]} -gt 0 ] || mapfile -t all < <(ssh "$AIBRIDGE_HOST" 'python3 -c "import json; [print(s[\"name\"]) for s in json.load(open(\"aibridge/ops/wake/stacks.json\"))[\"stacks\"]]"')
+    for s in "${all[@]}"; do [ "$s" = guest-prueba ] || rest+=("$s"); done
+    if [ ${#rest[@]} -gt 0 ] && [ ${#rest[@]} -lt ${#all[@]} ]; then
+      set -- "${rest[@]}"
+      echo "guest-prueba: the guest stage already booted build-$rev on it (image ${gskip:7:12}): not recreated a second time"
+    else
+      gskip=""   # asked for alone, or not in the list: as before
+    fi
+  fi
   DEPLOY_PHASES="$phases" IMAGE_DIGEST="$dig" IMAGE_REPO="${IMAGE_REPO:-}" IMAGE_REV="$rev" IMAGE_TAR="$itar" AIBRIDGE_HOST="$AIBRIDGE_HOST" \
     ops/redeploy_router.sh "$@"; local rc=$?
   # The guest always follows latest, also when an earlier failed deploy already removed the override (2026-11-15).
   t=$SECONDS
-  # A guest the waker manages (guest-prueba in stacks.json) was already handled by redeploy_router.sh like any stack (recreated if asleep,
-  # an update note if awake): only the override goes. Starting it here would only make the waker stop it again.
-  ssh "$AIBRIDGE_HOST" "cd ~/aibridge && rm -f guests/prueba/image.override.yml \
-    && { grep -q '\"guest-prueba\"' ops/wake/stacks.json 2>/dev/null || { NR= && { [ ! -e guests/prueba/nonroot ] || NR='-f guests/nonroot.override.yml'; } && { [ ! -e guests/prueba/credproxy/credproxy.env ] || NR=\"\$NR -f guests/credproxy.override.yml\"; } \
-    && docker compose -p guest-prueba -f guests/docker-compose.guest.yml \$NR --env-file guests/prueba/.env up -d 2>&1 | tail -1; }; }" || true
+  if [ -n "$gskip" ]; then
+    guest_to_latest skipped "$gskip" || true
+  else
+    # A guest the waker manages (guest-prueba in stacks.json) was already handled by redeploy_router.sh like any stack (recreated if asleep,
+    # an update note if awake): only the override goes. Starting it here would only make the waker stop it again.
+    guest_to_latest deploy || true
+  fi
   python3 ops/deploy_log.py phase "$phases" guest $((SECONDS - t)) || true
   [ $rc -eq 3 ] && echo "awake stacks were skipped: the waker applies their update when they are idle (ops/wake/*.update_pending)"
   grep -q ' name=load ' "$phases" && delivery=tar   # the registry did not answer and the tar was loaded instead
@@ -334,7 +428,7 @@ stage_deploy() {
     local prev; prev=$(cat "$OUT/DEPLOYED" 2>/dev/null || true)
     echo "$rev" > "$OUT/DEPLOYED"   # the next smoke compares against what production runs
     python3 ops/deploy_log.py phase "$phases" total $((SECONDS - t_dep)) || true
-    record_build "$prev" "$rev" "$rc" "$dep_id" "$phases" "$delivery"
+    record_build "$prev" "$rev" "$rc" "$dep_id" "$phases" "$delivery" "$lim"
     rm -f "$phases"
   else
     deploy_failed "$rc"
@@ -487,8 +581,53 @@ echo "$S is back on latest"
 EOS
 }
 
+# ---- prepare: build, smoke and guest of HEAD while the battery of the same tree runs (PIPELINE.md, "Prepare: the battery beside the build")
+# Each stage is this script run again (its own lane lock, host check and ssh connection), the battery is ops/run_selftests.sh in the
+# background (it takes the selftests lane and remembers its pass). PIPELINE_SELF names the script the stages run (a selftest's stub).
+stage_prepare() {
+  local rev tree blog brcf bpid brc="" art f stage t0=$SECONDS guest_done=0
+  [ -z "$(git status --porcelain 2>/dev/null)" ] || { echo "prepare: the working tree differs from HEAD: commit first (the battery remembers only a clean tree's pass, and the build would be -dirty)" >&2; exit 1; }
+  rev=$(git rev-parse --short HEAD); tree=$(git rev-parse 'HEAD^{tree}')
+  blog="$LOGS/selftests-$rev.log"; brcf="$LOGS/selftests-$rev.rc"; rm -f "$brcf"
+  if image_unchanged; then
+    echo "prepare: nothing that goes into the image changed since $(cat "$OUT/DEPLOYED"): hosts only, the battery alone"
+    ops/run_selftests.sh >"$blog" 2>&1 197>&- || { echo "prepare: the battery FAILED (log: $blog)" >&2; exit 1; }
+    echo "prepare: PASS; next: git push origin main && AIBRIDGE_HOST=... ops/pipeline.sh deploy"; return 0
+  fi
+  echo "prepare: the battery of tree ${tree:0:12} runs in the background (log $blog) beside build, smoke and guest"
+  { SELFTEST_JOBS="${PREPARE_SELFTEST_JOBS:-${SELFTEST_JOBS:-}}" ops/run_selftests.sh >"$blog" 2>&1; echo $? > "$brcf"; } 197>&- &
+  bpid=$!
+  battery_ended() { [ -s "$brcf" ] && brc=$(cat "$brcf"); [ -n "$brc" ]; }
+  discard() {   # why: the build of a tree whose battery failed never ships
+    echo "prepare: $1: build-$rev is DISCARDED, nothing was deployed" >&2
+    [ $guest_done = 1 ] && { echo "prepare: guest prueba goes back on latest" >&2; guest_to_latest discard || echo "prepare: could not put guest prueba back on latest: ops/pipeline.sh deploy of a good build does, or by hand (PIPELINE.md)" >&2; }
+    for f in tar tar.sha256 digest phases; do rm -f "$OUT/aibridge-hermes-agent-$rev.$f"; done
+    exit 1
+  }
+  for stage in build smoke guest; do
+    if battery_ended && [ "$brc" != 0 ]; then discard "the battery FAILED (log: $blog)"; fi
+    if [ $stage = guest ] && [ -z "${AIBRIDGE_HOST:-}" ]; then echo "prepare: no AIBRIDGE_HOST: the guest stage is left out"; continue; fi
+    art=""
+    if [ $stage != build ]; then
+      for f in digest tar; do [ -f "$OUT/aibridge-hermes-agent-$rev.$f" ] && { art="$OUT/aibridge-hermes-agent-$rev.$f"; break; }; done
+      [ -n "$art" ] || { echo "prepare: no build of $rev in $OUT after the build stage" >&2; exit 1; }
+    fi
+    echo "=== prepare: $stage ($((SECONDS - t0)) s; battery $(battery_ended && echo "ended rc=$brc" || echo running))"
+    SMOKE_SELFTESTS=0 "${PIPELINE_SELF:-ops/pipeline.sh}" "$stage" ${art:+"$art"} 197>&- \
+      || { echo "prepare: the $stage stage FAILED; the battery goes on alone in the background (log: $blog)" >&2; exit 1; }
+    [ $stage = guest ] && guest_done=1
+  done
+  if ! battery_ended; then echo "prepare: build, smoke and guest done in $((SECONDS - t0)) s; waiting for the battery..."; fi
+  wait "$bpid" 2>/dev/null; battery_ended || brc=1
+  [ "$brc" = 0 ] || discard "the battery FAILED (log: $blog)"
+  grep -E '^  [^ ]+: WARN ' "$blog" | sed 's/^  /selftests early warning: /' || true
+  echo "prepare: PASS in $((SECONDS - t0)) s: build-$rev built, smoked${AIBRIDGE_HOST:+, on guest prueba}, and the battery of tree ${tree:0:12} passed"
+  echo "next: git push origin main && AIBRIDGE_HOST=... ops/pipeline.sh deploy   (the push and the deploy find the pass remembered)"
+}
+
 # One run per lane: a second build, smoke or deploy waits for the running one instead of colliding (ops/lib/lane_lock.sh).
 . ops/lib/lane_lock.sh
+. ops/lib/ssh_mux.sh
 case "${1:-}" in
   build) lane_lock build || exit 75 ;;
   smoke) lane_lock smoke || exit 75 ;;
@@ -512,7 +651,8 @@ host_up() {
   done
   echo "the Docker host did not wake in 3 min" >&2; return 1
 }
-case "${1:-}" in guest|canary|canary-undo|deploy) host_up || exit 1 ;; esac
+# Then one ssh connection for the rest of the stage, shared by its scripts (ops/lib/ssh_mux.sh), ended on exit.
+case "${1:-}" in guest|canary|canary-undo|deploy) host_up || exit 1; trap ssh_mux_stop EXIT; ssh_mux_start "$AIBRIDGE_HOST" ;; esac
 
 case "${1:-}" in
   build)  stage_build ;;
@@ -521,6 +661,7 @@ case "${1:-}" in
   canary) shift; stage_canary "$@" ;;
   canary-undo) shift; stage_canary_undo "$@" ;;
   deploy) shift; stage_deploy "$@" ;;
+  prepare) stage_prepare ;;
   all)    stage_build && stage_smoke && { t=$(pick_tar) || exit 1; echo; echo "next (operator):"; echo "  AIBRIDGE_HOST=... ops/pipeline.sh guest $t"; echo "  git push origin main && AIBRIDGE_HOST=... ops/pipeline.sh deploy $t"; } ;;
   *)      awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

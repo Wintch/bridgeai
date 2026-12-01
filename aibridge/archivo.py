@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""archivo: find what was delivered or downloaded, even when it is gone; delete only with a record.
+"""files: find what was delivered or downloaded, even when it is gone; delete only with a record (the program is archivo.py, installed as
+/usr/local/bin/archivo; `files` is its English name).
 
-  archivo buscar <words...> [--audio] [--subs]   files on disk AND everything ever sent in this chat history (MEDIA: lines), plus
-                                          deletions made with `archivo borrar`; typos and accents do not matter;
+  files search <words...> [--audio] [--subs]   files on disk AND everything ever sent in this chat history (MEDIA: lines), plus
+                                          deletions made with `files delete`; typos and accents do not matter;
                                           subtitles only if nothing else matches or with --subs
-  archivo lista [N]                       the last N deliveries (default 20), newest first
-  archivo borrar <path> --motivo "text"   the ONLY way to delete a file of the person's: it writes a tombstone first
+  files list [N]                          the last N deliveries (default 20), newest first
+  files delete <path> --reason "text"     the ONLY way to delete a file of the person's: it writes a tombstone first
 
 Why. Once the agent told the person "I have nothing" about two videos that were in /workdir/descargas (its file
 search is a case-sensitive whole-name glob), and 33 trailers kept in /tmp vanished when the container was recreated, with
@@ -100,7 +101,7 @@ def is_voice(path):
 def buscar(words, audio=False, subs=False):
     q = norm(" ".join(words)).split()
     if not q:
-        print("archivo buscar: give a few words of the name")
+        print("files search: give a few words of the name")
         return 2
     sent = deliveries()
     rows = {}   # path -> dict
@@ -163,10 +164,10 @@ def lista(n=20):
 def borrar(path, motivo):
     path = os.path.abspath(path)
     if not motivo:
-        print("archivo borrar: --motivo is required (it is written down)")
+        print("files delete: --reason is required (it is written down)")
         return 2
     if not (path.startswith(ROOT.rstrip("/") + "/") and os.path.isfile(path)):
-        print(f"archivo borrar: {path} is not a file under {ROOT}")
+        print(f"files delete: {path} is not a file under {ROOT}")
         return 2
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -182,11 +183,15 @@ def borrar(path, motivo):
     return 0
 
 
+# The English sub-commands and --reason (shown); the older Spanish ones stay accepted, hidden (the controls plugin and bots' memories use them).
+SUB_EN = {"search": "buscar", "list": "lista", "delete": "borrar"}
+
+
 def main(argv):
-    if not argv or argv[0] in ("-h", "--help"):
+    if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__)
         return 0
-    cmd, rest = argv[0], argv[1:]
+    cmd, rest = SUB_EN.get(argv[0], argv[0]), ["--motivo" if a == "--reason" else a for a in argv[1:]]
     if cmd == "buscar":
         audio, subs = "--audio" in rest, "--subs" in rest
         return buscar([w for w in rest if w not in ("--audio", "--subs")], audio, subs)

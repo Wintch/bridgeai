@@ -362,7 +362,7 @@ Often a `gateway` subcommand that calls the plain API is better. Decide with the
    often include billing, payment links and token rotation next to the one useful call. A person's bot that anyone can message
    must hold only the one call it needs. That is a per-person API key used by one command.
 3. **Whose key, and how is it stored?** Our rule is each person's own key, checked with a real call and kept in their stack's
-   `.env` (the `SERVICES` table, `gateway services guardar`). An OAuth connector per person adds a browser flow, refresh tokens
+   `.env` (the `SERVICES` table, `gateway services save`). An OAuth connector per person adds a browser flow, refresh tokens
    and a revocation story for every stack.
 4. **What does the model see?** A gateway command prints fixed sentences, sanitises external text and keeps keys and content out
    of logs. An MCP tool returns the vendor's raw answer into the conversation. That answer is untrusted text that then travels
@@ -444,15 +444,15 @@ operator infrastructure (never lent to a person).
 | Edge TTS (cloud fallback) | CLI | inside the stack container | none | live | `aibridge/gateway.py` (`cmd_speak`) |
 | Hermes web search and page fetch (Keenable backend) | API | cloud, Hermes tool | none | live | `aibridge/start_hermes.sh` |
 | `gateway data wiki` (Wikipedia) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway data noticias` (outlet RSS feeds) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway data dolar`, `economia` (dolarapi, Bluelytics, argentinadatos) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway data feriados` (argentinadatos, Nager.Date) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway data pelis` (TMDB) | API | cloud | own key (optional) | live | `aibridge/gateway.py` (`SERVICES`) |
-| `gateway data clima` (Open-Meteo, ECMWF and GFS side by side, air quality) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway data aviones` (adsb.lol, adsb.fi) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway map buscar` (Geoapify, else Photon, Nominatim) | API | cloud | own key (optional) | live | `aibridge/gateway.py` (`SERVICES`) |
-| `gateway map cerca` (Overpass) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway map ruta` (OSRM by FOSSGIS; transit as a Google Maps link) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data news` (outlet RSS feeds) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data dollar`, `economia` (dolarapi, Bluelytics, argentinadatos) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data holidays` (argentinadatos, Nager.Date) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data movies` (TMDB) | API | cloud | own key (optional) | live | `aibridge/gateway.py` (`SERVICES`) |
+| `gateway data weather` (Open-Meteo, ECMWF and GFS side by side, air quality) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data planes` (adsb.lol, adsb.fi) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway map search` (Geoapify, else Photon, Nominatim) | API | cloud | own key (optional) | live | `aibridge/gateway.py` (`SERVICES`) |
+| `gateway map near` (Overpass) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway map route` (OSRM by FOSSGIS; transit as a Google Maps link) | API | cloud | none | live | `aibridge/gateway.py` |
 | Map pictures (OSM tiles, or CARTO basemaps) | API | cloud | none, or own key for CARTO | live | `aibridge/gateway.py` |
 | `gateway download` (yt-dlp, aria2c) | CLI | inside the stack container | none | live | `aibridge/gateway.py`, `aibridge/ops/yt-dlp.conf` |
 | Subtitle backlog fetch | CLI | inside the stack container or hub | none | live | `aibridge/subs_fetch.py` |

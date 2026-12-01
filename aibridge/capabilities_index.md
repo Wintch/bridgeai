@@ -1,8 +1,8 @@
 ## Capabilities index (generated; what the image can do, not what this bot has switched on)
 Format: intent -> command | skill (the skill says how). Use the listed command before any other way.
 ### Look up
-- weather, dollar, holidays, wiki, planes, news, cinema -> `gateway data clima|dolar|economia|feriados|wiki|aviones|noticias|pelis` | live-data
-- places, routes, "around me" -> `gateway map buscar|cerca|puntos|ruta|donde` | maps
+- weather, dollar, holidays, wiki, planes, news, cinema -> `gateway data weather|dollar|economy|holidays|wiki|planes|news|movies` | live-data
+- places, routes, "around me" -> `gateway map search|near|points|route|where` | maps
 - alerts, how a server is doing -> `gateway zabbix hosts|problems|host|item|events|focus; zabbix (same)`
 - Proxmox, backups, LAN machines (read-only) -> `gateway proxmox; gateway lan` | proxmox
 - own site as visitors see it, own server audit -> `gateway sysadmin web DOMAIN|creds|connect|audit` | sysadmin
@@ -11,7 +11,7 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 - speech to text -> `gateway transcribe FILE [es|ru|en]` | audio-transcription
 - which song plays in a clip -> `gateway song FILE (never gateway video for this)` | audio-identify
 - what a video shows and says -> `gateway video FILE "question" [--audio-only]` | video-understanding
-- read or make a QR code or barcode -> `gateway qr FILE|LINK; gateway qr crear TEXT` | codes
+- read or make a QR code or barcode -> `gateway qr FILE|LINK; gateway qr create TEXT` | codes
 - electrical sums; plans from a survey -> `gateway electricity current|drop|size|rule; electricidad-plan` | electricidad
 - cars in Argentina: law, fines, tolls, papers, trips -> `gateway vehicles rule|search|fine|trip; vehiculos` | vehiculos
 - is a downloaded file known malware -> `gateway virus --deep FILE` | file-check
@@ -32,13 +32,13 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 ### Files, jobs, other bots
 - download URLs, torrents, YouTube -> `gateway download ITEM...|status; yt-dlp only for one-offs` | downloads
 - channel subtitles (--all resumes); digest of new ones -> `subs-fetch [--all /workdir/descargas]; subs-digest` | downloads
-- find a sent or downloaded file; delete with record -> `archivo buscar|lista|borrar (else find /workdir -iname)`
-- background jobs: list, queue, start the next -> `trabajos lista [--todo]|plan LABEL -- gateway ...|siguiente|cancelar`
-- job offers -> `buscar-empleos "query"; browse-page URL` | job-search
+- find a sent or downloaded file; delete with record -> `files search|list|delete (else find /workdir -iname)`
+- background jobs: list, queue, start the next -> `trabajos list [--all]|plan LABEL -- gateway ...|next|cancel`
+- job offers -> `job-search "query"; browse-page URL` | job-search
 - does a link open (check before showing/saving) -> `gateway links URL...|--file PATH` | job-search
-- the person's Telegram channel posts -> `gateway channel borrador|lista|ver (the owner approves)` | canal
+- the person's Telegram channel posts -> `gateway channel draft|list|show (the owner approves)` | canal
 - hand a task to another of the person's bots -> `gateway tasks list|show|new|comment` | tareas
-- queue idle-time work: sketches, tests, variants -> `gateway idle agregar|listar|nuevos` | ocio
+- queue idle-time work: sketches, tests, variants -> `gateway idle add|list|new` | ocio
 - repeating task -> `gateway agenda add TYPE "CRON"|list|pause|remove` | cron-policy
 - reminder; promise to write later -> `gateway notice at|in|done|arrival|list|remove` | job-notify
 - notice hours; push per kind (night, digest) -> `gateway notices [show]|hours 8-22|push TYPE VALUE|reset` | job-notify
@@ -48,34 +48,34 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 - a task for Claude Code on another machine -> `gateway claude TASK`
 ### The person and this bot
 - what works now and where; their commands -> `gateway estado; gateway ayuda`
-- language, voice, alerts, verbosity -> `gateway pref lang|voice|avisos|verbosidad`
+- language, voice, alerts, verbosity -> `gateway pref lang|voice|alerts|verbosity`
 - optional services and keys (keys only via the /keys/ page) -> `gateway services`
-- skill packs -> `paquetes list|on|off`
+- skill packs -> `packs list|on|off`
 - welcome guide PDF -> `manual --pdf`
 - feedback, what the administrator may see -> `opinion TEXT; opinion data [none|usage|all]`
-- go to sleep -> `dormir`
-### Packs (`paquetes list` says which are on)
+- go to sleep -> `stack-sleep`
+### Packs (`packs list` says which are on)
 - base (always on; its skills are always in the skills list)
-- edicion: video-processing, video-understanding, audio-identify, media-bench, gpu-transcode, image-upscale, datamosh, davinci-resolve, effectcraft
-- mundo: audio-identify
-- revista: revista
-- creativo: image-requests, video-generation, gif-search, songsee, ascii-video, baoyu-infographic, design-md, humanizer, manim-video, p5js, popular-web-designs, songwriting-and-ai-music, architecture-diagram, frontend-design, design-guide
-- empleo: job-search, job-portal-scraping, pdf
-- presupuesto: budget, product-price-monitor
-- oficina: pdf, microsoft-office, document-to-action-items, meeting-action-items, weekly-review-planning, teams-meeting-pipeline, google-workspace, box, obsidian, email-inbox-triage, himalaya, notion, airtable
-- investigacion: arxiv, grounded-citations, llm-wiki, competitor-news-monitor, xurl
-- programacion: claude-code, codex, opencode, computer-use, codebase-inspection, dogfood, github, hermes-agent-skill-authoring, inspecting-hermes-desktop-dom, node-inspect-debugger, python-debugpy, requesting-code-review, simplify-code, spike, systematic-debugging, test-driven-development
-- codigos: codes
-- seguridad: file-check
-- electricidad: electricidad
-- vehiculos: vehiculos
-- sitio: website, frontend-design, design-guide
+- editing: video-processing, video-understanding, audio-identify, media-bench, gpu-transcode, image-upscale, datamosh, davinci-resolve, effectcraft
+- world: audio-identify
+- digest: revista
+- creative: image-requests, video-generation, gif-search, songsee, ascii-video, baoyu-infographic, design-md, humanizer, manim-video, p5js, popular-web-designs, songwriting-and-ai-music, architecture-diagram, frontend-design, design-guide
+- jobs: job-search, job-portal-scraping, pdf
+- budget: budget, product-price-monitor
+- office: pdf, microsoft-office, document-to-action-items, meeting-action-items, weekly-review-planning, teams-meeting-pipeline, google-workspace, box, obsidian, email-inbox-triage, himalaya, notion, airtable
+- research: arxiv, grounded-citations, llm-wiki, competitor-news-monitor, xurl
+- programming: claude-code, codex, opencode, computer-use, codebase-inspection, dogfood, github, hermes-agent-skill-authoring, inspecting-hermes-desktop-dom, node-inspect-debugger, python-debugpy, requesting-code-review, simplify-code, spike, systematic-debugging, test-driven-development
+- qr: codes
+- security: file-check
+- electricity: electricidad
+- vehicles: vehiculos
+- website: website, frontend-design, design-guide
 - sysadmin: sysadmin, network-diagnostics, proxmox
 - team: tareas
-- ocio: ocio
-- difusion: canal
-- maquinas: machines
-- lugar: lugar
+- idle: ocio
+- broadcast: canal
+- machines: machines
+- place: lugar
 ## Not here
 - A GPU: none here unless `gateway gpu status` says so: no CUDA torch or GPU wheels.
 - apt, dpkg, sudo, pip, venv: never; what the image carries is all there is: name a missing tool and that the administrator adds it.

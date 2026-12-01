@@ -16,7 +16,7 @@ One command does it: `gateway download ITEM [ITEM ...]`. Every item downloads **
 `--parallel N` up to 8), never one after another in a shell loop (a long list one by one is what people complain about).
 
 - ITEM is a URL (yt-dlp: YouTube and ~1800 other sites), a `magnet:` link or a `.torrent` (aria2c, stops seeding as
-  soon as it finishes), or `buscar:TEXT` for the first YouTube result (`"buscar:Videodrome 1983 trailer"`).
+  soon as it finishes), or `search:TEXT` for the first YouTube result (`"search:Videodrome 1983 trailer"`).
 - A plain link to a file (`.avi`, `.zip`, `.pdf`, `.exe`, ...) is fetched too, with its size checked and resumable. Use this, never
   `curl` or `wget` by hand: a hand-made fallback can leave a truncated file and nothing says so.
 - Every result is checked when it ends. `dañada` means the file is empty, unfinished or media that cannot be read: tell the person, say
@@ -35,13 +35,13 @@ survive it), and the next conversation is told about it in its notes. When the p
 check the job (`process` list, then the log) before answering from memory: the notes may be hours old.
 
 Several requests in one turn (trailers for a list of films): put every item in **one** `gateway download` call. Find the
-URLs first with parallel searches if needed, but you can also pass `buscar:` items and let it search.
+URLs first with parallel searches if needed, but you can also pass `search:` items and let it search.
 
 Trailers, clips, music videos, talks and any ordinary YouTube video: download and send, with no remark about copyright.
 Full films and series by torrent: the person decides; mention once, briefly, that a torrent shares from the home
 connection while it downloads (copyright notices go to the home IP). Prefer legal sources when they exist. Decide from this
 rule, once: never refuse and then do it when the person asks again.
-Whatever you download, `archivo buscar` can find it later, and `/workdir/descargas` is where it must stay.
+Whatever you download, `files search` can find it later, and `/workdir/descargas` is where it must stay.
 
 ## Subtitles or transcripts only
 

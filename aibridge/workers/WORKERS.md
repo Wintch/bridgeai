@@ -224,7 +224,7 @@ docker exec $C hermes cron list        # each moved job shows as paused
 
 Paused, not removed: a paused job is skipped by the waker (no wake), stays in the list (nothing recreates it), and is one command from
 coming back. `/workdir/.worker-jobs` (one job name a line) is what keeps it paused: start_hermes.sh resumes `jobnight` at every boot
-when `/avisos` is noche, and `gateway pref avisos noche` resumes it too, unless the file names it (both read it since this change:
+when `/avisos` is noche, and `gateway pref alerts noche` resumes it too, unless the file names it (both read it since this change:
 **the image with it must be deployed first**, or the next boot resumes `jobnight`). The bot's skills say not to resume or recreate a
 job named there. `ops/install_subs_tools.sh` with CRON=1 only creates `subs-nuevos` when it is missing, so a paused one stays.
 
@@ -542,3 +542,12 @@ this queue later.
 optionally `timezone` and `avisos` per person in workers.json and `worker.py check`. For a stack whose product IS the news (the
 revista bot), keep the old push with `"avisos": {"push": {"novedades": "siempre"}}` (or `"horario"`, to wait for 08:00). The stack
 side needs the image with avisos.py (`gateway notices`, the plugin step, jobwatch).
+
+## 14. Status push to the operator's overview (2026-12-01)
+
+`status_push.py` (same folder, installed by `install.sh` step 8 when `~/.config/aibridge-status/status.json` exists) sends this
+machine's state to the overview page once a minute (`aibridge-status.timer`): the watched systemd units, NFS counts and, with
+`"workers": true`, per type and stack the last run (`meta.json`), per person the agenda counts the agenda tick keeps in its cache
+(`agenda_counts`: entries, paused, reminders still to send, retrying, running), the delivery state, the notices waiting in
+`.worker-notices/` and the job ledger's counts. Names, fixed words, times and counts only. The files it reads in a person's workdir (which the bot can write) are opened without following a final link and without blocking, and only a regular file of at most 2 MB is read: a FIFO or a link to a device is "unreadable", never a hung or swollen push; a notices folder is counted up to 5000 entries. Step 8 needs the drop token file (`token_file`, made 600) and writes `WORKERS_CONFIG`/`STATUS_CONFIG` into the unit. Why a push and how it is installed:
+`gpu-host/overview/README.md`, "How the always-on machines' state reaches the page". Test: `python3 -I aibridge/worker_status_selftest.py`.

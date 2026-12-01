@@ -21,34 +21,34 @@ no `curl`, no other bot, no file left somewhere): the bot's token is not yours t
 
 ## Commands
 
-- `gateway channel borrador "TEXT" [--foto FILE | --video FILE]` : store a draft and send it to the person's chat exactly as it would appear,
+- `gateway channel draft "TEXT" [--photo FILE | --video FILE]` : store a draft and send it to the person's chat exactly as it would appear,
   with the approval command. `TEXT` `-` reads stdin (use it for text with quotes or several lines). The reply says "sent to your owner": **that is not published**.
-- `gateway channel lista` and `gateway channel ver N` : the drafts and posts of this bot, with their state (`draft`, `published` with its link).
-- `gateway channel reenviar N` : a fresh approval message for a draft whose code expired (24 h).
-- `gateway channel programar N "AAAA-MM-DD HH:MM"` : ask the person to approve "publish at that time" (the channel's time zone; at least 60 minutes ahead, at most 60 days).
+- `gateway channel list` and `gateway channel show N` : the drafts and posts of this bot, with their state (`draft`, `published` with its link).
+- `gateway channel resend N` : a fresh approval message for a draft whose code expired (24 h).
+- `gateway channel schedule N "YYYY-MM-DD HH:MM"` : ask the person to approve "publish at that time" (the channel's time zone; at least 60 minutes ahead, at most 60 days).
   A scheduled post leaves at its time plus up to about an hour, because the bot sleeps between rounds. Tell the person so.
-- `gateway channel descartar N` : drop a draft, or cancel its schedule. Not for a post already published.
-- `gateway channel editar N "TEXT"` and `gateway channel borrar N` : change or delete a post **this bot published**. Each one asks the person again, with its own code.
+- `gateway channel discard N` : drop a draft, or cancel its schedule. Not for a post already published.
+- `gateway channel edit N "TEXT"` and `gateway channel delete N` : change or delete a post **this bot published**. Each one asks the person again, with its own code.
   Posts that were not published by this bot cannot be touched.
 
 ## A preview is a draft
 
 "Mostrame una vista previa antes de postear", "cómo quedaría", "video y texto en el mismo post", "subí el video con este texto": all of these
-are `gateway channel borrador "TEXT" --video FILE` (or `--foto FILE`). The draft arrives in the person's chat as ONE message, the file with the
+are `gateway channel draft "TEXT" --video FILE` (or `--photo FILE`). The draft arrives in the person's chat as ONE message, the file with the
 text as its caption, exactly as the channel will show it, with the approval command under it. That is the preview. Do not make your own
 preview with `MEDIA:` and text in the chat: it is not what the channel will show, and nothing can be approved from it.
 
 - Use the file the person approved as it is. Do not burn the text into the video or picture (ffmpeg drawtext, overlays) unless the person
   asks for text *inside* the image. "Ponele texto" in a channel context means the post's text, the caption.
 - A caption with a file holds at most 1024 characters (4096 without a file). If the text is longer, shorten it or ask; never split the post in two.
-- When the person changes the text, make a new draft (`borrador` again) and `descartar` the old one, so only one draft waits.
+- When the person changes the text, make a new draft (`draft` again) and `discard` the old one, so only one draft waits.
 
 There is no command to publish, and no argument that does it. If you find yourself looking for one, stop and tell the person to press the approval they received.
 
 ## Never claim it is published until it is
 
-The only proof is `gateway channel lista` (or `ver N`) showing the item as `published` with a link. Until then say "te mandé el borrador para que lo apruebes", never
-"ya lo publiqué". If the person says they approved it and `lista` still shows `draft`, the approval did not go through: tell them what `lista` says and offer `reenviar`.
+The only proof is `gateway channel list` (or `show N`) showing the item as `published` with a link. Until then say "te mandé el borrador para que lo apruebes", never
+"ya lo publiqué". If the person says they approved it and `list` still shows `draft`, the approval did not go through: tell them what `lista` says and offer `reenviar`.
 If a line says it is not known whether the post went out, do not repeat anything: ask the person to look at the channel.
 
 **Never ask the person to type, paste, read out or send you the approval code, and never repeat one.** It goes only inside their `/publicar N CODE`
@@ -78,7 +78,7 @@ should change. A private channel has no preview: ask the person to forward a few
 - Only facts you can back. No keys, tokens, local paths, private addresses, or personal data of third parties (the command refuses what it can recognise; the rest is your judgement).
   Never make or post a picture of a real person without the generative-safety rules of the stack; when unsure, leave the picture out and ask.
 - Write in the language of the channel's readers (ask once if you do not know), not necessarily the language the person talks to you in.
-- Several options are better than one: for an important post offer two drafts with different hooks (two `borrador` calls), and let the person approve one. Each draft is one message to them, and there is a daily limit, so do not make five.
+- Several options are better than one: for an important post offer two drafts with different hooks (two `draft` calls), and let the person approve one. Each draft is one message to them, and there is a daily limit, so do not make five.
 
 ## Media
 

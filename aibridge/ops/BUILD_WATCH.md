@@ -41,6 +41,14 @@ always-on machine, and it never wakes a host.
   - Dedupe state is per machine (ops/lib/notify.py). With the watch installed, set `BUILD_ALERTS=watch` in the build machine's
     `BUILD_DIR/after_batch.env`. after_batch then sends only the places' build alerts, the stacks' are the watch's, and the operator
     does not get each one twice.
+- **Zabbix (optional):** with `BUILDS_ZBX_HOST` and `BUILDS_ZBX_SERVER` (or `ZBX_SERVER`; `BUILDS_ZBX_PORT`, `ZBX_SENDER` for PSK)
+  in the watch's environment (the service's `Environment=`, or a file named by `BUILD_WATCH_ENV`), each run also pushes the units'
+  numbers to the `bridgeai builds` host, with after_batch's own code (`send_build_zabbix`). When Zabbix took them it owns `build-age`
+  (High per unit through the hook action): the watch then sends no age alert and closes an open one saying Zabbix follows it.
+  When Zabbix refused or did not answer, the watch sends the age alert itself. `build-behind` and `build-review` stay the watch's.
+  This is one small TCP push to the Zabbix server per run; still nothing is woken. With `BUILD_ALERTS=watch` the stacks' numbers come
+  only from here (after_batch pushes the places' only), so without these settings the stacks are not in Zabbix (ZABBIX.md, "With the
+  build watch"). Add the always-on machine's address to `{$BUILDS.TRAPPER.HOSTS}`.
 - **Desktop places:** no GPU host pushes yet, because it has no door to the always-on machine. So places are still judged only by
   after_batch when it sees the GPU host awake. `build_watch.py snapshot --places`, `push --places` and `receive gpu` exist for when
   that door is added.
@@ -59,7 +67,8 @@ build_watch.py snapshot [--places]   this host's build rows as one JSON payload 
 build_watch.py push [--places]       the snapshot through the door (BUILD_WATCH_PUSH unset: says so, does nothing; no answer: next tick;
                                      a failed collector or no stack row: nothing sent; key missing or refused: exit 1)
 build_watch.py receive LABEL         the door's side: LABEL docker_host (stack rows) or gpu (place rows), payload on stdin, kept 0600
-build_watch.py run [--dry-run]       judge, alert, resolve, stamp (--dry-run: print what it would send, no stamp)
+build_watch.py run [--dry-run]       judge, push to Zabbix when set, alert, resolve, stamp (--dry-run: print what it would send, no
+                                     push, no stamp)
 build_watch.py status                age of the kept rows, the last stamp
 ```
 

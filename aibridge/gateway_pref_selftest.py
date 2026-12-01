@@ -64,6 +64,13 @@ check("stt vocab listing", "Pulse Deck" in pref("vocab")[1], True)
 check("stt vocab: too long a term is refused, nothing written", (pref("vocab", "add", "x" * 41)[0], open(f"{tmp}/vocab.txt").read()), (1, "Pulse Deck\n"))
 check("stt vocab: add without a word is refused", pref("vocab", "add")[0], 1)
 check("stt vocab remove", (pref("vocab", "remove", "PULSE DECK")[0], gw.stt_person_vocab()), (0, []))
+# the English keys and values the help shows store what the older Spanish ones store (the stored values do not change)
+check("pref verbosity critical = verbosidad critico", (pref("verbosity", "critical")[0], gw.prefs().get("verbosity"), pref("verbosidad", "critico")[0], gw.prefs().get("verbosity")),
+      (0, "critical", 0, "critical"))
+pref("verbosity", "normal")
+check("pref preview on-request = vista pedido, stored as pedido", (pref("preview", "on-request")[0], gw.prefs().get("web_vista")), (0, "pedido"))
+check("pref preview always = vista siempre, stored as siempre", (pref("vista", "siempre")[0], gw.prefs().get("web_vista")), (0, "siempre"))
+check("pref help line shows the English keys", "gateway pref [lang|voice|alerts|verbosity|preview" in gw.__doc__ and "verbosidad" not in gw.__doc__.split("gateway pref")[1].split("\n")[0], True)
 open(f"{tmp}/vocab.txt", "w").write("# a comment\n\n" + "\n".join(f"termino{i:03d}" for i in range(200)) + "\n")
 big = gw.stt_prompt()
 check("stt prompt: capped, whole terms only, the person's first", (len(big) <= gw.STT_PROMPT_MAX, big.startswith("termino000, termino001"), big.endswith(tuple("0123456789"))), (True, True, True))
@@ -498,8 +505,10 @@ os.environ["PATH"] = fake + os.pathsep + os.environ["PATH"]
 gw.DL_DIR, gw.DL_MIN_FREE, gw.DL_VERIFY = dl, 0, False     # the stand-ins below are not real media
 t0, buf = time.time(), io.StringIO()
 with contextlib.redirect_stdout(buf):
-    rc = gw.cmd_bajar(["https://youtu.be/a", "buscar:trailer b", "magnet:?xt=urn:btih:00", "https://youtu.be/c"])
+    rc = gw.cmd_bajar(["https://youtu.be/a", "search:trailer b", "magnet:?xt=urn:btih:00", "buscar:trailer c"])
 check("bajar: four downloads in parallel take about one, not four", (rc, time.time() - t0 < 3.5), (0, True))
+check("download: search:TEXT (English) and buscar:TEXT (older) both become a YouTube search",
+      (os.path.exists(f"{dl}/ytsearch1_trailer_b.mp4"), os.path.exists(f"{dl}/ytsearch1_trailer_c.mp4")), (True, True))
 check("bajar: the summary lists every file", buf.getvalue().count("    " + dl), 4)
 st = [json.loads(l) for l in open(f"{dl}/.bajar.jsonl")]
 check("bajar: status file, one start and one end per item", sorted(r["state"] for r in st), ["bajando"] * 4 + ["lista"] * 4)
@@ -757,6 +766,20 @@ check("mapa: a place name asks Photon for places first", gw.map_place("Mardel", 
 del seen[:]
 gw.geocode("Mardel 1234")
 check("mapa: an address (digits) keeps streets: no place filter", [q.get("osm_tag") for p, q in seen if p == "/api/"], [None])
+# English sub-verbs, flags and modes (shown in the help) and the older Spanish ones (hidden) give the same answer
+fail.update({"routing", "staticmap"})
+rc1, out1 = mapa("route", "-34.59,-58.37", "-34.60,-58.42", "--mode", "walk")
+rc2, out2 = mapa("ruta", "-34.59,-58.37", "-34.60,-58.42", "--modo", "pie")
+check("map route --mode walk = mapa ruta --modo pie", (rc1, rc2, out1.split("Imagen")[0] == out2.split("Imagen")[0], "Recorrido (pie)" in out1), (0, 0, True, True))
+rc1, out1 = mapa("route", "here", "Obelisco", "--mode", "transit")
+check("map route --mode transit: the transit link", (rc1, "travelmode=transit" in out1), (0, True))
+fail.clear()
+check("map points and map where answer like puntos and donde",
+      (mapa("points", "Obelisco")[0], mapa("where")[1].split("\n")[0] == mapa("donde")[1].split("\n")[0]), (0, True))
+check("map search = mapa buscar", mapa("search", "Mardel")[1] == mapa("buscar", "Mardel")[1], True)
+check("map near with only coordinates points at the English verbs", ("gateway map near" in mapa("near", "-34.5", "-58.4")[1]), True)
+rc, out = mapa("nope", "x")
+check("map: an unknown sub-verb is a one-line hint to the English help", (rc, "gateway help map" in out), (2, True))
 os.unlink(gw.TRACK)
 rc, out = mapa("ruta", "aquí", "Obelisco")
 check("mapa: 'aquí' with no pin saved says so", (rc, "ninguna ubicación tuya" in out), (1, True))
@@ -869,6 +892,14 @@ rc, out = dato("noticias")
 check("dato noticias: headlines and links, a dead feed says so", (rc, "Titular uno  https://x/1" in out, "Caído: no responde" in out), (0, True, True))
 rc, out = dato("noticias", "ru")
 check("dato noticias: RDF feeds too", "Novost  https://y/1" in out, True)
+# English sub-verbs (shown in the help) and the older Spanish ones (hidden) give the same answer; the log keeps the older kind
+check("data weather --days 2 = dato clima --dias 2", dato("weather", "-34.6,-58.38", "--days", "2") == dato("clima", "-34.6,-58.38", "--dias", "2"), True)
+check("data dollar / economy / holidays / planes = dolar / economia / feriados / aviones",
+      [dato(e) == dato(o) for e, o in (("dollar", "dolar"), ("economy", "economia"), ("holidays", "feriados"))]
+      + [dato("planes", "-34.5592,-58.4156") == dato("aviones", "-34.5592,-58.4156")], [True] * 4)
+check("data news world = dato noticias mundo", (dato("news", "world")[0], dato("news", "world") == dato("noticias", "mundo")), (0, True))
+check("data: an unknown sub-verb is a one-line hint to the English help", (dato("nope")[0], "gateway help data" in dato("nope")[1]), (2, True))
+check("data: the log keeps the older kind for an English verb", '"kind": "feriados"' in open(gw.LOG).read().split('"kind": "dolar"')[-1], True)
 down.add("/v1/dolares")
 rc, out = dato("dolar")
 check("dato: a source down says so, exit 1, never invents", (rc, "no respondió" in out), (1, True))
@@ -888,6 +919,17 @@ with contextlib.redirect_stdout(io.StringIO()):
     gw.cmd_servicios(["no", "tmdb"])
 p_ = json.load(open(os.environ["AIBRIDGE_PREFS"])); p_["hints"]["tmdb"] = 0; json.dump(p_, open(os.environ["AIBRIDGE_PREFS"], "w"))
 check("servicios no tmdb: never again", dato("pelis")[1].count("💡"), 0)
+with contextlib.redirect_stdout(io.StringIO()):
+    gw.cmd_servicios(["unmute", "tmdb"])
+check("services unmute tmdb (English for si) takes it off the muted list", "tmdb" in json.load(open(os.environ["AIBRIDGE_PREFS"])).get("hints_off", []), False)
+with contextlib.redirect_stdout(io.StringIO()):
+    gw.cmd_servicios(["mute", "tmdb"])
+check("services mute tmdb (English for no) puts it back", "tmdb" in json.load(open(os.environ["AIBRIDGE_PREFS"])).get("hints_off", []), True)
+sys.stdin, _b = io.StringIO("hola que tal\n"), io.StringIO()
+with contextlib.redirect_stdout(_b):
+    _rc = gw.cmd_servicios(["save", "tmdb"])
+sys.stdin = sys.__stdin__
+check("services save (English for guardar) checks the key the same way", (_rc, "no parece una clave" in _b.getvalue()), (1, True))
 def guardar(svc, key):
     sys.stdin, buf = io.StringIO(key + "\n"), io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -1091,7 +1133,7 @@ if _cv2 is None:
     rc, out = qr(f"{tmp}/x.png")
     check("qr without the readers: says what is missing, exit 3", (rc, "Falta" in out), (3, True))
 else:
-    rc, out = qr("crear", "https://example.org/a-1")
+    rc, out = qr("create", "https://example.org/a-1")
     pic = out.split("MEDIA:")[1].split()[0]
     check("qr crear: a picture, checked by reading it back", (rc, "verificado" in out, os.path.exists(pic)), (0, True, True))
     rc, out = qr(pic)
@@ -1114,13 +1156,16 @@ else:
     check("qr video: no single frame reads, the aligned average of the zone does",
           (single, rc, "https://example.org/a-1" in out, "+pila" in out), (0, 0, True, True))
     rc, out = qr(f"{tmp}/clip.mkv")
-    check("qr video without a zone, nothing seen: says so and how to give the zone", (rc, "--zona" in out), (1, True))
+    check("qr video without a zone, nothing seen: says so and how to give the zone (English flag)", (rc, "--zone" in out), (1, True))
     rc, out = qr(f"{tmp}/clip.mkv", "--zona", "1,2")
     check("qr: a bad zone is refused", rc, 2)
+    rc, out = qr(f"{tmp}/clip.mkv", "--zone", "0.35,0.25,0.3,0.5")
+    check("qr --zone (English for --zona) reads the same code", (rc, "https://example.org/a-1" in out), (0, True))
     saved = open(f"{tmp}/codigos/codigos.jsonl").read()
     check("qr: what was read is kept for the person", saved.count("https://example.org/a-1"), 2)
     rc, out = qr("lista")
-    check("qr lista: the last codes read", (rc, out.count("https://example.org/a-1")), (0, 2))
+    check("qr lista: the last codes read", (rc, out.count("https://example.org/a-1")), (0, 3))
+    check("qr list (English) = qr lista", qr("list") == (rc, out), True)
     # the grid reader: a curved, unevenly inked, blurred code on skin colour:
     # zxing and WeChat read nothing, the grid with its bent mesh and soft decoding does
     m = _np.array(_sg.make("https://example.org/tattoo", version=3, error="m", boost_error=False).matrix, dtype=_np.float32)

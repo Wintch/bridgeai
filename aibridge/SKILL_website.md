@@ -91,8 +91,8 @@ If the preview output lists files that do not exist yet ("production will refuse
 - **Labels that renumber themselves.** If the site's labels (TX-016, "#12") are computed from position, inserting, removing or moving a work shifts later ones.
   After ANY reorder, list every numbered item that changed ("old label -> new label -> file"; "nothing else moved" when so), and resolve their references
   ("TX-025") against the current list, saying so when the number they use is not the one the file now has.
-- **Preview habits are the person's.** "Only when I ask" / "без превью" / "solo si te pido": run `gateway pref vista pedido`; "always":
-  `gateway pref vista siempre` (they can also type `/settings vista ...`). It is stored, printed by `estado` and repeated on every turn, so it
+- **Preview habits are the person's.** "Only when I ask" / "без превью" / "solo si te pido": run `gateway pref preview pedido`; "always":
+  `gateway pref preview siempre` (they can also type `/settings vista ...`). It is stored, printed by `estado` and repeated on every turn, so it
   survives a compaction or a new chat; never decide it again from memory. Other habits ("always both widths"): `/workdir/.prefs.json`
   `"web_preview"` with their words (`estado` quotes it).
 - **No background servers to look at a page.** Do not start a local HTTP server to preview: `vista` renders the files. A process you kill on purpose is
