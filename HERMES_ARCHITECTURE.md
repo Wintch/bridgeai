@@ -689,10 +689,12 @@ Enforced settings in `start_hermes.sh` (each applied with `cfg_set`; any new `cf
   and invent tool output when they lack a tool. The fix is a real command plus a skill or SOUL line saying where each tool exists, not a prohibition list.
 - Untrusted content: `content_guard.py` (`content-guard injection|secrets|url|all|selftest|eval`; JSON out, exit 1 on findings, secrets masked) scores English, Spanish and Russian override
   phrasing, hidden zero-width and bidi characters, exfiltration wording, key formats and URL checks (including decimal, hex and octal IPs).
-  - Homoglyphs: a Latin word that hides look-alike Cyrillic or Greek letters ("іgnore" with a Cyrillic і) is folded to Latin before the patterns run and scored as
+  - Homoglyphs: a Latin word that hides look-alike Cyrillic, Greek or Armenian letters ("іgnore" with a Cyrillic і) is folded to Latin before the patterns run and scored as
     `homoglyph` (8 when the word is an instruction or secret word such as ignore, system, prompt, key, send; 2 for any other word, under every threshold alone).
     A word counts only when it has Latin letters and every Cyrillic/Greek letter in it is a look-alike, so whole Russian words, Russian next to English names
-    (iPhone, Wi-Fi), Spanish letters and notation like "IΔn" or "kΩ" are never flagged. Not caught: a word written only in look-alike Cyrillic ("сору").
+    (iPhone, Wi-Fi), Spanish letters and notation like "IΔn" or "kΩ" are never flagged. Zero-width characters and combining marks are taken out
+    before the patterns run (the zero-width ones are still scored), so they cannot split a disguised word. Not caught: a word written only in
+    look-alike Cyrillic ("сору").
     Original: NVIDIA SkillSpector rule AE4 (mixed-script token), https://github.com/NVIDIA/SkillSpector, commit aadffa3 (2026-11-29), Apache-2.0, read
     2026-12-01; reimplemented and narrowed (AE4 flags any Latin+Cyrillic/Greek token, and flagged "IΔn" in our electricity guide).
   - It runs on `browse-page`, `buscar-empleos`, links (blocked ones marked) and uploaded documents (`doc_extractor.py` prepends a warning; zip-bomb and text caps). It fails open if missing.
