@@ -35,7 +35,7 @@ check("an empty record leaves the old times alone", so.load(tf) != {})
 check("no temp files left next to it", [f for f in os.listdir(tmp) if f.startswith(".selftest-times.")] == [])
 
 # --- the runner, in a throwaway repo
-env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "SELFTEST_"))}   # a SELFTEST_FORCE=1 battery runs this one too
 repo = os.path.join(tmp, "repo"); ab = os.path.join(repo, "aibridge"); os.makedirs(os.path.join(ab, "ops", "lib"))
 for f in ("run_selftests.sh", "selftest_order.py", "change_kind.py", "lib/lane_lock.sh", "lib/repo_cfg.sh"):
     shutil.copy(os.path.join(HERE, f), os.path.join(ab, "ops", f))
