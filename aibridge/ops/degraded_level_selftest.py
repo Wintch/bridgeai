@@ -111,6 +111,34 @@ check("an llm_local entry past its until is over", rows["guest-prueba"]["level"]
 lim = json.loads(json.dumps(KEYS)); lim["stacks"]["weak"]["tokenharbor:dddd"] = {"status": "limited"}
 rows, _ = ev(keys=lim)
 check("a key out of quota for a day: skipped (quota)", rows["weak"]["chain"][0]["skip"], "quota")
+
+# local_last: a cloud_direct stack with the home model after its whole cloud order (router.py local_last)
+ML = json.loads(json.dumps(MASTER))
+ML["stacks"].update({"last": {"cloud_direct": True, "local_last": True, "gpu": ["gpu-a"]},
+                     "lastsub": {"cloud_direct": True, "local_last": True, "local_only": True, "gpu": ["gpu-a"]},
+                     "nolast": {"cloud_direct": True, "gpu": ["gpu-a"]}})
+KL = {"stacks": {n: {"nvidia:hhhh": OK} for n in ("last", "lastsub", "nolast")}}
+
+
+def evl(uptime=None, features=None):
+    return dl.evaluate([{"name": n} for n in ("last", "lastsub", "nolast")], NOW, configs={n: ROUTED for n in ("last", "lastsub", "nolast")},
+                       master=ML, keys_state=KL, features=features or {}, uptime=uptime or {"prov": {}}, uptime_mtime=NOW - 60, avoided=set(),
+                       tiers=TIERS, cloud=CLOUD, candidates=CANDIDATES)[0]
+
+
+rl = evl()
+check("local_last: the cloud order first, the home model last; the main is still the cloud (level 0)",
+      ([e["name"] for e in rl["last"]["chain"]][-1], rl["last"]["chain"][0]["name"], rl["last"]["level"], len(rl["last"]["chain"]) - len(rl["nolast"]["chain"])),
+      ("casa gemma-4-e4b", "NVIDIA nemotron-3.5-super", 0, 1))
+check("local_last: if NVIDIA falls (its only key) the home tier answers (3), not N4; without the flag it is N4",
+      ((rl["last"]["if_nvidia_down"]["level"], rl["last"]["if_nvidia_down"]["expected"], rl["last"]["if_nvidia_down"]["reason"]),
+       rl["nolast"]["if_nvidia_down"]["level"]), ((3, "casa gemma-4-e4b", "main-down"), 4))
+rl = evl(uptime=down)
+check("local_last, NVIDIA down now: level 3 (home), reason main-down", (rl["last"]["level"], rl["last"]["expected"], rl["last"]["reason"]),
+      (3, "casa gemma-4-e4b", "main-down"))
+rl = evl(uptime=down, features={"features": {"llm_local": {"state": "off"}}})
+check("local_last with llm_local off and the cloud down: nothing left (4)", (rl["last"]["level"], rl["last"]["reason"]), (4, "nothing-left"))
+check("local_only wins over local_last: home only", [e["name"] for e in evl()["lastsub"]["chain"]], ["casa gemma-4-e4b"])
 check("class C never above reducido, home is casa, unknown model takes its provider's tier",
       [dl.tier_of({"name": "x", "model": "x", "provider": "gemini"}, {"models": {"x": 0}}), dl.tier_of({"name": "casa m", "model": "m", "provider": "home"}, TIERS),
        dl.tier_of({"name": "y", "model": "y", "provider": "nvidia"}, TIERS)], [2, 3, 2])

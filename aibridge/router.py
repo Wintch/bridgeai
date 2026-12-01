@@ -38,6 +38,15 @@ gateways.json has "cloud_direct": true (the stack's entry in the master, ops/gat
 home model is tried, nothing is classified or asked, every call -- turns, subagents, /btw, Hermes's own small calls and
 pictures -- goes straight to CLOUD (VISION_CLOUD for an image), with no per-answer cloud line. Read on every call: back to
 local-first is removing the key and running gateways_sync, no restart.
+**Local last (cloud first, home when the cloud is down):** "local_last": true next to "cloud_direct": true keeps the cloud order above
+untouched; only a call for which every cloud entry is unusable (no key, the provider-status avoid list, cooling after a timeout or a 429,
+an allowance used up, or each one failing on this call) goes to the home model, started through the GPU gate exactly as lan mode starts it
+(local_host, gate_hold). With every entry cooling the cloud is skipped outright, but walked again once per LOCAL_LAST_RECHECK_S. Nothing is
+asked: the answer starts with a one-line "⚓ Modo casa" notice (es / ru / en, removed from the history the models read). The home model only
+chats there: a person's turn is probed as in lan, and a tool call outside HOME_TOOLS or a reply that claims work ends the turn with a
+wait text (there is no queue that resumes it yet, and the text says so). Delegated subagents and runs no person waits on (cron, idle-time
+work, board tasks) are never taken home; Hermes's own small calls are, only while the home model is already up. Each decision is one
+gateway-log line with route "local-last". local_only wins over it; without cloud_direct it means nothing.
 **Local only (submarine mode, SUBMARINE_MODE.md):** "local_only": true is the mirror: every call goes to the home model or nowhere,
 nothing is classified or asked, no cloud vision on an earlier consent, and a turn home cannot take gets a plain "busy, try again".
 It wins over cloud_direct if both are set. Read on every call, like cloud_direct.
@@ -2098,14 +2107,14 @@ NOTICE_LINE = re.compile(r"^☁️ Respondió la nube \([^)\n]*\)[^\n]*\n*", re.
 
 
 def strip_notices(msgs):
-    """Without the router's own cloud lines in earlier replies: no model ever sees them, so none copies them."""
+    """Without the router's own cloud lines (and local_last's home-mode notice) in earlier replies: no model ever sees them, so none copies them."""
     out = []
     for m in msgs:
         c = m.get("content")
-        if m.get("role") == "assistant" and isinstance(c, str) and "☁️ Respondió la nube" in c:
-            m = dict(m, content=NOTICE_LINE.sub("", c))
+        if m.get("role") == "assistant" and isinstance(c, str) and ("☁️ Respondió la nube" in c or "⚓" in c):
+            m = dict(m, content=LOCAL_LAST_LINE.sub("", NOTICE_LINE.sub("", c)))
         elif m.get("role") == "assistant" and isinstance(c, list):
-            m = dict(m, content=[dict(p, text=NOTICE_LINE.sub("", p["text"])) if p.get("type") == "text" and isinstance(p.get("text"), str)
+            m = dict(m, content=[dict(p, text=LOCAL_LAST_LINE.sub("", NOTICE_LINE.sub("", p["text"]))) if p.get("type") == "text" and isinstance(p.get("text"), str)
                                  else p for p in c])
         out.append(m)
     return out
@@ -2365,6 +2374,57 @@ def local_only():
 def cloud_direct():
     """Does this stack send everything straight to the cloud ("cloud_direct": true in its gateways.json)?"""
     return gw_conf().get("cloud_direct") is True and not local_only()
+
+
+# ---- local_last: cloud first, the home model only when the whole cloud is down (operator, 2026-12-01) ----
+# A cloud_direct stack with "local_last": true in its gateways.json keeps its cloud_order exactly as before. Only a call for which every
+# cloud entry is unusable (no key, the avoid list, cooling after a timeout or a 429, out of allowance, or each one failed just now) goes to
+# the home model, woken through the gate the same way lan mode wakes it (local_host, gate_hold). No consent question (the operator decided
+# it): the answer starts with LOCAL_LAST_NOTICE instead. The home model only chats there: a person's turn is probed like lan's
+# (forward(probe=True)), and a tool call outside HOME_TOOLS or a text that claims work ends the turn with LOCAL_LAST_WAIT; nothing reaches
+# Hermes. There is no queue that resumes the task by itself yet, and the text says so. Not taken home: delegated subagents (delegation is
+# off in degraded mode) and runs no person waits on (cron, idle-time work, board tasks: the GPU host is not woken for them); Hermes's own
+# small calls go home only when the home model is already up (no wake for a title). Read on every call; local_only wins over it.
+LOCAL_LAST_RECHECK_S = 300   # every cloud entry cooling: skip the cloud and go home, but walk the cloud chain again at most this often
+_local_last_try = [0.0]
+LOCAL_LAST_NOTICE = {
+    "es": "⚓ Modo casa: la nube no responde ahora y contesta el modelo de casa, más limitado. Puedo charlar y responder preguntas cortas; "
+          "lo que necesite herramientas queda para cuando vuelva la nube.",
+    "ru": "⚓ Домашний режим: облако сейчас не отвечает, отвечает домашняя модель, она попроще. Могу общаться и отвечать на короткие вопросы; "
+          "то, что требует инструментов, подождёт, пока облако не вернётся.",
+    "en": "⚓ Home mode: the cloud is not answering right now, so the more limited home model is. I can chat and answer short questions; "
+          "anything that needs tools waits until the cloud is back."}
+LOCAL_LAST_WAIT = {
+    "es": "⚓ Modo casa: la nube no responde y el modelo de casa solo sirve para charlar, así que esto (necesita herramientas: buscar, fotos, "
+          "archivos, comandos) queda para cuando vuelva la nube. Todavía no tengo una cola que lo retome sola: cuando vuelva, pedímelo de nuevo.",
+    "ru": "⚓ Домашний режим: облако не отвечает, а домашняя модель годится только для разговора, поэтому это (нужны инструменты: поиск, фото, "
+          "файлы, команды) подождёт, пока облако не вернётся. Очереди, которая продолжит это сама, пока нет: когда облако вернётся, попросите ещё раз.",
+    "en": "⚓ Home mode: the cloud is not answering and the home model can only chat, so this (it needs tools: search, pictures, files, "
+          "commands) waits until the cloud is back. There is no queue that picks it up by itself yet: when it is back, ask me again."}
+# The notice (exactly, not the wait text: a cloud model back later should still see that a task waited) is removed from earlier replies
+# by strip_notices, so no model copies it.
+LOCAL_LAST_LINE = re.compile("^(?:" + "|".join(re.escape(t) for t in LOCAL_LAST_NOTICE.values()) + r")\n*", re.M)
+
+
+def local_last(conf=None):
+    """Cloud first, home only when the whole cloud is down ("local_last": true next to "cloud_direct": true in the stack's gateways.json).
+    Meaningless without cloud_direct; local_only wins over both."""
+    c = gw_conf() if conf is None else conf
+    return c.get("local_last") is True and c.get("cloud_direct") is True and c.get("local_only") is not True
+
+
+def cloud_unusable(chain):
+    """local_last: is every cloud entry of this call unusable before trying it? No key, or cooling (the avoid list, a recent timeout or
+    429, an allowance used up). Then the call goes home at once, except once per LOCAL_LAST_RECHECK_S, when the chain is walked again
+    (a provider that came back is found without waiting out every cooldown). A cloud answer clears that clock (cloud()), so while a
+    provider on the avoid list keeps answering every call walks the chain, as without local_last."""
+    if any(key(c[3]) and not cooling(c) for c in chain):
+        return False
+    now = time.time()
+    if now - _local_last_try[0] >= LOCAL_LAST_RECHECK_S:
+        _local_last_try[0] = now
+        return False
+    return True
 
 
 # The context window Hermes is told (GET /v1/models), which sets its compaction trigger: Hermes floors the trigger at 75% of a window
@@ -3148,7 +3208,8 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         if self.path.rstrip("/") == "/router/state":   # for `gateway estado`: names and the mode, never keys or text
             conf = gw_conf()
-            return self.reply(200, {"direct": cloud_direct(), "local_only": local_only(), "mode": cloud_mode(conf),
+            return self.reply(200, {"direct": cloud_direct(), "local_only": local_only(), **({"local_last": True} if local_last(conf) else {}),
+                                    "mode": cloud_mode(conf),
                                     "order": [c[0] for c in by_health(cloud_order(conf)) if key(c[3])],
                                     "hung": [c[0] for c in CANDIDATES if cooling(c)],
                                     "exhausted": {c[0]: exhausted_until(urllib.parse.urlparse(c[1]).hostname)
@@ -3447,7 +3508,15 @@ class Handler(BaseHTTPRequestHandler):
             session = None if aux or is_subagent(msgs) else _turns.get(k, {}).get("session")
         mode, chain = cloud_chain(session, msgs, aux)
         est = est_tokens({"messages": out, "tools": base.get("tools")})
-        for name, url, model, var in chain:
+        lastly = reason == DIRECT and local_last()     # local_last: home only when the whole cloud is down (see LOCAL_LAST_NOTICE)
+        skip = False
+        if lastly:
+            with _lock:
+                at_home = bool(k) and bool(_turns.get(k, {}).get("home"))
+            skip = at_home or cloud_unusable(chain)    # this turn is already at home, or nothing in the chain is usable now
+            if skip:
+                tried = ["turno en casa"] if at_home else [f"{c[0]}: en pausa" for c in chain if key(c[3])]
+        for name, url, model, var in ([] if skip else chain):
             kv = key(var)
             if not kv:
                 continue
@@ -3482,6 +3551,10 @@ class Handler(BaseHTTPRequestHandler):
             evaluate(self.meter, name, ok, len(tried), mode, session, k, aux, msgs, sub=child_key(msgs) if is_subagent(msgs) else None)
             if ok is True and session:
                 _current.update(model=name, mode=mode, ts=time.time(), session=session)
+            if ok is True and lastly:
+                # The cloud answered: the next call walks the chain again even if every entry still reads as cooling (the status-page
+                # avoid list is not cleared by an answer), so one good recheck is not followed by LOCAL_LAST_RECHECK_S at home.
+                _local_last_try[0] = 0.0
             if ok is True:
                 if first or tried:                     # one decision per turn, not one per tool call; a failover always
                     log(route="nube", reason=reason.split(" (")[0], provider=name, seconds=round(time.time() - t0, 1),
@@ -3491,6 +3564,8 @@ class Handler(BaseHTTPRequestHandler):
             if ok is BROKEN:
                 return log(route="none", reason="se cortó la respuesta de la nube", provider=name, tried=len(tried) + 1, aux=aux)
             tried.append(f"{name}: {ok}")
+        if lastly and self.home_last(body, msgs, k, aux, t0, tried, chain):
+            return
         log(route="none", reason=reason.split(" (")[0], tried=len(tried), aux=aux)
         # Nothing answered. No key of the person's at all, or every failure was a refused key: one clear line pointing at their keys
         # page. Some other failure as well: the usual text plus that line. No key is ever borrowed from anyone else.
@@ -3509,6 +3584,72 @@ class Handler(BaseHTTPRequestHandler):
         self.assistant("⚠️ No respondió ningún modelo: ni el local ni la nube (" + "; ".join(tried or ["sin keys"]) +
                        "). Probá de nuevo en un rato o elegí otro modelo con /model." + ("\n" + line if line else ""),
                        bool(body.get("stream")))
+
+    def home_last(self, body, msgs, k, aux, t0, tried, chain):
+        """local_last (see LOCAL_LAST_NOTICE): no cloud entry answered or could be used for this call. True when the call was answered here (by
+        the home model, or with LOCAL_LAST_WAIT); False leaves cloud()'s usual failure answer, with the home model's failure added to
+        `tried`. Every decision is one gateway-log line with route "local-last" and a reason: home, needs-tools, home-failed, subagent,
+        automated, aux-asleep."""
+        stream = bool(body.get("stream"))
+        if is_subagent(msgs):                          # delegation waits for the cloud: the parent gets the usual failure
+            log(route="local-last", reason="subagent", tried=len(tried))
+            return False
+        if aux:                                        # Hermes's own small calls: home only when it is already up, never a wake for a title
+            url, entry = local_entry()
+            if not url or not up(url):
+                log(route="local-last", reason="aux-asleep", tried=len(tried), aux=True)
+                return False
+            model = entry.get("model", "local")
+        elif automated_run(msgs):                      # cron, idle-time work, board tasks: the GPU host is not woken for them
+            log(route="local-last", reason="automated", tried=len(tried))
+            return False
+        else:
+            url, model = local_host()                  # lan's wake path: a stopped home model behind a gate is started through the gate
+        if not url:
+            tried.append("modelo de casa: sin modelo local")
+            log(route="local-last", reason="home-failed", why="sin modelo local", tried=len(tried), aux=aux)
+            return False
+        lang = key_lang(msgs)
+        lang = lang if lang in LOCAL_LAST_NOTICE else "es"
+        notice = None
+        if not aux:
+            gone = [v for v in dict.fromkeys(c[3] for c in chain) if key_refused(v)]
+            kind = "refused" if gone else "none" if not any(key(c[3]) for c in chain) else None
+            if kind and not is_subagent(msgs):
+                signal("key_notice", k=kind)
+            with _lock:
+                due = bool(k) and not _turns.get(k, {}).get("noticed")
+            notice = turn_notice(k, LOCAL_LAST_NOTICE[lang] + ("\n" + key_line(msgs, kind, gone) if kind else "") + "\n\n" if due else None)
+        hold = gate_hold(url)                          # the gate's lease for this call, as in lan
+        try:
+            self.meter = None
+            ok = self.forward(url + "/v1/chat/completions",
+                              with_slot(local_body(dict(body, messages=with_reply_note(strip_declined(msgs), aux)), model), url, bool(aux)), {},
+                              notice, k, idle=IDLE_LOCAL if stream else IDLE_LOCAL_WHOLE, probe=not aux)
+        finally:
+            gate_release(hold)
+        if ok is True:
+            if not aux:
+                local_reply(self.meter)
+            with _lock:
+                was = bool(k) and bool(_turns.get(k, {}).get("home"))
+                if k in _turns:
+                    _turns[k]["home"] = True               # the rest of this turn goes straight home (no cloud walk per tool step)
+            if not was:
+                log(route="local-last", reason="home", seconds=round(time.time() - t0, 1), aux=aux, failed=tried,
+                    **local_timings(self.meter, url))
+            return True
+        if ok is BROKEN:
+            log(route="none", reason="se cortó la respuesta del modelo local", tried=len(tried) + 1, aux=aux, local_last=True)
+            return True
+        if ok == NEEDS_TOOLS:                          # the home model only chats: nothing reached Hermes, the task waits for the cloud
+            log(route="local-last", reason="needs-tools", k=getattr(self, "probe_kind", None), seconds=round(time.time() - t0, 1),
+                tried=len(tried), queued=False)    # no queue resumes it yet (LOCAL_LAST_WAIT says so)
+            self.assistant(LOCAL_LAST_WAIT[lang], stream)
+            return True
+        tried.append(f"modelo de casa: {ok}")
+        log(route="local-last", reason="home-failed", why=str(ok)[:120], tried=len(tried), aux=aux)
+        return False
 
     def vision(self, body, why, t0):
         """An image with no home model to read it (Hermes's vision call, `gateway video`): a cloud vision model if the person
