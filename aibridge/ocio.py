@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`gateway ocio ...`: the idle-time queue of one stack (pack ocio; skill ocio; design: HERMES_ARCHITECTURE.md "Idle-time work").
+"""`gateway idle ...` (older name `gateway ocio`): the idle-time queue of one stack (pack idle; skill ocio; design: HERMES_ARCHITECTURE.md "Idle-time work").
 
 Work that is never urgent (sketches, tests, variants, renders to compare) waits here in small units. The waker starts ONE unit at a time, only
 when the stack would otherwise go to sleep and nobody is using it, and never wakes a sleeping stack for it. Each unit is small enough to finish in
@@ -8,16 +8,17 @@ a few minutes and is saved when done, so stopping between two units loses nothin
   /workdir/ocio/queue.json            {"next": N, "items": [{"id", "title", "detail", "state", "tries", "added", "claimed", "done", "result", "files"}]}
   /workdir/ocio/resultados/<id>/      what a unit produced (the bot saves files here)
 
-  gateway ocio agregar "<title>" [--detalle "<what to do, how big, where to save>"]   queue one unit; prints its number
-  gateway ocio listar [--todo]                                                          pending and running units (--todo: also finished ones)
-  gateway ocio siguiente                  claim the oldest pending unit and print what to do (or NADA); a unit claimed over 30 minutes ago and never
+  gateway idle add "<title>" [--detail "<what to do, how big, where to save>"]   queue one unit; prints its number
+  gateway idle list [--all]                                                     pending and running units (--all: also finished ones)
+  gateway idle next                       claim the oldest pending unit and print what to do (or NADA); a unit claimed over 30 minutes ago and never
                                           finished goes back to the queue, and after 3 tries it is blocked
-  gateway ocio hecho N "<one line>" [file ...]    the unit is finished: a summary and the files it produced
-  gateway ocio bloquear N "<reason>"               it cannot be done (it leaves the queue)
-  gateway ocio devolver N                          put a claimed unit back in the queue
-  gateway ocio nuevos [--visto]           finished units the person has not been told about yet (--visto marks them told)
+  gateway idle done N "<one line>" [file ...]     the unit is finished: a summary and the files it produced
+  gateway idle block N "<reason>"                  it cannot be done (it leaves the queue)
+  gateway idle back N                              put a claimed unit back in the queue
+  gateway idle new [--seen]               finished units the person has not been told about yet (--seen marks them told)
 
-A state is one of: pendiente, en_curso, hecho, bloqueado. Text is cut and cleaned (no control characters); results are never read back by anything
+NADA is the fixed answer the waker reads (ops/wake/ocio_run.py).
+A state is stored as one of: pendiente, en_curso, hecho, bloqueado (shown as pending, running, done, blocked). Text is cut and cleaned (no control characters); results are never read back by anything
 but the bot. Only the counts and the numbers are logged, never a title or a result.
 """
 import fcntl, json, os, re, sys, time
@@ -160,8 +161,12 @@ def counts():
 
 
 UNIT_TEXT = ("Unit #{id}: {title}\n{detail}\nSave what you make in {dir}/resultados/{id}/ (create the folder). Do ONLY this unit, small enough to "
-             "finish in a few minutes; if it is bigger, do the first useful part and queue the rest with `gateway ocio agregar`. When it is done: "
-             "gateway ocio hecho {id} \"<one line on what you made>\" <the files>. If it cannot be done: gateway ocio bloquear {id} \"<why>\".")
+             "finish in a few minutes; if it is bigger, do the first useful part and queue the rest with `gateway idle add`. When it is done: "
+             "gateway idle done {id} \"<one line on what you made>\" <the files>. If it cannot be done: gateway idle block {id} \"<why>\".")
+# English sub-verbs and flags (shown); `gateway ocio` is the older name of `gateway idle` (ocio, the program behind it), and the older Spanish ones stay accepted, hidden, and stay the log's "sub" (nothing stored changes).
+SUB_EN = {"add": "agregar", "list": "listar", "next": "siguiente", "done": "hecho", "block": "bloquear", "back": "devolver", "new": "nuevos"}
+FLAG_EN = {"--detail": "--detalle", "--all": "--todo", "--seen": "--visto"}
+STATE_EN = {"pendiente": "pending", "en_curso": "running", "hecho": "done", "bloqueado": "blocked"}
 
 
 def log_line(**kw):
@@ -175,10 +180,10 @@ def log_line(**kw):
 
 
 def main(argv):
-    if not argv or argv[0] in ("-h", "--help", "ayuda"):
+    if not argv or argv[0] in ("-h", "--help", "help", "ayuda"):
         print(__doc__)
         return 0
-    cmd, rest = argv[0], argv[1:]
+    cmd, rest = SUB_EN.get(argv[0], argv[0]), [FLAG_EN.get(a, a) for a in argv[1:]]
     try:
         if cmd == "agregar":
             detail = ""
@@ -195,28 +200,28 @@ def main(argv):
             if not rows:
                 print("Nothing waiting.")
             for i in rows:
-                print(f"#{i['id']} [{i['state']}] {i['title']}" + (f" -> {i['result']}" if i["state"] in ("hecho", "bloqueado") and i["result"] else ""))
+                print(f"#{i['id']} [{STATE_EN.get(i['state'], i['state'])}] {i['title']}" + (f" -> {i['result']}" if i["state"] in ("hecho", "bloqueado") and i["result"] else ""))
         elif cmd == "siguiente":
             u = claim()
             log_line(sub="siguiente", n=u["id"] if u else None)
             print("NADA" if u is None else UNIT_TEXT.format(id=u["id"], title=u["title"], detail=u["detail"] or "(no more detail)", dir=DIR))
         elif cmd == "hecho":
             if len(rest) < 2 or not rest[0].isdigit():
-                print("usage: gateway ocio hecho N \"<one line>\" [file ...]")
+                print("usage: gateway idle done N \"<one line>\" [file ...]")
                 return 2
             finish(int(rest[0]), rest[1], rest[2:])
             log_line(sub="hecho", n=int(rest[0]), files=len(rest[2:]))
             print(f"#{rest[0]} saved as done.")
         elif cmd == "bloquear":
             if len(rest) < 2 or not rest[0].isdigit():
-                print("usage: gateway ocio bloquear N \"<reason>\"")
+                print("usage: gateway idle block N \"<reason>\"")
                 return 2
             block(int(rest[0]), " ".join(rest[1:]))
             log_line(sub="bloquear", n=int(rest[0]))
             print(f"#{rest[0]} blocked.")
         elif cmd == "devolver":
             if not rest or not rest[0].isdigit():
-                print("usage: gateway ocio devolver N")
+                print("usage: gateway idle back N")
                 return 2
             give_back(int(rest[0]))
             print(f"#{rest[0]} is back in the queue.")
@@ -225,9 +230,9 @@ def main(argv):
             if not items:
                 print("Nothing new.")
             for i in items:
-                print(f"#{i['id']} [{i['state']}] {i['title']}: {i['result']}" + (f" ({', '.join(i['files'])})" if i["files"] else ""))
+                print(f"#{i['id']} [{STATE_EN.get(i['state'], i['state'])}] {i['title']}: {i['result']}" + (f" ({', '.join(i['files'])})" if i["files"] else ""))
         else:
-            print(f"unknown subcommand '{cmd[:20]}'. See: gateway ocio ayuda")
+            print(f"unknown subcommand '{cmd[:20]}'. See: gateway idle help")
             return 2
     except ValueError as e:
         print(f"error: {e}")

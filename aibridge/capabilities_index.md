@@ -1,8 +1,8 @@
 ## Capabilities index (generated; what the image can do, not what this bot has switched on)
 Format: intent -> command | skill (the skill says how). Use the listed command before any other way.
 ### Look up
-- weather, dollar, holidays, wiki, planes, news, cinema -> `gateway data clima|dolar|economia|feriados|wiki|aviones|noticias|pelis` | live-data
-- places, routes, "around me" -> `gateway map buscar|cerca|puntos|ruta|donde` | maps
+- weather, dollar, holidays, wiki, planes, news, cinema -> `gateway data weather|dollar|economy|holidays|wiki|planes|news|movies` | live-data
+- places, routes, "around me" -> `gateway map search|near|points|route|where` | maps
 - alerts, how a server is doing -> `gateway zabbix hosts|problems|host|item|events|focus; zabbix (same)`
 - Proxmox, backups, LAN machines (read-only) -> `gateway proxmox; gateway lan` | proxmox
 - own site as visitors see it, own server audit -> `gateway sysadmin web DOMAIN|creds|connect|audit` | sysadmin
@@ -36,9 +36,9 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 - background jobs: list, queue, start the next -> `trabajos lista [--todo]|plan LABEL -- gateway ...|siguiente|cancelar`
 - job offers -> `buscar-empleos "query"; browse-page URL` | job-search
 - does a link open (check before showing/saving) -> `gateway links URL...|--file PATH` | job-search
-- the person's Telegram channel posts -> `gateway channel borrador|lista|ver (the owner approves)` | canal
+- the person's Telegram channel posts -> `gateway channel draft|list|show (the owner approves)` | canal
 - hand a task to another of the person's bots -> `gateway tasks list|show|new|comment` | tareas
-- queue idle-time work: sketches, tests, variants -> `gateway idle agregar|listar|nuevos` | ocio
+- queue idle-time work: sketches, tests, variants -> `gateway idle add|list|new` | ocio
 - repeating task -> `gateway agenda add TYPE "CRON"|list|pause|remove` | cron-policy
 - reminder; promise to write later -> `gateway notice at|in|done|arrival|list|remove` | job-notify
 - notice hours; push per kind (night, digest) -> `gateway notices [show]|hours 8-22|push TYPE VALUE|reset` | job-notify
