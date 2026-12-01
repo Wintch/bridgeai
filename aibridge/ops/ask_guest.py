@@ -11,7 +11,10 @@
 Only the guest: no person's bot is ever reached from here. A sleeping guest is woken first with the waker's test wake
 (ops/wake/test_wake.py on the stacks host). Every turn is logged with its time in ASK_GUEST_LOG (default
 ~/.local/share/bridgeai/ask_guest.jsonl; the guest holds no person's data). Caveat: this is the web/API front; Telegram-only paths (photo
-delivery by the adapter, buttons) are not exercised.
+delivery by the adapter, buttons) are not exercised. A delivered file is seen three ways: a MEDIA: line; an inline image, which the API
+front puts in place of a MEDIA: line of a small picture (`![image](data:image/...;base64,...)`, read in memory: size and dimensions); and,
+only when neither is in the reply, a bare /workdir/... path to a file that exists in the guest (Telegram sends such a path as an
+attachment, the API does not: the task result notes it).
 
 Battery: before each task the background is read (a pipeline lane or the test battery running here, the stacks host short of memory or
 loaded, the GPU busy with something else, the home model's slots busy). While it is busy the task waits (up to rule.background_wait_s), then
@@ -31,7 +34,7 @@ Settings (environment first, then BUILD_DIR/pipeline.env and BUILD_DIR/after_bat
   HOME_LLM_URL      the home model's base URL, for its /slots (unset: not looked at)
   ASK_GUEST_LOG     the log file
 """
-import argparse, datetime as dt, fcntl, glob, json, os, re, shlex, statistics, subprocess, sys, time, urllib.error, urllib.request
+import argparse, base64, binascii, datetime as dt, fcntl, glob, json, os, re, shlex, statistics, subprocess, sys, time, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -107,6 +110,8 @@ since, paths = float(sys.argv[1]), sys.argv[2:]
 files = {}
 for p in paths[:5]:
     f = {}
+    if not os.path.isfile(p):
+        files[p] = {"missing": True}; continue
     try:
         f["bytes"] = os.path.getsize(p)
     except OSError:
@@ -338,6 +343,110 @@ def media_paths(text):
     return out
 
 
+DATA_URL = re.compile(r"!\[[^\]\n]*\]\(data:(image/[A-Za-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]*)\)")
+BARE_PATH = re.compile(r"(?<![/:\w.])/workdir/(?:[\w.\-]+/)*[\w.\-]+\.[A-Za-z0-9]{1,8}\b")
+
+
+def image_size(b):
+    """(width, height) from the header bytes of a PNG, GIF, JPEG, WebP or BMP picture, or None. Pure, stdlib only."""
+    try:
+        if b[:8] == b"\x89PNG\r\n\x1a\n" and b[12:16] == b"IHDR":
+            return int.from_bytes(b[16:20], "big"), int.from_bytes(b[20:24], "big")
+        if b[:6] in (b"GIF87a", b"GIF89a"):
+            return int.from_bytes(b[6:8], "little"), int.from_bytes(b[8:10], "little")
+        if b[:2] == b"BM":
+            return int.from_bytes(b[18:22], "little", signed=True), abs(int.from_bytes(b[22:26], "little", signed=True))
+        if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+            kind = b[12:16]
+            if kind == b"VP8X":
+                return 1 + int.from_bytes(b[24:27], "little"), 1 + int.from_bytes(b[27:30], "little")
+            if kind == b"VP8 " and b[23:26] == b"\x9d\x01\x2a":
+                return int.from_bytes(b[26:28], "little") & 0x3FFF, int.from_bytes(b[28:30], "little") & 0x3FFF
+            if kind == b"VP8L" and b[20:21] == b"\x2f":
+                v = int.from_bytes(b[21:25], "little")
+                return (v & 0x3FFF) + 1, ((v >> 14) & 0x3FFF) + 1
+            return None
+        if b[:2] == b"\xff\xd8":                                     # JPEG: walk the segments to the first frame header (SOFn)
+            i = 2
+            while i + 4 <= len(b):
+                if b[i] != 0xFF:
+                    return None
+                m = b[i + 1]
+                if m == 0xFF:                                          # fill byte
+                    i += 1
+                    continue
+                if m in (0x01, 0xD8) or 0xD0 <= m <= 0xD7:             # markers without a length
+                    i += 2
+                    continue
+                n = int.from_bytes(b[i + 2:i + 4], "big")
+                if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+                    return int.from_bytes(b[i + 7:i + 9], "big"), int.from_bytes(b[i + 5:i + 7], "big")
+                i += 2 + n
+    except (IndexError, ValueError):
+        pass
+    return None
+
+
+def inline_images(text):
+    """The inline images of a reply (the API front's `![image](data:image/...;base64,...)` in place of a MEDIA: line), each as file facts
+    read in memory: {bytes, mime, inline, width, height} (no width/height when the header is not one known). Pure."""
+    out = []
+    for m in DATA_URL.finditer(text or ""):
+        try:
+            raw = base64.b64decode(re.sub(r"\s+", "", m.group(2)), validate=True)
+        except (binascii.Error, ValueError):
+            out.append({"inline": True, "mime": m.group(1), "undecodable": True})
+            continue
+        f = {"inline": True, "mime": m.group(1), "bytes": len(raw)}
+        wh = image_size(raw)
+        if wh:
+            f["width"], f["height"] = wh
+        out.append(f)
+    return out
+
+
+def bare_paths(text):
+    """/workdir/... file paths written in the reply's text, outside MEDIA: lines and inline images, in order, once each. Pure."""
+    body = "\n".join(l for l in DATA_URL.sub(" ", text or "").splitlines() if not l.strip().startswith("MEDIA:"))
+    out = []
+    for m in BARE_PATH.finditer(body):
+        if m.group(0) not in out:
+            out.append(m.group(0))
+    return out
+
+
+def to_inspect(text):
+    """The guest paths a reply names: MEDIA: lines first, then (only when nothing was delivered explicitly) its bare paths. Pure."""
+    paths = media_paths(text)
+    if paths or DATA_URL.search(text or ""):
+        return paths
+    return paths + bare_paths(text)
+
+
+def delivered(text, facts):
+    """(keys, files, unknown, notes): what the reply delivered, in order. keys are MEDIA: paths, `inline:N` for inline images and the bare
+    paths that exist in the guest; files maps each key to its facts (the inspection's, or the in-memory ones of an inline image). Bare
+    paths count only when the reply has neither a MEDIA: line nor an inline image; while the guest's files cannot be read (facts None)
+    they count unverified and `media` is noted unknown. Pure."""
+    paths = media_paths(text)
+    files = dict((facts or {}).get("files") or {})
+    keys, unk, notes = list(paths), [], []
+    for i, f in enumerate(inline_images(text), 1):
+        keys.append(f"inline:{i}")
+        files[f"inline:{i}"] = f
+    if not keys:
+        bare = bare_paths(text)
+        if facts is None:
+            keys += bare
+            if bare:
+                unk.append("media")
+        else:
+            keys += [p for p in bare if files.get(p) and not files[p].get("missing")]
+        if bare and keys:
+            notes.append("file delivered as a bare path, no MEDIA: line (the API does not attach it; Telegram does)")
+    return keys, files, unk, notes
+
+
 def long_text(tokens, plant):
     """About `tokens` tokens (4 characters each) of neutral synthetic text with the planted line in the middle. Pure, the same every time."""
     base = ["El viento movió las hojas del parque mientras el sol bajaba despacio.", "Una bicicleta azul pasó por la calle sin hacer ruido.",
@@ -368,9 +477,10 @@ def evaluate(task, reply, facts, done, gpu_host=None):
     """(failed reasons, unknown criteria) of one attempt. `facts` is the inspection ({files, gw}) or None; `done` the earlier tasks'
     results (for scale_of). Pure."""
     crit = task.get("pass") or {}
-    bad, unk = [], []
-    paths = media_paths(reply)
-    files = (facts or {}).get("files") or {}
+    bad = []
+    paths, files, unk, _ = delivered(reply, facts)
+    if not any(k in crit for k in ("media", "media_min")):
+        unk = []
     first = files.get(paths[0]) if paths else None
     if "reply_equals" in crit and norm(reply) != norm(crit["reply_equals"]):
         bad.append(f"reply is not {crit['reply_equals']!r}")
@@ -385,9 +495,9 @@ def evaluate(task, reply, facts, done, gpu_host=None):
         bad.append(f"{len(paths)} file(s), expected at least {crit['media_min']}")
     need_file = [k for k in ("file_min_bytes", "headings_min", "scale_of", "duration_s", "fps") if k in crit]
     if need_file and paths:
-        if facts is None:
+        if first is None and facts is None:
             unk += need_file
-        elif not first or first.get("missing"):
+        elif not first or first.get("missing") or first.get("undecodable"):
             bad.append("the file is not there")
         else:
             if "file_min_bytes" in crit and (first.get("bytes") or 0) < crit["file_min_bytes"]:
@@ -534,7 +644,7 @@ def run_battery(world, battery, which="chat", only=None, if_gpu_awake=False, out
     for tid in ids:
         t = tasks[tid]
         res = {"id": tid, "g": t.get("g"), "status": "skipped", "secs": None, "e": None, "limit": None, "why": [], "cold": False, "attempts": 0,
-               "route": None}
+               "route": None, "notes": []}
         results.append(res)
         if t.get("gpu") and gpu_awake is None:
             gpu_awake = world.gpu_awake()
@@ -567,16 +677,19 @@ def run_battery(world, battery, which="chat", only=None, if_gpu_awake=False, out
                 woke = ensure_up(world)
             except RuntimeError as e:
                 final = {"secs": None, "e": None, "src": "", "limit": None, "slow": False, "ok": False, "why": [str(e)], "unknown": [],
-                         "route": None, "file": None}
+                         "route": None, "notes": [], "file": None}
                 log_attempt(t, {"session": session, "attempt": attempt, "pass": False, "why": [str(e)], "background": snap})
                 res["attempts"] = attempt
                 break
             t0 = world.now()
             status, reply, err = world.ask(msg, session)
             secs = round(world.now() - t0, 1)
-            paths = media_paths(reply)
-            need = any(k in (t.get("pass") or {}) for k in ("file_min_bytes", "headings_min", "scale_of", "duration_s", "fps", "gw")) or t.get("generate")
+            crit = t.get("pass") or {}
+            paths = to_inspect(reply)
+            need = (any(k in crit for k in ("file_min_bytes", "headings_min", "scale_of", "duration_s", "fps", "gw")) or t.get("generate")
+                    or (any(k in crit for k in ("media", "media_min")) and paths != media_paths(reply)))
             facts = world.inspect(t0 - 1, paths) if need and status == 200 else None
+            keys, files, _, notes = delivered(reply, facts)
             route = route_of(facts)
             bad, unk = evaluate(t, reply, facts, done, conf.get("BATTERY_GPU_HOST")) if status == 200 else ([f"status {status} {(err or '')[:80]}"], [])
             e, src = expected_s(t, route, cold and attempt == 1, history, learn_min)
@@ -584,10 +697,10 @@ def run_battery(world, battery, which="chat", only=None, if_gpu_awake=False, out
             slow = lim is not None and secs > lim
             ok = not bad
             log_attempt(t, {"session": session, "attempt": attempt, "secs": secs, "e": e, "e_src": src, "limit": lim, "pass": ok, "slow": slow,
-                            "cold": cold and attempt == 1, "route": route, "media": len(paths), "status": status, "why": bad, "unknown": unk,
-                            "background": snap})
+                            "cold": cold and attempt == 1, "route": route, "media": len(keys), "status": status, "why": bad, "unknown": unk,
+                            "notes": notes, "background": snap})
             final = {"secs": secs, "e": e, "src": src, "limit": lim, "slow": slow, "ok": ok, "why": bad, "unknown": unk, "route": route,
-                     "file": ((facts or {}).get("files") or {}).get(paths[0]) if paths else None}
+                     "notes": notes, "file": files.get(keys[0]) if keys else None}
             res["attempts"] = attempt
             # a task that continues another's session is never re-run: its second ask would work on its own first result
             if not (ok and slow and rule.get("rerun_if_slow", True)) or attempt == 2 or t.get("after"):
@@ -595,12 +708,13 @@ def run_battery(world, battery, which="chat", only=None, if_gpu_awake=False, out
             out(f"     {t.get('g')} {tid}: slow ({secs} s > {lim:.0f} s): once more")
         sessions[tid] = session
         res.update(secs=final["secs"], e=final["e"], limit=final["limit"], why=final["why"], cold=cold and res["attempts"] == 1, route=final["route"],
-                   status="fail" if not final["ok"] else "slow" if final["slow"] else "pass", unknown=final["unknown"])
+                   status="fail" if not final["ok"] else "slow" if final["slow"] else "pass", unknown=final["unknown"], notes=final["notes"])
         done[tid] = dict(res, file=final["file"])
         exp = f"E {final['e']:.0f} s {final['src']}, slow over {final['limit']:.0f} s" if final["e"] is not None and final["limit"] is not None else "E still learning"
         out(f"{'ok  ' if res['status'] == 'pass' else 'FAIL'} {t.get('g')} {tid}: {final['secs']} s ({exp})"
             + (f"; {'; '.join(final['why'])}" if final["why"] else "") + (f"; not read: {', '.join(final['unknown'])}" if final["unknown"] else "")
-            + ("; cold" if res["cold"] else "") + (f"; route {final['route']}" if final["route"] else ""))
+            + ("; cold" if res["cold"] else "") + (f"; route {final['route']}" if final["route"] else "")
+            + (f"; {'; '.join(final['notes'])}" if final["notes"] else ""))
     return results
 
 
@@ -610,7 +724,7 @@ def one_message(world, a):
     t0 = world.now()
     status, text, err = world.ask(a.message, session, a.timeout)
     secs = round(world.now() - t0, 1)
-    media = media_paths(text)
+    media = media_paths(text) + [f"inline:{i}" for i, _ in enumerate(inline_images(text), 1)]
     slow = a.expect_s is not None and secs > a.expect_s
     append_log(world.conf["ASK_GUEST_LOG"], {"ts": round(world.now(), 1), "session": session, "chars_in": len(a.message), "status": status,
                                              "secs": secs, "woke": woke, "media": len(media), "chars_out": len(text), "expect_s": a.expect_s,

@@ -330,7 +330,89 @@ res = {r["id"]: r for r in quiet(ag.run_battery, w, bat, "full", only=["image_fa
 check("criteria that fail: CPU image, 2x instead of 4x, a 4 s clip; the tasks after a failed one are skipped",
       ({k: v["status"] for k, v in res.items()}, res["image_fast"]["why"], res["upscale"]["why"], res["video2"]["why"], res["vidpost"]["why"]),
       ({"image_fast": "fail", "upscale": "skipped", "video2": "fail", "vidpost": "skipped", "transcode": "skipped"}, ["image ran on local-cpu"],
-       ["dependency"], ["duration 4.0 (expected 2 ±0.3)"], ["dependency"]))
+       ["dependency"], ["duration 4.0 (expected 2 ±0.4)"], ["dependency"]))
+
+# ----------------------------------------------------------------------------- delivery: inline images, bare paths, video length
+def jpeg(w, h, pad=0):
+    """A JPEG header (SOI, APP0 JFIF, DQT, SOF0 with the size, EOI) plus `pad` filler bytes in a comment segment."""
+    app0 = b"\xff\xe0" + (16).to_bytes(2, "big") + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    dqt = b"\xff\xdb" + (67).to_bytes(2, "big") + b"\x00" + bytes(64)
+    com = b"\xff\xfe" + (2 + pad).to_bytes(2, "big") + b"x" * pad if pad else b""
+    sof = b"\xff\xc0" + (17).to_bytes(2, "big") + b"\x08" + h.to_bytes(2, "big") + w.to_bytes(2, "big") + b"\x03" + bytes(9)
+    return b"\xff\xd8" + app0 + dqt + com + sof + b"\xff\xd9"
+
+
+def png(w, h):
+    import struct, zlib
+    def chunk(k, d):
+        return struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    raw = b"".join(b"\x00" + bytes(w * 3) for _ in range(h))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+def data_url(b, mime):
+    import base64
+    return f"![image](data:{mime};base64,{base64.b64encode(b).decode()})"
+
+
+J = jpeg(640, 360, pad=1000)
+t5 = next(t for t in bat["tasks"] if t["id"] == "image_fast")
+reply5 = "Acá está tu taza.\n" + data_url(J, "image/jpeg")
+check("an inline data-URL JPEG (the API front in place of MEDIA:) is one file, its size and dimensions read in memory",
+      (ag.delivered(reply5, None)[0], ag.inline_images(reply5)), (["inline:1"], [{"inline": True, "mime": "image/jpeg", "bytes": len(J), "width": 640, "height": 360}]))
+check("image_fast with an inline JPEG passes (media 1, no ssh needed for it)", ag.evaluate(t5, reply5, {"files": {}, "gw": GW}, {}, "gpuhost"), ([], []))
+check("picture headers: PNG, GIF, JPEG with fill bytes, WebP VP8X, BMP, unknown",
+      (ag.image_size(png(3, 2)), ag.image_size(b"GIF89a" + (300).to_bytes(2, "little") + (200).to_bytes(2, "little") + bytes(10)),
+       ag.image_size(b"\xff\xd8\xff\xff" + jpeg(7, 5)[2:]), ag.image_size(b"RIFF\x00\x00\x00\x00WEBPVP8X" + bytes(8) + (99).to_bytes(3, "little") + (49).to_bytes(3, "little")),
+       ag.image_size(b"BM" + bytes(16) + (8).to_bytes(4, "little") + (-6).to_bytes(4, "little", signed=True)), ag.image_size(b"hello")),
+      ((3, 2), (300, 200), (7, 5), (100, 50), (8, 6), None))
+check("an undecodable inline image counts as delivered but its file checks fail", ag.evaluate({"pass": {"media": 1, "file_min_bytes": 10}},
+      "![image](data:image/png;base64,AAAAA)", None, {})[0], ["the file is not there"])
+check("a MEDIA: line of a big or non-image file stays a path; an inline image next to it is a second file",
+      ag.delivered("MEDIA:/workdir/out/v.mp4\n" + data_url(png(2, 2), "image/png"), {"files": {"/workdir/out/v.mp4": {"bytes": 5}}, "gw": []})[0],
+      ["/workdir/out/v.mp4", "inline:1"])
+
+
+def inline_reply(m, s):
+    if m.startswith("Hacé una imagen"):
+        return reply5, 10
+    if m.startswith("Ampliá"):
+        return "Listo, x4:\n" + data_url(png(2560, 1440), "image/png"), 9
+    return full_reply(m, s)
+
+
+S["reply"] = inline_reply
+w = FakeWorld(gpu=True, facts={"files": {}, "gw": GW})
+res = {r["id"]: r for r in quiet(ag.run_battery, w, bat, "full", only=["image_fast", "upscale"])}
+check("image_fast and upscale both inline: pass, scale_of read from the in-memory dimensions (640x360 -> 2560x1440)",
+      ({k: (v["status"], v["why"], v["unknown"]) for k, v in res.items()}, logged()[-1]["media"]),
+      ({"image_fast": ("pass", [], []), "upscale": ("pass", [], [])}, 1))
+
+BARE = "/workdir/descargas/reciclaje.md"
+t4 = next(t for t in bat["tasks"] if t["id"] == "document")
+S["reply"] = lambda m, s: (f"Listo, te lo guardé en {BARE}.", 20) if m.startswith("Escribí") else full_reply(m, s)
+w = FakeWorld(gpu=False, facts=lambda paths: {"files": {p: ({"bytes": 900, "headings": 4} if p == BARE else {"missing": True}) for p in paths}, "gw": []})
+r = quiet(ag.run_battery, w, bat, "full", only=["document"])[0]
+check("document as a bare /workdir path to a file that exists: media 1, its file read in the guest, noted in the result",
+      (r["status"], r["why"], w.inspected[-1], len(r["notes"]), "bare path" in (r["notes"] or [""])[0], logged()[-1]["media"]), ("pass", [], [BARE], 1, True, 1))
+w = FakeWorld(gpu=False, facts=lambda paths: {"files": {p: {"missing": True} for p in paths}, "gw": []})
+r = quiet(ag.run_battery, w, bat, "full", only=["document"])[0]
+check("a bare path to a file that is not there is no file", (r["status"], r["why"], r["notes"]), ("fail", ["0 file(s), expected at least 1"], []))
+check("a bare path while the guest's files cannot be read: counted, media and the file checks noted unknown",
+      ag.evaluate(t4, f"En {BARE}", None, {}), ([], ["media", "file_min_bytes", "headings_min"]))
+check("bare paths: only /workdir files with an extension, not inside URLs or MEDIA: lines, once each",
+      ag.bare_paths("ver /workdir/a/b.md y `/workdir/c.png`, https://x.org/workdir/d.png, /workdir/dir/, /workdir/a/b.md\nMEDIA:/workdir/e.png"),
+      ["/workdir/a/b.md", "/workdir/c.png"])
+check("a bare path next to a MEDIA: line or an inline image is not a second file (only a fallback)",
+      (ag.delivered(f"MEDIA:{BARE}\nGuardado en {BARE}", {"files": {BARE: {"bytes": 900}}})[0], ag.to_inspect(reply5 + f"\nguardada en /workdir/out/taza.jpg"),
+       ag.delivered(reply5 + "\nguardada en /workdir/out/taza.jpg", {"files": {"/workdir/out/taza.jpg": {"bytes": 9}}})[0]),
+      ([BARE], [], ["inline:1"]))
+
+t7 = next(t for t in bat["tasks"] if t["id"] == "video2")
+mk = lambda d: {"files": {VID: {"bytes": 1, "duration": d, "fps": 24.0}}, "gw": []}
+check("video2: a 2.336 s clip (56 frames at 24 fps, the model's frame rounding) passes; 2.45 s does not",
+      (ag.evaluate(t7, "MEDIA:" + VID, mk(2.336), {})[0], ag.evaluate(t7, "MEDIA:" + VID, mk(2.45), {})[0]), ([], ["duration 2.45 (expected 2 ±0.4)"]))
+S["reply"] = full_reply
 check("GPU awake and its service already running: not cold", quiet(ag.run_battery, FakeWorld(gpu=True, facts={"files": {}, "gw": GW},
       snaps=[{"lanes": [], "gpu_running": ["imggen"]}]), bat, "full", only=["image_fast"])[0]["cold"], False)
 t9 = next(t for t in bat["tasks"] if t["id"] == "transcode")
