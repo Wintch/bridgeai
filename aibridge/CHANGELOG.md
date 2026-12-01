@@ -249,6 +249,132 @@ Image 133e0e82f7a9. Replaces 97a581e. Some stacks were awake and update when idl
 - Web turns run terminal scripts like execute_code: on an unattended platform a command whose only findings are script execution (python3 -c, node -e, an interpreter heredoc) runs instead of being refused (patches/unattended_scripts_run.py, AIBRIDGE_UNATTENDED_SCRIPTS=auto); every detector match is checked, so anything else in the same command (delete in root path, pipe to shell, shell heredoc) is still refused, as are the hardline floor and deny rules; cron and -q keep their modes; selftest on the pinned file + image smoke check (`7b0204f`)
 - Security policies: hard rules SEC-POL-13 to 16. A confirmation never comes from the agent's side (out-of-band confirmer outside the agent's container, single-use request bound to the person; Telegram button from a confirmer bot the agent has no token for, or a passkey on the web; a deny-list pattern is not a control); every page is read through the same guard, facts yes, obeying never, and the person is told; personal data behind one more layer; agents with the least privilege that works (`e41e147`)
 
+## 97a581e — 2026-11-28
+
+Image 02ff232e10d8. Replaces 549fbb6. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Done is checked two ways with a report by step (OBSERVABILITY 7.3, operator rule): gateway web produccion, when the preview and production are already the same, says 1. the repository (same commit) and 2. the public address read with no cache shows that commit's last change, and only both together say ALREADY LIVE; the live check sends no-cache headers besides its fresh query (`91ac873`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Lane locks: the canary selftest copies ops/lib/lane_lock.sh into its sandbox (the pipeline sources it; its absence failed the push of 659a829), and LANE_LOCK_DIR moves the locks so tests that run the pipeline use their own folder and never wait for a real deploy (`97a581e`)
+- One run per lane on the build machine: the test battery and each pipeline stage (build, smoke, guest, deploy and its canary steps) take a lock (ops/lib/lane_lock.sh); a second run waits and says so instead of colliding (two batteries on the same cores were ~1.5x slower and made timing tests flaky, two pushes failed with 'cannot lock ref'); it gives up with rc 75 after its wait. Stacks on the Docker host already had a lock per recreate (`659a829`)
+
+**Docs and tests**
+
+- Observability 7.3: the disagreements the two-way checks find are to feed a disputes report later (between agents, a person and an agent, or scripts; who said what, the evidence, who was right, the cause), low priority, to evaluate (`8a0d80e`)
+
+## 549fbb6 — 2026-11-28
+
+Image 8e232831cf85. Replaces cf5b5dc. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Website: when the preview and production are already the same, gateway web produccion says ALREADY LIVE (published for everybody, with the address), and the skill counts it as done; the old 'nothing to move' line made a bot insist that an already published site was not done (`549fbb6`)
+
+## cf5b5dc — 2026-11-28
+
+Image 155d871aadc0. Replaces 02acc2e. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Design guide for bots: keep the person's chat short (the plan and sketches are working notes; two or three lines on what changes, then the before/after) (`813337b`)
+- Bots: Hermes's mid-turn narration (display.interim_assistant_messages, on by default) follows the person's verbosity: detailed keeps it, normal and critical get only the answer; on a web design job a person's bot had sent 33 short narration messages for 9 of theirs. In the boot stamp, so a verbosity change applies at the next boot (`cfed5a7`)
+- Places image batch: 'Switch off desktop' inside (asks in the person's language, leaves a request file the gate reads from the host side and stops the place like the door's Apagar; no token inside), FPS for the diagnostic (MangoHud as a Vulkan layer in the games image, no overlay, logging to the person's home; the gate reads the newest log: last minute, game average, 1 % low; the bot tells them), and 30 days of a person's detail in the gate's logs (operator decision): older metrics rows become per-game daily lines with no place in games-profile.csv, the prep log and the FPS logs keep 30 days too (`961077c`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Places: place.py reads the host's defaults file (/etc/default/bridgeai-places) for every variable not already set, so a hand-run sudo recreate sees the same library roots, game ports, Sunshine bases and addresses as the services (tonight's recreate refused a valid games library without it) (`cf5b5dc`)
+- Places: build-places.sh builds the place images in order on the GPU host, one run at a time (flock), with a status file a watcher can trust and a maintenance mark so the host does not sleep mid-build; its header keeps tonight's pitfalls (pgrep -f over ssh finds itself, makeresolvedeb's normal '[ERROR: MISSING]' lines, the allow-list .dockerignore, build ARGs before the first FROM, the demo data image) (`7639df6`)
+- Places: both build args before the first FROM (a multi-stage build scopes an ARG after FROM to that stage) (`f104fd9`)
+- Places: the Quake III demo's data comes from a small data-only image instead of game-data-packager's download at every build (a mirror vanished and another failed its check tonight; the data never changes); PLACES.md says how to make it again (`6d87add`)
+- Places: zenity installed in the base image for place-apagar's question (it came only with Steam in the games image) (`56ca909`)
+- Gate: a session's energy (GPU Wh) is measured always but shown in the diagnostic only where the place's settings have show_energy (testers: not). Browser games: why never a public raw-UDP Quake server (connectionless queries amplify ~64x and were used for reflection DDoS; ioquake3's rate limits only slow it; the home's line), and why the WebSocket path through the door cannot be spoofed (`372685c`)
+- Places: the build context lets place-apagar and its .desktop in (the .dockerignore is an allow-list) (`e2fcf83`)
+- Door: publish-door.sh updates a running door from this checkout (backs up each file, touches only the welcome line of the live nginx site, nginx -t before reloading, everything put back if a step fails, optional check of the public login) (`8a7e819`)
+- Door on a phone: the room for the mountains kept at the bottom (the phone padding had dropped it, so the end buttons sat on the drawing), Guía and Salir aligned at the end (a form button took the generic top margin), and the processor line says '1 % of 12 cores' instead of '1% · 12' (`81d3d7b`)
+- Gate: the brand screen behind the desktop session (white, the door's mountains as line art with its sun, 'Restarting your desktop' in the person's language) instead of black while a Log Out inside restarts the session, drawn inside the place with PIL and set with xsetroot, redrawn only on a new screen size (PLACE_BRAND=0 off); a Log Out can be made a switch-off with PLACE_LOGOUT_STOPS=1 (off: it restarts); each running place's last sample goes to the LAN event bus on state.place.<place> (numbers and the game id only; bus.py is a copy of aibridge/ops/lib/bus.py, checked equal; no config = no-op); the 'open' notice is told once per latest start (two starts in a row had two waiters) (`15538f7`)
+
+**Docs and tests**
+
+- Browser games: low priority (when there is free time), and the build plan to start from: steps with what each needs, an estimate and how we know it works, and the hard part named (Emscripten has no UDP; read how the existing projects patched the network layer before writing the gateway) (`49ad531`)
+- Browser games: what must be on (the door, the gateway, the game server; the person's place and the GPU host may be off) and where the server should live: on the always-on host rather than the Docker host, which suspends itself (`d056653`)
+- Browser games: why nothing new is exposed (the browser client only connects out; the server is reached through the door's existing 443 and session check, like the desktops' streams), and later: validated people managing the server's maps, modes and mods (levels, a separate test server, redistributable licences) (`9725999`)
+- Browser games: engine choice (ioquake3's own WebAssembly build at the same commit as our Debian server, so the protocol matches; other projects looked at), a preset to join our server from the browser and from a place, and not public by default: the gateway sits behind the door's session check, no UDP port opened (`c877914`)
+- Browser games: two ways to the game data, both offered: the demo served by us behind a click-through of its EULA, or the person's own copy kept in their browser and never uploaded (we serve only the GPL engine; a bought copy plays the full game); pure servers split demo and full-game players (`4c166e0`)
+- Places: browser games for free accounts (design): ioquake3 WebAssembly + a WebSocket-to-UDP gateway to our own dedicated server, latency trade-off against the copy inside a place, and what game data we may serve, checked: the Quake III demo yes with its EULA's conditions (free, electronic, unmodified, the EULA with every copy, non-commercial), Doom shareware episode 1 yes, Freedoom/OpenArena/LibreQuake freely (OpenArena documented, not built), Quake 1 shareware, Quake II shareware, Heretic and Hexen no; nothing preinstalled in people's paid machines (`9d0eb3d`)
+
+## 02acc2e — 2026-11-28
+
+Image 9246bd0fd4e1. Replaces 0542db9. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Desktop diagnostic on request: gateway escritorio diag (also fps, rendimiento, diagnóstico) asks the gate's new /place/diag and tells the game by name, the last sample (card %, watts, temperature, the place's video memory, CPU, memory, stream) and this session's averages, peaks and the card's Wh (gaps when the host slept are skipped; says when the card was shared), plus the machine's spec, so nothing needs to be on the screen people play on; FPS are said as not measured yet. The gate learns which game runs (Steam AppId from its launcher, or the Quake engine) and writes it in a new metrics column (a log with the old columns moves to .1) (`02acc2e`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Door: one look everywhere, the mountains card (white card, the peaks under every page except the gift card, which brings its own; dark ink on amber, a darker link colour that reads on white, light tiles for the previews and meters) and one control system: every button, input and link-button 2.75rem tall (the guide's 44 px touch target), 10 px corners, the same padding and a 1 px border on every variant (primary, secondary, danger, disabled), Guía and Salir alike; a selftest keeps it that way (`415949d`)
+- Door on a phone: the page no longer crops its top (auto-margin centring instead of flex centring, which hid the header with the guide, languages and Salir on pages taller than the screen); Encender first, then three facts (last time open, how long it takes to switch on, what the machine has: card, cores, memory), then the picks; the big preview only on wide screens; Salir also at the end and on the guide. The gate's /place/state adds the place's spec (the cached host profile, the cores it may use, its memory limit) and the door keeps it with the open/close times while the machine sleeps (`1c669ab`)
+- Door: the entry pages (login, welcome, maintenance) are the gift card's white card with the mountains and the amber node; light inputs, a darker red for errors, a dark focus ring on white; the inside pages stay dark (the desktop previews read better there) (`85a61fb`)
+- Door: the state page's header has the other two languages (?l=, kept into the guide and back) and Salir as a visible outlined button; a link of the gift card while one_time is off gets the 'no longer valid' page instead of a bare 404 (`97e32e5`)
+- Docs: the door's design (one mark across the pages, DESIGN_MARK, DOOR_PREVIEW_DIR) and its gift card (one_time, the QR drawn locally, tokens); where the door stops (one person's machines; a fleet of them is the rental panel's job); the planned switch-off from inside with the session's summary; design gets an owner in GOVERNANCE; after_batch's design_guide checks and the bots' suggestions in PIPELINE; the door's files belong to the places feature (`a43d712`)
+
+## 0542db9 — 2026-11-28
+
+Image c850d68c8c78. Replaces 56a1e15. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Skill packs: a retired list, off everywhere: claude-design goes (frontend-design replaces it in creativo), which keeps the base prompt under its pin with the design skills listed; the website skill's pointer to them is one line; the packs header in the capabilities index is shorter (`ef09092`)
+- Capabilities index regenerated for the design-guide and frontend-design skills (`d0d28ab`)
+- Design guide for the bots, built here and improved by what they suggest: SKILL_design_guide.md (house rules derived from the sites guide guia-sitios@a787438: speed, any device, being found, checks, the design mark, text art per action, merged from the ascii-branding skill, and a suggestions file the bots append to) plus Anthropic's frontend-design skill shipped unchanged (Apache-2.0, skills_vendor/); both in the creativo and sitio packs, the website skill loads them for design work; gateway web publicar adds a Design-Guide line to the commit when a page's design mark is new or changed; after_batch says when the sites guide or the plugin moved past what we ship and counts the bots' suggestions (ops/design_suggestions.py lists them); the door guide gets the way back and the game lookup at the top and a fixed back-to-top button (`f4a7d9f`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Door gift card (off unless door.json has one_time: true): a white card with mountains under the door's amber node and a one-time QR drawn here (vendored qrcodegen.py, MIT; no outside QR service sees the token); a phone that scans it gets a page whose button uses the token once, opens a session and switches the desktop on; tokens kept only as hashes, 5 min, 3 alive per person, guessing throttled per address; the state page links the card when on (`0542db9`)
+- Door: every page in the guide's design language: one mark across them (the node of the guide's flow: amber = on, ringed = switching on or resting, red = failed) on the state line, the login and the welcome and maintenance pages; the state page puts the guide and logout at the top and gets back-to-top; showroom, game servers and load as ruled sections; the login has visible labels; every page carries the design mark and noindex; DOOR_PREVIEW_DIR makes the selftest leave a copy of each page to look at (`1768e43`)
+- Door guide page redesigned through the design pass (frontend-design plugin + the sites guide): it now widens past the login card (its flow and tabs had no styles), the flow is a numbered power-up line (switch on filled, switch off ringed red, vertical on a phone), sections ruled in two columns with lines under 70 characters, keys drawn as keycaps, one tab hidden when there is only one way in; every door page says noindex; the guide page carries the design mark (`4f47c36`)
+- Desktop notices follow the person's level, and say only what needs them: the 'open' notice waits until the desktop answers (no 'it is starting' message), and each machine has a notice level like its stack (place.py notices NAME critical|normal|detailed): critical = ready only, normal = also closes-soon, detailed = everything; desktop pop-ups unchanged; NOTICES.md lists them (`a6f5a53`)
+- Places: a self-expiring mute of a machine's notices to its person's bot (place.py mute NAME HOURS, .settings.json mute_bot_until; the gate skips the bot while it lasts, desktop notices still show) for diagnostics on a person's machine; the snapshot unit's test reads its command under the maintenance lock; the door, place-control and places selftests join the push battery (they were not in it, so that test had been failing unseen) (`0380179`)
+
+**Docs and tests**
+
+- Governance: who owns each area (operator, the bridgeai agent, back, tecnico, finance, people), decision layers L0-L3, and the packet an operator decision must bring (what and why, cost, risk, test period with its measure, undo, owner) (`f3e8ce6`)
+
+## 56a1e15 — 2026-11-28
+
+Image f3f3c0f64a9a. Replaces 202107f. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Text art in the image: Hermes's own optional ascii-art skill enabled as shipped, its tools installed (pyfiglet pinned, figlet, toilet and its fonts, cowsay, boxes, chafa) so it needs no pip install at run time and no remote API; SKILL_ascii_branding.md adds the rules for phones and Telegram and one style per kind of message (`56a1e15`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Selftests skip a change of docs only: when everything changed since the last full pass is a doc outside the image that no selftest names (by its bare name), the pass is recorded without running the battery; the base stays the last full pass, so any code change runs everything; the privacy scan still runs. Of tonight's four docs-only pushes, three would have skipped ~180 s each (`4eb74e1`)
+- Daily report: how long the Docker host slept and the energy that saved (ENERGY_DOCKER_W in ops.env, an estimate until measured), and the stacks whose person has not written for 7 days or never (ARCHIVE_EXEMPT in ops.env), with the archive command (`3a1cd00`)
+- Archive an unused stack: ops/archive_stack.sh checks it is idle, packs its folder, waker state and config entries as root in a throwaway container, encrypts them to the operator's public key and streams them to a cold HDD with sha256 checked on both ends, and only then detaches it (containers, stacks.json, master gateways, shared projects) and moves its folder aside until a restore test; dry run by default. ARCHIVE_INACTIVE.md: manual trigger for now, slim after two weeks (keep only what an image cannot rebuild), download and deletion are the operator's call (`420fdb3`)
+- Seven days without use: after_batch flags a stack whose person has not written for 7 days (or never), except the stacks in ARCHIVE_EXEMPT; ARCHIVE_INACTIVE.md designs the alert to the operator, the archive (crons paused, containers removed, data moved to an encrypted archive, out of deploys and backups) and the restore on the person's next message (`37c7c28`)
+- Energy saved by sleeping, measured from what the hosts already record: ops/energy_report.py gives hours asleep, kWh and money saved per host over 14 days and the awake windows to check the wake plan (Docker host from its telemetry sample gaps, GPU host from its suspend log); watts and price from the untracked env, estimates until measured with budgetai's meter method (`f91d4dc`)
+- Test profiles for the machines tecnico runs (FEATURE_MAP.md §1b): what is built (stack, desktop, scripts only), the features covered, the stack's settings, the shape of the synthetic person, scripts and themed tasks, caps, network and the reset steps; test_profiles.py lists, shows, validates them against the feature map, the gateway's verbs and the skills, and picks the ones a deploy needs (one per bench group, plus the touched features no ready profile covers yet) (`e8fd35b`)
+- Post-deploy validation, steps 1-2 of the feature map: after_batch checks that each stack the last deploy recreated is asleep again (or was woken by someone, from the waker log), each skipped awake stack got or still awaits its update, telemetry ran recently with a clean Zabbix push, the keys page answers on every awake stack that has it, and every place image's requirements fit the GPU host; ops/features.json is the map as data and change_kind.py features PREV REV gives a deploy's pack (touched features, script checks, the bot's guides, what is not validated yet and why) (`f83d14e`)
+- Deploys say what reaches the bots: ops/change_kind.py classifies a commit by the files it touched (a COPY source of the agent image = the bots; else hosts, docs, tests); each changelog entry groups its commits under For the bots / Hosts / Docs and tests; and when nothing that goes into the image changed since the deployed build, build and smoke skip the image and deploy ships only the ops files (no stack recreated, DEPLOYED unchanged; IMAGE_FORCE=1 overrides). Measured on the 202107f deploy: 3 of 9 commits reached the bots (`0449a3a`)
+- model_menu skips a stack while recreate_hermes.sh holds its recreate lock (a deploy replacing the container made the write fail half-way and sent a false alert); after_batch gives the guest up to 60 s (a deploy may have just recreated it) and says when a failed unit last ran (`a97daed`)
+
+**Docs and tests**
+
+- Door: the secret files are written as root with a closed umask and handed to door (sudo -u door cannot create them in root's folder), and passwd runs in the operator's own terminal; ACCESS.md: a machine's address comes from the block reserved for machines, asked of whoever runs the router (`17a8d41`)
+- Observability: the watts behind the energy report come from budgetai's one-machine-at-a-time method (meter constant and a phone, an hour per machine and state, everything off must leave the meter still) (`44c1542`)
+- ACCESS.md: a machine's address leaves the router's DHCP pool before it is used (a silent address can still be handed out), Moonlight's base+1 is never forwarded (Sunshine's admin page), and the two legacy Moonlight bases collide with the scheme's slot 0 until those machines move (`da8decd`)
+- Feature map: a standing test bench tecnico administers (reset between runs instead of rebuilt, recreated first by the deploy so it is also the canary, a small controller with reset/load/run/ask/state and its own token instead of the Docker socket) (`e2fa53b`)
+- Feature map: the test machine tecnico builds per run (a profile of features or scripts, synthetic randomized data from a recorded seed, the work, judging another bot's output, agnostic of models and people; models are validated only from the central side; building and removing a test machine is a capped host lever); delirium tests stay central (`90ae6b4`)
+- Changelog: hosts-only deploy of f83d14e (`1ff857c`)
+- Feature map: every feature with its code, how it is validated after a deploy (script or the tecnico bot, which gets a task per deploy and invents tests around the change), what it needs and the effort to automate it; the loop classify / skip / host checks / canary / bot pack / test subject / judge, linked to what exists, and the easy next steps (`3432178`)
+- Changelog: deploy of 202107f (`2784bf6`)
+
 ## f83d14e — 2026-11-28
 
 Replaces 202107f. Hosts only: nothing that goes into the image changed, no stack was recreated.
@@ -787,4 +913,3 @@ Image b4dd4f447bbb. Replaces 39f4ca9. Some stacks were awake and update when idl
 - Waker: a silent sleep note with the wake time on every sleep, a frozen note on host suspend (`8014e86`)
 - Electricidad docs: media allow dir in the architecture note, no-key row in the pack key table (`f22e9d0`)
 - Electricidad pack: Argentine electrical installations guide, calculator, survey-to-drawings tool and skill (`f0e5f73`)
-
