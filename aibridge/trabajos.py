@@ -196,7 +196,7 @@ def recipe_of(command):
             return f"makevideo s={secs if secs in VIDEO_SECS else '?'}"      # a value the gateway refuses has no prior and no history
         if verb == "image":
             ref = "--ref" in head
-            return "image q=" + ("better" if ref else (_opt(head, "--quality") or "better")) + (" ref" if ref else "")
+            return "image q=" + ("better" if ref else (_opt(head, "--quality") or "fast")) + (" ref" if ref else "")
         if verb in GATEWAY_VERBS or verb == "bajar":
             return verb
     return "kind:" + guess_kind(command)

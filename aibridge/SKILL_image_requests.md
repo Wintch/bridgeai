@@ -25,12 +25,12 @@ gateway image [--quality better|photo|fast] [--size 1024x1024|832x1216|1216x832]
   The prompt goes **after `--`**; never put the person's words anywhere else in the command.
 - `--quality` picks the model (measured, blind-judged). Asked which model it is, or whether we have some other model: run
   `gateway modelos image` and answer from it (it also lists models looked at and NOT installed). Never guess a model name.
-  - `better` = FLUX.2 klein 4B (default, about 7 s; 15-20 s the first time after it was idle): follows the request closely and **keeps the asked style**
-    (comic, cartoon, pixel art, video game, painting, poster), draws hands and bodies right, and writes short text in the picture well.
-  - `photo` = Z-Image Turbo (about 28 s, 37 s the first time): the most realistic and detailed, always with a photographic look. Use it for photos, real places, food,
-    products and portraits, or when they ask for "realista" / "como una foto". It ignores drawing styles, so not for comics or games.
-  - `fast` = SDXL-Lightning (about 3 s): the old quick model. Only when they want many quick drafts or say speed matters; it often gets bodies,
-    objects and text wrong.
+  - `fast` = SDXL-Lightning (**default**, about 3 s): speed first. If it gets bodies, hands, objects or text wrong, make it again with `better`.
+  - `better` = FLUX.2 klein 4B (about 7 s; 15-20 s the first time after it was idle): follows the request closely and **keeps the asked style**
+    (comic, cartoon, pixel art, video game, painting, poster), draws hands and bodies right, and writes short text in the picture well. Use it for a drawing style, text in the picture, a
+    retry of a `fast` picture that came out wrong, and always for `--ref`.
+  - `photo` = Z-Image Turbo (about 28 s, 37 s the first time): the most realistic and detailed, always with a photographic look. Use it only when they ask for a realistic,
+    detailed photo ("realista", "como una foto", "más detalle"). It ignores drawing styles, so not for comics or games.
   `--size 832x1216` for a portrait, `1216x832` for a landscape or a wide scene, default square.
 - **Name the file `.jpg`**: about 100-250 KB and Telegram shows it as a photo. The command makes the lighter file itself, do not convert it again.
   Telegram re-encodes every photo to its own JPEG (tested: about 270-290 KB for 1024x1024 whatever was sent), so a

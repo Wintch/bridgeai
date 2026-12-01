@@ -391,10 +391,10 @@ check("at most three items are named, the rest are counted", len(many["ids"]) ==
 check("recipe: makevideo is told by --secs (default 3), also when the options come before the prompt",
       [t.recipe_of(c) for c in ('gateway makevideo --secs 10 -- "a" /w/a.mp4', "gateway makevideo --secs 30 --mute -- a /w/a.mp4", "gateway makevideo -- a /w/a.mp4")]
       == ["makevideo s=10", "makevideo s=30", "makevideo s=3"])
-check("recipe: image by quality (default better), --ref is its own recipe, other verbs by name, anything else by kind",
+check("recipe: image by quality (default fast since 2026-12-01), --ref is its own recipe, other verbs by name, anything else by kind",
       [t.recipe_of(c) for c in ("gateway image --quality photo -- p o.png", "gateway image -- p o.png", "gateway image --ref x.jpg -- p o.png",
                                 "gateway enhance a b", "gateway bajar url", "yt-dlp X", "ls")]
-      == ["image q=photo", "image q=better", "image q=better ref", "enhance", "bajar", "kind:download", "kind:other"])
+      == ["image q=photo", "image q=fast", "image q=better ref", "enhance", "bajar", "kind:download", "kind:other"])
 check("recipe of a gateway log line: its own field, else rebuilt from secs, quality and ref",
       [t.recipe_of_log(r) for r in ({"gateway": "makevideo", "recipe": "makevideo s=7"}, {"gateway": "makevideo", "secs": 5}, {"gateway": "image", "quality": "photo"},
                                     {"gateway": "image", "ref": True, "quality": "better"}, {"gateway": "mosh"}, {"gateway": "stt"})]

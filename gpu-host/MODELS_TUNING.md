@@ -92,6 +92,9 @@ Sizes: 1024x1024, 832x1216, 1216x832. `base` is an alias of `photo`.
 | `better` (default) | FLUX.2 klein 4B | `flux-2-klein-4b.safetensors`, `qwen_3_4b_fp4_flux2.safetensors`, `flux2-vae.safetensors` | 4 | distilled, CFG 1, empty negative | 130 W | measured |
 | `photo` | Z-Image Turbo bf16 | `z_image_turbo_bf16.safetensors`, `qwen_3_4b_fp8_mixed.safetensors`, `ae.safetensors` | 8 | res_multistep, CFG 1, ModelSamplingAuraFlow shift 3.0 | 130 W | measured |
 
+The gateway sends `fast` when the bot passes no `--quality` (since 2026-12-01, speed first; `better` was the default before). The
+server itself still uses `better` (the "(default)" above) when a request names no tier.
+
 | Field | Value |
 |---|---|
 | Model files | the files above; weights are read-only mounts, the tier list is closed (no model chosen by the caller) |
@@ -416,9 +419,9 @@ catalog or to re-measure, not something to hide.
 
 | Verb | Mode (catalog) | Bench text (catalog) | Measured here |
 |---|---|---|---|
-| image | `--quality better (default)` | `1024x1024: 6.5 s (19 s cold)` | test instance 130 W 6.5 s / 19 s (S6); production 130 W warm 7.1 s, 27.5-37.8 s when the container had to wake (S5) |
+| image | `--quality better` | `1024x1024: 6.5 s (19 s cold)` | test instance 130 W 6.5 s / 19 s (S6); production 130 W warm 7.1 s, 27.5-37.8 s when the container had to wake (S5) |
 | image | `--quality photo` | `1024x1024: about 21 s warm` | bf16 through the gate 21.1 s warm at 130 W (S12) |
-| image | `--quality fast` | `1024x1024: about 2.7 s warm` | 2.65-2.67 s warm at 130 W through the gate (S12) |
+| image | `--quality fast (default)` | `1024x1024: about 2.7 s warm` | 2.65-2.67 s warm at 130 W through the gate (S12) |
 | makevideo | `--secs 2\|3\|5\|8\|10\|15\|20\|30 [--from PHOTO\|VIDEO]` | `measured per job (GPU free, model may need loading): 2 s ~3.7 min, 3 s ~4.3 min, 5 s ~7 min, 10 s ~7.5-15 min, 30 s ~22 min; waiting behind other jobs or a running Resolve comes on top` | section 4 `vidgen` timings: 2 s about 213 s, 3 s about 256 s, 5 s about 418 s, 10 s about 446 s (S5) |
 | enhance | `--fps 48 \| --scale 2 \| --slow` | `a 5 s 832x480 clip, both (2x size and 48 fps): about 60 s warm, plus about 1 s to wake the service` | 59.2 s warm at 100 W, ready 1 s after the wake (S11) |
 | upscale | `IN OUT` | `seconds per picture` | 1.1 s for one old job; the current image never ran (S7) |

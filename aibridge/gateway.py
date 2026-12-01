@@ -1735,7 +1735,8 @@ def cmd_upscale(argv):
 
 
 IMAGE_SIZES = ("1024x1024", "832x1216", "1216x832")
-IMAGE_TIERS = ("fast", "better", "photo", "base")   # base = photo on the imggen; better (FLUX.2 klein 4B) is the default
+IMAGE_TIERS = ("fast", "better", "photo", "base")   # base = photo on the imggen
+IMAGE_DEFAULT = "fast"   # speed first (operator, 2026-12-01): SDXL-Lightning ~3 s; better (FLUX.2 klein 4B) for --ref, styles and text
 IMAGE_OUT = re.compile(r"^[A-Za-z0-9_./-]{1,200}\.(png|jpg|jpeg|webp|avif)$")
 IMAGE_SAVE = {"jpg": ("JPEG", {"quality": 88, "optimize": True}), "jpeg": ("JPEG", {"quality": 88, "optimize": True}),
               "webp": ("WEBP", {"quality": 85}), "avif": ("AVIF", {"quality": 60})}
@@ -1882,7 +1883,7 @@ def cmd_image(argv):
             print(IMAGE_USAGE)
             return 2
         opts[a[2:]] = next(it, None)
-    if None in opts.values() or len(rest) != 2 or opts.get("quality", "better") not in IMAGE_TIERS or opts.get("size", "1024x1024") not in IMAGE_SIZES:
+    if None in opts.values() or len(rest) != 2 or opts.get("quality", IMAGE_DEFAULT) not in IMAGE_TIERS or opts.get("size", "1024x1024") not in IMAGE_SIZES:
         print(IMAGE_USAGE)
         return 2
     prompt, out = rest
@@ -1914,7 +1915,7 @@ def cmd_image(argv):
         if "size" in opts:
             body["size"] = opts["size"]
     else:
-        body = {"prompt": prompt, "quality": opts.get("quality", "better"), "size": opts.get("size", "1024x1024")}
+        body = {"prompt": prompt, "quality": opts.get("quality", IMAGE_DEFAULT), "size": opts.get("size", "1024x1024")}
     if seed is not None:
         body["seed"] = int(seed)
     t0, tried, busy = time.time(), [], []
@@ -12844,16 +12845,16 @@ def run_ledgered(verb, fn, argv):
 # Keep it in step with gpu-host/imggen/server.py TIERS, gpu-host/vidgen/server.py MODEL and gpu-host/vidpost/server.py.
 MEDIA_MODELS = {
     "image": {
-        "how_to_choose": "Default better. photo only for realistic photos (people, places, food, products). fast only for many quick drafts.",
+        "how_to_choose": "Default fast (speed first). better when fast got bodies, hands or text wrong, for a drawing style, text in the picture or --ref. photo only when the person asks for a realistic, detailed photo.",
         "modes": [
-            {"mode": "--quality better (default)", "model": "FLUX.2 klein 4B, 4 steps", "licence": "Apache-2.0",
+            {"mode": "--quality better", "model": "FLUX.2 klein 4B, 4 steps", "licence": "Apache-2.0",
              "good": "keeps the asked style (comic, cartoon, game, painting, poster), hands and bodies, short text in the picture; "
                      "the only mode that edits a photo (--ref, one reference picture)",
              "weak": "less photographic detail than photo", "bench": "1024x1024: 6.5 s (19 s cold)", "log": ("image", "better")},
             {"mode": "--quality photo", "model": "Z-Image Turbo, 8 steps", "licence": "Apache-2.0",
              "good": "the most realistic and detailed, always a photographic look", "weak": "ignores drawing styles; no --ref",
              "bench": "1024x1024: about 21 s warm", "log": ("image", "photo")},
-            {"mode": "--quality fast", "model": "SDXL-Lightning, 4 steps", "licence": "OpenRAIL++",
+            {"mode": "--quality fast (default)", "model": "SDXL-Lightning, 4 steps", "licence": "OpenRAIL++",
              "good": "speed", "weak": "often gets bodies, objects and text wrong", "bench": "1024x1024: about 2.7 s warm", "log": ("image", "fast")},
         ],
         "sizes": "1024x1024, 832x1216 (portrait), 1216x832 (landscape); bigger pictures: gateway upscale afterwards",
