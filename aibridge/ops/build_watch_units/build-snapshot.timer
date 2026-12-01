@@ -1,0 +1,13 @@
+[Unit]
+Description=Build rows to the always-on machine, hourly while this host is awake (ops/BUILD_WATCH.md)
+
+[Timer]
+# Runs only while the host is awake and NEVER wakes it: no WakeSystem, not Persistent, and it must never be added to the host's wake
+# alarm list. The rows cannot change while the host sleeps, so the last push before a sleep stays true for the whole sleep.
+OnCalendar=hourly
+Persistent=false
+RandomizedDelaySec=10min
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target
