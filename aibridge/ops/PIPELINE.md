@@ -208,6 +208,8 @@ not run while the Docker host sleeps;
 `--battery-if-gpu-awake` never wakes the GPU host for it. A task is skipped, not failed, while something else would spoil its time (a lane
 lock, the stacks host short of memory, the GPU busy). Each check is compared with the previous pass (`BUILD_DIR/out/after-batch.json`): NEW failures
 (the batch probably broke them; exit 1), STILL failing, FIXED. Run it after every deploy and after every batch of host changes.
+Its build alerts (age, behind, review) also run on their own every 6 h on the always-on machine, from the rows the Docker host pushes
+while it is awake, with no machine woken: `ops/build_watch.py`, [BUILD_WATCH.md](BUILD_WATCH.md) (`BUILD_ALERTS=watch` here then).
 
 What each feature is, how it is validated after a deploy (scripts and the tecnico bot) and the effort to automate each check: [FEATURE_MAP.md](FEATURE_MAP.md).
 

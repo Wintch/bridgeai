@@ -26,6 +26,9 @@ rebuilt tag) for more than BEHIND_H hours, and, for a unit behind for REVIEW_H h
 for an idle moment that never comes, a desktop that never closes), one review with a proposal: tell the person, a scheduled window, or
 recreate when idle (not for a stack whose update the waker tried and failed: the waker alerted that). A stack on a newer build than
 DEPLOYED (a guest after a failed deploy) is not behind. Nothing is recreated by this script.
+Between passes the same judgement runs alone on the always-on machine every 6 h (ops/build_watch.py, BUILD_WATCH.md), on the rows the
+Docker host pushes there while it is awake; with BUILD_ALERTS=watch this pass then sends only the places' build alerts (the watch has
+the stacks), so the operator does not get each stack alert twice.
 
 Host details stay out of the repo: the environment or the untracked BUILD_DIR/after_batch.env (KEY=VALUE, read, never run):
   AIBRIDGE_HOST     user@host of the Docker host
@@ -44,6 +47,7 @@ Host details stay out of the repo: the environment or the untracked BUILD_DIR/af
   GPU_REPO          the repo checkout on the GPU host: its unlocks are read with that copy and its host.env (unset: unlocks.py and this
                     repo's power_profiles.conf are sent; the service flags are unknown then, the host's host.env is not seen from here)
   DOCKER_HOST_MACHINE  the Docker host's name in unlock.<machine> and at the wake service (default pve4)
+  BUILD_ALERTS      send (default): this pass sends every build alert; watch: only the places' (ops/build_watch.py sends the stacks')
   The battery's own settings (GUEST_URL, GUEST_KEY_FILE, ...) are read by ops/ask_guest.py from the same files.
   DOOR_SSH          user@host of the door machine (reads the installed door, never writes); DOOR_URL its public address: the door is
                     checked two ways, the installed program is the repo's gpu-host/door/door.py and the live page carries its design mark
@@ -56,7 +60,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD_DIR = os.environ.get("BUILD_DIR", "/mnt/nvme/bridgeai-build")
 STATE = os.path.join(BUILD_DIR, "out", "after-batch.json")
 KEYS = ("AIBRIDGE_HOST", "ARCHIVE_EXEMPT", "GPU_HOST", "GPU_SSH_ALIAS", "GPU_MACHINE", "GPU_ADDR", "WAKE_URL", "GATE_PORT", "PLACES_DIR", "REGISTRY", "REGISTRY_CA", "DESIGN_TOOLS_DIR",
-        "FRONTEND_DESIGN_DIR", "DOOR_SSH", "DOOR_URL", "GPU_REPO", "DOCKER_HOST_MACHINE")
+        "FRONTEND_DESIGN_DIR", "DOOR_SSH", "DOOR_URL", "GPU_REPO", "DOCKER_HOST_MACHINE", "BUILD_ALERTS")
 # a failing check -> the person-facing feature it means (ops/feature_status.py key) and a draft of the words people would read
 FEATURE_OF = {"gpu.wake": ("escritorio", "El escritorio remoto no está arrancando la máquina por ahora."),
               "place.open": ("escritorio", "El escritorio remoto no abre por ahora."),
@@ -394,8 +398,8 @@ python3 -I - ~/.local/state/telemetry.db "$PWD" <<'NHPY'
 '''
 # Build age (A1): per stack the image its brain runs, its build tag and times, a pending update and whether it is a canary; judged here by
 # judge_builds(). Docker times are passed as docker prints them; nothing but stack names, short ids and revs.
-DOCKER_HOST_SCRIPT += r'''
-python3 -I - <<'BLDPY'
+# Shared with ops/build_watch.py (the periodic build watch on the always-on machine), which runs it on the Docker host as it is.
+STACK_BUILDS_PY = r'''
 import json, os, subprocess, time
 def sh(*a):
     r = subprocess.run(list(a), capture_output=True, text=True)
@@ -424,8 +428,8 @@ for s in json.load(open("ops/wake/stacks.json"))["stacks"]:
                                  "since": created, "running": running == "true", "started": started,
                                  "pending_s": int(time.time() - os.path.getmtime(pend)) if os.path.exists(pend) else None,
                                  "canary": os.path.exists(f"ops/wake/{n}.canary"), "update_failed": failed}))
-BLDPY
 '''
+DOCKER_HOST_SCRIPT += "\npython3 -I - <<'BLDPY'\n" + STACK_BUILDS_PY.lstrip("\n") + "BLDPY\n"
 # The Docker host's unlocks (gpu-host/unlocks.py docker_host: zram, governor, memory; read-only, no root), expected values in $UNLOCKS_EXPECT
 UNLOCKS_PY = os.path.join(os.path.dirname(os.path.dirname(HERE)), "gpu-host", "unlocks.py")
 try:
@@ -453,15 +457,8 @@ if [ -f ops/bot_inventory.py ]; then
 fi
 '''
 
-GPU_SCRIPT = r'''
-st=$(systemctl --user is-active bridgeai-gate 2>/dev/null); [ "$st" = active ] && echo "CHECK gate ok active" || echo "CHECK gate fail $st"
-f=$(systemctl --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | tr '\n' ' '); [ -z "$f" ] && echo "CHECK system_units ok none failed" || echo "CHECK system_units fail $f"
-f=$(systemctl --user --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | tr '\n' ' '); [ -z "$f" ] && echo "CHECK user_units ok none failed" || echo "CHECK user_units fail $f"
-u=$(df --output=pcent / | tail -1 | tr -dc 0-9); [ "$u" -lt 80 ] && echo "CHECK root_disk ok ${u}% used" || echo "CHECK root_disk fail ${u}% used (keep under 80)"
-systemctl is-active gpu-host-sleep.timer >/dev/null 2>&1 && echo "CHECK sleep_timer ok active" || echo "CHECK sleep_timer fail not active"
-nvidia-smi --query-gpu=name --format=csv,noheader >/dev/null 2>&1 && echo "CHECK gpu ok $(nvidia-smi --query-gpu=power.draw,temperature.gpu --format=csv,noheader | tr -d ' ')" || echo "CHECK gpu fail nvidia-smi"
-# build age (A1): per desktop place, the image its container runs and whether its tag (rebuilt on this host) still names it
-python3 -I - <<'BLDPY'
+# Shared with ops/build_watch.py (a place's rows, when the GPU host pushes them to the always-on machine).
+PLACE_BUILDS_PY = r'''
 import json, subprocess
 def sh(*a):
     r = subprocess.run(list(a), capture_output=True, text=True)
@@ -480,7 +477,17 @@ for name in sh("docker", "ps", "-a", "--format", "{{.Names}}").splitlines():
     print("BUILD " + json.dumps({"kind": "place", "n": name[:-3], "img": img[7:19], "tag": tag, "current": (cur == img) if cur else None,
                                  "built": sh("docker", "image", "inspect", "-f", "{{.Created}}", img), "since": created,
                                  "running": running == "true", "started": started, "tag_built": tag_built if cur else ""}))
-BLDPY
+'''
+GPU_SCRIPT = r'''
+st=$(systemctl --user is-active bridgeai-gate 2>/dev/null); [ "$st" = active ] && echo "CHECK gate ok active" || echo "CHECK gate fail $st"
+f=$(systemctl --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | tr '\n' ' '); [ -z "$f" ] && echo "CHECK system_units ok none failed" || echo "CHECK system_units fail $f"
+f=$(systemctl --user --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | tr '\n' ' '); [ -z "$f" ] && echo "CHECK user_units ok none failed" || echo "CHECK user_units fail $f"
+u=$(df --output=pcent / | tail -1 | tr -dc 0-9); [ "$u" -lt 80 ] && echo "CHECK root_disk ok ${u}% used" || echo "CHECK root_disk fail ${u}% used (keep under 80)"
+systemctl is-active gpu-host-sleep.timer >/dev/null 2>&1 && echo "CHECK sleep_timer ok active" || echo "CHECK sleep_timer fail not active"
+nvidia-smi --query-gpu=name --format=csv,noheader >/dev/null 2>&1 && echo "CHECK gpu ok $(nvidia-smi --query-gpu=power.draw,temperature.gpu --format=csv,noheader | tr -d ' ')" || echo "CHECK gpu fail nvidia-smi"
+# build age (A1): per desktop place, the image its container runs and whether its tag (rebuilt on this host) still names it
+python3 -I - <<'BLDPY'
+''' + PLACE_BUILDS_PY.lstrip("\n") + r'''BLDPY
 '''
 
 PLACE_SCRIPT = r'''
@@ -680,6 +687,13 @@ def send_build_alerts(conf, alerts, checked, run=None):
     body = json.dumps({"alerts": alerts, "checked": sorted(checked)})
     rc, out, err = (run or ssh)(conf["AIBRIDGE_HOST"], "python3 -I -c " + shlex.quote(NOTIFY_PY), timeout=60, stdin=body)
     return rc == 0
+
+
+def for_watch(alerts, checked):
+    """BUILD_ALERTS=watch: the always-on build watch (ops/build_watch.py) owns the stacks' alerts, so this pass keeps only the places'
+    alerts and units (a stack unit left in `checked` would resolve, on the Docker host, an alert the watch keeps open elsewhere)."""
+    place = lambda unit: unit.startswith("place-") or unit == AGE_UNIT["place"]
+    return [a for a in alerts if place(a[0].split(":", 1)[1])], {u for u in checked if place(u)}
 
 
 def commit_time_of(rev, cache={}):
@@ -1201,6 +1215,8 @@ def main(argv):
             p.add(name, ok, detail)
         checked = {r["n"] if r.get("kind", "stack") == "stack" else f"place-{r['n']}" for r in builds}
         checked |= {AGE_UNIT[r.get("kind", "stack")] for r in builds}      # the per-kind build-age alert
+        if conf.get("BUILD_ALERTS") == "watch":
+            alerts, checked = for_watch(alerts, checked)
         sent = send_build_alerts(conf, alerts, checked) if not dh_asleep else False
         print(f"      build age: {len(builds)} checked, {len(alerts)} alert(s)" + (" sent to the ops bot" if sent else " (not sent)"))
     if a.chat and conf.get("AIBRIDGE_HOST"):

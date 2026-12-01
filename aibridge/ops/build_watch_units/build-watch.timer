@@ -1,0 +1,11 @@
+[Unit]
+Description=Build watch every 6 h on the always-on machine (ops/BUILD_WATCH.md)
+
+[Timer]
+# 00:20, 06:20, 12:20, 18:20. Persistent: a tick missed while this machine was down runs once when it is back (nothing else is woken).
+OnCalendar=*-*-* 00/6:20:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
