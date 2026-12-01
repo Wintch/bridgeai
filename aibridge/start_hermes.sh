@@ -472,7 +472,77 @@ boot_cfg_stamp() { { boot_cfg_view; echo "$BOOT_CFG_WANT"; } | sha256sum | cut -
 # Every skippable set goes through cfg_set: a failed one sets SET_FAILED, and then no stamp is written, so the next boot
 # runs them all again instead of trusting a config.yaml that is missing a setting.
 SET_FAILED=0
-cfg_set() { hermes config set "$@" >/dev/null 2>&1 || { echo "[start_hermes] WARNING: hermes config set $1 failed" >&2; SET_FAILED=1; }; }
+# These sets and the `hermes config get` reads among them run in ONE Python process (hermes_config_batch.py, in the image as Hermes's
+# module aibridge_config_batch). Each `hermes config` command is a fresh Python that imports Hermes and builds its whole command tree
+# (~450 subcommands) to write one key: ~1.4 s on the Docker host's CPU, and the first boot on a new image ran ~60 of them (85 s of a
+# 138 s boot, 2026-12-01). The helper runs Hermes's own main() for each call, in the same order and one at a time, so config.yaml
+# comes out the same (hermes_config_batch_selftest.py compares the bytes). It starts on the first call. If it does not start, dies,
+# gives no answer in CFG_BATCH_WAIT s or hits an error outside Hermes's own exits, that call and the rest run as `hermes config`
+# commands, as before; a set it reports as failed is tried once more that way before it counts. HERMES_CONFIG_BATCH=off: never used.
+CFG_BATCH=""; CFG_REQ=""; CFG_RESP=""; _cfg_dir=""; _cfg_pid=""; _cfg_line=""; _cfg_rc=""; _cfg_out=""
+cfg_batch_start() {
+  CFG_BATCH=off
+  [ "${HERMES_CONFIG_BATCH:-on}" = off ] && return 1
+  { _cfg_dir=$(mktemp -d) && mkfifo "$_cfg_dir/req" "$_cfg_dir/resp"; } || { cfg_batch_stop; return 1; }
+  exec {CFG_REQ}<>"$_cfg_dir/req" {CFG_RESP}<>"$_cfg_dir/resp"   # read-write: no open blocks, and a dead helper cannot SIGPIPE this script
+  hermes --run-module aibridge_config_batch "$_cfg_dir" {CFG_REQ}>&- {CFG_RESP}>&- </dev/null >/dev/null 2>&1 &
+  _cfg_pid=$!
+  if cfg_batch_read 60 && [ "$_cfg_line" = ready ]; then CFG_BATCH=on; return 0; fi
+  echo "[start_hermes] WARNING: the config helper did not start: one hermes command per set" >&2
+  cfg_batch_stop; return 1
+}
+cfg_batch_read() {  # SECONDS: the helper's next line into _cfg_line; fails when it died or said nothing in time
+  local _w=0
+  _cfg_line=""
+  while [ "$_w" -lt "$1" ]; do
+    read -r -t 1 -u "$CFG_RESP" _cfg_line && return 0
+    kill -0 "$_cfg_pid" 2>/dev/null || { read -r -t 0.1 -u "$CFG_RESP" _cfg_line; return; }
+    _w=$((_w + 1))
+  done
+  return 1
+}
+cfg_batch_stop() {  # ends the helper, if any; later calls run as hermes commands
+  [ "$CFG_BATCH" = on ] && printf '%s\0' quit 0 >&"$CFG_REQ"
+  CFG_BATCH=off
+  [ -n "$CFG_REQ" ] && exec {CFG_REQ}>&-
+  [ -n "$CFG_RESP" ] && exec {CFG_RESP}>&-
+  CFG_REQ=""; CFG_RESP=""
+  if [ -n "$_cfg_pid" ]; then
+    local _i=0
+    while kill -0 "$_cfg_pid" 2>/dev/null && [ "$_i" -lt 50 ]; do sleep 0.1; _i=$((_i + 1)); done
+    kill -0 "$_cfg_pid" 2>/dev/null && kill -9 "$_cfg_pid" 2>/dev/null
+    wait "$_cfg_pid" 2>/dev/null
+    _cfg_pid=""
+  fi
+  [ -n "$_cfg_dir" ] && rm -rf "$_cfg_dir"
+  _cfg_dir=""
+}
+cfg_call() {  # MODE ARGS...: `hermes ARGS` in the helper; _cfg_rc = its exit code, empty when the helper could not run it
+  _cfg_rc=""
+  [ -z "$CFG_BATCH" ] && cfg_batch_start
+  [ "$CFG_BATCH" = on ] || return 1
+  local _mode=$1; shift
+  printf '%s\0' "$_mode" "$#" "$@" >&"$CFG_REQ"
+  if ! cfg_batch_read "${CFG_BATCH_WAIT:-300}"; then
+    echo "[start_hermes] WARNING: the config helper stopped answering: back to one hermes command per set" >&2
+    kill -9 "$_cfg_pid" 2>/dev/null; cfg_batch_stop; return 1
+  fi
+  case "$_cfg_line" in
+    "rc "*" bye") echo "[start_hermes] WARNING: the config helper hit an error: back to one hermes command per set" >&2; cfg_batch_stop; return 1 ;;
+    "rc "[0-9]*) _cfg_rc=${_cfg_line#rc } ;;
+    *) echo "[start_hermes] WARNING: the config helper gave an answer it should not: back to one hermes command per set" >&2; cfg_batch_stop; return 1 ;;
+  esac
+  [ "$_cfg_rc" = 0 ]
+}
+cfg_set() {
+  cfg_call quiet config set "$@" && return 0
+  hermes config set "$@" >/dev/null 2>&1 || { echo "[start_hermes] WARNING: hermes config set $1 failed" >&2; SET_FAILED=1; }
+}
+cfg_get() {  # all|out KEY: _cfg_out = what `hermes config get KEY` prints with 2>&1 (all) or 2>/dev/null (out)
+  cfg_call "$1" config get "$2"
+  if [ -n "$_cfg_rc" ]; then _cfg_out=$(<"$_cfg_dir/out"); return 0; fi
+  if [ "$1" = all ]; then _cfg_out=$(hermes config get "$2" 2>&1); else _cfg_out=$(hermes config get "$2" 2>/dev/null); fi
+}
 BOOT_CFG_SKIP=0
 if [ "$FIRST_BOOT" = 0 ] && [ -f "$BOOT_CFG_STAMP" ] && [ "$(cat "$BOOT_CFG_STAMP")" = "$(boot_cfg_stamp)" ]; then
   BOOT_CFG_SKIP=1
@@ -708,14 +778,16 @@ _busy=$(awk '/^display:/ { d = 1; next } /^[^ #]/ { d = 0 } d && /^  busy_input_
 # fell back to `openai-native`, a search-only backend that needs the Codex transport, so web_search/web_extract failed
 # and the agent told the user it "could not reach Mercado Libre or Google". Only sets it if absent: a person's own
 # choice in the dashboard is kept.
-case "$(hermes config get web.backend 2>&1)" in
+cfg_get all web.backend
+case "$_cfg_out" in
   "Config key not set"*|"") cfg_set web.backend "${HERMES_WEB_BACKEND:-keenable}" ;;
 esac
 
 # Voice notes go through `gateway transcribe --voice`: a GPU host of this stack first (audio stays home),
 # Groq only when none answers (2 s health check), a CPU host last. A stack without STT hosts goes straight to Groq,
 # as before. Not applied if the person picked another provider (openai, mistral...) in the dashboard.
-case "$(hermes config get stt.provider 2>&1)" in
+cfg_get all stt.provider
+case "$_cfg_out" in
   "Config key not set"*|""|*local*|*groq*|*bridge*)
     cfg_set --force stt.providers.bridge.type command
     cfg_set --force stt.providers.bridge.command "gateway transcribe {input_path} --voice --out {output_path}"
@@ -725,7 +797,8 @@ esac
 # Date and time on every incoming message: without it Gemma answered "today, 9
 # September" in October and kept stale forecasts. The timezone is only set when the person has none.
 cfg_set gateway.message_timestamps.enabled true
-case "$(hermes config get timezone 2>&1)" in
+cfg_get all timezone
+case "$_cfg_out" in
   "Config key not set"*|"") cfg_set timezone "${HERMES_TZ:-America/Argentina/Buenos_Aires}" ;;
 esac
 # Auxiliary tasks on a local-first stack: the background review (after each turn: save memory, create or
@@ -733,7 +806,8 @@ esac
 # message and learned nothing (seen once). Vision and the approval guard were pinned to one GPU host by
 # name, so they failed with that host off. All four go to the router as model "local-only": home only, never the cloud
 # or the consent message, on the first GPU host that answers (gateways.json order). With every host off they skip.
-if [ "$(hermes config get model.default 2>/dev/null)" = "local-first" ]; then
+cfg_get out model.default
+if [ "$_cfg_out" = "local-first" ]; then
   for task in background_review curator vision approval; do
     cfg_set "auxiliary.$task.provider" custom
     cfg_set "auxiliary.$task.model" local-only
@@ -745,12 +819,14 @@ fi
 # still shows it. Some stacks had it as their approval model (the guard that answers one word, thinking off): every
 # command needing approval would have waited for a human who cannot answer in the chat. Its successor answered APPROVE in 0.7 s
 # with thinking off (gpt-oss-20b does not: it spends the 16 tokens reasoning). Only this exact retired value is replaced.
-case "$(hermes config get auxiliary.approval.model 2>/dev/null)" in
+cfg_get out auxiliary.approval.model
+case "$_cfg_out" in
   nvidia/nemotron-3-super-120b-a12b) cfg_set auxiliary.approval.model nvidia/nemotron-3.5-super-vl-120b-a12b ;;
 esac
 # Spoken replies the same way: `gateway speak` on a home TTS host (Piper, voice by the text's language es/en/ru),
 # Edge (Microsoft, cloud; the old default) only when none answers. ogg = opus, sent as a Telegram voice note.
-case "$(hermes config get tts.provider 2>&1)" in
+cfg_get all tts.provider
+case "$_cfg_out" in
   "Config key not set"*|""|*edge*|*bridge*)
     cfg_set --force tts.providers.bridge.type command
     cfg_set --force tts.providers.bridge.command "gateway speak {input_path} {output_path}"
@@ -928,6 +1004,8 @@ fi
 if [ "$BOOT_CFG_SKIP" = 0 ] && [ -n "$_tg_have" ]; then
   cfg_set platforms.telegram.extra.drop_pending_on_cold_boot false
 fi
+# The last boot-config set: the config helper ends here (the few sets below run as hermes commands).
+cfg_batch_stop
 # MCP servers reached over ssh (the DaVinci Resolve one): when the host is off, the gateway waited for 3 failed ssh
 # attempts (~22 s) before opening the API and Telegram. A 2 s TCP check decides instead: an
 # unreachable server is disabled for this boot and enabled again on the first boot that finds its host up. Only
