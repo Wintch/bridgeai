@@ -79,6 +79,33 @@ def repo_line(repo):
     return text, clean
 
 
+def unshipped_changelogs(repo, path="aibridge/CHANGELOG.md"):
+    """[(worktree, [deploy sha, ...])]: worktrees of REPO whose CHANGELOG has an entry ("## <sha> — date", written by ops/pipeline.sh
+    deploy in its own worktree) that origin/main does not have. On 2026-11-28/29 six of them were never committed and the public
+    changelog missed them for two days (B33): nothing said so. Never raises; a git failure gives [] (the close says nothing it cannot see)."""
+    import re
+    try:
+        rc, main_txt = git(repo, "show", f"origin/main:{path}")
+        rc2, wts = git(repo, "worktree", "list", "--porcelain")
+        if rc != 0 or rc2 != 0:
+            return []
+        shipped = set(re.findall(r"^## (\w+) ", main_txt, re.M))
+        out = []
+        for line in wts.splitlines():
+            if not line.startswith("worktree "):
+                continue
+            wt = line[len("worktree "):]
+            rc3, diff = git(wt, "diff", "--", path)
+            if rc3 != 0 or not diff:
+                continue
+            new = [h for h in re.findall(r"^\+## (\w+) ", diff, re.M) if h not in shipped]
+            if new:
+                out.append((wt, new))
+        return out
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
 def run_after_batch():
     """(rc, NEW names, STILL names, its summary line) of ops/after_batch.py."""
     try:
@@ -340,6 +367,11 @@ def main(argv=None, spawn=None):
             lines.append("   " + got[0])
             if not got[1]:
                 pending.append("repos sin commitear o sin subir")
+    for wt, shas in unshipped_changelogs(REPO):
+        lines.append(f"   changelog sin subir: {os.path.basename(wt)} tiene la entrada de {', '.join(shas)} y main no: "
+                     f"commitearla y subirla antes de borrar ese worktree")
+        if "changelog de un deploy sin subir" not in pending:
+            pending.append("changelog de un deploy sin subir")
     if a.deploy_rc is not None:
         lines.append("2. Deploy: " + {0: "todos los stacks en la imagen nueva", 3: "algunos stacks despiertos: el waker los actualiza al quedar quietos"}
                      .get(a.deploy_rc, f"terminó con rc {a.deploy_rc}"))
