@@ -1368,7 +1368,10 @@ def superseded(d):
 # jobwatch reads. They go in the block below, so after a compaction the model still knows what it promised, and that nothing else was.
 JOBS_DIR = os.environ.get("AIBRIDGE_JOBS_DIR", "/workdir/jobs")
 AGENDA_FILE = os.environ.get("AGENDA_FILE", "/workdir/.agenda.json")
+AVISOS_QUEUE = os.environ.get("AVISOS_QUEUE_FILE") or os.path.join(os.path.dirname(AGENDA_FILE) or ".", ".avisos-cola.json")
 AVISOS_SHOWN = 8
+HELD_KIND = {"esperando_horario": "held for the person's notice hours", "resumen": "in the daily digest",
+             "proximo_mensaje": "shown with the person's next message"}
 
 
 def avisos(now=None):
@@ -1410,6 +1413,16 @@ def avisos(now=None):
         if kind == "on arrival":
             label = f'within {job.get("radius_m")} m of {job.get("place")}' + (f': {job.get("title")}' if job.get("title") else "")
         out.append({"id": str(job.get("aviso") or n[:-5]), "kind": kind, "label": label, "until": until})
+    try:                                                     # notices that already happened and wait (avisos.py): they still write
+        with open(AVISOS_QUEUE, encoding="utf-8") as f:
+            items = json.load(f).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        items = []
+    for it in items[:50]:
+        if isinstance(it, dict) and it.get("state") in HELD_KIND:
+            at = it.get("at") if isinstance(it.get("at"), int) and 0 < it["at"] < 7258118400 else None
+            out.append({"id": str(it.get("id")), "kind": HELD_KIND[it["state"]], "label": it.get("label") or str(it.get("text") or "")[:80],
+                        "until": at, "held": True})
     out.sort(key=lambda a: a["until"] or float("inf"))      # the soonest first: those are the ones a cut list must keep
     return out
 
@@ -1468,7 +1481,8 @@ def build_context(d, now=None, scan=None, etas=None, notices=None):
             shown_n = []
             for a in notices[:AVISOS_SHOWN]:
                 when = (f" at {_local_stamp(a['until'])}" if a["kind"] == "reminder" else f" ({q(a.get('schedule'), 30)})" if a["kind"] == "repeating reminder"
-                        else f", watched until {_local_stamp(a['until'])}" if a.get("until") else "")
+                        else f", goes out {_local_stamp(a['until'])}" if a.get("held") and a.get("until")
+                        else "" if a.get("held") else f", watched until {_local_stamp(a['until'])}" if a.get("until") else "")
                 shown_n.append(f'- {q(a["id"], 30)} {a["kind"]}{when}: "{q(a.get("label"), 80, False)}"')
             if len(notices) > AVISOS_SHOWN:
                 shown_n.append(f"(+{len(notices) - AVISOS_SHOWN} more: gateway aviso lista)")

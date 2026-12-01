@@ -34,6 +34,7 @@ put "$SRC/worker.py" "$DEST/worker.py" 0755
 put "$SRC/apply.py" "$DEST/apply.py" 0644
 put "$SRC/revista_job.py" "$DEST/revista_job.py" 0644   # the revista type's pieces (worker.py imports it)
 put "$SRC/agenda_file.py" "$DEST/agenda_file.py" 0644   # the agenda runner's file side: due times, locked writes (AGENDA.md)
+put "$SRC/../avisos.py" "$DEST/avisos.py" 0644          # notice hours, push per type, the held notices' queue (WORKERS.md 13)
 put "$SRC/../trabajos.py" "$DEST/trabajos.py" 0644      # the ledger, for `apply: direct` (with docker the image's own is used)
 put "$SRC/../ops/lib/bus.py" "$DEST/lib/bus.py" 0644
 put "$SRC/../ops/lib/notify.py" "$DEST/lib/notify.py" 0644   # the agenda tells the operator (ops bot) about a reminder it gave up

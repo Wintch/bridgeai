@@ -77,11 +77,19 @@ except ImportError:
     notify = None
 
 
+def _beside(name):
+    """Where a module of this runner lives: next to this file (installed), else one folder up (the repo's aibridge/, for avisos.py)."""
+    for d in (HERE, os.path.dirname(HERE)):
+        if os.path.isfile(os.path.join(d, name + ".py")):
+            return os.path.join(d, name + ".py")
+    return os.path.join(HERE, name + ".py")
+
+
 def _load_beside(name):
     """A module that lives next to this file (python3 -I leaves this folder out of sys.path; an already imported one is reused)."""
     if name not in sys.modules:
         import importlib.util
-        spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, name + ".py"))
+        spec = importlib.util.spec_from_file_location(name, _beside(name))
         sys.modules[name] = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(sys.modules[name])
     return sys.modules[name]
@@ -89,6 +97,7 @@ def _load_beside(name):
 
 revista_job = _load_beside("revista_job")   # the revista type's space reader, model call and Telegram send
 agenda_file = _load_beside("agenda_file")   # the person's agenda: due times, the locked start/end writes (AGENDA.md)
+avisos = _load_beside("avisos")             # notice hours and push per type, the held notices' queue (WORKERS.md section 13)
 BUS_ON = False      # set by main(): the selftests import this module and must never publish
 NOTIFY_ON = False   # set by main(): the selftests never message the operator
 
@@ -193,7 +202,18 @@ def validate(cfg):
         if not isinstance(pc, dict):
             errs.append(f"people.{s}: not an object")
             continue
-        _keys(pc, ("remote_workdir", "local_workdir", "jobs", "bot_api", "local_persist", "bot_token_file"), f"people.{s}", errs)
+        _keys(pc, ("remote_workdir", "local_workdir", "jobs", "bot_api", "local_persist", "bot_token_file", "timezone", "avisos"),
+              f"people.{s}", errs)
+        if "timezone" in pc and not avisos.zone_ok(pc["timezone"]):
+            errs.append(f"people.{s}.timezone: a zone this machine knows, like America/Argentina/Buenos_Aires (the person's notice hours use it)")
+        if "avisos" in pc:
+            if not isinstance(pc["avisos"], dict):
+                errs.append(f"people.{s}.avisos: an object like {{\"desde\": \"08:00\", \"hasta\": \"22:00\"}}")
+            else:
+                _keys(pc["avisos"], ("desde", "hasta", "resumen", "push"), f"people.{s}.avisos", errs)
+                errs.extend(f"people.{s}.avisos.{e}" for e in avisos.clean(pc["avisos"])[1])
+            if "local_workdir" not in pc:
+                errs.append(f"people.{s}.avisos: for the agenda runner, local data mode only (local_workdir)")
         if "bot_api" in pc and not BOT_API_RE.match(str(pc["bot_api"])):
             errs.append(f"people.{s}.bot_api: the Bot API server's base URL, like http://<host>:<port> (no path, no token)")
         if "local_persist" in pc and not _abs_ok(pc["local_persist"]):
@@ -1173,6 +1193,22 @@ class RevistaJob(Job):
             # in a chat): "🕖 Programado · revista 07:30". The saved copy keeps the plain text.
             # From the person's agenda: that entry's label, its due time and the person's language.
             text_out = revista_job.scheduled_header(*self.header_parts(want)) + text
+            # Periodic news (operator, 2026-12-01): no push by default; it waits for the person's daily digest inside their notice
+            # hours, or for their next message, whichever comes first (avisos.py). Their `gateway avisos push novedades ...` (or the
+            # operator's people.<stack>.avisos.push) can make it a push again. A queue that cannot be written: sent now, as before.
+            label, hm, lang = self.header_parts(want)
+            now = int(time.time())
+            dec, qid = hold_notice(self.cfg, self.stack, "novedades", None, text, now, label=label, hm=hm, src=f"revista:{day}",
+                                   lang=lang, tz=self.jc.get("timezone"))
+            if qid:
+                self.save(day, text)
+                self.save_meta(last_sent_day=day)
+                secs = round(time.time() - t0, 1)
+                self.save_meta(last_run={"ts": int(t0), "result": "queued", "rc": 0, "secs": secs})
+                stats.update(provider=info["provider"], answer_chars=len(text), queued=dec["state"],
+                             held_s=(dec["at"] - now) if dec.get("at") else None)
+                self.ev("done", secs=secs, rc=0, **stats)
+                return 0
             sent, sfail, pieces = revista_job.send_telegram(base, tg["TELEGRAM_BOT_TOKEN"], chats, text_out)
             self.save(day, text)
             secs = round(time.time() - t0, 1)
@@ -1201,7 +1237,8 @@ def people_with(cfg, jtype, only=None):
 # starts with "🕖 Programado · <label> <HH:MM>", and the run is recorded in the person's work ledger as origin programado.
 AGENDA_HERMES_JOB = {"subs": "subs-nuevos", "jobnight": "jobnight"}   # the stack's own cron that did this type before
 LEDGER_KIND = {"subs": "subs"}                                        # trabajos --tipo; the rest is "other" (AGENDA.md section 1)
-AGENDA_STATE_EVENT = {"listo": "done", "fallo": "failed", "omitido": "skipped"}
+AGENDA_STATE_EVENT = {"listo": "done", "fallo": "failed", "omitido": "skipped",
+                      "esperando_horario": "held", "resumen": "held", "proximo_mensaje": "held"}   # held: in the notice queue (avisos.py)
 LATE_MARK_S = 5 * 60          # a reminder sent this late says "programado HH:MM · enviado HH:MM" (no reason: never machinery)
 MAX_LATE_S = 24 * 3600        # past this a reminder is not sent: the bot finds a one-line note in the ledger on its next turn
 SEND_CHECK_S = 30 * 60        # how often the runner checks it can deliver through each stack's bot (.agenda-send)
@@ -1240,36 +1277,62 @@ def oneshot(cfg, mounts, caps, args, stdin=False, image=None):
     return cmd + ["--entrypoint", "python3", image or cfg["host_image"], *args]
 
 
-def agenda_in_process(cfg, lwd, write):
-    """The agenda file in this process: `apply: direct`, or a read of a file this user can read, or a write of a file this user owns
-    (a write here would give the file to this user; the stack's root keeps its own through the container)."""
+def _in_process(cfg, lwd, path, lock, write, create=False, reads=()):
+    """A person's file in this process: `apply: direct`, or a read of a file this user can read (and every other file the operation
+    reads, `reads`, when it exists), or a write of a file this user owns (a write here would give the file to this user; the stack's
+    root keeps its own through the container). `create`: a missing file may be made here when the workdir is this user's."""
     if cfg["apply"] == "direct":
         return True
-    path, lock = agenda_file.paths(lwd)
+    if any(os.path.exists(p) and not os.access(p, os.R_OK) for p in reads):
+        return False
     try:
         st = os.stat(path)
     except OSError:
-        return not write                  # no agenda: an empty read, and nothing to write
+        if not write:
+            return True                   # missing: an empty read
+        try:
+            return create and os.stat(lwd).st_uid == os.getuid() and os.access(lwd, os.W_OK)
+        except OSError:
+            return False
     if not write:
         return os.access(path, os.R_OK)
     return st.st_uid == os.getuid() and os.access(lwd, os.W_OK) and (not os.path.exists(lock) or os.access(lock, os.W_OK))
 
 
-def agenda_call(cfg, lwd, op, *args):
-    """agenda_file's operation `op` on the person's agenda -> its dict, or None when it could not run (never raises)."""
+def agenda_in_process(cfg, lwd, write):
+    path, lock = agenda_file.paths(lwd)
+    return _in_process(cfg, lwd, path, lock, write)    # no agenda: an empty read, and nothing to write (the bot creates it)
+
+
+def module_call(cfg, lwd, mod, op, args, here):
+    """Operation `op` of a file module (agenda_file, avisos) on the person's workdir -> its dict, or None when it could not run (never
+    raises). `here`: run it in this process; else the module's source on stdin of a one-shot container as root (apply.py's caps)."""
     args = [str(a) for a in args]
-    if agenda_in_process(cfg, lwd, op != "read"):
+    if here:
         try:
-            return agenda_file.run_op(op, lwd, args)
-        except (OSError, ValueError):
+            return mod.run_op(op, lwd, args)
+        except (OSError, ValueError, TypeError):
             return None
     cmd = oneshot(cfg, [(lwd, "/workdir", False)], APPLY_CAPS, ["-", op, "/workdir", *args], stdin=True)
     try:
-        r = subprocess.run(cmd, input=open(os.path.join(HERE, "agenda_file.py"), "rb").read(), capture_output=True, timeout=120)
+        r = subprocess.run(cmd, input=open(mod.__file__, "rb").read(), capture_output=True, timeout=120)
         out = json.loads(r.stdout.decode("utf-8", "replace").strip().splitlines()[-1]) if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         return None
     return out if isinstance(out, dict) else None
+
+
+def agenda_call(cfg, lwd, op, *args):
+    """agenda_file's operation `op` on the person's agenda -> its dict, or None when it could not run (never raises)."""
+    return module_call(cfg, lwd, agenda_file, op, args, agenda_in_process(cfg, lwd, op != "read"))
+
+
+def avisos_call(cfg, lwd, op, *args):
+    """avisos' operation `op` on the person's notice queue and settings -> its dict, or None when it could not run (never raises)."""
+    path, lock = avisos._qpaths(lwd)
+    write = op in ("put", "take", "finish", "digest")
+    reads = [os.path.join(lwd, n) for n in (avisos.SETTINGS, avisos.BASE, ".prefs.json")]
+    return module_call(cfg, lwd, avisos, op, args, _in_process(cfg, lwd, path, lock, write, create=True, reads=reads))
 
 
 def agenda_active(entries, jtype):
@@ -1292,6 +1355,56 @@ def person_persist(pc):
 
 def person_bot_api(pc):
     return pc.get("bot_api") or (pc["jobs"].get("revista") or {}).get("bot_api") or ""
+
+
+def person_tz(pc):
+    """The person's zone for notice hours: people.<stack>.timezone, else the one their jobnight or revista job names; None = unknown."""
+    for tz in (pc.get("timezone"), (pc["jobs"].get("jobnight") or {}).get("timezone"), (pc["jobs"].get("revista") or {}).get("timezone")):
+        if avisos.zone_ok(tz):
+            return tz
+    return None
+
+
+def person_base(pc, fallback_tz=None):
+    """The operator's default notice settings for this stack (workers.json people.<stack>.avisos and the zone), as .avisos-base.json
+    carries them to the stack side: both sides decide the same. `fallback_tz`: the zone the notice itself carries (an agenda entry's
+    own, the stack's HERMES_TZ when it was made), used when workers.json names none; else the built-in default would decide, hours
+    away from the stack side (which falls back to HERMES_TZ), and a follow-up could go out in the person's night."""
+    base = dict(avisos.clean(pc.get("avisos") or {})[0])
+    tz = person_tz(pc) or (fallback_tz if avisos.zone_ok(fallback_tz) else None)
+    if tz:
+        base["tz"] = tz
+    return base
+
+
+def person_avisos(cfg, stack, fallback_tz=None):
+    """{"settings": effective notice settings, "digest_last", "lang"}: the person's .avisos.json over the operator's base. When the
+    person's file cannot be read, the base alone (a decision is still made; nothing is lost either way, only its timing)."""
+    pc = cfg["people"][stack]
+    base = person_base(pc, fallback_tz)
+    got = avisos_call(cfg, pc["local_workdir"].rstrip("/"), "settings", json.dumps(base))
+    if isinstance(got, dict) and isinstance(got.get("settings"), dict):
+        return got
+    return {"settings": avisos.effective(None, base, fallback_tz), "digest_last": None, "lang": None}
+
+
+def hold_notice(cfg, stack, kind, task_push, text, now, label="", hm="", src="", lang=None, done=None, tz=None):
+    """Decide one notice (avisos.decide: the type's push, the task's own, the person's hours) and, unless it goes out now, put it in
+    the person's queue. -> (decision, queue id or None). A queue that cannot be written returns the decision "send": better a push at
+    night than a lost notice."""
+    info = person_avisos(cfg, stack, tz)
+    eff = info["settings"]
+    dec = avisos.decide(kind, task_push, eff, now, info.get("digest_last"))
+    if dec["action"] == "send":
+        return dec, None
+    item = avisos.make_item(kind, dec["state"], text, at=dec["at"], push=dec["push"], label=label, hm=hm, checked=now, src=src,
+                            lang=lang or info.get("lang"), tz=eff["tz"], now=now)
+    if done:
+        item["done"] = sorted(done)[:50]
+    got = avisos_call(cfg, cfg["people"][stack]["local_workdir"].rstrip("/"), "put", json.dumps(item), now)
+    if not (isinstance(got, dict) and got.get("id")):
+        return dict(dec, action="send", queue="unwritable"), None
+    return dec, got["id"]
 
 
 def space_read(cfg, stack, job_name):
@@ -1473,19 +1586,29 @@ def late_marks(due, sent, tz):
     return d.strftime(fmt), s.strftime(fmt)
 
 
-def run_recordatorio(cfg, stack, e, label, hm, lang, sent=None):
+def run_recordatorio(cfg, stack, e, label, hm, lang, sent=None, due=None, now=None):
     """Send the entry's text through the stack's own bot, header first. No model call. `sent`: the send time when it is late (the
     header then says when it was due and when it went out). A chat that got it in an earlier try is not sent it again.
-    -> (state, reason, counts, info for agenda_file.end)."""
+    First the notice hours (avisos.decide): a reminder the person asked for goes out (push siempre by default); a follow-up the bot
+    decided (`tipo_aviso: seguimiento`) outside the person's hours is checked now and put in the queue for the window start (state
+    esperando_horario); the task's own `push` wins. -> (state, reason, counts, info for agenda_file.end)."""
     text = one_line((e.get("params") or {}).get("text"), 300)
     if not text:
         return "fallo", "no_text", {}, {"retry": False}
+    now = int(now or time.time())
+    kind = e.get("tipo_aviso") if e.get("tipo_aviso") in ("recordatorio", "seguimiento") else "recordatorio"
+    before = set((e.get("retry") or {}).get("done") or []) if isinstance(e.get("retry"), dict) else set()
+    dec, qid = hold_notice(cfg, stack, kind, e.get("push"), text, now, label=label, src=f"agenda:{e.get('id')}:{int(due or now)}",
+                           lang=lang, done=before, tz=e.get("tz"))
+    if qid:
+        return dec["state"], "", {"held_s": (dec["at"] - now) if dec.get("at") else None}, {}
+    queue_fail = {"queue": "unwritable"} if dec.get("queue") else {}
     bot, reason, counts = send_ready(cfg, stack)
+    counts = dict(counts, **queue_fail)
     if bot is None:
         if reason == "no_bot":
             note_send(cfg, stack, "no_bot")
         return "fallo", reason, counts, {"retry": True}
-    before = set((e.get("retry") or {}).get("done") or []) if isinstance(e.get("retry"), dict) else set()
     body = revista_job.scheduled_header(label, hm, lang, sent) + text
     n_sent = failed = pieces = 0
     done = []
@@ -1498,7 +1621,7 @@ def run_recordatorio(cfg, stack, e, label, hm, lang, sent=None):
         if s_ and not f_:
             done.append(mark)
     counts = {"users": len(bot["chats"]), "sent": n_sent, "send_failed": failed, "pieces": pieces,
-              "already": sum(1 for c in bot["chats"] if chat_mark(c) in before)}
+              "already": sum(1 for c in bot["chats"] if chat_mark(c) in before), **queue_fail}
     if failed:
         return "fallo", "send", counts, {"retry": True, "done": done}
     note_send(cfg, stack, "ok")
@@ -1520,11 +1643,11 @@ def job_outcome(events, rc):
     return ("listo", "") if rc == 0 else ("fallo", "exit")
 
 
-def execute_entry(cfg, stack, e, label, hm, lang, sent=None):
+def execute_entry(cfg, stack, e, label, hm, lang, sent=None, due=None, now=None):
     """Run one due entry by its type. -> (state, reason, counts, info for agenda_file.end)."""
     t, pc = e["type"], cfg["people"][stack]
     if t == "recordatorio":
-        return run_recordatorio(cfg, stack, e, label, hm, lang, sent)
+        return run_recordatorio(cfg, stack, e, label, hm, lang, sent, due=due, now=now)
     if t not in cfg["types"] or t not in pc["jobs"]:
         return "omitido", "not_configured", {}, {}
     if t in AGENDA_HERMES_JOB and os.path.isdir(person_persist(pc)):
@@ -1563,7 +1686,7 @@ def run_entry(cfg, stack, started_entry, lang):
             sent = None
             if t == "recordatorio" and late >= LATE_MARK_S:
                 hm, sent = late_marks(due, int(time.time()), e.get("tz"))
-            state, reason, counts, info = execute_entry(cfg, stack, e, label, hm, lang, sent)
+            state, reason, counts, info = execute_entry(cfg, stack, e, label, hm, lang, sent, due=due, now=started)
         except Exception:          # one broken run must not leave the entry "corriendo" or stop the other entries
             state, reason, counts, info = "fallo", "crash", {}, {"retry": t == "recordatorio"}
     ended = int(time.time())
@@ -1693,6 +1816,93 @@ def agenda_unchanged(c, sig, send, now):
     return nxt is None or (isinstance(nxt, int) and nxt > now)
 
 
+def _avisos_cache_file(cfg, stack):
+    return os.path.join(cfg["state_dir"], f"avisos-cache-{token(stack)}.json")
+
+
+def queue_sig(lwd):
+    try:
+        st = os.stat(avisos._qpaths(lwd)[0])
+    except OSError:
+        return None
+    return [st.st_ino, st.st_mtime_ns, st.st_size]
+
+
+def avisos_due(cfg, stack, lwd, now):
+    """Is a held notice due now? Read only when the queue file changed or its earliest time came (the cache keeps both): a 1-min tick
+    must not start a container per person per minute."""
+    path = _avisos_cache_file(cfg, stack)
+    sig = queue_sig(lwd)
+    if sig is None:
+        return False                                      # no queue file: nothing held
+    try:
+        c = json.load(open(path))
+    except (OSError, ValueError):
+        c = {}
+    c = c if isinstance(c, dict) else {}
+    if c.get("sig") == sig and (c.get("next") is None or (isinstance(c.get("next"), int) and c["next"] > now)):
+        return False
+    got = avisos_call(cfg, lwd, "peek", now)
+    if got is None:
+        return False
+    nxt = got.get("next_at") if isinstance(got.get("next_at"), int) else None
+    try:
+        os.makedirs(cfg["state_dir"], mode=0o700, exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            json.dump({"sig": sig, "next": nxt}, f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+    return nxt is not None and nxt <= now
+
+
+def flush_held(cfg, stack, lwd, now):
+    """The held notices due now (the window start, the daily digest, a retry) go out as ONE message through the stack's own bot,
+    each marked "chequeado 03:10 · enviado 08:00" (avisos.render). Sent: they leave the queue; a reminder from the agenda gets its
+    ledger line then. Not sent: tried again after avisos.RETRY_S, and after avisos.PUSH_TRIES they wait only for the person's next
+    message (the operator told once). Never lost. -> 1 when a send failed, else 0."""
+    # with the operator's base the module applies the person's hours as they are now: due ones outside them (this runner was down
+    # until the night, retries ran past the end, the hours or the zone changed) move to the next window start instead of going out
+    got = avisos_call(cfg, lwd, "take", now, json.dumps(person_base(cfg["people"][stack])))
+    items = (got or {}).get("items") or []
+    if not items:
+        return 0
+    lang = got.get("lang") if got.get("lang") in ("es", "ru", "en") else "es"
+    tz = next((it.get("tz") for it in items if it.get("tz")), None)
+    done = set.intersection(*[set(it.get("done") or []) for it in items])
+    bot, reason, counts = send_ready(cfg, stack)
+    ok, n_sent, failed, sent_marks = False, 0, 0, []
+    if bot is not None:
+        text = avisos.render(items, lang, now, tz, mode="push")
+        for chat in bot["chats"]:
+            mark = chat_mark(chat)
+            if mark in done:
+                continue
+            s_, f_, _ = revista_job.send_telegram(bot["base"], bot["token"], [chat], text)
+            n_sent, failed = n_sent + s_, failed + f_
+            if s_ and not f_:
+                sent_marks.append(mark)
+        ok = not failed
+        reason = "" if ok else "send"
+    res = avisos_call(cfg, lwd, "finish", json.dumps({"ids": [it["id"] for it in items], "ok": ok, "now": now, "done": sent_marks})) or {}
+    kinds = {}
+    for it in items:
+        kinds[it["kind"]] = kinds.get(it["kind"], 0) + 1
+    agenda_ev(cfg, "released" if ok else "failed", stack=stack, items=len(items), kinds=kinds, sent=n_sent, send_failed=failed,
+              reason=reason or None, written=bool(res), gave_up=res.get("gave_up") or 0, **counts)
+    if ok:
+        for it in items:                                  # a reminder or follow-up from the agenda: now it is done
+            m = re.fullmatch(r"agenda:(a\d{1,6}):\d+", str(it.get("src") or ""))
+            if m:
+                agenda_call(cfg, lwd, "mark", m.group(1), "listo")
+                record_ledger(cfg, stack, {"id": m.group(1), "type": "recordatorio"}, it.get("label") or "recordatorio", "listo", "",
+                              int(it.get("checked") or now), int(time.time()))
+    if res.get("gave_up"):
+        ops_alert(f"avisos {stack}: {res['gave_up']} held notice(s) could not be sent after {avisos.PUSH_TRIES} tries ({reason}); "
+                  "they wait for the person's next message.")
+    return 0 if ok else 1
+
+
 def cmd_agenda_tick(cfg, only=None, spawn=True, now=None):
     """Every person with local_workdir: read their agenda (skipped while it did not change and nothing is due), start each due entry
     (locked: never twice for one due time), run it."""
@@ -1706,10 +1916,16 @@ def cmd_agenda_tick(cfg, only=None, spawn=True, now=None):
             continue
         t0 = int(now or time.time())
         send = send_state(cfg, s, t0)
+        try:
+            if avisos_due(cfg, s, lwd, t0):               # held notices first: the window start is a fixed minute
+                rc |= flush_held(cfg, s, lwd, t0)
+        except Exception as exc:                          # one person's odd queue must not stop the agenda of everyone after them
+            agenda_ev(cfg, "failed", stack=s, reason="avisos_crash", error=type(exc).__name__)
+            rc |= 1
         sig, cache = agenda_sig(lwd), agenda_cache(cfg, s)
         if agenda_unchanged(cache, sig, send, t0):
             continue
-        snap = agenda_call(cfg, lwd, "read", json.dumps({"send": send}) if send else "{}")
+        snap = agenda_call(cfg, lwd, "read", json.dumps({"send": send, "avisos_base": person_base(pc)}))
         if snap is None:
             agenda_problem(cfg, s, "agenda_unreadable")
             continue
@@ -1770,6 +1986,14 @@ def agenda_status(cfg):
         print(f"agenda    {s:12} {len(es)} entries ({sum(1 for e in es if e.get('paused'))} paused); last states "
               + (", ".join(f"{k} {v}" for k, v in sorted(last.items())) or "-")
               + (f"; next {nxt[0][1]} in {max(0, int((nxt[0][0] - now) / 60))} min" if nxt else ""))
+        q = avisos_call(cfg, pc["local_workdir"].rstrip("/"), "peek", now) or {}
+        if q.get("unreadable"):
+            print(f"avisos    {s:12} the notice queue file cannot be read: nothing is added to it (notices go out at once) and what "
+                  "it holds waits; look at .avisos-cola.json in the person's workdir")
+        if q.get("count"):
+            nq = q.get("next_at")
+            print(f"avisos    {s:12} {q['count']} held notice(s)" + (f"; next out in {max(0, int((nq - now) / 60))} min" if isinstance(nq, int) else
+                                                                     "; waiting for the person's next message"))
 
 
 # ---------------------------------------------------------------- commands

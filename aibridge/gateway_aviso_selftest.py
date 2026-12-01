@@ -20,6 +20,7 @@ os.environ.pop("TELEGRAM_BOT_TOKEN", None)
 os.makedirs(f"{HH}/cron")
 os.makedirs(W)
 json.dump({}, open(f"{tmp}/gw.json", "w"))
+json.dump({"desde": "00:00", "hasta": "00:00"}, open(f"{W}/.avisos.json", "w"))   # notice hours always open: these checks do not depend on the clock
 
 
 def load(name, path):
