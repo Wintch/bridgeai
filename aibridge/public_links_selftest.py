@@ -33,7 +33,8 @@ pl = load("public_links", os.path.join(HERE, "public_links.py"))
 L = "192." + "168."          # the home-network prefix, written in two pieces so that no fixture reads as a real address
 
 BOARD = {"url": "http://10.20.7.20:3000", "repo": "acme/tareas", "me": "bot-x", "peers": [], "humans": []}
-NOMAP = pl.build_rules({"tareas": BOARD})
+NOMAP = pl.build_rules({"tasks": BOARD})
+NOMAP_ES = pl.build_rules({"tareas": BOARD})   # the older block name still finds the board
 MAP = pl.build_rules({"tareas": BOARD, "public_urls": {"http://10.20.7.20:3000": "https://board.example.org",
                                                       "http://10.20.7.20:3000/acme": "https://tasks.example.org/a",
                                                       "http://llm:8630": "https://llm.example.org/"}})
@@ -123,12 +124,13 @@ check("the answer's public URLs are never rewritten by the map", rw("https://exa
 
 # ---------------------------------------------------------------------------------------------------- the task board alternative
 t = rw("Tarea: http://10.20.7.20:3000/acme/tareas/issues/12 y también http://10.20.7.20:3000/acme/tareas/pulls/4/files", NOMAP, "es")
-check("task board: the issue number and the command to see it, in Spanish", "tarea #12 del tablero interno" in t and "`gateway tareas ver 12`" in t and "10.20" not in t, t)
+check("task board: the issue number and the command to see it, in Spanish", "tarea #12 del tablero interno" in t and "`gateway tasks show 12`" in t and "10.20" not in t, t)
 check("task board: a pull request has its number too", "#4" in t or "tarea #" in t)
 check("task board in English and Russian", "task #12 on the internal board" in rw("http://10.20.7.20:3000/acme/tareas/issues/12", NOMAP, "en") and "задача #12" in rw("http://10.20.7.20:3000/acme/tareas/issues/12", NOMAP, "ru"))
-check("task board: the repo page gives the list command", "gateway tareas listar" in rw("http://10.20.7.20:3000/acme/tareas", NOMAP, "en") and "gateway tareas listar" in rw("http://10.20.7.20:3000/acme/tareas/issues", NOMAP, "en"))
+check("task board: the repo page gives the list command", "gateway tasks list" in rw("http://10.20.7.20:3000/acme/tareas", NOMAP, "en") and "gateway tasks list" in rw("http://10.20.7.20:3000/acme/tareas/issues", NOMAP, "en"))
 check("task board: another repo of the same server gets the plain internal note, no invented number", "internal board link" in rw("http://10.20.7.20:3000/difusores/web/issues/5", NOMAP, "en"))
 check("task board: a different server is not the board", "task #" not in rw("http://10.20.7.21:3000/acme/tareas/issues/12", NOMAP, "en"))
+check("task board: the older block name \"tareas\" still finds the board", "task #12 on the internal board" in rw("http://10.20.7.20:3000/acme/tareas/issues/12", NOMAP_ES, "en"))
 check("task board: a markdown link to an issue keeps its text and gets the number", rw("[Issue 12](http://10.20.7.20:3000/acme/tareas/issues/12)", NOMAP, "en").startswith("Issue 12 (task #12"))
 check("task board: mapped, the issue link is the public one, not the note", rw("http://10.20.7.20:3000/acme/tareas/issues/12", MAP, "en") == "https://tasks.example.org/a/tareas/issues/12")
 pub_board = pl.build_rules({"tareas": {"url": "https://git.example.org", "repo": "acme/tareas", "me": "b"}})

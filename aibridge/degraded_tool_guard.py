@@ -107,7 +107,7 @@ N2_PATTERNS = [
     ("mail", re.compile(_SEP + r"(sendmail|msmtp|mutt|neomutt|mailx|mail|swaks|ssmtp)(\s|$)", re.I)),
     ("mail", re.compile(r"\bsmtplib\b|\bnodemailer\b|\bgmail\b[^|;&\n]*\bsend\b|\bgateway\s+(mail|correo)\b", re.I)),
     ("delegate", re.compile(_SEP + r"hermes(\s|$)(?!\s*(--version|-V)\b)", re.I)),
-    ("delegate", re.compile(r"\btareas\s+(crear|asignar|nueva|nuevo|assign|create|new|comentar|comment|cerrar|close|responder|reply)\b", re.I)),
+    ("delegate", re.compile(r"\b(?:tasks|tareas)\s+(crear|asignar|nueva|nuevo|assign|create|new|comentar|comment|cerrar|close|responder|reply)\b", re.I)),
     ("power", re.compile(r"\bgateway\s+(maquina|lugar|escritorio)\b[^|;&\n]*\b(apagar|congelar|reiniciar|off|freeze|reboot|suspender)\b", re.I)),
     ("power", re.compile(_SEP + r"(shutdown|poweroff|reboot|halt|systemctl\s+(poweroff|suspend|reboot|halt))(\s|$)", re.I)),
 ]
@@ -123,7 +123,7 @@ GIT_READ = {"status", "log", "diff", "show", "rev-parse", "ls-files", "blame", "
 GATEWAY_READ = {"ayuda", "help", "-h", "--help", "estado", "status", "state", "image", "enhance", "upscale", "transcribe", "speak", "video",
                 "mapa", "dato", "enlaces", "links", "qr", "lan", "modelos", "models", "vehiculos", "electricidad"}
 GATEWAY_SUB = {"web": {"estado", "verificar", "status", "check", "ver"}, "maquina": {"estado", "status", "encender", "on", "wake", "lista", "list"},
-               "tareas": {"lista", "list", "ver", "show"}, "servicios": {"lista", "list", "ver"}}
+               "tasks": {"list", "show", "lista", "listar", "ver"}, "tareas": {"lista", "listar", "list", "ver", "show"}, "servicios": {"lista", "list", "ver"}}
 LIST_ONLY = {"trabajos": {"lista", "list", "ver", "show"}}
 DYNAMIC = re.compile(r"(^|[\s;&|(])(eval|source\s+/dev/stdin|base64\s+(-d|--decode))\b", re.I)
 SUBST = re.compile(r"\$\(|`|<\(")

@@ -5,7 +5,7 @@
 
 Reads <stack>.task.json (written by tareas_hook.py), asks the stack's own Hermes API (POST /v1/runs, Bearer key) to start a run with
 a FIXED prompt and returns as soon as the API accepted it: it never waits for the run and never reads its output. The text of the
-issue never travels here: the bot fetches it itself with `gateway tareas ver`, which quotes it as data.
+issue never travels here: the bot fetches it itself with `gateway tasks show`, which quotes it as data.
 
 Where the call goes: the brain container's bridge address (docker inspect) on its API port (stacks.json brain_api_port, default
 8642), the same way the waker probes it. The key is read from the container (/root/.hermes/.env API_SERVER_KEY, else the
@@ -38,13 +38,14 @@ CONFIG = os.environ.get("WAKE_CONFIG", os.path.join(HERE, "stacks.json"))
 # does not count as the person's use of the stack (it would keep a warm stack awake for 24 h, and delay its inactivity note).
 TASK_TAG = "[SYSTEM: board task run started by the waker, not a message from the person]\n"
 # One run serves the whole request: a burst of tasks is ONE request and no later delivery will come for tasks 2..N, so the prompt says to
-# empty the list, oldest first. A task the bot cannot finish goes to "bloqueado" with its reason (that takes it off the pending list),
-# so the loop ends.
+# empty the list, oldest first. A task the bot cannot finish goes to "blocked" with its reason (that takes it off the pending list),
+# so the loop ends. The command is named in its older Spanish form (`gateway tareas listar --mias`) on purpose: the waker is deployed
+# before the images, and both the old and the new gateway accept that form (the new one also as `gateway tasks list --mine`).
 PROMPT = (TASK_TAG + "You have new tasks on the board. Review them with gateway tareas listar --mias and work through all the pending ones, one by one, "
           "from the oldest to the newest, following the tareas skill, until none is left pending. Leave each result in its own "
-          "task; a task you cannot finish, leave as bloqueado with the reason and move on to the next one. Your final answer reaches the "
+          "task; a task you cannot finish, leave as blocked with the reason and move on to the next one. Your final answer reaches the "
           "person on Telegram, in the person's language: end with 2 to 4 lines on what you did and what is waiting for their OK.")
-# A task THIS bot filed came back (closed, or left bloqueado): the request lists it under "done" (tareas_hook.py 6b). Only numbers travel.
+# A task THIS bot filed came back (closed, or left blocked): the request lists it under "done" (tareas_hook.py 6b). Only numbers travel.
 DONE_PROMPT = (TASK_TAG + "The result came back for tasks you asked for on the board: {nums}. Read each one with gateway tareas ver N (the result is "
                "in its closing and its comments) and continue with whatever falls to you given that result, following the tareas skill. Anything that publishes, "
                "spends, deletes or writes to third parties, leave ready for the person's approval, as always. Do not reopen or "

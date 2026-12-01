@@ -297,13 +297,17 @@ def build(master, name):
     pu = public_urls(master, allowed)
     if pu:
         out["public_urls"] = pu                 # private address -> public address, for the links in the bot's answers (public_links.py)
-    t = allowed.get("tareas")
+    # This bot's task board (gateway tasks): the block "tasks", or its older name "tareas", is written under the name the master uses, so the
+    # operator moves a stack to "tasks" (and "max_chain") only once its image reads them (images before the English names read only "tareas").
+    bkey = "tasks" if isinstance(allowed.get("tasks"), dict) else "tareas"
+    t = allowed.get(bkey)
     if isinstance(t, dict) and t.get("url") and t.get("repo") and t.get("me"):
-        out["tareas"] = {k: t[k] for k in ("url", "repo", "me", "peers", "humans") if k in t}   # this bot's task board (gateway tareas); the token is in the stack's .env, never here
+        out[bkey] = {k: t[k] for k in ("url", "repo", "me", "peers", "humans") if k in t}   # the token is in the stack's .env, never here
         if "accept_from" in t:                  # whose tasks this bot acts on; a value that is not a list of names means nobody (never "missing", which defaults to peers)
-            out["tareas"]["accept_from"] = [x for x in t["accept_from"] if isinstance(x, str)] if isinstance(t["accept_from"], list) else []
-        if isinstance(t.get("max_cadena"), int) and not isinstance(t["max_cadena"], bool):
-            out["tareas"]["max_cadena"] = t["max_cadena"]   # chain depth for this owner; gateway tareas clamps it to 1..5
+            out[bkey]["accept_from"] = [x for x in t["accept_from"] if isinstance(x, str)] if isinstance(t["accept_from"], list) else []
+        for ck in ("max_chain", "max_cadena"):  # chain depth for this owner (max_cadena: the older name); gateway tasks clamps it to 1..5
+            if isinstance(t.get(ck), int) and not isinstance(t[ck], bool):
+                out[bkey][ck] = t[ck]
     return {k: v for k, v in out.items() if v or k == "reasoning_budget"}   # a reasoning_budget of 0 is a setting, not an empty value
 
 
@@ -421,7 +425,7 @@ def credproxy_off(name):
 def summary(cfg):
     """Host names per gateway; the voice settings (tts_voice, tts_voices), cloud_direct, cloud_mode and cloud_order are plain values, not host lists. The Zabbix token
     and the machine-power account are never shown (only the machine aliases)."""
-    return {k: ("focus " + str(v.get("group", "-")) if k == "zabbix" else "gate " + ",".join(sorted(v)) if k == "gates" else "lugar " + ",".join(sorted(v)) if k == "lugares" else "desk" if k == "escritorio" else "desks " + ",".join(e.get("name", "?") for e in v) if k == "escritorios" else "site" if k == "web" else "channel " + str(v.get("title")) if k == "canal" else "board as " + str(v.get("me")) if k == "tareas" else "confirmer as " + str(v.get("person")) if k == "confirmer" else
+    return {k: ("focus " + str(v.get("group", "-")) if k == "zabbix" else "gate " + ",".join(sorted(v)) if k == "gates" else "lugar " + ",".join(sorted(v)) if k == "lugares" else "desk" if k == "escritorio" else "desks " + ",".join(e.get("name", "?") for e in v) if k == "escritorios" else "site" if k == "web" else "channel " + str(v.get("title")) if k == "canal" else "board as " + str(v.get("me")) if k in ("tasks", "tareas") else "confirmer as " + str(v.get("person")) if k == "confirmer" else
                 "machines " + ",".join(sorted(v.get("machines", {}))) if k == "maquinas" else "%d mapped" % len(v) if k == "public_urls" else [h["name"] for h in v] if isinstance(v, list) and v and isinstance(v[0], dict) else v) for k, v in cfg.items()}
 
 

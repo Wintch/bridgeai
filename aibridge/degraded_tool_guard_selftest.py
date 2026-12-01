@@ -270,6 +270,8 @@ N2_REFUSED = [
     ("smtplib", "terminal", T("python3 -c 'import smtplib'"), "mails"),
     ("hermes chat spawn", "terminal", T("hermes chat -q 'haz esto'"), "reparto"),
     ("tareas asignar", "terminal", T("gateway tareas asignar 12 tecnico"), "reparto"),
+    ("tasks assign", "terminal", T("gateway tasks assign 12 admin"), "reparto"),
+    ("tasks new", "terminal", T("gateway tasks new \"x\" --to bot-b"), "reparto"),
     ("maquina apagar", "terminal", T("gateway maquina apagar gpu1"), "apago"),
     ("ssh", "terminal", T("ssh web1 uptime"), "conecto"),
 ]
@@ -467,6 +469,10 @@ N3_NO = ["bash scripts/nuevo.sh", "python3 -c 'print(1)'", "echo hi > f.txt", "c
          "bash /tmp/elsewhere.sh", "awk '{print}' f", "sort -o out in", "gateway zabbix problemas", "ls &"]
 for c in N3_NO:
     check(f"N3: `{c!r}` refused", refused(HOME, "terminal", T(c)), call(HOME, "terminal", T(c))[1])
+for c in ("gateway tasks list --mine", "gateway tasks show 12", "gateway tareas listar --mias", "gateway tareas ver 12"):
+    check(f"N3: `{c}` runs (the task board read verbs, English and the older Spanish)", runs(HOME, "terminal", T(c)), call(HOME, "terminal", T(c))[1])
+for c in ("gateway tasks new x --to bot-b", "gateway tasks close 12", "gateway tareas cerrar 12"):
+    check(f"N3: `{c}` refused (the task board's write verbs)", refused(HOME, "terminal", T(c)), call(HOME, "terminal", T(c))[1])
 for c in (f"cd {WD} && bash scripts/hola.sh", "cd scripts", f"cd {WD} && ls"):
     check(f"N3: `{c}` runs (cd is followed)", runs(HOME, "terminal", T(c)), call(HOME, "terminal", T(c))[1])
 for c in ("rg --pre 'rm -rf x' foo", "sort --compress-program=sh a", "tree -o notes.md", "identify ephemeral:notes.md",
