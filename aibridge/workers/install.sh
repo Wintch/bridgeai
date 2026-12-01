@@ -36,6 +36,7 @@ put "$SRC/revista_job.py" "$DEST/revista_job.py" 0644   # the revista type's pie
 put "$SRC/agenda_file.py" "$DEST/agenda_file.py" 0644   # the agenda runner's file side: due times, locked writes (AGENDA.md)
 put "$SRC/../trabajos.py" "$DEST/trabajos.py" 0644      # the ledger, for `apply: direct` (with docker the image's own is used)
 put "$SRC/../ops/lib/bus.py" "$DEST/lib/bus.py" 0644
+put "$SRC/../ops/lib/notify.py" "$DEST/lib/notify.py" 0644   # the agenda tells the operator (ops bot) about a reminder it gave up
 
 say "3. config $CONF"
 if [ ! -f "$CONF" ]; then
@@ -78,12 +79,15 @@ unit() {   # unit <file> <content>: only when different
 CHANGED=
 for t in $TYPES sync agenda; do
   name="aibridge-worker-$t"
-  extra=
+  extra=; acc=; delay=30
   if [ "$t" = sync ]; then cmd="sync"; tmo=30min; pers=false
   elif [ "$t" = agenda ]; then
     # the person's agenda (AGENDA.md): a long entry (subs, jobnight, revista) runs in its own detached process so a reminder due
-    # meanwhile is not held up; KillMode=process lets it go on after the tick ends (its own hard timeout still applies)
-    cmd="agenda-tick"; tmo=10min; pers=false; extra="
+    # meanwhile is not held up; KillMode=process lets it go on after the tick ends (its own hard timeout still applies).
+    # A reminder is due on the minute: the tick fires within a second of it (systemd's default AccuracySec is 1 min) plus a few
+    # seconds of spread; a tick whose agenda did not change and has nothing due reads one small cache file per person
+    cmd="agenda-tick"; tmo=10min; pers=false; acc="
+AccuracySec=1s"; delay=5; extra="
 KillMode=process"
   else cmd="run $t"; tmo=6h; pers=true; fi
   cal=$($W schedule "$t")
@@ -104,7 +108,7 @@ Description=aibridge always-on worker timer: $cmd
 [Timer]
 OnCalendar=$cal
 Persistent=$pers
-RandomizedDelaySec=30
+RandomizedDelaySec=$delay$acc
 
 [Install]
 WantedBy=timers.target"

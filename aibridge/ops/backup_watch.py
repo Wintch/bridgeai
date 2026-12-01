@@ -6,7 +6,8 @@ Why: an agent copied an old narrow variant over a person's job-search config (po
 Nobody noticed until the person said the bot "finds nothing". The nightly backup (backup-stacks.sh, 04:15, 7 days) held the good
 file, but nothing compared one night with the next, and in three more days the good copy would have been pruned.
 
-Every night after the backup (backup-watch.timer, 05:00) this reads each new archive in ~/backups (read-only, no docker):
+Every night right after the backup (backup-stacks.service OnSuccess=, with backup-watch.timer 06:00 as the fallback) this reads
+each new archive in ~/backups (read-only, no docker):
   * a fingerprint per text file: lines, list items ("- ...") and, for YAML/TOML files, list items per section, kept 30
     days in ~/backups/.fp/<name>/<stamp>.json.gz. Paths and counts only, never content;
   * the newest fingerprint against the last 14 days (30 while an alert is open), and an operator alert per person when:
@@ -22,6 +23,9 @@ Built from a design panel; a dry run over the real backups (4 people x 7 nights)
 incident on each of its nights and nothing else, and an adversarial review hardened it.
 
   backup_watch.py run [--dry-run]        fingerprint new archives, alert, snapshot, prune (the timer)
+  backup_watch.py due                    exit 3 when the last good run already saw the newest backup (less than DUE_FRESH_H
+                                         ago), else 0: the unit's ExecCondition skips only on 3 (a crash or a bad argument
+                                         runs the watch), so the 06:00 fallback after a chained run does not read every archive again
   backup_watch.py backfill [--dry-run]   fingerprint every archive; with --dry-run, say which nights would have alerted
   backup_watch.py status                 newest backup per person and the open alerts
   backup_watch.py ack NAME               a change the person asked for: silence what is reported now, for 14 days or
@@ -51,6 +55,7 @@ WATCH_SKIP = re.compile(r"(^|/)skills(-merged|-replaced)?/|(^|/)\.todo\.txt$")
 KEY = re.compile(r"^(\s*)([A-Za-z_][\w.-]*)\s*:\s*(#.*)?$")
 ITEM = re.compile(r"^(\s*)-\s")
 WINDOW, OPEN_WINDOW, KEEP_FP, KEEP_SMALL, STALE_H, SMALL_MAX, ACK_DAYS = 14, 30, 30, 30, 26, 256 * 1024, 14
+DUE_FRESH_H = 12                                      # `due`: a good run this recent that came after the newest backup is enough
 BROKEN = (OSError, EOFError, zlib.error, tarfile.TarError, ValueError)   # a damaged archive or fingerprint raises any of these
 _cache = {}   # a dry run keeps its fingerprints here instead of writing them
 
@@ -335,6 +340,24 @@ def watch_one(name, items, a, notify, now):
         snapshot(name, newest, path)
 
 
+def last_run_file():
+    return os.path.join(state_dir(), "last-run.json")
+
+
+def cmd_due(now=None):
+    """0 = run (the default whenever anything is unclear), 3 = skip: the last good run is newer than every newest backup and less than
+    DUE_FRESH_H old. The unit maps only 3 to "skip" (a crash exits 1, a bad argument 2: both run the watch)."""
+    try:
+        now = now or time.time()
+        last = json.load(open(last_run_file())).get("ts")
+        newest = max((ts(items[-1][0]) for items in archives().values()), default=None)
+        if not isinstance(last, (int, float)) or newest is None:
+            return 0
+        return 3 if newest <= last and 0 <= now - last < DUE_FRESH_H * 3600 else 0
+    except Exception:
+        return 0
+
+
 def cmd_run(a, notify):
     now, rc = time.time(), 0
     try:
@@ -348,6 +371,13 @@ def cmd_run(a, notify):
     finally:
         if not a.dry_run:
             prune(now)
+    if rc == 0 and not a.dry_run:
+        try:
+            with open(last_run_file() + ".tmp", "w") as f:
+                json.dump({"ts": int(now)}, f)
+            os.replace(last_run_file() + ".tmp", last_run_file())
+        except OSError:
+            pass
     return rc
 
 
@@ -456,6 +486,7 @@ def main(argv):
     for c in ("run", "backfill"):
         sub.add_parser(c).add_argument("--dry-run", action="store_true")
     sub.add_parser("status")
+    sub.add_parser("due")
     sub.add_parser("ack").add_argument("name")
     sub.add_parser("forget").add_argument("name")
     r = sub.add_parser("restore")
@@ -463,6 +494,8 @@ def main(argv):
     r.add_argument("path")
     r.add_argument("--stamp")
     a = ap.parse_args(argv)
+    if a.cmd == "due":
+        return cmd_due()
     if a.cmd in ("backfill", "restore", "ack", "forget"):
         return {"backfill": cmd_backfill, "restore": cmd_restore, "ack": cmd_ack, "forget": cmd_forget}[a.cmd](a)
     import notify

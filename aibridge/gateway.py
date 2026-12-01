@@ -12110,13 +12110,37 @@ AGENDA_NO_RUNNER = ("The agenda is not active for this assistant yet (no runner 
 
 
 def agenda_runner_alive(now=None):
-    """Is a runner on the always-on space reading this agenda? It renews .agenda-runner in this workdir on every tick (every 5 min)."""
+    """Is a runner on the always-on space reading this agenda? It renews .agenda-runner in this workdir at least every 10 min."""
     try:
         with open(os.path.join(os.path.dirname(AGENDA_FILE) or ".", ".agenda-runner")) as f:
             ts = int(f.read().strip() or 0)
     except (OSError, ValueError):
         return False
     return (now or time.time()) - ts < AGENDA_RUNNER_MAX_AGE_S
+
+
+AGENDA_SENDS = ("recordatorio", "revista")     # the types the runner delivers through this stack's bot
+AGENDA_NO_DELIVER = ("The always-on machine cannot write through this assistant's bot (its delivery check failed): nothing was saved. "
+                     "Tell the person plainly now that it cannot be sent on its own and the administrator has to be told; do not create a "
+                     "Hermes cron instead.")
+
+
+def agenda_runner_send(now=None):
+    """What the runner last found when it checked it can deliver through this stack's bot (workers/worker.py send_state, written to
+    .agenda-send): "ok", "no_bot", "no_route", or None when not known (an older runner, or a check older than the runner's mark limit)."""
+    try:
+        with open(os.path.join(os.path.dirname(AGENDA_FILE) or ".", ".agenda-send")) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict) or d.get("send") not in ("ok", "no_bot", "no_route") or not isinstance(d.get("ts"), int):
+        return None
+    return d["send"] if (now or time.time()) - d["ts"] < AGENDA_RUNNER_MAX_AGE_S else None
+
+
+def agenda_can_deliver(now=None):
+    """False only when the runner said it cannot deliver: an unknown state is not a refusal (the runner's own retries still apply)."""
+    return agenda_runner_send(now) not in ("no_bot", "no_route")
 
 
 def agenda_mutate(fn):
@@ -12220,6 +12244,10 @@ def cmd_agenda(argv):
                 print(m["type"].format(got=_agenda_text(typ, 30), types=", ".join(AGENDA_TYPES)))
                 typ, rc = "?", 2
                 return rc
+            if typ in AGENDA_SENDS and not agenda_can_deliver():   # refused now, not a promise that fails at its time
+                print(m.get("no_deliver", AGENDA_NO_DELIVER))
+                rc = 3
+                return rc
             schedule, err = agenda_schedule(argv[2])
             if err:
                 key, n = err
@@ -12291,7 +12319,8 @@ def cmd_agenda(argv):
 # its id; the jobs block in front of every turn (trabajos.py build_context) lists every live one, so the bot still knows after a
 # compaction what it promised, and that nothing else was promised. The kinds:
 #   hora / en  a one-shot `recordatorio` in the person's agenda (AGENDA.md, `--once`): the runner on the always-on machine sends the
-#              text through the stack's own bot at that minute (it ticks every 5 min) without waking this stack;
+#              text through the stack's own bot at that minute (it ticks every minute; a failed send is tried 3 more times) without
+#              waking this stack; refused at once when the runner said it cannot deliver through this bot (.agenda-send);
 #   fin        a job file in /workdir/jobs (SKILL_job_notify.md): `jobwatch` reports when the pid ends, the file appears or the work
 #              ledger entry finishes (checked every 5 min); while the file is there the waker keeps the stack awake;
 #   llegada    a job file that jobwatch checks against the live location track (/workdir/.location-track.jsonl): the first point
@@ -12316,6 +12345,7 @@ AVISO_MSG = {
            "no_push": "No puedo escribirle por mi cuenta: este asistente no tiene Telegram (el chat web no recibe mensajes solo).",
            "no_watch": "No puedo vigilarlo: este asistente no tiene el vigilante de trabajos (jobwatch) activo. Hay que avisarle al administrador.",
            "no_runner": "No puedo programarlo: la agenda (la máquina siempre prendida) no está activa para este asistente. Hay que avisarle al administrador.",
+           "no_deliver": "No puedo programarlo: la máquina siempre prendida todavía no puede escribirle por este bot, así que el aviso no llegaría. Hay que avisarle al administrador.",
            "no_track": "No veo su ubicación en vivo reciente ({age}). Que comparta la ubicación en tiempo real en Telegram y lo pida de nuevo.",
            "no_place": "No encontré «{got}» en el mapa.",
            "bad_time": "Hora no válida: «{got}» (HH:MM, y si no es hoy DD/MM o «mañana»).",
@@ -12338,6 +12368,7 @@ AVISO_MSG = {
            "no_push": "Я не могу написать сам: у этого ассистента нет Telegram (веб-чат сам сообщения не получает).",
            "no_watch": "Не могу следить: у этого ассистента не включён наблюдатель задач (jobwatch). Нужно сказать администратору.",
            "no_runner": "Не могу запланировать: расписание (машина, которая всегда включена) для этого ассистента не включено. Нужно сказать администратору.",
+           "no_deliver": "Не могу запланировать: машина, которая всегда включена, пока не может писать через этого бота, и напоминание не придёт. Нужно сказать администратору.",
            "no_track": "Нет свежей live-локации ({age}). Пусть включит трансляцию геопозиции в Telegram и попросит ещё раз.",
            "no_place": "Не нашёл «{got}» на карте.",
            "bad_time": "Неверное время: «{got}» (ЧЧ:ММ, и если не сегодня — ДД/ММ или «завтра»).",
@@ -12360,6 +12391,7 @@ AVISO_MSG = {
            "no_push": "I cannot write on my own: this assistant has no Telegram (the web chat gets no messages by itself).",
            "no_watch": "I cannot watch it: the job watcher (jobwatch) is not active on this assistant. The administrator has to be told.",
            "no_runner": "I cannot schedule it: the agenda (the always-on machine) is not active for this assistant. The administrator has to be told.",
+           "no_deliver": "I cannot schedule it: the always-on machine cannot write through this bot yet, so the reminder would not arrive. The administrator has to be told.",
            "no_track": "No recent live location ({age}). Share your live location in Telegram and ask again.",
            "no_place": "Could not find \"{got}\" on the map.",
            "bad_time": "Not a valid time: \"{got}\" (HH:MM, plus DD/MM or \"tomorrow\" when not today).",
@@ -12656,6 +12688,10 @@ def cmd_aviso(argv):
                 return rc
             if not agenda_runner_alive():
                 print(m["no_runner"] + AVISO_HINT_NONE)
+                rc = 3
+                return rc
+            if not agenda_can_deliver():
+                print(m["no_deliver"] + AVISO_HINT_NONE)
                 rc = 3
                 return rc
             schedule, err = agenda_schedule(f"{when.minute} {when.hour} {when.day} {when.month} *")

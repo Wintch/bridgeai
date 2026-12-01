@@ -58,6 +58,13 @@ open(MARK, "w").write(str(int(time.time()) - 4 * 3600))
 rc, out = run("add", "recordatorio", "0 9 * * *", "--param", "text=hola")
 check("a stale mark (4 h) refuses too", rc == 3 and not os.path.exists(AG), out)
 open(MARK, "w").write(str(int(time.time())))
+# the runner checked it cannot deliver through this bot: a reminder (or revista) is refused now; subs and jobnight send nothing
+json.dump({"ts": int(time.time()), "send": "no_route"}, open(f"{tmp}/workdir/.agenda-send", "w"))
+rc, out = run("add", "recordatorio", "0 9 * * *", "--param", "text=hola")
+rc2, out2 = run("add", "revista", "30 7 * * *")
+check("runner cannot deliver: add recordatorio and revista refused (exit 3), nothing saved",
+      rc == 3 and rc2 == 3 and "cannot write through this assistant's bot" in out and not os.path.exists(AG), (out, out2))
+os.remove(f"{tmp}/workdir/.agenda-send")
 check("the types are kept in one place, with the reminder's text", list(gw.AGENDA_TYPES) == ["subs", "jobnight", "revista", "recordatorio"]
       and gw.AGENDA_TYPES["recordatorio"] == {"text": True})
 

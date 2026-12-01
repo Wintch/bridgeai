@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Table test for backup_watch.py on synthetic nightly archives: the 2026-10-28 portals.yml shrink alerts and points at
 the section, a file that swings every night does not, a vanished file and a missing backup do, the small-file snapshot
-leaves secrets out, and a restore never touches the live file. Stdlib only: python3 ops/backup_watch_selftest.py"""
+leaves secrets out, and a restore never touches the live file; `due` and the units that chain the watch to a good backup
+(OnSuccess=, ExecCondition skipping only on exit 3, the 06:00 fallback timer). Stdlib only: python3 ops/backup_watch_selftest.py"""
 import contextlib, io, json, os, sys, tarfile, tempfile, time
 import atexit as _st_atexit, shutil as _st_shutil, signal as _st_signal, sys as _st_sys   # all of this test's temp files go into one folder, removed on every exit path
 os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp(prefix="selftest-")
@@ -197,6 +198,62 @@ n8 = FakeNotify()
 bw.cmd_run(A(), n8)
 t8 = n8.alerts.get("bw:sy:files", "")
 check("a synced system file that shrank is not an alarm, the person's file is", ("GUIDE.md" in t8, "portals.yml" in t8), (False, True))
+
+# `due` (the unit's ExecCondition): skip (3) only when the last good run already saw the newest backup and is under 12 h old
+import subprocess
+lr = bw.last_run_file()
+check("a good run leaves its time for `due`", os.path.exists(lr) and abs(json.load(open(lr))["ts"] - time.time()) < 120, True)
+newest = max(bw.ts(v[-1][0]) for v in bw.archives().values())
+json.dump({"ts": int(newest) + 60}, open(lr, "w"))
+check("due: the last run saw the newest backup -> skip (3)", bw.cmd_due(now=newest + 120), 3)
+check("due: the same, 13 h later -> run (0)", bw.cmd_due(now=newest + 60 + 13 * 3600), 0)
+json.dump({"ts": int(newest) - 60}, open(lr, "w"))
+check("due: a backup newer than the last run -> run (0)", bw.cmd_due(now=newest + 120), 0)
+open(lr, "w").write("{bad")
+check("due: an unreadable stamp -> run", bw.cmd_due(now=newest + 120), 0)
+os.remove(lr)
+check("due: no stamp yet -> run", bw.cmd_due(now=newest + 120), 0)
+json.dump({"ts": 1000}, open(lr, "w"))
+with contextlib.redirect_stdout(io.StringIO()):
+    bw.cmd_run(type("D", (), {"dry_run": True})(), n8)
+check("a dry run does not move the stamp", json.load(open(lr))["ts"], 1000)
+
+# the units: backup-stacks starts backup-watch on success; the watch's condition skips only on exit 3; the timer is the 06:00 fallback
+here = os.path.dirname(os.path.abspath(__file__))
+def unit(name):
+    out = {}
+    for line in open(os.path.join(here, name)):
+        k, sep, v = line.strip().partition("=")
+        if sep and not k.startswith("#"):
+            out.setdefault(k, []).append(v)
+    return out
+bs, ws, wt = unit("backup-stacks.service"), unit("backup-watch.service"), unit("backup-watch.timer")
+check("backup-stacks.service: OnSuccess=backup-watch.service, OnFailure alert kept",
+      (bs.get("OnSuccess"), bs.get("OnFailure")), (["backup-watch.service"], ["ops-alert@%n.service"]))
+check("backup-watch.service: After=backup-stacks, one ExecCondition with `due`",
+      (ws.get("After"), len(ws.get("ExecCondition", [])), "backup_watch.py due" in (ws.get("ExecCondition") or [""])[0]),
+      (["backup-stacks.service"], 1, True))
+check("backup-watch.timer: 06:00, Persistent", (wt.get("OnCalendar"), wt.get("Persistent")), (["*-*-* 06:00:00"], ["true"]))
+cond = ws["ExecCondition"][0]
+assert cond.startswith("/bin/sh -c '") and cond.endswith("'")
+script = cond[len("/bin/sh -c '"):-1].replace("$$", "$")       # what systemd hands to sh
+for code, want in ((0, 0), (1, 0), (2, 0), (3, 1), (127, 0)):
+    fake = os.path.join(tmp, "fakepy")
+    with open(fake, "w") as f:
+        f.write(f"#!/bin/sh\nexit {code}\n")
+    os.chmod(fake, 0o755)
+    r = subprocess.run(["/bin/sh", "-c", script.replace("/usr/bin/python3", fake)], capture_output=True)
+    check(f"ExecCondition: `due` exit {code} -> {'skip' if want else 'run'}", r.returncode, want)
+bk2 = f"{tmp}/bk2"
+os.makedirs(f"{bk2}/.fp", mode=0o700)
+open(f"{bk2}/x-" + time.strftime("%Y%m%d-%H%M", time.localtime(time.time() - 7200)) + ".tar.gz", "w").close()
+real = script.replace("%h/aibridge/ops/backup_watch.py", os.path.join(here, "backup_watch.py"))
+json.dump({"ts": int(time.time()) - 60}, open(f"{bk2}/.fp/last-run.json", "w"))
+r = subprocess.run(["/bin/sh", "-c", real], capture_output=True, env=dict(os.environ, BACKUP_DIR=bk2))
+check("ExecCondition with the real script: the last run came after the newest backup -> skip (1)", r.returncode, 1)
+json.dump({"ts": int(time.time()) - 3 * 3600}, open(f"{bk2}/.fp/last-run.json", "w"))
+r = subprocess.run(["/bin/sh", "-c", real], capture_output=True, env=dict(os.environ, BACKUP_DIR=bk2))
+check("ExecCondition with the real script: a newer backup -> run (0)", r.returncode, 0)
 
 print("\n".join(fails) or "backup_watch_selftest: all ok")
 sys.exit(1 if fails else 0)

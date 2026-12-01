@@ -11,8 +11,10 @@ Two ways to run it (worker.py chooses): imported, when this user may read and wr
 with this source on stdin, in a one-shot container of the stacks' image as root with no network (`apply: docker`, as apply.py runs),
 when the file belongs to the stack's root. It prints ONE JSON line then:
   read  WORKDIR                       {"agenda": {...}, "lang": "es|ru|en"}
+  read  WORKDIR SEND                  the same, and SEND (the runner's "can it deliver" state, JSON) written to .agenda-send
   start WORKDIR ID NOW                {"started": {"entry": {...}, "due": TS}} or {"started": null} (gone, paused, not due, taken)
-  end   WORKDIR ID STARTED STATE      {"ended": true|false}
+  end   WORKDIR ID STARTED STATE [INFO]  {"ended": true|false, "retry_at": TS|null, "tries": N}; INFO (JSON): {"due": TS of the first
+                                      try, "retry": a failed send may be tried again, "done": hashes of the chats already sent}
   mark  WORKDIR ID STATE              {"marked": true|false}  (a bad entry: last_state only, no run)
 
 The schedule parser is a copy of gateway.py's (_cron_field, _cron_num: this runs where gateway.py is not installed);
@@ -34,6 +36,8 @@ _CRON_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
 _CRON_NAMES = {3: ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"),
                4: ("sun", "mon", "tue", "wed", "thu", "fri", "sat")}
 SEARCH_DAYS = 5 * 366                                     # a 29 Feb schedule matches once in four years
+RETRY_BACKOFF_S = (60, 300, 900)                          # a reminder whose send failed: tried again after 1, 5, 15 min, then given up
+RETRY_LEASE_S = 15 * 60                                   # a try in progress; if its run dies before `end`, it is tried again after this
 
 
 # ---------------------------------------------------------------- schedules (copy of gateway.py)
@@ -124,10 +128,13 @@ def valid(e):
 
 def due_at(e, now):
     """When this entry is (or was) due: a cron at its next match after last_run (else after created); `every N` N minutes after
-    last_run (else now). None for a paused or bad entry. A time missed while the machine was off is due once: after the run, last_run
-    is the run's start, and the next due time comes after it."""
+    last_run (else now); a reminder waiting for another try, at that try. None for a paused or bad entry. A time missed while the
+    machine was off is due once: after the run, last_run is the run's start, and the next due time comes after it."""
     if not valid(e) or e.get("paused"):
         return None
+    r = e.get("retry")
+    if isinstance(r, dict) and _num(r.get("at")):
+        return int(r["at"])
     spec = parse(e["schedule"])
     last = _num(e.get("last_run"))
     if spec[0] == "every":
@@ -201,28 +208,46 @@ def mutate(workdir, fn):
 
 def start(workdir, aid, now):
     """Under the lock: the entry still there, not paused and due now -> last_run = now, last_state = corriendo; returns
-    {"entry": copy, "due": ts}. Else None (removed, paused, or another tick took this due time already)."""
+    {"entry": copy, "due": ts}. Else None (removed, paused, or another tick took this due time already). Another try of a reminder
+    keeps the due time of its first try (the late mark and the 24 h limit count from there), and its `retry.at` moves RETRY_LEASE_S
+    ahead while it runs, so no second tick takes the same try."""
     def go(by):
         e = (by or {}).get(str(aid))
         due = due_at(e, now) if e else None
         if due is None or due > now:
             return None, False
+        r = e.get("retry") if isinstance(e.get("retry"), dict) else {}
+        if r:       # this try is taken: another tick (or a manual one) must not send it again while it runs
+            e["retry"] = dict(r, at=int(now) + RETRY_LEASE_S)
         e["last_run"], e["last_state"] = int(now), "corriendo"
-        return {"entry": dict(e), "due": int(due)}, True
+        return {"entry": dict(e), "due": int(_num(r.get("due")) or due)}, True
     return mutate(workdir, go)
 
 
-def end(workdir, aid, started, state):
+def end(workdir, aid, started, state, info=None, now=None):
     """Under the lock: last_state of the run that started at `started` (a later run of the same entry is not touched), paused after a
-    `once` run. A removed entry changes nothing (the run is still recorded in the ledger)."""
+    `once` run. A failed reminder the runner may try again (info["retry"]) is not paused yet: it gets `retry` {n, at, due, done} and is
+    due again after RETRY_BACKOFF_S[n]; after the last try it is given up (paused when `once`). A removed entry changes nothing (the run
+    is still recorded in the ledger). -> False when nothing was written, else {"retry_at": TS or None, "tries": N}."""
+    info = info if isinstance(info, dict) else {}
+    now = int(now or time.time())
+
     def go(by):
         e = (by or {}).get(str(aid))
         if not e or e.get("last_run") != int(started) or state not in STATES:
             return False, False
         e["last_state"] = state
+        r = e.get("retry") if isinstance(e.get("retry"), dict) else {}
+        n = r["n"] if isinstance(r.get("n"), int) and r["n"] > 0 else 0
+        done = sorted({str(x)[:16] for x in list(r.get("done") or []) + list(info.get("done") or [])})[:50]
+        if state == "fallo" and info.get("retry") and e.get("type") == "recordatorio" and n < len(RETRY_BACKOFF_S):
+            at = now + RETRY_BACKOFF_S[n]
+            e["retry"] = {"n": n + 1, "at": at, "due": int(_num(r.get("due")) or _num(info.get("due")) or int(started)), "done": done}
+            return {"retry_at": at, "tries": n + 1}, True
+        e.pop("retry", None)
         if e.get("once") and state != "corriendo":
             e["paused"] = True
-        return True, True
+        return {"retry_at": None, "tries": n + 1}, True
     return mutate(workdir, go)
 
 
@@ -238,29 +263,47 @@ def mark(workdir, aid, state):
 
 
 RUNNER_MARK = ".agenda-runner"
+SEND_MARK = ".agenda-send"           # can the runner deliver through this stack's bot? (gateway.py agenda_runner_send)
+SEND_STATES = ("ok", "no_bot", "no_route")
 
 
-def heartbeat(wd):
-    """The runner's mark in the person's workdir, renewed on every tick: `gateway agenda add` in the stack refuses an entry while it is
-    missing or older than a couple of hours, so a person whose space no runner reads never gets a task that silently never runs."""
+def _put(path, text):
     try:
-        path = os.path.join(wd, RUNNER_MARK)
         with open(path + ".tmp", "w") as f:
-            f.write(str(int(time.time())) + "\n")
+            f.write(text)
         os.replace(path + ".tmp", path)
     except OSError:
         pass
 
 
+def heartbeat(wd, send=None):
+    """The runner's mark in the person's workdir, renewed when the runner reads the agenda: `gateway agenda add` in the stack refuses
+    an entry while it is missing or older than a couple of hours, so a person whose space no runner reads never gets a task that
+    silently never runs. Its own file stays a bare number (older gateways read it so). `send` ({"send": ok|no_bot|no_route}) goes to
+    .agenda-send with the time: a reminder is refused at once when the runner could not deliver it."""
+    _put(os.path.join(wd, RUNNER_MARK), str(int(time.time())) + "\n")
+    if isinstance(send, dict) and send.get("send") in SEND_STATES:
+        _put(os.path.join(wd, SEND_MARK), json.dumps({"ts": int(time.time()), "send": send["send"]}) + "\n")
+
+
+def _json_arg(args, i):
+    try:
+        v = json.loads(args[i]) if len(args) > i else None
+    except ValueError:
+        return None
+    return v if isinstance(v, dict) else None
+
+
 def run_op(op, wd, args):
     """One operation (the table at the top) -> its dict; ValueError for an unknown one."""
     if op == "read":
-        heartbeat(wd)
+        heartbeat(wd, _json_arg(args, 0))
         return {"agenda": load(wd), "lang": lang_of(wd)}
     if op == "start":
         return {"started": start(wd, args[0], int(args[1]))}
     if op == "end":
-        return {"ended": end(wd, args[0], int(args[1]), args[2])}
+        res = end(wd, args[0], int(args[1]), args[2], _json_arg(args, 3))
+        return {"ended": bool(res), **(res if isinstance(res, dict) else {})}
     if op == "mark":
         return {"marked": mark(wd, args[0], args[1])}
     raise ValueError(op)

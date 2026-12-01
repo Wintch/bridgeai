@@ -1,6 +1,7 @@
 [Unit]
 OnFailure=ops-alert@%n.service
-Description=Back up the per-person Hermes stacks (data only)
+OnSuccess=backup-watch.service
+Description=Back up the per-person Hermes stacks (data only); a good backup starts backup-watch right away
 
 [Service]
 Type=oneshot

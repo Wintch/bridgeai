@@ -1,8 +1,8 @@
 ---
 title: Always-on workers - scheduled jobs away from the sleeping Docker host
-scope: the worker runner (workers/worker.py), the host-side apply step (workers/apply.py), the job types (subs, jobnight, revista), who owns which file, the pull/push rules, local data (local_workdir), the events, installing it on an always-on host, moving a job off a stack, and the agenda runner (agenda-tick, recordatorio, moving a fixed timer into the person's agenda)
+scope: the worker runner (workers/worker.py), the host-side apply step (workers/apply.py), the job types (subs, jobnight, revista), who owns which file, the pull/push rules, local data (local_workdir), the events, installing it on an always-on host, moving a job off a stack, and the agenda runner (agenda-tick, recordatorio, moving a fixed timer into the person's agenda), the send-only route (bot_token_file, workers/bot_token_file.py)
 when_to_use: a scheduled or always-running job wakes a person's stack; adding a job type to the worker; a file the worker pushed looks wrong; moving a cron off a stack or back; planning the broker's WORK_<type> queues
-related: [workers/worker.py, workers/revista_job.py, workers/agenda_file.py, worker_agenda_selftest.py, AGENDA.md, trabajos.py (registrar), workers/apply.py, workers/install.sh, workers/workers.json.example, workers_selftest.py, worker_revista_selftest.py, subs_new.py, subs_fetch.py, jobnight.py, jobpush.py, ops/wake/on_wake.d/50-job-summary, ops/job_summary.py, ops/project_publish.py (host_awake), ops/project_sync.py, ops/lib/bus.py, start_hermes.sh (jobnight), hub/hub_client.py (hub revista), SKILL_revista.md, gateway.py (avisos_cron), NOTICES.md, hub/HUB.md]
+related: [workers/worker.py, workers/revista_job.py, workers/agenda_file.py, workers/bot_token_file.py, worker_agenda_selftest.py, worker_botfile_selftest.py, AGENDA.md, trabajos.py (registrar), workers/apply.py, workers/install.sh, workers/workers.json.example, workers_selftest.py, worker_revista_selftest.py, subs_new.py, subs_fetch.py, jobnight.py, jobpush.py, ops/wake/on_wake.d/50-job-summary, ops/job_summary.py, ops/project_publish.py (host_awake), ops/project_sync.py, ops/lib/bus.py, start_hermes.sh (jobnight), hub/hub_client.py (hub revista), SKILL_revista.md, gateway.py (avisos_cron), NOTICES.md, hub/HUB.md]
 ---
 # Always-on workers
 
@@ -313,7 +313,10 @@ workers.json.
 The person's repeating work is an entry in their agenda, `/workdir/.agenda.json`, which their bot writes with `gateway agenda`
 (AGENDA.md has the format, the lock and the contract). `worker.py agenda-tick` runs those entries here, **local data mode only**
 (section 2b: the person's space lives on this machine), so nothing wakes the Docker host. Its timer, `aibridge-worker-agenda.timer`,
-fires every `agenda_every_min` (top level of workers.json, default 5) and is installed by install.sh with the others.
+fires every `agenda_every_min` (top level of workers.json, default 1; `AccuracySec=1s`, a 5 s spread) and is installed by install.sh
+with the others. A tick reads an agenda only when its file changed (inode, mtime, size), an entry is due, or the last read is 10 min
+old (`READ_EVERY_S`, which also renews `.agenda-runner`): with `apply: docker` a read of the stack's root file is a container, and a
+1-min tick would otherwise start one per person per minute. The cache is `<state_dir>/agenda-cache-<stack>.json`.
 
 **One tick.** For each person with `local_workdir`: read the agenda (no lock: the gateway replaces it atomically) and the person's
 `lang` (`/workdir/.prefs.json`); for each entry not paused, its due time (workers/agenda_file.py `due_at`: a cron at its next match in
@@ -327,7 +330,12 @@ ticks never run one due time twice, and a time missed while this machine was off
 | `subs`, `jobnight`, `revista` | detached (`worker.py agenda-run`, its own process, so a reminder due meanwhile is not held up; the unit has `KillMode=process`), through the worker type of the same name, with that type's caps, timeout and lock | `done` / its `failed` reason / `not_configured` (no `types.<type>` or no `people.<stack>.jobs.<type>`), `job_active` (subs, jobnight: the stack's own cron `subs-nuevos` / `jobnight` is still on in `persist/cron/jobs.json`), `busy` (another run of the type holds its lock), the revista's own skips (`already_sent`, `not_moved`, `job_active`, `no_job`, `local_only`) |
 
 At the end, under the lock: `last_state` (only for the run that started at that `last_run`; a removed entry changes nothing) and
-`paused: true` after a `once` entry. A `listo` or `fallo` run is recorded in the person's ledger, `trabajos registrar --origen
+`paused: true` after a `once` entry; a failed reminder first gets its tries (AGENDA.md section 4: 1, 5, 15 min; then given up, the
+operator told through ops/lib/notify.py, installed beside bus.py). A reminder sent 5 min or more late carries both times in its header,
+one more than 24 h late is not sent (`omitido too_late`, a FAILED ledger line for the bot). Every 30 min (5 min after a failed check)
+the runner checks it can deliver through each stack with `bot_api` (persist read + `getMe`; `no_route` only after two failed
+checks in a row) and writes `.agenda-send` in the workdir for `gateway aviso`. A given-up reminder is one `notify.send` message,
+never an open alert. A `listo` or `fallo` run (the last try of a reminder) is recorded in the person's ledger, `trabajos registrar --origen
 programado --agenda ID --etiqueta LABEL --estado listo|fallo --inicio START --fin END --tipo subs|other [--motivo REASON]`, as a
 one-shot of `host_image` (root, `--network none`, the workdir at `/workdir`, the caps of apply.py); with `apply: direct`, the
 `trabajos.py` install.sh puts next to worker.py, with `TRABAJOS_DIR=<local_workdir>/.trabajos`. An `omitido` run did nothing and is not
@@ -345,7 +353,8 @@ docker` a due entry costs two or three such containers (start, end, and the read
 read (the bot's token and allowed users, the stack's cron state) is revista_job's READER with `nokeys`: no provider key leaves it.
 
 **Config.** Per person, besides `local_workdir`: `bot_api` (the Bot API server that serves this stack's bot, base URL only; else
-`jobs.revista.bot_api`) and `local_persist` (else `jobs.revista.local_persist`, else `<local_workdir>/../persist`). A person with only
+`jobs.revista.bot_api`), `bot_token_file` (section 12: the bot's token and allowed users in their own file; then the reminders never
+read persist) and `local_persist` (else `jobs.revista.local_persist`, else `<local_workdir>/../persist`). A person with only
 reminders needs no `jobs` (and `types` may be `{}` when every person is local).
 
 **Events** `ev.worker.agenda.<event>`: `due` (`entry`, `type`, `late_s`), `started` (`late_s`), `done` / `failed` / `skipped`
@@ -370,3 +379,66 @@ paused) of that type: event `ev.worker.<type>.skipped reason=agenda`. One of the
    paused Hermes job (`no_job` without it). The fixed timer may stay installed: install.sh turns it back on anyway, and for a person
    with the agenda entry it only reads the agenda.
 3. Back to the fixed timer: `docker exec $C gateway agenda remove ID` (or `pause ID`).
+
+## 12. The send-only route: one bot token file per stack (2026-12-01)
+
+**Why.** A reminder or a follow-up goes out through the person's own bot without waking the Docker host only when the runner here
+can reach that bot's Bot API server (`bot_api`) and holds its token. Without `bot_token_file` the runner reads the token and the
+allowed users from the stack's persist (READER `nokeys`, a root one-shot container when the file is root's). With it:
+
+- `people.<stack>.bot_token_file`: a file on this machine with two lines, `TELEGRAM_BOT_TOKEN=` and `TELEGRAM_ALLOWED_USERS=` (the
+  same names as the stack's `.env`). The runner reads only this file for that stack's reminders and its delivery check: no persist
+  read, no container. A file it cannot trust is never replaced by the persist read: the stack is `no_bot` and `gateway aviso`
+  refuses at once.
+- The runner uses the file only when it is a regular file (not a link) owned by the worker user, with no group or other bits (600),
+  at most 4 KB, in a folder only its owner or root can write, with a token of a bot token's shape and at least one numeric user
+  (worker.py `read_bot_file`; the refusal reasons `bot_file_missing|unreadable|type|owner|mode|size|dir|token|users` go in the
+  reminder's event and in `worker.py check`). Two stacks' files holding the same bot are both refused (`bot_file_shared`): each
+  stack polls its own bot, so one of them was made from the wrong `.env` and its reminders would reach the other stack's people.
+- workers.json refuses a `bot_token_file` inside any person's space (the folder that holds their workdir and persist: the stacks see
+  those over NFS), their persist or hub folder, the worker's `state_dir` (its containers mount parts of it), the repo checkout or the
+  installed worker (each compared as written and with links resolved), a relative path or `..`, one without `local_workdir` and a
+  `bot_api`, and one file for two stacks.
+- **What the runner may do with a person's token is a list in the code**, `revista_job.BOT_METHODS` = `getMe`, `sendMessage`.
+  `revista_job.bot_call` is the only place the workers build a Bot API URL, and it raises before any request for any other method
+  (`logOut`, `close`, `setWebhook`, `getUpdates`, `sendDocument`, ...). It sends nothing for a token with a character no token has
+  (`/`, `?`, `#`: a token read from a persist the stack writes could otherwise point the path at another method), and never through
+  a proxy from the environment. Adding a method is a reviewed code change, never a config value. worker_botfile_selftest.py fails
+  when another file builds a Bot API URL.
+- **The honest limit.** A Telegram bot token is full power over that bot: Telegram has no send-only token. The restriction is our
+  code (the list above) plus the file's permissions; anyone who reads the file can do anything the bot can. The worker user is in the
+  docker group, which is root on this machine, so the file protects against the stacks (they never see it) and other users, not
+  against root or this user. Keep the machine for this.
+- `getMe` answered 401 or 404 means the token is no bot's (revoked, or the file is stale): `no_bot` at the first check, not
+  `no_route`.
+
+**Make a file** (operator, as root on this machine; the token never travels and is never printed). From the operator's checkout:
+
+```
+ssh ADMIN@ALWAYS_ON 'sudo python3 -I - create --env <persist of STACK>/.env --to /etc/aibridge-workers/bots/STACK.env --owner aibridge' \
+    < aibridge/workers/bot_token_file.py
+```
+
+It reads the two variables from the stack's `.env` (a link is refused; a `.env` without a token, a web-only stack, is refused and
+needs no file), creates the folder 0750 root:<owner's group> when missing (root's, so the worker user can read its file but not swap
+it), writes the file 600 owned by `--owner` (umask 077, temp file, rename, fsync), reads it back and prints the first 12 hex of the
+token's sha256 from both sides and the number of users. Then add `bot_token_file` (and `bot_api`) to the stack in workers.json and run
+`python3 ~/.local/lib/aibridge-workers/worker.py check --send` as the worker user: `bot file STACK: ok (N allowed user(s)); getMe ok`.
+The tool is not installed by install.sh on purpose: a script root runs must not live in a folder the worker user can write.
+
+**Keep it current.** After the person's bot token or allowed users change: `... check --env ... --to ...` (same tool, stdin) says
+`same` or `differs (token, users)`; run `create` again when it differs.
+
+**Remove or revoke.** `... remove --to FILE` (it removes only a file that holds a bot token), or drop both `bot_token_file` and
+`bot_api` from the stack in workers.json (dropping only `bot_token_file` sends the stack back to the persist read, not to `no_bot`):
+the next reminder fails `no_bot` and, at its next delivery check, `gateway aviso` refuses. Closing the network route to the stack's Bot API server stops the sends too. If the file
+may have been read by someone else, the token itself must change: BotFather `/revoke` for that bot, the new token in the stack's
+`.env` (the stack restarted as usual), then `create` again. Removing the file never revokes a token that already leaked.
+
+**A filter in front of the Bot API server** (optional): allow only `POST /bot<token>/getMe` and `/sendMessage` from this machine and
+refuse everything else (by default, so `/file/...` and other spellings of a method are refused too), with no access log or one that
+leaves out the path: the token is in the path, and a default access log would write it to disk.
+
+**Watching the files.** File integrity monitoring on the folder (changes, no content diffs: it holds secrets), and, where the machine
+has auditd, a read watch on it whose only expected reader is the worker user's python3; anything else is an alert. Rule texts and ids
+are the operator's (private notes).

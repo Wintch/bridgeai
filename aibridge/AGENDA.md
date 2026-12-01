@@ -55,6 +55,7 @@ reaches a shell or a model. A new type is a row in `AGENDA_TYPES` (its params), 
 | `via`, `due` | bot (`gateway aviso hora|en` only) | `"aviso"` and the epoch second the one-shot reminder is due: how `gateway aviso lista` and the jobs block show it; the runner ignores both |
 | `last_run` | runner | epoch seconds of the last run's start (`null` = never) |
 | `last_state` | runner | `corriendo`, `listo`, `fallo` or `omitido` (skipped: another run of that type held its lock) |
+| `retry` | runner | a `recordatorio` whose send failed and will be tried again: `{n, at, due, done}` (try number, when, the first due time, hashes of the chats that already got it); gone after the last try |
 
 ## 3. The lock
 
@@ -66,13 +67,16 @@ threading lock first), and ANY close of the file in that process drops it (open 
 Hold the lock only for the read-modify-write, never across a run. A reader that only reads needs no lock (the replace is atomic).
 An unreadable file is moved to `.agenda.json.bad` by the next writer (gateway) and never written over.
 
-## 4. The runner contract (built: `worker.py agenda-tick`, every 5 min)
+## 4. The runner contract (built: `worker.py agenda-tick`, every minute)
 
 1. **When.** For each entry not paused: a cron is due at its next match in `tz` after `last_run` (else after `created`); `every N` is
    due N after `last_run` (else at once). Missed while the VM was down: run once, never catch up run by run.
-2. **Start.** Under the lock: re-read the entry (it may be gone or paused now: skip), set `last_run` = now, `last_state` = `corriendo`.
+2. **Start.** Under the lock: re-read the entry (it may be gone or paused now: skip), set `last_run` = now, `last_state` = `corriendo`;
+   another try of a reminder also moves `retry.at` 15 min ahead (a lease: no second tick sends it again; a run that dies is retried).
 3. **Run** the worker type with the entry's params (WORKERS.md: one-shot container of the stacks' image, no keys, caps, timeout).
-4. **End.** Under the lock: set `last_state` = `listo` or `fallo` (and `paused: true` for `once`). If the entry was removed meanwhile,
+4. **End.** Under the lock: set `last_state` = `listo` or `fallo` (and `paused: true` for `once`). A `recordatorio` whose send
+   failed is tried again after 1, 5 and 15 min (`retry`; a chat that already got it is not sent it twice) and only then given up:
+   paused when `once`, one ledger line, an alert to the operator's ops bot (never to the person). If the entry was removed meanwhile,
    change nothing in the file; the run is still recorded in the ledger.
 5. **Record it in the work ledger**, inside the person's space, with trabajos.py from the image as a one-shot (the workdir mounted, so
    the ledger is `/workdir/.trabajos/ledger.json`, the same file the stack reads over NFS; trabajos.py also locks with lockf):
@@ -102,8 +106,17 @@ reason=agenda`), so the two never both run.
 
 Built (2026-11-27):
 - **A reminder on time**: the runner sends through the stack's own bot (Bot API `sendMessage` at the person's `bot_api` in
-  workers.json, the token read from `persist/.env` without the provider keys), header first, no model call; missing config is `fallo
-  no_bot`.
+  workers.json, the token from the stack's `bot_token_file` when set, else read from `persist/.env` without the provider keys),
+  header first, no model call; missing config is `fallo no_bot`. Only `getMe` and `sendMessage` may be called with a person's token
+  (WORKERS.md section 12).
+- **Reminders that cannot get lost quietly** (2026-12-01): retries before giving up (section 4); sent late (the machine was off) it
+  says both times, `🕖 Programado · <label> · programado 09:00 · enviado 11:20` (ru `по плану … · отправлено …`, en `scheduled … ·
+  sent …`), never why; more than 24 h late (`MAX_LATE_S` in worker.py) it is not sent: `omitido too_late`, a FAILED line in the
+  person's ledger that the bot reads on its next turn (the jobs block shows the last 6 h; after that `trabajos lista --todo`), the
+  operator told. Every 30 min the runner checks it can deliver through each
+  stack's bot (the same check as a send, plus `getMe` through `bot_api`) and writes `/workdir/.agenda-send` (`{"ts", "send": ok |
+  no_bot | no_route}`); `gateway aviso hora|en` and `gateway agenda add recordatorio|revista` refuse at once on `no_bot` or
+  `no_route` (an unknown or older-than-3-h state is not a refusal; `no_route` needs two failed `getMe` in a row, 5 min apart).
 - **Moving subs, jobnight, revista**: create the agenda entry; the fixed timer goes quiet for that person by itself (WORKERS.md section
   11). SKILL_revista.md, SKILL_job_search.md and SKILL_downloads.md say these run from the agenda.
 - **Events** `ev.worker.agenda.{due,started,done,failed,skipped}` (ids, counts, durations, short reasons) and an agenda line per
