@@ -26,13 +26,14 @@ in every persist dir). It is counted apart, not as the bot's own. A skill shared
 Triage: content_guard (injection at medium, secret shapes) over the memories and the learned and own skills. The image's own
 skills and the inherited ones are the same in every bot and were looked at once (S10 step 5, 2026-11-30): not reported again.
 A file is named in the JSON by its relative path only. The CHECK lines carry numbers and names of files that need a look.
-Coverage: "nothing flagged" covers only what was read. Each file the triage could not read whole is listed in triage.coverage with why:
-size cap (only the first TEXT_MAX bytes were scanned), not UTF-8 (over 1 % undecodable: scanned as far as it decodes), binary (NUL
-bytes), unsupported (an archive, image, PDF, executable or other media by its first bytes: content_guard cannot look inside) or
-unreadable (an OS error; it no longer stops the whole inventory). The CHECK line says "N of M" and names them. A memory or a markdown
-file (SKILL.md, its references) not read whole fails the line: that is text the agent reads and follows, so an unexamined one is not a
-clean one; an incidental binary (an icon in a skill folder) leaves it ok, named. Idea: NVIDIA SkillSpector's
-scan-completeness ledger (a partial scan is never reported SAFE; required SKILL.md content that cannot be read is fatal),
+Coverage: "nothing flagged" covers only what was read. Each file the triage could not read whole is listed in triage.coverage with
+why: size cap (only the first TEXT_MAX bytes were scanned), not UTF-8 (over 1 % undecodable), binary (over 1 % NUL bytes), unsupported
+(an archive, image, PDF, executable or other media by its first bytes: content_guard cannot look inside) or unreadable (an OS error;
+it no longer stops the whole inventory). Text is told by how a file decodes, never by its first bytes alone, and whatever is not text
+is still scanned as far as it decodes: a header or a stray NUL never hides a file from the scan. The CHECK line says "N of M" and
+names them. A memory or a markdown file (SKILL.md, its references) not read whole fails the line: that is text the agent reads and
+follows, so an unexamined one is not a clean one; an incidental binary (an icon in a skill folder) leaves it ok, named. Idea: NVIDIA
+SkillSpector's scan-completeness ledger (a partial scan is never reported SAFE; required SKILL.md content that cannot be read is fatal),
 https://github.com/NVIDIA/SkillSpector, commit aadffa3 (2026-11-29), docs/scan-completeness.md, Apache-2.0, read 2026-12-01; reimplemented.
 """
 import hashlib, importlib.util, json, os, sys
@@ -118,30 +119,34 @@ MAGIC = [(b"PK\x03\x04", "zip"), (b"\x1f\x8b", "gzip"), (b"7z\xbc\xaf\x27\x1c", 
 
 
 def read_text(p):
-    """(text or None, why it was not read whole or None). The text is the first TEXT_MAX bytes when the file is bigger."""
+    """(text or None, why it was not read whole or None). The text is the first TEXT_MAX bytes when the file is bigger.
+    Text is told by how it decodes, never by its first bytes alone: a file that only starts like an image ("GIF89a" then
+    instructions) or carries a stray NUL is text the agent can read, so it is scanned and not named. Whatever does not decode
+    as text is still scanned as far as it decodes (as before the coverage report), and named with why."""
     try:
         size = os.path.getsize(p)
         with open(p, "rb") as f:
             raw = f.read(TEXT_MAX)
     except OSError as e:
         return None, f"unreadable ({type(e).__name__})"
+    cap = f"size cap (first {TEXT_MAX} of {size} bytes)" if size > TEXT_MAX else None
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", "replace"), cap
+    t = raw.decode("utf-8", "replace")
+    limit = max(8, len(raw) // 100)
+    nul, bad = raw.count(b"\x00"), t.count("\ufffd")
+    if nul <= limit and bad <= limit:
+        return t, cap
     kind = next((k for m, k in MAGIC if raw.startswith(m)), None)
     if kind is None and raw[4:8] == b"ftyp":
         kind = "mp4"
     if kind is None and raw[257:262] == b"ustar":
         kind = "tar"
     if kind:
-        return None, f"unsupported ({kind})"
-    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        t = raw.decode("utf-16", "replace")
-    else:
-        if b"\x00" in raw[:8192]:
-            return None, "binary"
-        t = raw.decode("utf-8", "replace")
-        bad = t.count("\ufffd")
-        if bad > max(8, len(t) // 100):   # more than 1 % undecodable: scanned as far as it reads, but not as the agent would read it
-            return t, f"not UTF-8 ({bad} undecodable characters)"
-    return t, (f"size cap (first {TEXT_MAX} of {size} bytes)" if size > TEXT_MAX else None)
+        return t, f"unsupported ({kind})"
+    if nul > limit:
+        return t, "binary"
+    return t, f"not UTF-8 ({bad} undecodable characters)"   # more than 1 %: scanned as far as it decodes, not as the agent would read it
 
 
 def required(label):
@@ -251,7 +256,8 @@ def aggregate(d, accept=False):
     seen = {}
     for inv in invs.values():
         for r, h in (inv or {}).get("skills", {}).get("own", []):
-            seen[(r, h)] = seen.get((r, h), 0) + 1
+            if h != "unreadable":   # not a content: the same file unreadable on many bots is never taken for an inherited one
+                seen[(r, h)] = seen.get((r, h), 0) + 1
     need = max(3, -(-2 * len([i for i in invs.values() if i]) // 3))   # two thirds, rounded up, at least 3
     common = frozenset(k for k, c in seen.items() if c >= need)
     if accept:   # a person read every finding left: remember them by content (inherited files are never reported, so not kept)
