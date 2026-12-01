@@ -193,6 +193,11 @@ subprocess.run(["bash", mark, "off"], env=menv)
 check("the mark tool 'off' removes it", not os.path.exists(os.path.join(state, "maintenance")))
 r = subprocess.run(["bash", mark, "abc"], capture_output=True, text=True, env=menv)
 check("the mark tool refuses a non-number of hours", r.returncode == 2)
+ro = tempfile.mkdtemp(); os.chmod(ro, 0o500)                  # a folder it cannot write (the real one is root's): fail, never "awake until"
+r = subprocess.run(["bash", mark, "2", "x"], capture_output=True, text=True, env=dict(menv, STATE_DIR=os.path.join(ro, "sub")))
+check("the mark tool fails loudly when it cannot write the mark (it said 'awake until' before)",
+      (r.returncode, "awake until" in r.stdout, "sudo" in r.stderr), (1, False, True))
+os.chmod(ro, 0o700)
 
 # --- --now answers at once and writes nothing; --why sums up the observation
 def run_now(extra_env=None):
