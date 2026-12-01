@@ -2,7 +2,7 @@
 # who edits video and plays on the host asks for: Brave, the Telegram desktop client, and the whole environment in English.
 # DaVinci Resolve is NOT in this image: its installer needs a registration download (and Studio a USB key tied to one host), so it is a second
 # layer that the operator adds by hand (see PLACES.md, "Resolve").
-# Build: docker build -f Dockerfile.place -t bridgeai-place:latest .   (the base tag is pinned in BASE; change it only on purpose)
+# Build: python3 -I ../lib/image_tag.py build bridgeai-place:latest --src . -- -f Dockerfile.place .  (dated tag + :prev; build-places.sh does it)   (the base tag is pinned in BASE; change it only on purpose)
 ARG BASE=lscr.io/linuxserver/webtop:debian-xfce
 FROM ${BASE}
 

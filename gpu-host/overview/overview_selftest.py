@@ -552,6 +552,9 @@ pb = ov.clean_build({"image": "111111111111", "created": NOW - 10 * 86400, "sinc
 pl = ov.place_build_line(pb, NOW)
 check("place: image, age marked past 7 days, a newer build waiting", ("imagen 111111111111" in pl, "<span class=warn>hecha hace 10 d</span>" in pl,
       "hay una imagen más nueva" in pl, pb["started"]), (True, True, True, None))
+pd = ov.place_build_line(ov.clean_build({"image": "111111111111", "dated": "20261201-b671b62-dirty"}), NOW)
+check("place: the dated tag first, the id after; a junk dated tag is dropped", ("imagen 20261201-b671b62-dirty (111111111111)" in pd,
+      ov.clean_build({"image": "111111111111", "dated": "<b>"})["dated"]), (True, None))
 check("place: no build from the gate, no line; junk is dropped", (ov.place_build_line(ov.clean_build(None), NOW), ov.clean_build({"image": "<x>"})["image"]), ("", None))
 
 

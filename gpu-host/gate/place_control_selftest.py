@@ -792,7 +792,8 @@ def _docker(*a, stdin=None, timeout=30):
     if a[0] == "inspect":
         return (0, f"{OLD}|bridgeai-place-steam:latest|2026-11-20T10:00:00Z|{'true' if a[-1] == 'alphadoc' else 'false'}|2026-11-21T09:00:00.5Z\n")
     if a[:2] == ("image", "inspect"):
-        return (0, {"bridgeai-place-steam:latest": f"{NEW}|2026-11-29T22:19:07Z", OLD: f"{OLD}|2026-11-19T08:00:00Z"}[a[-1]] + "\n")
+        return (0, {"bridgeai-place-steam:latest": f"{NEW}|2026-11-29T22:19:07Z|bridgeai-place-steam:latest,bridgeai-place-steam:20261129-bbbbbbb",
+                    OLD: f"{OLD}|2026-11-19T08:00:00Z|bridgeai-place-steam:prev,bridgeai-place-steam:20261119-aaaaaaa-dirty"}[a[-1]] + "\n")
     return (1, "")
 P6.docker = _docker
 P6.refresh_images()
@@ -805,6 +806,11 @@ check("build age: a stopped place has no running-since; each tag and image asked
       len([c for c in _dk if c[:2] == ("image", "inspect")])), (None, 2))
 n6 = len(_dk); P6.refresh_images()
 check("build age: not asked again before IMAGE_TTL", len(_dk), n6)
+check("build age: the dated tag of the image the place runs (image_tag.py), not the one :latest names now", a6["dated"], "20261119-aaaaaaa-dirty")
+check("dated tag: the newest of several, None without one (a build from before image_tag)",
+      (pc.dated_tag("r:20261130-1111111,r:20261201-2222222.2,r:latest"), pc.dated_tag("r:latest,r:prev"), pc.dated_tag("")), ("20261201-2222222.2", None, None))
+check("dated tag: on one day a commit beats norev, .10 beats .9",
+      (pc.dated_tag("r:20261201-norev,r:20261201-abcdef1"), pc.dated_tag("r:20261201-abcdef1.9,r:20261201-abcdef1.10")), ("20261201-abcdef1", "20261201-abcdef1.10"))
 P6.names = lambda: ["alpha"]; P6.place_spec = lambda n: None; P6.info = lambda n: {"running": True}
 P6.inventory = lambda: {}
 check("the overview carries the place's build from the last read, no docker call", ([p["build"]["current"] for p in P6.overview()["places"]], len(_dk)), ([False], n6))

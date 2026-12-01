@@ -1,5 +1,5 @@
 # faster-whisper speech to text (see server.py). One Dockerfile, two bases:
-#   GPU host:  docker build -t stt:gpu stt/
+#   GPU host:  python3 -I gpu-host/lib/image_tag.py build stt:gpu -- stt/   (dated tag + :prev, gpu-host/IMAGES.md)
 #   CPU host:  docker build -t stt:cpu --build-arg BASE=python:3.12-slim stt/
 # The model downloads on first start into the /models volume (~1.6 GB for large-v3-turbo):
 #   docker run -d --name stt --restart unless-stopped --gpus all -v stt-models:/models -p 8620:8620 stt:gpu

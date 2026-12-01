@@ -13,6 +13,9 @@
 # - A multi-stage Dockerfile needs its build ARGs before the first FROM.
 # - The Quake demo's data comes from the data-only image (bridgeai-quake3-demo-data:N, PLACES.md), never from the vendor's mirrors.
 # - Keep the host awake for the build: a maintenance mark (gpu-host-sleep-mark HOURS) is set here and removed at the end.
+# - Every image gets a dated tag (NAME:YYYYMMDD-<rev>) and the one :latest named before stays as :prev (../lib/image_tag.py; the last 3 dated
+#   tags are kept, never one a place uses); a place takes the new image at its next recreate (closed), ../image_rollback.sh NAME goes back.
+#   A tree copied without .git: IMAGE_TAG_REV=<short commit> nohup ./build-places.sh ... names the commit (else the upkeep deploy's, else norev).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 STATE=${XDG_CACHE_HOME:-$HOME/.cache}/bridgeai; mkdir -p "$STATE"
@@ -32,10 +35,10 @@ t0=$(date +%s)
 for s in "${STEPS[@]}"; do
   echo "running $s $(date +%H:%M:%S)" > "$STATUS"; echo "== $(date +%H:%M:%S) $s"
   case "$s" in
-    place)    docker build -q -f Dockerfile.place -t bridgeai-place:latest . ;;
+    place)    python3 -I ../lib/image_tag.py build bridgeai-place:latest --src . -- -q -f Dockerfile.place . ;;
     sunshine) sh build-sunshine.sh ;;
     steam)    sh build-steam.sh ;;
-    quake)    docker build -q -f Dockerfile.quake -t bridgeai-place-quake:latest . ;;
+    quake)    python3 -I ../lib/image_tag.py build bridgeai-place-quake:latest --src . -- -q -f Dockerfile.quake . ;;
     resolve)  rm -rf "$RESOLVE_DIR"/unpack-* "$RESOLVE_DIR"/davinci-resolve*_amd64; bash build-resolve.sh "$RESOLVE_DIR" ;;
     *)        echo "unknown step $s"; false ;;
   esac
@@ -44,5 +47,5 @@ for s in "${STEPS[@]}"; do
 done
 [ "${rc:-0}" -eq 0 ] && echo "done $(( $(date +%s) - t0 ))" > "$STATUS" && echo "== done in $(( $(date +%s) - t0 )) s"
 [ -x "$MARK" ] && sudo -n "$MARK" off >/dev/null 2>&1 || true
-docker images --format '{{.Repository}}:{{.Tag}} {{.CreatedSince}} {{.Size}}' | grep -E 'bridgeai-(place|quake3)'
+docker images --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.CreatedSince}} {{.Size}}' | grep -E 'bridgeai-(place|quake3)'
 exit "${rc:-0}"

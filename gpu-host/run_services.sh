@@ -16,7 +16,7 @@
 #   gpu-host/run_services.sh maint on [MIN] [WHY] | off | status
 #                                       maintenance (B29): no new GPU wake and no new desktop start until the end time (default
 #                                       30 min, 0 = until off), across reboots; the bot and the door say "maintenance until HH:MM"
-#   BUILD=1 gpu-host/run_services.sh    build the images first (from this repo)
+#   BUILD=1 gpu-host/run_services.sh    build the images first (from this repo), each with a dated tag (gpu-host/lib/image_tag.py)
 # GPU power cap: the gate (gate/README.md) sets the measured cap per service (power_profiles.conf) and restores the old one.
 # Without the gate: gpu_power.sh (cron every minute, `gpu-host/gpu_power.sh --install`) keeps LLM_POWER_W while llm runs.
 # Gate keys in host.env (not in git): GATE_TOKEN (required), GATE_PORT 8700, GATE_IDLE_S 600, GATE_IDLE_<SERVICE>,
@@ -87,17 +87,21 @@ TTS_HQ_ENGINE=${TTS_HQ_ENGINE:-chatterbox}
 SEL=("$@")
 sel() { [ ${#SEL[@]} -eq 0 ] || [[ " ${SEL[*]} " == *" $1 "* ]]; }
 
+# Every build gets a dated tag (NAME:YYYYMMDD-<rev>, or NAME:LIVE-YYYYMMDD-<rev> for stt:gpu, llm:cuda, tts-piper:multi), the image the
+# live tag named before stays as :prev (LIVE-prev) and only the last 3 dated tags are kept: gpu-host/lib/image_tag.py, rollback with
+# gpu-host/image_rollback.sh NAME (IMAGES.md, "Dated tags and rollback"). A tree that is not a git checkout: IMAGE_TAG_REV=<short commit>.
+build_img() { local ref=$1; shift; python3 -I gpu-host/lib/image_tag.py build "$ref" -- "$@"; }
 if [ "${BUILD:-0}" = 1 ] && [ "$MODE" != print ]; then
-  sel upscaler   && docker build -t upscaler:latest upscaler
-  sel transcoder && docker build -t transcoder:latest transcoder
-  sel imggen     && docker build -t imggen:latest gpu-host/imggen
-  sel vidgen     && docker build -t vidgen:latest gpu-host/vidgen
-  sel vidpost    && docker build -t vidpost:latest gpu-host/vidpost
-  sel mosher     && docker build -t mosher:latest gpu-host/mosher
-  sel stt        && docker build -t stt:gpu stt
-  sel llm        && docker build -t llm:cuda llm
-  sel tts        && docker build -t tts-piper:multi -f tts/Dockerfile.piper tts
-  sel tts-hq     && docker build -t "tts-$TTS_HQ_ENGINE" -f "tts/Dockerfile.$TTS_HQ_ENGINE" tts
+  sel upscaler   && build_img upscaler:latest upscaler
+  sel transcoder && build_img transcoder:latest transcoder
+  sel imggen     && build_img imggen:latest -f gpu-host/imggen/Dockerfile.cu130 gpu-host/imggen   # the cu130 build the host runs (IMAGES.md)
+  sel vidgen     && build_img vidgen:latest gpu-host/vidgen
+  sel vidpost    && build_img vidpost:latest gpu-host/vidpost
+  sel mosher     && build_img mosher:latest gpu-host/mosher
+  sel stt        && build_img stt:gpu stt
+  sel llm        && build_img llm:cuda llm
+  sel tts        && build_img tts-piper:multi -f tts/Dockerfile.piper tts
+  sel tts-hq     && build_img "tts-$TTS_HQ_ENGINE:latest" -f "tts/Dockerfile.$TTS_HQ_ENGINE" tts
 fi
 
 # GPU_BIND_ADDR (host.env, e.g. the LAN address the production VM reaches): publish every port only there instead of on all

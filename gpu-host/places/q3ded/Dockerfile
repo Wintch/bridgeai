@@ -1,6 +1,6 @@
 # A headless Quake III Arena demo dedicated server (ioquake3, id Software's free demo data packaged at build time by Debian's game-data-packager), for LAN
 # games between places. No display, no GPU, no shell needed at run time; runs as an unprivileged user. See ../PLACES.md, "A shared LAN server".
-#   docker build -t bridgeai-q3ded:latest .      then run.sh (or the docker run line it prints)
+#   python3 -I ../../lib/image_tag.py build bridgeai-q3ded:latest --src . -- .   (dated tag + :prev; run.sh does it)      then run.sh (or the docker run line it prints)
 FROM debian:trixie-slim
 RUN set -eux; \
     printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main contrib\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\nTypes: deb\nURIs: http://deb.debian.org/debian-security\nSuites: trixie-security\nComponents: main contrib\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' > /etc/apt/sources.list.d/debian.sources; \

@@ -84,6 +84,7 @@ done
 [ -f ops/wake/wake_service_selftest.py ] && tests+=("python3 -I ops/wake/wake_service_selftest.py")
 [ -f ops/wake/jobs_expiry_selftest.py ] && tests+=("python3 -I ops/wake/jobs_expiry_selftest.py")
 [ -f ../gpu-host/overview/overview_selftest.py ] && tests+=("python3 -I ../gpu-host/overview/overview_selftest.py")
+[ -f ../gpu-host/lib/image_tag_selftest.py ] && tests+=("python3 -I ../gpu-host/lib/image_tag_selftest.py")   # dated image tags, prev, prune, rollback (fake docker)
 [ -f ops/confirmer/confirmer_selftest.py ] && tests+=("python3 -I ops/confirmer/confirmer_selftest.py")   # the out-of-band confirmer (SEC-POL-13), fake Telegram on 127.0.0.1
 [ -f ../gpu-host/sudo/place_token_selftest.py ] && tests+=("python3 -I ../gpu-host/sudo/place_token_selftest.py")
 tests+=("python3 -I content_guard.py selftest")

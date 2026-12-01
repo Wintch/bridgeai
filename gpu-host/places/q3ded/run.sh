@@ -9,7 +9,11 @@
 set -eu
 ADDR=${1:?usage: run.sh LAN_ADDRESS [NAME]}; NAME=${2:-q3lan}
 HERE=$(cd "$(dirname "$0")" && pwd)
-docker image inspect bridgeai-q3ded:latest >/dev/null 2>&1 || docker build -t bridgeai-q3ded:latest "$HERE"
+# The first build gets a dated tag like the GPU host's images (../../lib/image_tag.py) when the helper is there (a lone copy of q3ded/ builds plainly).
+if ! docker image inspect bridgeai-q3ded:latest >/dev/null 2>&1; then
+  if [ -f "$HERE/../../lib/image_tag.py" ]; then python3 -I "$HERE/../../lib/image_tag.py" build bridgeai-q3ded:latest --src "$HERE" -- "$HERE"
+  else docker build -t bridgeai-q3ded:latest "$HERE"; fi
+fi
 docker network inspect "$NAME-net" >/dev/null 2>&1 || docker network create --driver bridge ${NET_SUBNET:+--subnet "$NET_SUBNET"} --opt com.docker.network.bridge.enable_icc=false \
   --opt "com.docker.network.bridge.name=${NAME}doc" "$NAME-net" >/dev/null
 docker rm -f "$NAME" >/dev/null 2>&1 || true

@@ -5,7 +5,7 @@
 # Build transcoder first (BUILD=1 gpu-host/run_services.sh transcoder mosher does both, in that order).
 # FFglitch 0.10.2 (GPL-2.0-or-later, source: https://ffglitch.org/pub/src/ffglitch-0.10.2.tar.xz), checked against its SHA-256
 # and fetched with python3 (already in the base), so no curl or unzip is installed.
-#   docker build -t mosher:latest gpu-host/mosher
+#   python3 -I gpu-host/lib/image_tag.py build mosher:latest -- gpu-host/mosher   (dated tag + :prev, gpu-host/IMAGES.md)
 #   docker run -d --name mosher -e MOSH_TOKEN=... --tmpfs /work:rw,size=1g -p 8690:8690 mosher:latest   (run_services.sh has the full line)
 FROM transcoder:latest
 ENV NVIDIA_DRIVER_CAPABILITIES=

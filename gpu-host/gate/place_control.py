@@ -184,6 +184,17 @@ def container(name):
 IMAGE_TTL = 600         # build age: which image each place runs is read at most this often (by the tick, never by the overview)
 
 
+DATED_TAG_RE = re.compile(r"[a-z0-9][a-z0-9._-]*:(\d{8}-(?:[0-9a-f]{7,40}|norev)(?:-dirty)?(?:\.\d+)?)")
+
+
+def dated_tag(tags):
+    """The newest dated tag (gpu-host/lib/image_tag.py: YYYYMMDD-<rev>) among an image's "repo:tag,repo:tag" list, or None (a build made before)."""
+    found = [m.group(1) for t in (tags or "").split(",") if (m := DATED_TAG_RE.fullmatch(t.strip()))]
+    # newest day first; on the same day a real commit before norev, and .10 after .9 (a plain string sort puts norev and .9 first)
+    key = lambda d: (d[:8], "-norev" not in d, int(d.rpartition(".")[2]) if "." in d else 1)   # noqa: E731
+    return max(found, key=key) if found else None
+
+
 def docker_time(v):
     """Epoch of a docker timestamp (2026-11-29T22:19:07.123456789Z or with an offset), or None (also for docker's zero time)."""
     m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?$", (v or "").strip())
@@ -1372,8 +1383,8 @@ print(json.dumps(sorted(out, key=lambda g: g["name"].lower())))
                 for g in self.game_profiles()]
 
     def refresh_images(self):
-        """Build age for the operator's overview: per place, the image its container runs (short id, when that image was built, since when
-        the container was made on it, since when it runs) and whether its tag (bridgeai-place-*:latest, rebuilt on the host) still names
+        """Build age for the operator's overview: per place, the image its container runs (short id, its dated tag YYYYMMDD-<rev> when it has
+        one, when that image was built, since when the container was made on it, since when it runs) and whether its tag (bridgeai-place-*:latest, rebuilt on the host) still names
         that image ("current" False: a newer build is waiting for a recreate). Read at most every IMAGE_TTL into self.place_images."""
         now = self.now()
         if now - self.__dict__.get("_images_at", 0) < IMAGE_TTL:
@@ -1389,13 +1400,13 @@ print(json.dumps(sorted(out, key=lambda g: g["name"].lower())))
             iid, tag, created, running, started = parts
             for ref in (tag, iid):
                 if ref and ref not in refs:
-                    rc2, o2 = self.docker("image", "inspect", "-f", "{{.Id}}|{{.Created}}", ref, timeout=20)
+                    rc2, o2 = self.docker("image", "inspect", "-f", "{{.Id}}|{{.Created}}|{{join .RepoTags \",\"}}", ref, timeout=20)
                     got = (o2 or "").strip().split("|")
-                    refs[ref] = got if rc2 == 0 and len(got) == 2 else None
+                    refs[ref] = got if rc2 == 0 and len(got) in (2, 3) else None
             cur, meta = refs.get(tag), refs.get(iid)
             out[name] = {"image": iid.split(":")[-1][:12], "tag": tag[:80], "created": docker_time(meta[1]) if meta else None,
                          "current": (cur[0] == iid) if cur else None, "since": docker_time(created),
-                         "started": docker_time(started) if running == "true" else None}
+                         "started": docker_time(started) if running == "true" else None, "dated": dated_tag(meta[2] if meta and len(meta) == 3 else "")}
         self.place_images = out
 
     def overview(self):

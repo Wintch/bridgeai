@@ -3,7 +3,7 @@
 #   build-resolve.sh DIR [--image NAME]
 # DIR holds what the operator downloaded: the vendor's `DaVinci_Resolve_<version>_Linux.zip` (the FREE one; the vendor's page asks for a registration) and
 # `makeresolvedeb_*_multi.sh` (the Debian package maker used on the host install). The script unpacks the zip, makes the .deb files in DIR and builds the
-# image `bridgeai-place-resolve:latest` (or --image) on top of bridgeai-place. A Studio file is refused: its licence is a USB key tied to one host.
+# image `bridgeai-place-resolve:latest` (or --image) on top of bridgeai-place, with a dated tag (../lib/image_tag.py). A Studio file is refused: its licence is a USB key tied to one host.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DIR=${1:-}; shift || true
@@ -31,5 +31,6 @@ rm -rf "$DIR/ctx"; rm -f "$DIR"/*.deb; mkdir -p "$DIR/ctx/debs"
 ( cd "$DIR" && DPKG_DEB_COMPRESSOR_TYPE=zstd DPKG_DEB_COMPRESSOR_LEVEL=1 bash "$(basename "${mk[0]}")" "$(basename "$RUNFILE")" )
 cp -l "$DIR"/*.deb "$DIR/ctx/debs/" 2>/dev/null || cp "$DIR"/*.deb "$DIR/ctx/debs/"   # a hard link, not a second copy of GBs
 cp "$HERE/Dockerfile.resolve" "$DIR/ctx/Dockerfile"
-docker build -t "$IMAGE" "$DIR/ctx"
-echo "built $IMAGE; create a place on it with: place.py create NAME --image $IMAGE --gpu"
+# dated tag + :prev + keep the last 3 (../lib/image_tag.py); the revision is this folder's (the vendor's .deb files are not in git)
+python3 -I "$HERE/../lib/image_tag.py" build "$IMAGE" --src "$HERE" -- "$DIR/ctx"
+echo "built $IMAGE; create a place on it with: place.py create NAME --image $IMAGE --gpu (an existing place: recreate it while closed)"

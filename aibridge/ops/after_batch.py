@@ -1536,7 +1536,8 @@ def run_pass(argv):
                     print(f"      gpu unlocks: not read ({type(e).__name__})")
                 caps = os.path.join(os.path.dirname(os.path.dirname(HERE)), "gpu-host", "host_caps.py")
                 if os.path.exists(caps):   # every place image against this host (REQUIREMENTS.md); an image without the label is only noted
-                    imgs = ssh(gh, "docker images --format '{{.Repository}}:{{.Tag}}' | grep '^bridgeai-place' | sort", alias)[1].split()
+                    # :latest only: dated and :prev tags (gpu-host/lib/image_tag.py) name older builds, and the last one checked would win the row
+                    imgs = ssh(gh, "docker images --format '{{.Repository}}:{{.Tag}}' | grep '^bridgeai-place[^:]*:latest$' | sort", alias)[1].split()
                     if imgs:
                         rc, out, err = ssh(gh, "python3 - check " + " ".join(shlex.quote(i) for i in imgs), alias, timeout=60, stdin=open(caps).read())
                         for line in out.splitlines():

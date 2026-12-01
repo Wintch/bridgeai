@@ -1,6 +1,6 @@
 # The Quake III Arena demo on the plain place image, without Steam or the games profile (ioquake3 needs no user namespaces): a light desktop for
 # LAN games between places. Same launcher and menu entries as the games image (quake3-demo, quake3-demo.desktop, quake3-demo-window.desktop).
-#   docker build -f Dockerfile.quake -t bridgeai-place-quake:latest .
+#   python3 -I ../lib/image_tag.py build bridgeai-place-quake:latest --src . -- -f Dockerfile.quake .   (dated tag + :prev)
 # The Quake III demo's data comes from a small data-only image (bridgeai-quake3-demo-data:N, made once from game-data-packager's package:
 # see PLACES.md "Quake III demo data"), not downloaded at every build: the vendor's mirrors come and go, and the data never changes.
 ARG Q3DATA=bridgeai-quake3-demo-data:1

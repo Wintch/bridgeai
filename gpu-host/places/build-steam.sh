@@ -3,4 +3,5 @@
 set -eu
 BASE=${1:-bridgeai-place-sunshine:latest}; TAG=${2:-bridgeai-place-steam:latest}
 HERE=$(cd "$(dirname "$0")" && pwd)
-docker build -f "$HERE/Dockerfile.steam" --build-arg "BASE=$BASE" -t "$TAG" "$HERE"
+# dated tag + :prev + keep the last 3 (../lib/image_tag.py)
+python3 -I "$HERE/../lib/image_tag.py" build "$TAG" --src "$HERE" -- -f "$HERE/Dockerfile.steam" --build-arg "BASE=$BASE" "$HERE"

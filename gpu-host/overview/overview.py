@@ -174,6 +174,7 @@ def num(v):
 BOT_STATES = ("awake", "asleep", "starting", "queued", "updating", "stopping", "unknown")
 BUILD_RE = re.compile(r"[A-Za-z0-9._-]{1,40}")
 HEX_RE = re.compile(r"[0-9a-f]{1,64}")
+DATED_RE = re.compile(r"\d{8}-(?:[0-9a-f]{7,40}|norev)(?:-dirty)?(?:\.\d+)?")     # a place image's dated tag (gpu-host/lib/image_tag.py)
 BUILD_OLD_S = 7 * 86400     # a running build older than this is marked (after_batch alerts on the same age)
 LEVELS = {0: "normal", 1: "suplente", 2: "reducido", 3: "casa", 4: "sin modelo"}
 REASON_ES = {"main": "su modelo principal", "main-down": "el principal está caído", "main-avoided": "el principal está en incidente o mantenimiento",
@@ -209,11 +210,12 @@ def clean_models(m):
 
 
 def clean_build(b):
-    """A place's build from the gate: {image, created, since, started, current}, each of the expected type, or None."""
+    """A place's build from the gate: {image, created, since, started, current, dated}, each of the expected type, or None."""
     if not isinstance(b, dict):
         return None
     return {"image": text_or_none(b.get("image"), HEX_RE, 12), "created": num(b.get("created")), "since": num(b.get("since")),
-            "started": num(b.get("started")), "current": b.get("current") if isinstance(b.get("current"), bool) else None}
+            "started": num(b.get("started")), "current": b.get("current") if isinstance(b.get("current"), bool) else None,
+            "dated": text_or_none(b.get("dated"), DATED_RE, 60)}
 
 
 def clean_bots(d):
@@ -1375,7 +1377,7 @@ def models_block(m, now):
 
 
 def place_build_line(b, now):
-    """A place's image: "imagen <id> (hecha hace N d) · desde dd/mm", marked when a newer build waits or it is older than BUILD_OLD_S."""
+    """A place's image: "imagen [<dated tag> (]<id>[)] (hecha hace N d) · desde dd/mm", marked when a newer build waits or it is older than BUILD_OLD_S."""
     if not b or not b.get("image"):
         return ""
     made = b.get("created")
@@ -1384,7 +1386,8 @@ def place_build_line(b, now):
         age = f" (<span class=warn>hecha hace {ago(now - made)}</span>)"
     since = f" · desde {at(b['since'])}" if b.get("since") else ""
     newer = " · <span class=warn>hay una imagen más nueva: recrearlo cerrado</span>" if b.get("current") is False else ""
-    return f"<div class=kv>{build_ident('imagen ' + html.escape(b['image']), place_build_look(b, now))}{age}{since}{newer}</div>"
+    dated = f"{html.escape(b['dated'])} ({html.escape(b['image'])})" if b.get("dated") else html.escape(b["image"])   # the dated tag (image_tag.py) first
+    return f"<div class=kv>{build_ident('imagen ' + dated, place_build_look(b, now))}{age}{since}{newer}</div>"
 
 
 def at(t, fmt="%d/%m %H:%M"):
