@@ -751,6 +751,10 @@ def rotate_caches():
 # comes free when those snapshots expire. Known side effects: a person can tell with FIEMAP that another place has byte-identical game blocks
 # (which games, versions); and a later `btrfs send` of a home whose library was deduped sends those files again (MULTI_HOST.md).
 DEDUPE_HASHES = os.environ.get("PLACE_DEDUPE_HASHES", "/var/lib/bridgeai-places/dedupe.hash")
+# Each part's hash file (it lists the people's game files) lives in memory (/run is a tmpfs), never on a disk: a power cut or a killed run
+# leaves no copy behind, and the host's system SSD takes no writes for it (~1.5 MB per GB of games). The progress, done and cut files stay
+# next to DEDUPE_HASHES (they must outlive a reboot). Same speed as on disk (measured). A folder that cannot be used: the state folder.
+DEDUPE_HASH_DIR = os.environ.get("PLACE_DEDUPE_HASH_DIR", "/run/bridgeai-places-dedupe")
 # One maintenance task at a time on the host: the dedupe takes it without waiting (busy: not now), the daily snapshot unit waits for it
 # (flock -w in bridgeai-places-snapshot.service). Heavy disk work never overlaps.
 MAINTENANCE_LOCK = os.environ.get("PLACE_MAINTENANCE_LOCK", "/run/bridgeai-maintenance.lock")
@@ -780,6 +784,11 @@ DEDUPE_CHUNK_BYTES = int(float(os.environ.get("PLACE_DEDUPE_CHUNK_GB", "8")) * 1
 # duperemove's memory grows with what one run hashes: the first uncapped run (196 GB of games, partial matching) reached ~47 GB of RAM and
 # swap on a 32 GB host, which then answered neither ssh nor the gate. 8 GB parts keep a run near 2 GB; below DEDUPE_MIN_AVAIL_MB of
 # available memory the part in progress is stopped anyway (it is redone later).
+# Measured 2026-12-01 (duperemove 0.15.2, no partial, synthetic places library on btrfs zstd:1): a run's memory no longer grows with the part
+# (~100 MB for 1 to 16 GB parts; it follows --io-threads instead), and the run is bound by reading the disk (the scan is ~85 % of it). The
+# part size now matters for the page cache: the kernel compares both copies of every share, and when a part's data no longer fits in the
+# cache it reads them again a page at a time, ~10x slower. 8 GB parts (the largest real one ~14 GB) stay well inside a 32 GB host; bigger
+# parts saved ~0.1 s per part, threads, priority and the hash file's place changed nothing measurable.
 DEDUPE_MIN_AVAIL_MB = int(os.environ.get("PLACE_DEDUPE_MIN_AVAIL_MB", "4096"))
 
 
@@ -1057,6 +1066,24 @@ def dedupe(dry_run=False, if_needed=False, max_seconds=0, partial=True):
         fcntl.flock(lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         die("dedupe: another run is going", 3)
+    hdir = state
+    try:
+        os.makedirs(DEDUPE_HASH_DIR, mode=0o700, exist_ok=True)
+        st = os.lstat(DEDUPE_HASH_DIR)               # a real folder of ours that nobody else can read (never through a link)
+        if stat.S_ISDIR(st.st_mode) and st.st_uid == os.geteuid() and not st.st_mode & 0o077:
+            hdir = DEDUPE_HASH_DIR
+    except OSError:
+        pass
+    for d in {state, hdir}:                          # hash files of a run killed before it could delete them (power cut, kill -9)
+        try:
+            stale = [f for f in os.listdir(d) if re.fullmatch(r"dedupe-[0-9]+\.hash(-shm|-wal|-journal)?", f)]
+        except OSError:
+            stale = []
+        for f in stale:
+            try:
+                os.unlink(os.path.join(d, f))
+            except OSError:
+                pass
     files = []
     for n, d in dirs:                            # -P: the last part of a path is never followed; regular files of 1 MB and up
         r = subprocess.run(["find", "-P", d, "-xdev", "-type", "f", "-size", f"+{DEDUPE_MIN_BYTES - 1}c", "-print0"], capture_output=True)
@@ -1092,7 +1119,7 @@ def dedupe(dry_run=False, if_needed=False, max_seconds=0, partial=True):
             why = f"memory is short ({avail} MB available)"
         if why:
             break
-        hashes = os.path.join(state, f"dedupe-{os.getpid()}.hash")
+        hashes = os.path.join(hdir, f"dedupe-{os.getpid()}.hash")
         cmd = ["nice", "-n", "19", "ionice", "-c", "3", dupe_bin] + dupe_opts + [f"--hashfile={hashes}"] + ([] if dry_run else ["-d"]) + ["-"]
         outf = tempfile.TemporaryFile("w+", dir=state)
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=outf, stderr=subprocess.STDOUT)

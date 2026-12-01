@@ -470,7 +470,9 @@ each place keeps its own file, a write copies it for that place only). Only game
 `steamapps/common`, Heroic installs), never saves, prefixes or caches; read-only opens; only with every place stopped, the whole run. It runs
 in the GPU host's "before sleep" window: installed as `/etc/gpu-host-sleep/before.d/50-places-dedupe` (`before-sleep-places-dedupe`), so it
 never wakes the host, does nothing when no game was installed or updated since its last complete run, and stops at once if a place starts.
-First measure: 196 GB of game files in 5 places, about 10.6 GB shared, the read takes about 3 minutes. Disk only: two places playing the same
+First measure: 196 GB of game files in 5 places, about 10.6 GB shared, the read takes about 3 minutes. Each part's hash file (it lists the game files) is
+kept in memory (`/run/bridgeai-places-dedupe`), never on a disk; a run killed before cleaning up leaves nothing after a reboot, and the
+next run removes what is left. The run is bound by reading the disk: bigger parts, threads or priorities gained nothing measurable. Disk only: two places playing the same
 game still read it each (memory sharing needs hardlinks in the `library` subvolume, WEEKLY_COOP.md). A person can tell from the extent map
 that another place has identical game blocks (which games or versions others have): accepted for game files.
 

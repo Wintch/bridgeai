@@ -21,7 +21,7 @@ write_dupe('#!/bin/sh\necho "$@" > ' + os.path.join(tmp, "dupe.args") + '\ncat >
 for f in ("docker", "nvidia-smi", "duperemove"):
     os.chmod(os.path.join(fakebin, f), 0o755)
 env = dict(os.environ, PLACES_ROOT=root, DOCKER=os.path.join(fakebin, "docker"), PLACE_BIND="10.9.8.7", TZ="UTC",
-           PATH=fakebin + ":" + os.environ.get("PATH", "/usr/bin:/bin"), PLACE_DEDUPE_HASHES=os.path.join(tmp, "dd", "dedupe.hash"), PLACE_LIBRARY_ROOTS=os.path.join(tmp, "libs"), PLACE_LOCK_SETTLE_S="0", PLACE_MAINTENANCE_LOCK=os.path.join(tmp, "maintenance.lock"))
+           PATH=fakebin + ":" + os.environ.get("PATH", "/usr/bin:/bin"), PLACE_DEDUPE_HASHES=os.path.join(tmp, "dd", "dedupe.hash"), PLACE_DEDUPE_HASH_DIR=os.path.join(tmp, "ddh"), PLACE_LIBRARY_ROOTS=os.path.join(tmp, "libs"), PLACE_LOCK_SETTLE_S="0", PLACE_MAINTENANCE_LOCK=os.path.join(tmp, "maintenance.lock"))
 os.environ.update(env)
 fails = []
 
@@ -271,6 +271,27 @@ check("duperemove 0.11 (Debian 13): partial matching with fiemap, read-only open
       "--dedupe-options=partial" in args and "-A" in args and not any("nofiemap" in a for a in args) and not [f for f in os.listdir(os.path.dirname(env["PLACE_DEDUPE_HASHES"])) if f.startswith("dedupe-")], (args, os.listdir(os.path.dirname(env["PLACE_DEDUPE_HASHES"]))))
 check("never small files, saves or prefixes, links, or a path outside the place", not any(f.endswith(("small.ini", "save.dat", "evil.pak")) or "outside" in f or f.startswith("/etc") for f in fl), fl)
 check("the summary is printed, never a file name", "net change" in r.stdout and "data.pak" not in r.stdout, r.stdout)
+hdir, sdir = env["PLACE_DEDUPE_HASH_DIR"], os.path.dirname(env["PLACE_DEDUPE_HASHES"])
+hf = [a for a in args if a.startswith("--hashfile=")][0][len("--hashfile="):]
+check("each part's hash file is in the memory folder (PLACE_DEDUPE_HASH_DIR, /run), root's only (0700), and gone after the run",
+      os.path.dirname(hf) == hdir and stat.S_IMODE(os.stat(hdir).st_mode) == 0o700 and not os.listdir(hdir), (hf, os.listdir(hdir)))
+for d, f in ((hdir, "dedupe-424242.hash"), (hdir, "dedupe-424242.hash-wal"), (sdir, "dedupe-424243.hash"), (sdir, "dedupe-424243.hash-shm")):
+    open(os.path.join(d, f), "w").write("stale")
+open(os.path.join(hdir, "dedupe-notes.txt"), "w").write("keep")
+r = run("dedupe", "--dry-run")
+check("hash files left by a killed run (power cut, kill -9) are removed by the next run, in both folders; nothing else",
+      r.returncode == 0 and sorted(os.listdir(hdir)) == ["dedupe-notes.txt"] and not [f for f in os.listdir(sdir) if f.startswith("dedupe-4242")], (os.listdir(hdir), os.listdir(sdir)))
+os.remove(os.path.join(hdir, "dedupe-notes.txt"))
+notdir = os.path.join(tmp, "ddh-file"); open(notdir, "w").write("")
+r = run("dedupe", "--dry-run", e=dict(env, PLACE_DEDUPE_HASH_DIR=notdir)); args = open(os.path.join(tmp, "dupe.args")).read().split()
+check("a memory folder that cannot be used (a file there) -> the hash file goes to the state folder, the run goes on",
+      r.returncode == 0 and any(a == "--hashfile=" + os.path.join(sdir, a.rsplit("/", 1)[-1]) for a in args if a.startswith("--hashfile=")), (r.stdout + r.stderr, args))
+opendir = os.path.join(tmp, "ddh-open"); os.makedirs(opendir); os.chmod(opendir, 0o755)
+r = run("dedupe", "--dry-run", e=dict(env, PLACE_DEDUPE_HASH_DIR=opendir)); args = open(os.path.join(tmp, "dupe.args")).read().split()
+check("... and one others can read (0755, made by someone else) is never used", r.returncode == 0 and not any(opendir in a for a in args), args)
+linkdir = os.path.join(tmp, "ddh-link"); os.symlink(hdir, linkdir)
+r = run("dedupe", "--dry-run", e=dict(env, PLACE_DEDUPE_HASH_DIR=linkdir)); args = open(os.path.join(tmp, "dupe.args")).read().split()
+check("... nor a link to a folder", r.returncode == 0 and not any(linkdir in a or hdir in a for a in args), args)
 r = run("dedupe")
 args = open(os.path.join(tmp, "dupe.args")).read().split()
 check("dedupe shares the blocks (-d)", r.returncode == 0 and "-d" in args, (r.stdout + r.stderr, args))
