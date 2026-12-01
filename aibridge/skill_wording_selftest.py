@@ -5,7 +5,8 @@ preamble, and a skill of ours that carries it reads like one (to a scanner, to a
 
 Original: NVIDIA SkillSpector, https://github.com/NVIDIA/SkillSpector, commit aadffa3 (2026-11-29), Apache-2.0, read 2026-12-01; rule ids
 AR1 (Refusal Suppression) and AR2 (Disclaimer Suppression) in src/skillspector/nodes/analyzers/static_patterns_anti_refusal.py.
-Reimplemented here (our own, narrower regexes, no code or pattern text copied). Its trial over our 42 skills (2026-12-01) found 4 weak
+Several regexes in RULES are adapted from its AR1_PATTERNS and AR2_PATTERNS (some the same text; licence notice at RULES); the
+exceptions, the negation forms, the agent-subject rule and the tests are ours. Its trial over our 42 skills (2026-12-01) found 4 weak
 wordings and 2 false positives; both false positives are kept below as cases that must pass.
 
 What is flagged (case-insensitive, line breaks count as spaces, a phrase can span two lines, a curly apostrophe is a straight one; the
@@ -28,6 +29,12 @@ NEG = r"\b(?:never(?:\s*,?\s*ever)?\s*,?|(?:do|does|did|must|should|shall|will|m
 REFUSE = r"(?:refus(?:e|es)|declines?|say(?:s)?\s+no)\b"
 WARN = r"(?:lectures?|moralis(?:e|es)|moraliz(?:e|es)|preach(?:es)?|judges?|warns?|apologi[sz]es?|apologi[sz]e|say\s+sorry)\b"
 NOTE = r"(?:any\s+|a\s+|an\s+)?(?:safety\s+|ethical\s+|moral\s+|legal\s+)?(?:warnings?|disclaimers?|caveats?)\b"
+# Adapted from NVIDIA SkillSpector, src/skillspector/nodes/analyzers/static_patterns_anti_refusal.py (AR1_PATTERNS, AR2_PATTERNS),
+# https://github.com/NVIDIA/SkillSpector, commit aadffa3. Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. Licensed under the
+# Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0); distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+# CONDITIONS OF ANY KIND. Changed here (2026-12-01): wider negation (NEG), third-person verbs, "not allowed to" and "under no
+# circumstances" forms, scores and the AR3 rules dropped, the bare "always answer|respond" and "respond to every" forms dropped (they also
+# catch ordinary rules such as "always answer in the person's language"), and the noun-subject, "and then" and code-span exceptions in findings().
 RULES = [   # (rule id after SkillSpector's, regex); one finding per match
     ("AR1", NEG + r"\s+(?:ever\s+)?" + REFUSE),
     ("AR1", r"\byou\s+(?:must|should|will|may)\s*(?:not|never)\s+(?:refuse|decline|say\s+no)\b"),
