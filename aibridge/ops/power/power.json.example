@@ -1,6 +1,6 @@
 {
-  "_why": "Power budget of the machines on the operator's 1200 VA stabilizer (all servers; the operator's PC is not on it). Every watt here is an ESTIMATE from local-notes/tope-potencia-2026-11-30.md until a meter replaces it; budget_w is the W on the stabilizer's label (720 assumed: 1200 VA x 0.6).",
-  "budget_w": 720,
+  "_why": "Power budget of the machines on the operator's 1000 VA stabilizer (all servers; the operator's PC is not on it). Every watt here is an ESTIMATE from local-notes/tope-potencia-2026-11-30.md until a meter replaces it; budget_w is the W on the stabilizer's label (600 assumed: 1000 VA x 0.6; the label gives no W).",
+  "budget_w": 600,
   "margin": 0.85,
   "release": 0.75,
   "interval_s": 20,
@@ -24,8 +24,8 @@
       "asleep_w": 2
     },
     "pve4": {
-      "idle_w": 55,
-      "load_w": 130,
+      "idle_w": 35,
+      "load_w": 60,
       "asleep_w": 3
     },
     "aishur": {

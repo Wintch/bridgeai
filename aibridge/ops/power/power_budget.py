@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Power budget of the machines on one supply (the operator's 1200 VA stabilizer, 2026-11-30): add up what each machine draws, keep the
+"""Power budget of the machines on one supply (the operator's 1000 VA stabilizer, 2026-12-01): add up what each machine draws, keep the
 sum under a budget, and let machines in only when there is room.
 
   power_budget.py serve [--config power.json]     the service: 127.0.0.1:PORT, a tick every interval_s
@@ -45,7 +45,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-DEFAULTS = {"budget_w": 720, "margin": 0.85, "release": 0.75, "interval_s": 20, "reserve_s": 240, "port": 8795, "extra_w": 0,
+DEFAULTS = {"budget_w": 600, "margin": 0.85, "release": 0.75, "interval_s": 20, "reserve_s": 240, "port": 8795, "extra_w": 0,
             "maint_minutes": 10, "queue_ttl_s": 1800, "queue_tries": 5, "retry_s": 60, "state_file": "",
             "estado_url": "http://127.0.0.1:8090/estado", "despertar_url": "http://127.0.0.1:8090/despertar", "machines": {}}
 

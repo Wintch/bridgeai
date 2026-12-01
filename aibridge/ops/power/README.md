@@ -1,6 +1,6 @@
 # Power budget (tope de potencia)
 
-The machines on one supply (the operator's 1200 VA stabilizer: every server, not the operator's PC) must stay under its watts. The
+The machines on one supply (the operator's 1000 VA stabilizer: every server, not the operator's PC) must stay under its watts. The
 supply reports nothing, so `power_budget.py` adds up an estimate every 20 s: a table per machine (asleep / idle / load), the real draw of
 each GPU from its gate, and whether the wake service sees the machine awake. See the module docstring for the rules.
 
