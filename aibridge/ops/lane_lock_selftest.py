@@ -61,7 +61,7 @@ check("a caller that waited for the lane looks again and takes the pass of the b
       p.returncode == 0 and "waiting" in e and "already passed: all 1 passed by the battery waited for" in o and "PASS " not in o, (o, e))
 src = open(os.path.join(HERE, "run_selftests.sh")).read()
 check("run_selftests.sh: the remembered pass is looked up before the lane lock and again right after it",
-      src.index("remembered && exit 0") < src.index("lane_lock selftests") < src.rindex("remembered && exit 0"))
+      src.index("pass_key_now; cached_pass") < src.index("lane_lock selftests") < src.rindex("pass_key_now; cached_pass"))
 src = open(os.path.join(HERE, "run_selftests.sh")).read() + open(os.path.join(HERE, "pipeline.sh")).read()
 check("the test battery and the pipeline's stages take their lanes", "lane_lock selftests" in src and "lane_lock deploy" in src and "lane_lock build" in src)
 print("lane_lock_selftest: " + ("FAILED: " + ", ".join(fails) if fails else "all ok"))
