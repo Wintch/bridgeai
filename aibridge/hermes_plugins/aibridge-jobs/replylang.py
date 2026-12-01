@@ -205,7 +205,7 @@ def guard_line(exp, user_message="", slipped=None, reg=None):
 # ---- the counter: one early-alert line, the same shape router.signal writes (categories and small enums, never text)
 SIGNALS = os.environ.get("ROUTER_EARLY_SIGNALS", "/workdir/.early-signals.jsonl")
 _SIG_SRC = "plugin"
-_SIG_CATS = frozenset(("wrong_lang",))
+_SIG_CATS = frozenset(("wrong_lang", "fake_work"))
 _SIG_K = re.compile(r"^[a-z0-9_]{1,16}$")
 _SIG_MAX_BYTES = 200_000
 _SIG_PER_MIN = 40

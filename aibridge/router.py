@@ -12,6 +12,11 @@ Per turn (the person's message plus the tool calls that follow it), decided once
      with tools handles chat, lookups, media; long code, multi-step reasoning, long documents, high-stakes advice
      or "your last answer was wrong" need the cloud.
   4. A local answer that fails (error, context full)                                   -> needs the cloud.
+  5. A local answer that is a tool call (other than the HOME_TOOLS bookkeeping: memory, clarify, todo, skill reads), or text
+     that claims work under way or sent (claims_work): every call of a person's turn to the home model is read in full first
+     (forward probe), nothing reaches Hermes, and the turn needs the cloud with TOOLS_REASON. The home model keeps plain chat
+     (operator, 2026-12-01: it announced pictures it never made). Cron, idle-time and board task runs are not probed
+     (automated_run): nobody could answer the question, so they keep the home model's tools.
 **Consent:** "needs the cloud" never sends anything by itself. The router answers
 with a 🔒 message: why, which cloud model, what would travel, and how to accept ("sí"/"dale"; "siempre" = for the
 rest of this conversation, until /new) or pick another model with /model. The next "sí" sends the turn. A "no" (or
@@ -39,7 +44,8 @@ It wins over cloud_direct if both are set. Read on every call, like cloud_direct
 **Which cloud model:** best first by default (CLOUD, with the stack's "cloud_order" in front); "cloud_mode":
 "explore" starts each new conversation on the least used of CANDIDATES and keeps it, to compare them under real use. A model
 that times out or answers 429 goes last for a while (COOLDOWN, doubling on timeouts in a row). Every cloud call adds one
-metadata line to EVAL_LOG, which ops/model_scores.py turns into a ranking and a recommended "cloud_order". Speed and
+metadata line to EVAL_LOG, which ops/model_scores.py turns into a ranking and a recommended "cloud_order". A turn to a model in
+MODEL_EXTRA gets its extra fields (nemotron-3.5-super: thinking on with reasoning_budget, "rb" in the line). Speed and
 errors alone ranked gpt-oss-20b first after the first night, while its replies read worst, so each line also
 counts stray-script characters and tool arguments leaked as text (Meter), and a 👍/👎 on a reply lands there too
 (POST /router/feedback, from hermes_plugins/aibridge-feedback).
@@ -101,6 +107,14 @@ CANDIDATES = CLOUD + [
     ("Token Harbor mimo-v2.6-flash", "https://tokenharbor.ai/v1", "mimo-v2.6-flash:free", "TOKENHARBOR_API_KEY"),
     ("Token Harbor deepseek-v4-flash", "https://tokenharbor.ai/v1", "deepseek-v4-flash:free", "TOKENHARBOR_API_KEY"),
 ]
+# Extra body fields per cloud candidate, by NAME (VISION_CLOUD's super-vl has the same model id under another name and keeps thinking off).
+# Turns only: an aux call keeps aux_no_reasoning's thinking OFF. Measured 2026-12-01 on the guest: thinking ON with reasoning_budget 512
+# was the best main model (a 7-prompt session in 28.2 s, all correct incl. logic and a terminal tool chain); thinking OFF failed logic and
+# tool use. Ultra is not here: it takes enable_thinking but no reasoning_budget. A stack's gateways.json "reasoning_budget" (64..4096, or
+# 0 = send nothing) overrides the default.
+REASONING_BUDGET = 512
+MODEL_EXTRA = {"NVIDIA nemotron-3.5-super": {"host": "integrate.api.nvidia.com", "budget": True}}
+EXTRA_OFF_S = 3600           # the provider refused the extra fields (HTTP 400/422): that model goes without them for this long
 # Cloudflare Workers AI (ONLY the main stack, as extra explore candidates, never in CLOUD / the default order).
 # Privacy class A (HERMES_ARCHITECTURE.md item 95). The account id is part of the URL, so these exist only where
 # CLOUDFLARE_ACCOUNT_ID is a valid 32-hex id in the environment (the main stack's compose passes it; the person stacks do not), and
@@ -272,10 +286,30 @@ RU_PHRASES = [("tu PC (el modelo local) no responde", "ваш ПК (локаль
               ("el modelo local cree que la pregunta necesita un modelo más grande",
                "локальная модель считает, что для этого вопроса нужна модель побольше"),
               ("el modelo local falló", "локальная модель дала сбой"), ("toda la conversación", "весь разговор"),
-              ("solo tu pregunta actual", "только ваш текущий вопрос"), (", sin tus memorias", ", без ваших заметок памяти")]
+              ("solo tu pregunta actual", "только ваш текущий вопрос"), (", sin tus memorias", ", без ваших заметок памяти"),
+              ("esto necesita herramientas (buscar, fotos, archivos, comandos) y el modelo de casa solo sirve para charlar",
+               "для этого нужны инструменты (поиск, фото, файлы, команды), а домашняя модель годится только для разговора")]
 
 
 LOCAL_DOWN = "tu PC (el modelo local) no responde"
+# lan (local-first): every turn call to the home model is buffered and looked at first. A tool call, or a text that claims work under way
+# (claims_work), means the turn needs tools: nothing reaches Hermes, and the turn takes the usual 🔒 path with this reason. The home
+# model keeps plain chat. Submarine mode keeps its tools at home (no probe there).
+TOOLS_REASON = "esto necesita herramientas (buscar, fotos, archivos, comandos) y el modelo de casa solo sirve para charlar"
+NEEDS_TOOLS = "needs-tools"     # forward(probe=True): the home model's answer needs tools; nothing was sent
+# Bookkeeping tools that run at home in lan, so a memory note or a clarifying question does not turn plain chat into a 🔒 question. The
+# turn's next home call is probed again, so a work tool after them still asks.
+HOME_TOOLS = frozenset({"memory", "clarify", "todo", "todo_list", "skill_view", "skills_list", "session_search"})
+# Runs started by a script, not a person: they keep the home model's tools in lan, as before (nobody could answer a 🔒 question there).
+AUTOMATED_TAGS = ("[SYSTEM: idle-time work run", "[SYSTEM: board task run")
+
+
+def probe_verdict(tool_names, text):
+    """forward(probe=True): "tool" when the answer calls a tool outside HOME_TOOLS (an unnamed call counts), "claim" when its text
+    claims work (claims_work), else None."""
+    if tool_names and any(n not in HOME_TOOLS for n in tool_names):
+        return "tool"
+    return "claim" if claims_work(text) else None
 # The operator's known problems (ops/feature_status.py writes feature-status.json next to gateways.json, the same file gateway.py reads for
 # its commands): the "llm_local" entry is the home model's. While it is in effect the home model is not probed ("off") and the reason the
 # person reads carries the operator's words, so a known outage is told the same way as any other known problem.
@@ -872,6 +906,34 @@ def aux_no_reasoning(url, model, payload, aux):
         kw.setdefault("enable_thinking", False)
         return dict(payload, chat_template_kwargs=kw)
     return payload
+
+
+_extra_off = {}              # candidate name -> when its provider refused the MODEL_EXTRA fields
+
+
+def _extra_off_now(now=None):
+    now = now or time.time()
+    return {n for n, t in list(_extra_off.items()) if now - t < EXTRA_OFF_S}
+
+
+def reasoning_budget(conf=None):
+    """The stack's thinking cap for MODEL_EXTRA models: gateways.json "reasoning_budget" (64..4096, 0 = none), else REASONING_BUDGET."""
+    v = (gw_conf() if conf is None else conf).get("reasoning_budget")
+    return v if isinstance(v, int) and not isinstance(v, bool) and (v == 0 or 64 <= v <= 4096) else REASONING_BUDGET
+
+
+def with_model_extra(name, url, payload, aux):
+    """(payload, budget sent or None). A turn (not aux) to a MODEL_EXTRA model on its own host gets reasoning_budget and
+    chat_template_kwargs.enable_thinking=true, added after PASS_KEYS like the OpenRouter preferences. Anything else is returned unchanged."""
+    spec = MODEL_EXTRA.get(name)
+    if aux or not spec or urllib.parse.urlparse(url).hostname != spec["host"] or name in _extra_off_now():
+        return payload, None
+    b = reasoning_budget() if spec.get("budget") else 0
+    if not b:
+        return payload, None
+    kw = dict(payload.get("chat_template_kwargs") or {})
+    kw.setdefault("enable_thinking", True)
+    return dict(payload, reasoning_budget=payload.get("reasoning_budget", b), chat_template_kwargs=kw), b
 
 
 def with_provider_prefs(url, payload):
@@ -1487,6 +1549,23 @@ def is_data(line):
     return s.startswith(b"data:") and s != b"data:"
 
 
+def stream_tool_names(lines):
+    """The tool names of a buffered stream's tool calls, one per call index (None when a call never named its tool)."""
+    names = {}
+    for ln in lines:
+        if not ln.startswith(b"data: {"):
+            continue
+        try:
+            for c in json.loads(ln[6:]).get("choices") or []:
+                for tc in (c.get("delta") or {}).get("tool_calls") or []:
+                    i = tc.get("index", 0)
+                    nm = (tc.get("function") or {}).get("name")
+                    names[i] = names.get(i) or (nm if isinstance(nm, str) else None)
+        except (ValueError, AttributeError, TypeError):
+            names.setdefault(-1, None)
+    return list(names.values()) or [None]
+
+
 def next_data(lines, idle):
     """The next data line, skipping keepalives (they are dropped: nothing was sent to the caller yet). TimeoutError when
     `idle` seconds pass without a data line, the same as the socket's own silence limit."""
@@ -1640,6 +1719,21 @@ def ocio_add(tokens, now=None):
         os.replace(tmp, OCIO_STATE)
     except OSError:
         pass
+
+
+def automated_run(msgs):
+    """True for a call no person waits on with a chat open: a cron run or another non-person platform (person_platform), an idle-time
+    work run or a board task run (their tag opens the first or the last user message, after Hermes's time stamp)."""
+    if not person_platform(msgs):
+        return True
+    users = [m for m in msgs or [] if isinstance(m, dict) and m.get("role") == "user"]
+    for m in users[:1] + users[-1:]:
+        t = text_of(m)
+        for _ in range(2):
+            t = _REPLY_TAG.sub("", _STAMP.sub("", t, count=1), count=1)
+        if t.lstrip().startswith(AUTOMATED_TAGS):
+            return True
+    return False
 
 
 def human_turn(msgs):
@@ -2614,6 +2708,145 @@ class Scrub:
         return b"data: " + json.dumps(d, ensure_ascii=False).encode() + b"\n" if changed else ln
 
 
+# ---- claimed work: a reply that says work is under way, on its way or already sent ----
+# Shared by the lan probe (a home-model answer that claims work it cannot do goes to the cloud with the 🔒 question) and the aibridge-jobs
+# plugin's guard (a claim with no tool call this turn and nothing in the job ledger gets a fixed notice line). Seen 2026-12-01: the home
+# model twice said "the 5 pictures are being made, I will send them" and ran the shell's `jobs` builtin instead of the image tool.
+# Written lowercase; accents and the breve/diaeresis of Russian are stripped from the patterns and the text alike (й = и, ё = е).
+# Each pattern has a kind: "now" (under way), "promise" (will be made or sent) or "past" (already sent). The guard leaves "past" out: work
+# sent in an earlier turn, or by a tool the ledger does not track, is not a broken promise. A status word that also fits a third party's
+# business ("en proceso", "queued", "отправлено": a job application, an order, a parcel) needs a first-person or media subject.
+_GAP = r"(?:\s+(?!(?:no|not|nunca|never|не|ни)\b)\S+){0,3}?"     # up to 3 words between a subject and its verb, never a negation
+MEDIA_ES = (r"\b(?:imagen(?:es)?|fotos?|videos?|clips?|archivos?|audios?|cancion(?:es)?|renders?|dibujos?|ilustracion(?:es)?|graficos?|"
+            r"subtitulos|retratos?|logos?|portadas?|animacion(?:es)?|gifs?|memes?)\b")
+MEDIA_EN = (r"\b(?:images?|pictures?|photos?|videos?|clips?|files?|audios?|songs?|renders?|drawings?|illustrations?|logos?|animations?|"
+            r"gifs?|memes?|subtitles)\b")
+MEDIA_RU = r"\b(?:картинк|изображени|фот|видео|клип|файл|аудио|песн|ролик|рендер|рисун|задач|генераци)\w*"
+CLAIM_WORK_ES = (
+    ("now", r"\bse (?:esta|estan) (?:generando|creando|renderizando)\b"),             # not "se está haciendo tarde"
+    ("now", MEDIA_ES + _GAP + r"\s+se (?:esta|estan) (?:preparando|procesando|descargando|enviando|mandando|haciendo)\b"),
+    ("now", r"\bse (?:esta|estan) (?:preparando|procesando|descargando|enviando|mandando|haciendo)\s+(?:\S+\s+){0,2}?" + MEDIA_ES),
+    ("now", r"\b(?:esta|estan) (?:generandose|creandose|renderizandose)\b"),
+    ("now", MEDIA_ES + _GAP + r"\s+(?:esta|estan) (?:haciendose|preparandose|procesandose)\b"),
+    ("now", r"\b(?:estoy|sigo) (?:generando|haciendo|creando|preparando|renderizando|armando|procesando|descargando|enviando|mandando)\b"),
+    ("now", MEDIA_ES + _GAP + r"\s+(?:ya )?(?:esta|estan) en (?:marcha|proceso|cola)\b"),   # not "tu solicitud está en proceso"
+    ("now", r"\b(?:lo|la|los|las) (?:tengo|puse) en (?:marcha|proceso|cola)\b"),
+    ("now", r"\bya (?:lo|la|los|las) (?:estoy|empece|lance|arranque)\b"),
+    ("now", r"\b(?:empece|comence|arranque) a (?:generar|hacer|crear|renderizar|preparar|procesar)\b"),
+    ("now", r"^\W*(?:generando|renderizando|creando)\b"),                              # "Generando las 5 imágenes..."
+    ("promise", r"\bte (?:lo|la|los|las) (?:mando|envio|paso|mandare|enviare|pasare|hago llegar)\b[^.!?\n]{0,40}"
+     r"(?:\bcuando\b|\ben cuanto\b|\bapenas\b|\bni bien\b|\ben un (?:rato|ratito|momento|minuto)\b|\benseguida\b|\bpronto\b|\ben breve\b|\ben (?:unos|pocos) minutos\b)"),
+    ("promise", r"\b(?:en cuanto|apenas|cuando|ni bien) (?:este|esten) (?:list[oa]s?|terminad[oa]s?|hech[oa]s?)\b[^.!?\n]{0,30}\bte (?:lo|la|los|las) (?:mando|envio|paso|mandare|enviare)\b"),
+    ("promise", r"\b(?:te van a llegar|te va a llegar|te llegaran?|vas a recibir|recibiras)\b[^.!?\n]{0,40}"
+     r"(?:\ben cuanto\b|\bapenas\b|\ben un (?:rato|momento|minuto)\b|\benseguida\b|\ben breve\b|\ben (?:unos|pocos) minutos\b|\bpronto\b)"),
+    ("promise", r"\bya te (?:lo|la|los|las) (?:mando|envio|paso)\b"),
+    ("promise", r"\bvoy a (?:generar|renderizar)\w*"),                                  # "Voy a generar las 5 imágenes."
+    ("promise", r"\bvoy a (?:hacer|crear|preparar|mandar|enviar|pasar)\w*\s+(?:\S+\s+){0,3}?(?:\d+\b|" + MEDIA_ES + ")"),
+    ("promise", r"\bte (?:lo|la|los|las) voy a (?:mandar|enviar|pasar|generar)\b"),
+    ("promise", r"\bahora (?:te (?:lo|la|los|las) )?(?:genero|renderizo)\b"),
+    ("promise", r"\bahora (?:te )?(?:hago|creo|preparo)\b[^.!?\n]{0,30}(?:\d|" + MEDIA_ES + ")"),
+    ("promise", r"\bahora te (?:lo|la|los|las) (?:mando|paso|envio)\b"),
+    ("past", r"\bya te (?:lo|la|los|las) (?:mande|envie|pase)\b"),
+    ("past", r"\bte (?:lo|la|los|las) (?:acabo de (?:mandar|enviar|pasar)|mande|envie)\b"),
+    ("past", r"\bya te (?:llego|llegaron)\b"),                                           # not "ya llegó el invierno"
+    ("past", r"(?:^\W*|[,:;]\s*|" + MEDIA_ES + _GAP + r"\s+)ya (?:esta|estan|fue|fueron) (?:enviad|mandad)[oa]s?\b(?!\s+por\b)"),   # not "el correo ya fue enviado por el banco"
+)
+CLAIM_WORK_EN = (
+    ("now", r"\b(?:is|are) (?:now |currently )?being (?:generated|created|rendered|produced)\b"),
+    ("now", MEDIA_EN + _GAP + r"\s+(?:is|are) (?:now |currently )?being (?:made|prepared|processed)\b"),   # not "your order is being prepared"
+    ("now", r"\b(?:i'?m|i am) (?:now |currently |already |still )?(?:generating|rendering|creating|preparing|producing|processing|sending)\b"),   # not "making sure"
+    ("now", MEDIA_EN + _GAP + r"(?:\s+(?:is|are)|'s|'re) (?:now |still )?(?:in progress|underway|under way|queued|in the queue)\b"),   # not "your application is in progress"
+    ("now", r"\b(?:job|jobs|they|render|generation)(?:\s+(?:is|are)|'s|'re) (?:now |still )?(?:in progress|underway|under way|queued|in the queue)\b"),
+    ("now", r"\bi(?:'ve| have) (?:just |already )?(?:started|launched|queued|kicked off)\b"),
+    ("now", r"^\W*(?:generating|rendering)\b"),                                         # "Generating your images now!"
+    ("promise", r"\bi(?:'ll| will) (?:send|share|deliver|post|forward) (?:it|them|you|the \w+)\b[^.!?\n]{0,40}"
+     r"(?:\bwhen\b|\bonce\b|\bas soon as\b|\bshortly\b|\bsoon\b|\bin a (?:moment|minute|bit|few minutes)\b)"),
+    ("promise", r"\byou(?:'ll| will) (?:get|receive) (?:it|them|the \w+)\b[^.!?\n]{0,40}"
+     r"(?:\bwhen\b|\bonce\b|\bas soon as\b|\bshortly\b|\bsoon\b|\bin a (?:moment|minute|bit|few minutes)\b)"),
+    ("promise", r"\bi(?:'ll| will) (?:now )?(?:generate|make|create|render) (?:it\b|them\b|your\b|\d|(?:the|a|an) (?:\S+\s+){0,2}?" + MEDIA_EN + ")"),
+    ("past", r"\bi(?:'ve| have)? (?:already |just )?sent (?:it|them|you)\b"),
+    ("past", r"\b(?:it|they)(?:'s| is| are| has| have)(?: already)? been sent\b"),
+)
+CLAIM_WORK_RU = (
+    ("now", r"генериру(?:ется|ются)\b"),
+    ("now", MEDIA_RU + _GAP + r"\s+(?:уже\s+|сейчас\s+)?обрабатыва(?:ется|ются)\b"),     # not "ваша заявка обрабатывается"
+    ("now", r"рендер(?:ится|ятся)\b"),
+    ("now", r"\b(?:картинк|изображени|фот|видео|клип|файл|аудио|песн|ролик)\w*\s+(?:уже\s+|сейчас\s+)?(?:создаются|создается|делаются|делается|готовятся|готовится)\b"),   # not "это делается в настройках"
+    ("now", r"\b(?:генерирую|рендерю)\b"),
+    ("now", r"\b(?:уже|сейчас) (?:создаю|делаю|готовлю|запускаю|генерирую)\b"),
+    ("now", MEDIA_RU + _GAP + r"\s+(?:уже\s+|сейчас\s+)?(?:в процессе|в очереди|в работе)\b"),   # not "ваша заявка в процессе", "посылка в пути"
+    ("now", r"^\W*(?:уже|сейчас) (?:в процессе|в очереди|в работе)\b"),
+    ("now", r"(?:^\W*|[,:;—-]\s*|\bя\s+)(?:уже\s+)?(?:запустил|поставил в очередь)а?\b"),   # not "магазин запустил акцию"
+    ("now", r"\bначала? (?:генерировать|делать|создавать|рендерить)\b"),
+    ("promise", r"\b(?:пришлю|отправлю|скину|вышлю)\b[^.!?\n]{0,40}(?:\bкак только\b|\bкогда\b|\bскоро\b|\bчерез\b|\bсразу\b)"),
+    ("promise", r"\b(?:как только|когда) (?:будут|будет) готов[ыао]?\b[^.!?\n]{0,30}\b(?:пришлю|отправлю|скину|вышлю)\b"),
+    ("promise", r"\b(?:сейчас|щас) (?:сделаю|сгенерирую|создам|пришлю|отправлю|нарисую)\b"),
+    ("past", r"(?:^\W*|[,:;—-]\s*|\bя\s+)(?:уже\s+)?(?:отправил|прислал|скинул|выслал)а?\b"),   # not "магазин уже отправил заказ"
+    ("past", r"\b(?:картинк|изображени|фот|видео|клип|файл|аудио|песн|ролик)\w*\s+(?:уже\s+)?отправлен[аоы]?\b"),   # not "посылка уже отправлена"
+    ("past", r"^\W*уже отправлен[аоы]?\b"),
+)
+# A sentence with one of these is an offer or waits on the person ("si querés, te las genero", "if you want, I'll send them"): no claim.
+# For a promise it counts anywhere in the sentence ("te las mando cuando me confirmes"); for work under way or sent only in front of the
+# claim ("se están generando, avisame si querés cambios" is still a claim).
+CLAIM_OFFER = (
+    r"\bsi (?:quer[ei]s|quieres|quiere|te parece|me confirm|me dec|lo aprob|dec[ei]s que)",
+    r"\bcuando (?:me )?(?:confirm|dig|apruebe|quieras|quer[ai]s|me avis|me pas)",
+    r"\b(?:quer[ei]s|quieres) que\b", r"\b(?:puedo|podria|podemos)\b", r"\b(?:avisame|decime|dime)\b",
+    r"\bif you (?:want|like|confirm|say|approve|wish|prefer|need|'d like)", r"\b(?:once|when|after) you (?:confirm|approve|say|reply|are ready|decide)",
+    r"\b(?:would you like|do you want|should i|shall i|i can|i could|let me know)\b",
+    r"\bесли (?:хотите|хочешь|нужно|надо|подтвердите|подтвердишь|скажете|скажешь)", r"\bкогда (?:подтвердите|подтвердишь|скажете|скажешь|ответите)",
+    r"\b(?:хотите|хочешь),? чтобы\b", r"\b(?:могу|могла? бы)\b",
+)
+_CLAIM_NEG = re.compile(r"(?:\bno|\bnunca|\bnot|n't|\bnever|\bне|\bеще не|\btodavia no|\baun no)\b(?:\s+\S+){0,2}\s*$")
+_CLAIM_QUOTED = re.compile(r"«[^»\n]{0,400}»|\"[^\"\n]{0,400}\"|“[^”\n]{0,400}”|„[^“”\n]{0,400}[“”]")
+_CLAIM_QUOTE_LINE = re.compile(r"^\s*>.*$", re.M)
+_CLAIM_SENT = re.compile(r"(?<=[.!?…])\s+|\n+")
+CLAIM_MAX_CHARS = 2000      # a longer reply is an explanation or a document, not a status line
+CLAIM_LAST_SENTENCES = 4    # a progress claim sits at the end of a reply
+ROUTER_OWN_TEXT = ("🔒", "⚓")
+
+
+def _claim_norm(t, lower=True):
+    t = unicodedata.normalize("NFD", (t.lower() if lower else t).replace("’", "'").replace("‘", "'"))
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+_CLAIM_TABLES = tuple((lang, [(kind, re.compile(_claim_norm(p, lower=False))) for kind, p in pats])
+                      for lang, pats in (("es", CLAIM_WORK_ES), ("en", CLAIM_WORK_EN), ("ru", CLAIM_WORK_RU)))
+_CLAIM_OFFER = [re.compile(_claim_norm(p, lower=False)) for p in CLAIM_OFFER]
+
+
+def claims_work(text, past=True):
+    """"es", "en" or "ru" when the reply's prose says work is under way, will be sent when ready, or (with past) was already sent; else
+    None. Not counted: code blocks, quoted spans, "> " lines, the router's cloud notice, a question ("?"), an offer (CLAIM_OFFER: anywhere
+    for a promise, in front of the claim otherwise), a negated claim, a reply over CLAIM_MAX_CHARS and the router's own 🔒/⚓ texts.
+    Never raises."""
+    try:
+        if not isinstance(text, str) or not text.strip() or len(text) > CLAIM_MAX_CHARS:
+            return None
+        t = NOTICE_LINE.sub("", text).lstrip()
+        if t.startswith(ROUTER_OWN_TEXT):
+            return None
+        t = _CLAIM_QUOTE_LINE.sub("", _CLAIM_QUOTED.sub(" ", FENCE.sub(" ", t)))
+        sents = [s.strip() for s in _CLAIM_SENT.split(_claim_norm(t)) if s and s.strip()]
+        for s in sents[-CLAIM_LAST_SENTENCES:]:
+            if s.endswith("?"):
+                continue
+            offers = [m.start() for p in _CLAIM_OFFER for m in p.finditer(s)]
+            for lang, pats in _CLAIM_TABLES:
+                for kind, p in pats:
+                    if kind == "past" and not past:
+                        continue
+                    for m in p.finditer(s):
+                        if offers and (kind == "promise" or min(offers) < m.start()):
+                            continue
+                        if not _CLAIM_NEG.search(s[max(0, m.start() - 40):m.start()]):
+                            return lang
+        return None
+    except Exception:
+        return None
+
+
 def prompt_sizes(body):
     """Characters (not text) of what a call sends, by part: the system message(s), the tools' schemas, the earlier conversation and the last
     message. For the evaluation log: where the ~48k tokens of a call go (HERMES_ARCHITECTURE.md, prompt weight) is measured, never written out."""
@@ -2643,6 +2876,8 @@ class Meter:
         self.sz = None        # prompt_sizes(): characters by part of the request, set by forward()
         self.text = []
         self.neurons = None   # Cloudflare Workers AI reports usage.neurons on every chunk (its free plan is 10,000 a day)
+        self.rb = None        # the reasoning_budget sent (MODEL_EXTRA), set by Handler.cloud
+        self.rtok = None      # reasoning tokens, when the provider reports them (usage.completion_tokens_details)
 
     def first(self):
         if self.ttfb is None:
@@ -2673,6 +2908,9 @@ class Meter:
         if isinstance(t, dict):
             self.timings = {k: t[k] for k in ("prompt_n", "prompt_per_second", "predicted_per_second")
                             if isinstance(t.get(k), (int, float)) and not isinstance(t[k], bool)}
+        rt = (u.get("completion_tokens_details") or {}).get("reasoning_tokens") if isinstance(u, dict) and isinstance(u.get("completion_tokens_details"), dict) else None
+        if isinstance(rt, int) and not isinstance(rt, bool):
+            self.rtok = rt                            # shows the thinking cap at work
         n = u.get("neurons") if isinstance(u, dict) else None
         if isinstance(n, (int, float)) and not isinstance(n, bool):   # per chunk in a stream, the total in a whole answer: add them up
             self.neurons = (self.neurons or 0) + n
@@ -2697,7 +2935,8 @@ class Meter:
                 **({"ptok": self.ptok} if self.ptok is not None else {}),
                 **({"sz": self.sz} if self.sz else {}),
                 "odd": len(ODD_SCRIPT.findall(prose)), "leak": int(len(ARG_LINE.findall(prose)) >= 2 or bool(HARMONY.search(prose))),
-                **({"neurons": round(self.neurons, 2)} if self.neurons is not None else {})}
+                **({"neurons": round(self.neurons, 2)} if self.neurons is not None else {}),
+                **({"rb": self.rb} if self.rb else {}), **({"rtok": self.rtok} if self.rtok is not None else {})}
 
 
 def evaluate(meter, name, ok, pos, mode, session, turn, aux, msgs=None, sub=None):
@@ -3017,7 +3256,8 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     ok = self.forward(url + "/v1/chat/completions", with_slot(local_body(dict(body, messages=with_reply_note(strip_declined(msgs), aux)), model), url, bool(aux)), {},
                                       turn_notice(k), k,
-                                      idle=IDLE_LOCAL if body.get("stream") else IDLE_LOCAL_WHOLE)
+                                      idle=IDLE_LOCAL if body.get("stream") else IDLE_LOCAL_WHOLE,
+                                      probe=not aux and not automated_run(msgs))   # lan: a person's turn that needs tools goes the 🔒 way (TOOLS_REASON)
                 finally:
                     gate_release(hold)
             if ok is True:
@@ -3033,7 +3273,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.vision(body, ok, t0)
                 return self.reply(503, {"error": {"message": f"router: local model unavailable ({ok})", "type": "router"}})
             said_no, side = reason in (DECLINED, STILL_DECLINED), is_side_question(msgs)
-            route, reason, first = "ask", f"el modelo local falló ({ok})", True
+            if ok == NEEDS_TOOLS:
+                log(route="lan-tools", k=getattr(self, "probe_kind", None), seconds=round(time.time() - t0, 1))
+            route, reason, first = "ask", TOOLS_REASON if ok == NEEDS_TOOLS else f"el modelo local falló ({ok})", True
             with _lock:
                 if k in _turns:
                     sess = _turns[k]["session"]
@@ -3149,6 +3391,10 @@ class Handler(BaseHTTPRequestHandler):
                     "Отправьте его обычным сообщением (без /btw), и я спрошу там." if lang == "ru" else
                     f"{CONSENT_MARK} /btw: {why} y una pregunta /btw no puede pedirte permiso para la nube. "
                     "Mandala como mensaje normal (sin /btw) y te pregunto ahí.")
+        elif why == TOOLS_REASON:                      # the PC is fine: the home model only chats, so "send it again later" would be wrong
+            text = (f"{DECLINED_PREFIX_RU}вы сказали «нет» облаку, а {ru(why)}. Если отправить в {names[0]} ({ru(what)}), ответьте «да»."
+                    if lang == "ru" else
+                    f"{DECLINED_PREFIX}dijiste que no a la nube y {why}. Si querés que lo mande a {names[0]} ({what}), respondé \"sí\".")
         elif lang == "ru":
             why = ru(why)
             text = (f"{DECLINED_PREFIX_RU}понял, облако не использую. {why[0].upper() + why[1:]}, поэтому сейчас ответить не могу. "
@@ -3212,9 +3458,22 @@ class Handler(BaseHTTPRequestHandler):
                 notice_due = bool(k) and not _turns.get(k, {}).get("noticed") and reason != DIRECT
             notice = turn_notice(k, f"☁️ Respondió la nube ({name}), {reason}. Viajó: {what}.\n\n" if notice_due else None)
             self.meter = None
-            ok = self.forward(url + "/chat/completions",
-                              with_provider_prefs(url, with_output_cap(url, aux_no_reasoning(url, model, dict(base, model=model, messages=out), aux))),
+            req, rb = with_model_extra(name, url, aux_no_reasoning(url, model, dict(base, model=model, messages=out), aux), aux)
+            ok = self.forward(url + "/chat/completions", with_provider_prefs(url, with_output_cap(url, req)),
                               {"Authorization": f"Bearer {kv}"}, notice, k, idle=IDLE_CLOUD)
+            if rb and ok in ("HTTP 400", "HTTP 422"):  # the provider refused the extra fields: once more without them, and not again for EXTRA_OFF_S
+                refused = ok
+                _extra_off[name] = time.time()
+                req, rb = with_model_extra(name, url, aux_no_reasoning(url, model, dict(base, model=model, messages=out), aux), aux)
+                self.meter = None
+                ok = self.forward(url + "/chat/completions", with_provider_prefs(url, with_output_cap(url, req)),
+                                  {"Authorization": f"Bearer {kv}"}, notice, k, idle=IDLE_CLOUD)
+                if ok is not True:                     # refused again, or failed some other way: no evidence against the fields
+                    _extra_off.pop(name, None)
+                else:
+                    log(route="extra-off", provider=name, reason=refused)
+            if self.meter is not None and rb:
+                self.meter.rb = rb
             note_health(name, ok)
             if isinstance(ok, str) and ok.endswith(" too long"):
                 learn_too_long(name, est)
@@ -3286,13 +3545,16 @@ class Handler(BaseHTTPRequestHandler):
         log(route="none", reason="imagen", tried=len(tried), aux=True)
         self.reply(503, {"error": {"message": "router: ningún modelo de visión respondió (" + "; ".join(tried or ["sin keys"]) + ")", "type": "router"}})
 
-    def forward(self, url, body, headers, notice, turn=None, idle=IDLE_CLOUD, need_text=False):
+    def forward(self, url, body, headers, notice, turn=None, idle=IDLE_CLOUD, need_text=False, probe=False):
         """Send the request; stream (or return) the answer to Hermes. True, or a short error when nothing was sent
         yet (so the caller can try the next backend). BROKEN when the stream died after bytes went out: the person
         got an error chunk and the caller only logs it. A notice goes in front of the turn's final answer.
         need_text: a non-streamed answer with no text and no tool call counts as a failure (the reasoning vision model
-        returned 200 with empty content for 5 of 10 `gateway video` calls)."""
+        returned 200 with empty content for 5 of 10 `gateway video` calls).
+        probe: the answer is buffered and, when it is a tool call or its text claims work (claims_work), NEEDS_TOOLS is returned
+        with nothing sent (self.probe_kind = "tool" or "claim"); a stream cut before [DONE] is an error with nothing sent."""
         stream = bool(body.get("stream"))
+        self.probe_kind = None
         m = self.meter = Meter()
         m.sz = prompt_sizes(body)
         sc = self.scrub = Scrub(getattr(self, "scrub_on", True))
@@ -3323,13 +3585,19 @@ class Handler(BaseHTTPRequestHandler):
                 msg = (d.get("choices") or [{}])[0].get("message", {})
                 if need_text and not msg.get("tool_calls") and not text_of(msg).strip():
                     return "empty answer (" + str((d.get("choices") or [{}])[0].get("finish_reason")) + ")"
+                if probe:
+                    calls = msg.get("tool_calls") if isinstance(msg.get("tool_calls"), list) else []
+                    self.probe_kind = probe_verdict([((c or {}).get("function") or {}).get("name") for c in calls] if calls else
+                                                    ([None] if msg.get("tool_calls") else []), text_of(msg))
+                    if self.probe_kind:
+                        return NEEDS_TOOLS
                 if isinstance(msg.get("content"), str):
                     msg["content"] = sc.text(msg["content"])
                 if notice and not msg.get("tool_calls"):
                     msg["content"] = notice + (msg.get("content") or "")
                     self.noticed(turn)
                 return self.reply(200, d) or True
-            if notice is None:                        # pass the stream straight through
+            if notice is None and not probe:          # pass the stream straight through
                 lines = iter(r)
                 try:
                     line = next_data(lines, idle)     # nothing is sent before the first data line, so a failure can fall back
@@ -3368,6 +3636,8 @@ class Handler(BaseHTTPRequestHandler):
                 for ln in r:
                     if is_data(ln):
                         since = time.time()
+                        if probe:
+                            m.first()                        # a probed home answer keeps its real first-byte time in the eval log
                     elif time.time() - since > idle:         # keepalives only: the model went quiet
                         raise TimeoutError(f"keepalives only for {idle} s")
                     lines.append(ln)
@@ -3382,13 +3652,19 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return False
         tool_call = any(has_tool_call(ln) for ln in lines if ln.startswith(b"data: {"))
+        if probe:
+            if not any(ln.strip() == b"data: [DONE]" for ln in lines):
+                return "stream cut"                  # nothing was sent: the caller's failure path answers
+            self.probe_kind = probe_verdict(stream_tool_names(lines) if tool_call else [], "".join(m.text))
+            if self.probe_kind:
+                return NEEDS_TOOLS
         first = next((json.loads(ln[5:]) for ln in lines if ln.startswith(b"data: {")), None)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
-        if not tool_call and first:
+        if notice and not tool_call and first:
             chunk = {"id": first.get("id", "router"), "object": "chat.completion.chunk", "created": first.get("created", int(time.time())),
                      "model": first.get("model", ""), "choices": [{"index": 0, "delta": {"role": "assistant", "content": notice},
                                                                     "finish_reason": None}]}

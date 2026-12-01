@@ -1368,7 +1368,7 @@ class LocalPost(r.Handler):
         self.headers = {"Content-Length": "0"}
         self.rfile = None
 
-    def forward(self, url, body, headers, notice, turn=None, idle=0, need_text=False):
+    def forward(self, url, body, headers, notice, turn=None, idle=0, need_text=False, probe=False):
         self.meter = meter_with("ok", self.finish, self.tools)
         return True
 

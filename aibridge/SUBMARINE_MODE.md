@@ -114,6 +114,16 @@ is not built yet (design pending: `/modelo lan | third`, and a setting per kind 
 | **lan** | neither key | the home models of the bot's `llm` list (the LAN pool), with no question | the usual 🔒 notice: the person accepts, then a provider answers |
 | **submarine** | `"local_only": true` | the home models only; nothing leaves | "⚓ Modo submarino… mandá el mensaje de nuevo en un rato" |
 
+**Tools by mode (from 2026-12-01).** In **lan** the home model keeps plain chat only: each of its answers in a person's turn is read in
+full first, and a tool call, or a text that claims work is under way or sent (`claims_work`), never reaches the bot; the turn takes the
+usual 🔒 path with the reason "esto necesita herramientas…" (one "sí" covers that turn's whole tool loop, "sí, siempre" the conversation).
+Bookkeeping tools (`HOME_TOOLS`: memory, clarify, todo, skill reads, session search) still run at home; the turn's next call is read
+again. Runs no person answers (cron, idle-time work, board tasks) are not read this way and keep the home model's tools. A /btw side
+question that needs tools goes to the cloud with no question of its own when a cloud turn was consented less than
+`ROUTER_SUBAGENT_GRACE` (900 s) ago, the same rule as a /btw the home model failed; otherwise it gets the /btw note. In **submarine**
+the home model keeps its tools (they run at home). In every mode the aibridge-jobs work guard appends "⚠️ No hay ningún trabajo en
+marcha…" to a reply that claims work under way or on its way with no work tool call and nothing in the job ledger.
+
 The `llm` list is a pool: the router takes the first host of the list that answers and stays on it while it answers (a switch
 costs the prompt cache), skips a gated host that is powered off, and moves to the next one when its host goes down. Every bot
 starts from the top of the list today; spreading bots over the hosts (a fixed order per bot) is pending.

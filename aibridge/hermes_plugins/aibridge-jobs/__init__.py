@@ -29,7 +29,17 @@ and a person who uses the web chat (Open WebUI -> Hermes api_server) never types
                         3. a compaction summary the model replayed as its answer is cut (_summary_guard: the part after Hermes's end
                            marker stays, else one line asks the person to say it again), on every platform;
                         4. the private-link filter (public_links.py: a LAN, loopback or docker-name URL goes through the stack's "public_urls"
-                           map or becomes a short note), on every platform including cron.
+                           map or becomes a short note), on every platform including cron;
+                        5. the claimed-work guard (see below): one fixed line at the end, never for cron or a subagent.
+
+Claimed-work guard (no model call): a reply that says work is under way or on its way (router.py claims_work, the same table the router's
+lan probe uses, without its "already sent" phrases: that work may be an earlier turn's) while this turn made no work tool call
+(post_tool_call notes them per turn; read-only tools and a foreground terminal command that starts nothing do not count) and the job
+ledger shows nothing running, nothing finished fine in the last GUARD_RECENT_DONE_S and no live "on job end" aviso, gets WORK_GUARD_TEXT
+appended in the person's language (their /settings one, else the claim's own). The model's text is never
+changed and the reply is never held back. Not when the reply carries a MEDIA: tag (the file goes with it), when step 2 already gave a
+notice, or when the ledger cannot be read. One early-alert counter line (fake_work). Seen 2026-12-01: the home model said "the 5 pictures
+are being made" twice and only ran the shell's `jobs` builtin. AIBRIDGE_WORK_GUARD=0 turns it off.
 
 Reply language (replylang.py, no model call): pre_llm_call adds one line at the end of the turn's context, the place the model reads last:
 the person's chosen language ("Reply language: Spanish ..."), or, while they chose none, "only Spanish, Russian or English, never French
@@ -70,6 +80,23 @@ NO_NOTICE_PLATFORMS = SKIP_PLATFORMS | {"subagent"}     # a delegated subagent's
 _LANG_SLIPS = {}                                      # session id -> the wrong language of its last reply, until the next turn says so
 _REGISTERS = {}                                       # session id -> "vos" or "tu", the person's last clear Spanish register
 LONG_VERB = re.compile(r"(?:^|[\s;&|(])gateway\s+(?:image|makevideo|enhance|upscale|transcode|mosh|bajar)\b")
+# The claimed-work guard (step 5). A tool that only reads does not make anything, so it does not back a "being made" claim.
+READ_ONLY_TOOLS = frozenset({"web_search", "web_extract", "read_file", "search_files", "session_search", "memory", "skill_view", "skills_list",
+                             "todo", "todo_list", "vision_analyze", "video_analyze", "clarify", "tool_search", "tool_describe", "read_terminal",
+                             "x_search"})
+READ_ONLY_PROCESS = frozenset({"list", "poll", "log", "wait"})   # process_manage actions that only look
+WORK_COMMAND = re.compile(r"\btrabajos\s+(?:plan|siguiente)\b|(?:^|[\s;&|(])gateway\s+\w")
+_TURN_WORK = {}                                       # ("t", turn id) / ("s", session id) -> True when the turn made a work tool call
+TURN_WORK_MAX = 400
+GUARD_RECENT_DONE_S = 600                             # a job that ended fine this recently backs "ya te la mandé"
+WORK_GUARD_TEXT = {
+    "none": {"es": "⚠️ No hay ningún trabajo en marcha: todavía no lo generé.",
+             "en": "⚠️ No job is running: I have not made it yet.",
+             "ru": "⚠️ Сейчас ничего не выполняется: я это ещё не сделал."},
+    "pend": {"es": "⚠️ Hay trabajos en cola que todavía no arrancaron: no lo generé aún.",
+             "en": "⚠️ There are queued jobs that have not started: I have not made it yet.",
+             "ru": "⚠️ В очереди есть задачи, которые ещё не начались: я это ещё не сделал."},
+}
 _state = {"mod": False, "sig": None, "data": None}
 
 
@@ -355,6 +382,7 @@ def prefs_line(prefs=None):
 
 def pre_llm_call(session_id=None, platform=None, user_message=None, parent_session_id=None, **kwargs):
     note_person_script(session_id, kwargs.get("turn_id"), user_message, kwargs.get("conversation_history"))   # every platform: the scrub runs on all
+    _TURN_WORK.pop(("s", session_id or ""), None)      # a new turn: the session fallback of the claimed-work guard starts empty
     if (platform or "") in SKIP_PLATFORMS or parent_session_id:
         return None
     try:
@@ -424,7 +452,36 @@ def agent_kill(tool_name, args, result):
             mod.killed_by_agent(pids=pids, words=words)
 
 
+def is_work_call(tool_name, args):
+    """Whether a tool call can back a "being made / sent" claim: any tool that is not read-only; a terminal call only when it runs in the
+    background or starts a gateway verb or a queued job (the shell's `jobs` builtin, an `ls` or a `cat` make nothing)."""
+    if not tool_name or tool_name in READ_ONLY_TOOLS:
+        return False
+    if tool_name == "process_manage":
+        return not (isinstance(args, dict) and args.get("action") in READ_ONLY_PROCESS)
+    if tool_name == "terminal":
+        a = args if isinstance(args, dict) else {}
+        cmd = str(a.get("command") or "")
+        return bool(a.get("background")) or bool(LONG_VERB.search(cmd) or WORK_COMMAND.search(cmd))
+    return True
+
+
+def note_turn_work(tool_name, args, session_id=None, turn_id=None):
+    if not is_work_call(tool_name, args):
+        return
+    for key in (("t", turn_id), ("s", session_id)):
+        if key[1]:
+            _TURN_WORK.pop(key, None)
+            _TURN_WORK[key] = True                        # re-inserted: the newest stay when the table is trimmed
+    while len(_TURN_WORK) > TURN_WORK_MAX:
+        _TURN_WORK.pop(next(iter(_TURN_WORK)))
+
+
 def post_tool_call(tool_name=None, args=None, result=None, session_id=None, **kwargs):
+    try:
+        note_turn_work(tool_name, args, session_id, kwargs.get("turn_id"))
+    except Exception as exc:
+        logger.warning("aibridge-jobs: tool call not noted for the work guard: %r", exc)
     try:
         if tool_name in ("process_manage", "terminal") and not (isinstance(args, dict) and args.get("background")):
             agent_kill(tool_name, args, result)
@@ -453,13 +510,19 @@ def post_tool_call(tool_name=None, args=None, result=None, session_id=None, **kw
         logger.warning("aibridge-jobs: background command not recorded: %r", exc)
 
 
-def _notice_lang(mod, text):
-    """The person's language: their /settings language when set, else the script of the answer itself (Cyrillic = ru)."""
+def _pref_lang(mod):
+    """The person's /settings language, or None."""
     try:
         v = json.load(open(mod.PREFS)).get("lang")
     except (OSError, ValueError, AttributeError):
         v = None
-    if v in mod.LANGS:
+    return v if v in mod.LANGS else None
+
+
+def _notice_lang(mod, text):
+    """The person's language: their /settings language when set, else the script of the answer itself (Cyrillic = ru)."""
+    v = _pref_lang(mod)
+    if v:
         return v
     if re.search(r"[а-яё]", text or "", re.I):
         return "ru"
@@ -547,13 +610,64 @@ def _link_filter(text, platform):
         return None
 
 
+def _work_guard_on():
+    return os.environ.get("AIBRIDGE_WORK_GUARD", "1") != "0"
+
+
+def _ledger_view(mod, now):
+    """"busy" (something running, just done fine, or a live "on job end" aviso), "pend" (only queued jobs) or "none". Raises on a broken ledger."""
+    d = _data(mod)
+    if d is not None and any(e.get("state") == "corriendo" for e in d["entries"]):
+        mod.reconcile(_registry(), data=d)
+        d = _data(mod)
+    entries = (d or {}).get("entries") or []
+    if any(e.get("state") == "corriendo" for e in entries):
+        return "busy"
+    if any(e.get("state") == "listo" and now - (e.get("ended") or 0) <= GUARD_RECENT_DONE_S for e in entries):
+        return "busy"
+    if hasattr(mod, "avisos") and any(a.get("kind") == "on job end" for a in mod.avisos(now)):
+        return "busy"
+    return "pend" if any(e.get("state") == "pendiente" for e in entries) else "none"
+
+
+def work_guard(text, platform, session_id=None, turn_id=None, now=None):
+    """Step 5: the line to append when the reply claims work that nothing backs, else ''. Never raises."""
+    try:
+        if (platform or "") in NO_NOTICE_PLATFORMS or not _work_guard_on() or not isinstance(text, str) or "MEDIA:" in text:
+            return ""
+        if any(t in text for v in WORK_GUARD_TEXT.values() for t in v.values()):
+            return ""                                     # already there (a replay of this turn's text)
+        rmod = _router()
+        claims = getattr(rmod, "claims_work", None) if rmod else None
+        said = claims(text, past=False) if claims else None   # "already sent" is left out: it may be an earlier turn's work
+        if not said:
+            return ""
+        if (turn_id and ("t", turn_id) in _TURN_WORK) or (session_id and ("s", session_id) in _TURN_WORK):
+            return ""
+        mod = _ledger()
+        if mod is None:
+            return ""
+        view = _ledger_view(mod, int(now or time.time()))
+        if view == "busy":
+            return ""
+        lang = _pref_lang(mod) or said                    # else the language of the claim itself
+        line = WORK_GUARD_TEXT[view].get(lang) or WORK_GUARD_TEXT[view]["es"]
+        rl = _replylang()
+        if rl is not None:
+            rl.early_signal("fake_work", k="pend" if view == "pend" else lang)
+        return line
+    except Exception as exc:
+        logger.warning("aibridge-jobs: work guard skipped: %r", exc)
+        return ""
+
+
 def transform_llm_output(response_text=None, session_id=None, platform=None, turn_id=None, model=None, **kwargs):
     """The deterministic output steps, in a fixed order, once per turn (Hermes calls this hook once per turn and uses only the first transform
     that returns a string, which is why there is exactly one): (0) stray CJK/kana/Hangul fragments are dropped (router.py Scrub; not when the
     router already served the turn or the person writes in such a script); (1) the reply language is checked (counters only, never changes the
     reply; not for cron); (2) a cut or failed job the person was not told about goes, one line each, in front of the final answer and is
     acknowledged; (3) a compaction summary replayed as the answer is cut; (4) private-network links in the answer are mapped to public ones
-    or replaced by a note.
+    or replaced by a note; (5) a claim of work nothing backs gets one fixed line at the end (work_guard; not after a step 2 notice).
     Here and not in the router: a stack with a pinned model talks to its provider directly, so the router never sees its turns. Steps 1 and 2
     are never for cron or for a delegated subagent (platform "subagent": its reply goes to the parent model, so the notice would be consumed
     there); steps 0, 3 and 4 are. Returns None when nothing changed."""
@@ -568,9 +682,10 @@ def transform_llm_output(response_text=None, session_id=None, platform=None, tur
         if clean is not None:
             text = clean
         body = _link_filter(text, platform)                # the notice is the ledger's own text: it carries no links, so it is not filtered
-        if not notice and body is None and text == response_text:
+        guard = "" if notice else work_guard(text, platform, session_id, turn_id)   # step 5: appended, the model's text stays as it is
+        if not notice and not guard and body is None and text == response_text:
             return None
-        return (notice + "\n\n" if notice else "") + (text if body is None else body)
+        return (notice + "\n\n" if notice else "") + (text if body is None else body) + ("\n\n" + guard if guard else "")
     except Exception as exc:
         logger.warning("aibridge-jobs: no output step this turn: %r", exc)
         return None

@@ -235,6 +235,11 @@ def build(master, name):
         out["cloud_order"] = [n for n in allowed["cloud_order"] if isinstance(n, str)]
     if isinstance(allowed.get("aux_order"), list):     # fast models first for compactions/titles (router.py AUX_FIRST); [] = cloud_order
         out["aux_order"] = [n for n in allowed["aux_order"] if isinstance(n, str)]
+    rb = allowed.get("reasoning_budget")
+    if isinstance(rb, int) and not isinstance(rb, bool) and (rb == 0 or 64 <= rb <= 4096):
+        out["reasoning_budget"] = rb          # router.py MODEL_EXTRA: the thinking cap of nemotron-3.5-super turns (0 = send none)
+    elif rb is not None:
+        print(f"note: {name}: \"reasoning_budget\" ignored (an integer 64..4096, or 0)")
     if isinstance(allowed.get("zabbix"), dict) and allowed["zabbix"].get("url") and allowed["zabbix"].get("token"):
         out["zabbix"] = allowed["zabbix"]       # this stack's read-only Zabbix token (gateway zabbix); the token decides what it sees
     mq = allowed.get("maquinas")
@@ -273,7 +278,7 @@ def build(master, name):
             out["tareas"]["accept_from"] = [x for x in t["accept_from"] if isinstance(x, str)] if isinstance(t["accept_from"], list) else []
         if isinstance(t.get("max_cadena"), int) and not isinstance(t["max_cadena"], bool):
             out["tareas"]["max_cadena"] = t["max_cadena"]   # chain depth for this owner; gateway tareas clamps it to 1..5
-    return {k: v for k, v in out.items() if v}
+    return {k: v for k, v in out.items() if v or k == "reasoning_budget"}   # a reasoning_budget of 0 is a setting, not an empty value
 
 
 def credproxy_write(name, cfg):
