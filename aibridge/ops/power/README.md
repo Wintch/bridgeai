@@ -14,7 +14,8 @@ each GPU from its gate, and whether the wake service sees the machine awake. See
 ## Install (the wake service's VM, as root)
 1. `install -m 0755 ops/power/power_budget.py /usr/local/sbin/bridgeai-power`
 2. `install -d -m 0700 /etc/bridgeai-power`; write `/etc/bridgeai-power/power.json` from `power.json.example` (mode 0600): the label's
-   W in `budget_w`, the gate's LAN address, the table.
+   W in `budget_w`, the gate's LAN address, the table, and the wake service's LAN address in `estado_url` / `despertar_url` (it may not
+   listen on 127.0.0.1). Only machines the wake service knows: an unknown one is counted at its load.
 3. A new token for the power budget only: on aishur, `GATE_POWER_TOKEN=` in `gpu-host/host.env` (a fresh value, different from
    `GATE_TOKEN` and `GATE_HOST_TOKEN`) and a gate restart; the same value in `/etc/bridgeai-power/aishur-power.token` (0600), by the
    inside path (ssh stdin), never in a chat. It reads `/power/state` and sets or lifts the maintenance of owner `power` (always with an

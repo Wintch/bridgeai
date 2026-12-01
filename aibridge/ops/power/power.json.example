@@ -7,8 +7,8 @@
   "reserve_s": 180,
   "port": 8795,
   "extra_w": 30,
-  "estado_url": "http://127.0.0.1:8090/estado",
-  "despertar_url": "http://127.0.0.1:8090/despertar",
+  "estado_url": "http://<wake service LAN address>:8090/estado",
+  "despertar_url": "http://<wake service LAN address>:8090/despertar",
   "machines": {
     "pve1": {
       "always": true,
@@ -17,11 +17,6 @@
     "pve2": {
       "always": true,
       "idle_w": 80
-    },
-    "pve3": {
-      "idle_w": 85,
-      "load_w": 160,
-      "asleep_w": 2
     },
     "pve4": {
       "idle_w": 35,
@@ -40,5 +35,6 @@
       }
     }
   },
-  "_pve3": "pve3 (FX-8320E, TDP 125 W) has been OFF since 2026-11-19 (onboot=0): counted only when the wake service sees it on (asleep_w = off)."
+  "_urls": "The wake service may listen only on its LAN address: with 127.0.0.1 every machine reads as unknown, is counted at its load and the budget holds at once (2026-12-01: 715 W counted, HOLD at start).",
+  "_unknown": "A machine the wake service does not know is counted at its load_w (the safe side): leave it out until the wake service has it (pve3, off since 2026-11-19, counted 160 W that did not exist)."
 }
