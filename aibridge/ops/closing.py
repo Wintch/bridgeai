@@ -4,7 +4,8 @@
   python3 ops/closing.py --sleep-watch [--wait-min M]     (started by --sleep-later; not by hand)
 
 One block, the operator's closing checklist (2026-11-28) minus what needs a person:
-  1. repos: uncommitted files and commits not pushed, for this repo and the others in CLOSE_REPOS;
+  1. repos: uncommitted files and commits not pushed, for this repo and the others in CLOSE_REPOS; and any worktree of this repo whose
+     CHANGELOG holds a deploy entry origin/main does not have ("changelog sin subir": the deploy writes it in its own worktree, B33);
   2. the deploy's rc (0 = every stack, 3 = awake stacks left to the waker);
   3. ops/after_batch.py (read-only checks): NEW failures (something to tell people) apart from the known ones;
   4. sleep: waits up to M minutes (default 25) until the machines in CLOSE_MACHINES (default pve4,aishur) are asleep, read from the wake
