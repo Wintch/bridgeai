@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """trabajos: the ledger of this stack's background work. One file the model, the person and the router all read.
 
-  trabajos lista [--todo] [--json]    what is running, what waits (in order), what finished in the last 24 h (--todo: all kept)
+  trabajos list [--all] [--json]      what is running, what waits (in order), what finished in the last 24 h (--all: all kept)
   trabajos plan LABEL -- COMMAND...   queue a job that is not started yet; COMMAND must start with "gateway "
-  trabajos cancelar ID|pendientes     cancel queued jobs (never kills a running process: /jobs stop does that)
-  trabajos siguiente                  the next queued job: id, label and the exact command to run
+  trabajos cancel ID|pending          cancel queued jobs (never kills a running process: /jobs stop does that)
+  trabajos next                       the next queued job: id, label and the exact command to run
   trabajos eta [ID] [--json]          position in the queue and "not before about HH:MM" for a queued or running job (all when no ID)
-  trabajos revisar                    reconcile: a job marked running whose process is gone, with no end record, becomes "cortado"
-  trabajos contexto                   the block of text the jobs plugin puts in front of every model turn (empty when nothing to say)
-  trabajos aviso --peek [--lang L]    the cut/failed jobs the person has not been told about, as JSON {"ids": [...], "text": "..."}
-  trabajos aviso --ack ID[,ID...]     they were told (the router calls this once the notice is shown)
+  trabajos reconcile                  a job marked running whose process is gone, with no end record, becomes "cortado"
+  trabajos context                    the block of text the jobs plugin puts in front of every model turn (empty when nothing to say)
+  trabajos notice --peek [--lang L]   the cut/failed jobs the person has not been told about, as JSON {"ids": [...], "text": "..."}
+  trabajos notice --ack ID[,ID...]    they were told (the router calls this once the notice is shown)
   trabajos record --origin scheduled --agenda ID --label LABEL --state done|failed --start TS --end TS
                      [--kind KIND] [--files PATH ...] [--reason TEXT]
                                       record a run that happened OUTSIDE the bot: the agenda runner on the always-on machine (AGENDA.md);
@@ -1222,7 +1222,7 @@ TXT = {
            "cancel_ok": "Cancelado: {ids}.", "cancel_none": "No había nada pendiente.", "unknown": "No conozco ese número.",
            "running": "{id} está corriendo: no lo corto desde acá. /jobs stop detiene los procesos.", "finished": "{id} ya terminó; no hay nada que cancelar.",
            "next_none": "nada pendiente", "next": "siguiente: {id} — {label}\ncomando: {command}",
-           "next_busy": "(ahora corre {ids}: lanzalo cuando termine)", "next_line": "(comparte la línea de GPU con otros videos: lanzalo ya, espera su turno solo)", "usage": "uso: trabajos lista [--todo] [--json] | plan NOMBRE -- gateway ... | cancelar ID|pendientes | siguiente | eta [ID] | revisar | contexto | aviso --peek|--ack IDS | registrar --origen programado --agenda ID --etiqueta X --estado listo|fallo --inicio TS --fin TS [--tipo K] [--archivos P...] [--motivo X]", "sched": "🕖 Programado:",
+           "next_busy": "(ahora corre {ids}: lanzalo cuando termine)", "next_line": "(comparte la línea de GPU con otros videos: lanzalo ya, espera su turno solo)", "usage": "usage: trabajos list [--all] [--json] | plan LABEL -- gateway ... | cancel ID|pending | next | eta [ID] | reconcile | context | notice --peek|--ack IDS | record --origin scheduled --agenda ID --label X --state done|failed --start TS --end TS [--kind K] [--files P...] [--reason X]", "sched": "🕖 Programado:",
            "cut": "⚠️ Se cortó: {label} ({id}). /jobs para ver, o pedime que lo relance.", "failed": "⚠️ Falló: {label} ({id}){why}. /jobs para ver, o pedime que lo relance.",
            "more": "(y {n} más: /jobs)", "on_hold": "en pausa desde que detuviste el trabajo, sin hora",
            "eta_pos": "Estás en el puesto {n} de tu cola.", "eta_pos_run": "Estás en el puesto {n} de tu cola, detrás de lo que está corriendo.",
@@ -1243,7 +1243,7 @@ TXT = {
            "cancel_ok": "Отменено: {ids}.", "cancel_none": "В очереди ничего не было.", "unknown": "Не знаю такой номер.",
            "running": "{id} выполняется: отсюда не обрываю. /jobs stop останавливает процессы.", "finished": "{id} уже завершена, отменять нечего.",
            "next_none": "nada pendiente", "next": "siguiente: {id} — {label}\ncomando: {command}",
-           "next_busy": "(сейчас идёт {ids}: запустите после него)", "next_line": "(делит очередь GPU с другими видео: запустите сразу, оно дождётся своей очереди само)", "usage": "uso: trabajos lista [--todo] [--json] | plan NOMBRE -- gateway ... | cancelar ID|pendientes | siguiente | eta [ID] | revisar | contexto | aviso --peek|--ack IDS | registrar --origen programado --agenda ID --etiqueta X --estado listo|fallo --inicio TS --fin TS [--tipo K] [--archivos P...] [--motivo X]", "sched": "🕖 По расписанию:",
+           "next_busy": "(сейчас идёт {ids}: запустите после него)", "next_line": "(делит очередь GPU с другими видео: запустите сразу, оно дождётся своей очереди само)", "usage": "usage: trabajos list [--all] [--json] | plan LABEL -- gateway ... | cancel ID|pending | next | eta [ID] | reconcile | context | notice --peek|--ack IDS | record --origin scheduled --agenda ID --label X --state done|failed --start TS --end TS [--kind K] [--files P...] [--reason X]", "sched": "🕖 По расписанию:",
            "cut": "⚠️ Оборвалось: {label} ({id}). /jobs — посмотреть, или попросите меня запустить заново.", "failed": "⚠️ Ошибка: {label} ({id}){why}. /jobs — посмотреть, или попросите меня запустить заново.",
            "more": "(ещё {n}: /jobs)", "on_hold": "на паузе с тех пор, как вы остановили работу, без времени",
            "eta_pos": "Вы {n}-й в очереди.", "eta_pos_run": "Вы {n}-й в очереди, после того, что уже идёт.",
@@ -1264,7 +1264,7 @@ TXT = {
            "cancel_ok": "Cancelled: {ids}.", "cancel_none": "Nothing was pending.", "unknown": "I do not know that number.",
            "running": "{id} is running: I do not kill it from here. /jobs stop stops the processes.", "finished": "{id} already ended; nothing to cancel.",
            "next_none": "nada pendiente", "next": "siguiente: {id} — {label}\ncomando: {command}",
-           "next_busy": "(now running: {ids}; start it when that ends)", "next_line": "(it shares one GPU line with other videos: start it now, it waits its turn by itself)", "usage": "uso: trabajos lista [--todo] [--json] | plan NOMBRE -- gateway ... | cancelar ID|pendientes | siguiente | eta [ID] | revisar | contexto | aviso --peek|--ack IDS | registrar --origen programado --agenda ID --etiqueta X --estado listo|fallo --inicio TS --fin TS [--tipo K] [--archivos P...] [--motivo X]", "sched": "🕖 Scheduled:",
+           "next_busy": "(now running: {ids}; start it when that ends)", "next_line": "(it shares one GPU line with other videos: start it now, it waits its turn by itself)", "usage": "usage: trabajos list [--all] [--json] | plan LABEL -- gateway ... | cancel ID|pending | next | eta [ID] | reconcile | context | notice --peek|--ack IDS | record --origin scheduled --agenda ID --label X --state done|failed --start TS --end TS [--kind K] [--files P...] [--reason X]", "sched": "🕖 Scheduled:",
            "cut": "⚠️ Cut off: {label} ({id}). /jobs to see, or ask me to relaunch it.", "failed": "⚠️ Failed: {label} ({id}){why}. /jobs to see, or ask me to relaunch it.",
            "more": "(and {n} more: /jobs)", "on_hold": "on hold since you stopped work, no time given",
            "eta_pos": "You are #{n} in your queue.", "eta_pos_run": "You are #{n} in your queue, behind what is running now.",
@@ -1472,7 +1472,7 @@ def build_context(d, now=None, scan=None, etas=None, notices=None):
                                           (f' ({q(e["hermes_proc"], 24)})' if e.get("hermes_proc") else "") + eta(e) for e in run]))
         if free:
             line = any(shares_gpu_line(e.get("full") or e.get("command")) for e in free)
-            sections.append(("Pending, in queue order (start the next one when the running one ends: trabajos siguiente"
+            sections.append(("Pending, in queue order (start the next one when the running one ends: trabajos next"
                              + ("; except makevideo and enhance jobs, which share one GPU line that runs them in order: start them all" if line else "")
                              + "):",
                              [f'{i}. {e["id"]} "{q(e.get("label"), 60, False)}"' + eta(e) for i, e in enumerate(free, 1)]))
@@ -1538,7 +1538,7 @@ def build_context(d, now=None, scan=None, etas=None, notices=None):
         if len(out) == 1:
             return "", dropped
         if dropped:
-            out.append(f"(+{dropped} more: trabajos lista --todo)")
+            out.append(f"(+{dropped} more: trabajos list --all)")
         return "\n".join(out), dropped
 
     every = {e["id"] for e in run + free if e.get("id") in etas}
@@ -1788,7 +1788,7 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(_t("usage", language))
         return 0
-    verb, args = argv[0], argv[1:]
+    verb, args = argv[0], ["--todo" if a == "--all" else a for a in argv[1:]]     # English flag (shown), the older --todo stays accepted
     if verb in ("lista", "list", "ls", "estado", "status"):
         reconcile(_registry())
         d = load()
@@ -1804,7 +1804,7 @@ def main(argv):
         if len(args) != 1:
             print(_t("usage", language))
             return 2
-        ids, key = cancel(args[0].strip().lower())
+        ids, key = cancel({"pending": "pendientes"}.get(args[0].strip().lower(), args[0].strip().lower()))
         if key == "ok":
             print(_t("cancel_ok", language, ids=", ".join(ids)) if ids else _t("cancel_none", language))
             return 0
@@ -1824,7 +1824,7 @@ def main(argv):
         reconcile(_registry())
         print(build_context(load(), scan=_scanner()))
         return 0
-    if verb == "aviso":
+    if verb in ("aviso", "notice"):
         if "--ack" in args:
             i = args.index("--ack")
             aviso_ack([x for a in args[i + 1:] for x in a.split(",")])

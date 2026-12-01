@@ -78,11 +78,11 @@
                                               thing runs (home, cloud, server), in their /idioma language
   gateway ayuda [--menu|--lang] [es|ru|en]    the bot's /help (--menu: its Telegram "/" menu; --lang: the language): the
                                               commands a person uses, in their language; /commands keeps Hermes's full list
-  gateway pref [lang|voice|avisos|verbosidad|vista [VALUE]]   the person's reply language (es|ru|en|auto), voice, daily job-check
-                                              notices (noche|diario|nuevo|no), how much the system tells them
-                                              (critico|normal|detallado, NOTICES.md) and when their website previews are made
-                                              (vista pedido|siempre: `web_vista`, read by `gateway web estado` and the jobs plugin),
-                                              kept in /workdir/.prefs.json; behind the bot commands /idioma, /voz and /avisos
+  gateway pref [lang|voice|alerts|verbosity|preview [VALUE]]   the person's reply language (es|ru|en|auto), voice, daily job-check
+                                              notices (alerts night|daily|new|off), how much the system tells them
+                                              (critical|normal|detailed, NOTICES.md) and when their website previews are made
+                                              (preview on-request|always: `web_vista`, read by `gateway web estado` and the jobs plugin),
+                                              kept in /workdir/.prefs.json (stored values unchanged); behind the bot command /settings
                                               (jobpush.py reads "avisos")
   gateway video [--audio-only] FILE [QUESTION]  what a video shows and says: 6 frames + the audio transcript, read by
                                               the local LLM in one call (a small model cannot do these steps alone);
@@ -12588,7 +12588,7 @@ AVISO_MSG = {
            "need_text": "Falta el texto del aviso.", "need_what": "Falta qué vigilar: --pid N, --file RUTA o --job ID.",
            "pid_gone": "El proceso {pid} ya terminó: no hay nada que esperar.", "file_there": "El archivo ya existe: ya terminó.",
            "bad_file": "Ruta no válida: tiene que ser absoluta, dentro de /workdir, /web-outputs, /hermes-files o /tmp.",
-           "job_unknown": "No hay ningún trabajo {job} en el registro (trabajos lista).", "job_done": "El trabajo {job} ya terminó ({state}).",
+           "job_unknown": "No hay ningún trabajo {job} en el registro (trabajos list).", "job_done": "El trabajo {job} ya terminó ({state}).",
            "radius": "Radio no válido: entre {lo} y {hi} m.", "minutes": "--max no válido: entre 5 y {hi} min.",
            "full": "Ya hay {n} avisos vigilando: borrá alguno primero (gateway notice list).", "full_agenda": "La agenda está llena ({n}): borrá algo primero.",
            "head": "Avisos activos (lo único que le va a escribir por su cuenta):", "empty": "No hay avisos activos: nada le va a escribir por su cuenta.",
@@ -12612,7 +12612,7 @@ AVISO_MSG = {
            "need_text": "Нет текста напоминания.", "need_what": "Не указано, за чем следить: --pid N, --file ПУТЬ или --job ID.",
            "pid_gone": "Процесс {pid} уже завершился: ждать нечего.", "file_there": "Файл уже есть: всё закончилось.",
            "bad_file": "Неверный путь: нужен абсолютный, внутри /workdir, /web-outputs, /hermes-files или /tmp.",
-           "job_unknown": "В журнале нет задачи {job} (trabajos lista).", "job_done": "Задача {job} уже закончилась ({state}).",
+           "job_unknown": "В журнале нет задачи {job} (trabajos list).", "job_done": "Задача {job} уже закончилась ({state}).",
            "radius": "Неверный радиус: от {lo} до {hi} м.", "minutes": "Неверный --max: от 5 до {hi} мин.",
            "full": "Уже {n} напоминаний следят: сначала удалите одно (gateway notice list).", "full_agenda": "Расписание заполнено ({n}): сначала удалите что-нибудь.",
            "head": "Активные напоминания (только они напишут сами):", "empty": "Активных напоминаний нет: само ничего не напишет.",
@@ -12636,7 +12636,7 @@ AVISO_MSG = {
            "need_text": "The notice has no text.", "need_what": "Nothing to watch: --pid N, --file PATH or --job ID.",
            "pid_gone": "Process {pid} already ended: nothing to wait for.", "file_there": "The file is already there: it is done.",
            "bad_file": "Not a valid path: absolute, under /workdir, /web-outputs, /hermes-files or /tmp.",
-           "job_unknown": "No job {job} in the ledger (trabajos lista).", "job_done": "Job {job} already ended ({state}).",
+           "job_unknown": "No job {job} in the ledger (trabajos list).", "job_done": "Job {job} already ended ({state}).",
            "radius": "Not a valid radius: {lo} to {hi} m.", "minutes": "Not a valid --max: 5 to {hi} min.",
            "full": "{n} notices are watching already: remove one first (gateway notice list).", "full_agenda": "The agenda is full ({n}): remove something first.",
            "head": "Active notices (the only things that will write on their own):", "empty": "No active notices: nothing will write on its own.",

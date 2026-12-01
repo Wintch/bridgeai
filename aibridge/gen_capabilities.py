@@ -68,7 +68,7 @@ ROWS = [
         ("download URLs, torrents, YouTube", "gateway download ITEM...|status; yt-dlp only for one-offs", "downloads"),
         ("channel subtitles (--all resumes); digest of new ones", "subs-fetch [--all /workdir/descargas]; subs-digest", "downloads"),
         ("find a sent or downloaded file; delete with record", "files search|list|delete (else find /workdir -iname)", ""),
-        ("background jobs: list, queue, start the next", "trabajos lista [--todo]|plan LABEL -- gateway ...|siguiente|cancelar", ""),
+        ("background jobs: list, queue, start the next", "trabajos list [--all]|plan LABEL -- gateway ...|next|cancel", ""),
         ("job offers", "job-search \"query\"; browse-page URL", "job-search"),
         ("does a link open (check before showing/saving)", "gateway links URL...|--file PATH", "job-search"),
         ("the person's Telegram channel posts", "gateway channel draft|list|show (the owner approves)", "canal"),
