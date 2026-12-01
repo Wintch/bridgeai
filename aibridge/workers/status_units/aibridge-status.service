@@ -1,5 +1,5 @@
 [Unit]
-Description=aibridge status push: this always-on machine's units and tasks to the operator's overview (status_push.py, WORKERS.md section 13)
+Description=aibridge status push: this always-on machine's units and tasks to the operator's overview (status_push.py, WORKERS.md section 14)
 After=network-online.target
 
 [Service]
