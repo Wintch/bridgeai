@@ -3,6 +3,27 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 0d17333 — 2026-11-30
+
+Replaces e1206d8. Hosts only: nothing that goes into the image changed, no stack was recreated.
+
+Nothing in this deploy reaches the bots.
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Gate maintenance after the fix check: an unreadable maintenance file is the operator's (the power budget can neither replace nor lift it); an expired file is removed under the writers' lock and only if nobody wrote a new one meanwhile; GATE_POWER_TOKEN is also off when it equals the bench token (`5d058cc`)
+- Gate power endpoints after review: the power budget gets its own token (GATE_POWER_TOKEN, off while unset or equal to another token) that opens only GET /power/state (the gate's state with gpu.draw_w) and /power/maintenance (owner forced to "power", always with an end of 1-60 min, renewed by the budget while it holds, so a power service that dies leaves nothing on for long; it never replaces nor lifts the operator's own and says "mine": false then); /host/maintenance is the operator's (host token, owner forced to "operator"). maintenance.py checks the owner and writes under a file lock with a per-process temp name, and the 409 body carries the owner so the bot and the door can say "waiting for power". Selftests: 8 power-token cases (`1eb9971`)
+- Gate: POST/GET /host/maintenance for the power budget (tope de potencia): with the host token only, {"on", "owner": "power"|"operator", "minutes", "why"}; the power budget's maintenance never replaces nor lifts the operator's own (maintenance.py keeps the owner; the operator's `run_services.sh maint off` lifts either). /state carries gpu.draw_w (the card's real draw, nvidia-smi), which the power budget adds up. Selftests: 5 host-maintenance cases, the state check with draw_w (`30cf17f`)
+- Gate maintenance with an end time (B29): run_services.sh maint on [MIN] [WHY] | off | status (gate/maintenance.py) writes $GATE_STATE_DIR/maintenance {"until", "why"}; while it is on the gate refuses every new GPU wake and bench, and place_control every desktop start, with 409 {"why": "maintenance", "until"}; /state carries "maintenance" and blocked "maintenance", /place/state carries it for the door; what already runs is left alone. It turns itself off at its end time, across reboots (on 2026-11-30 the cleaning of the host used the busy switch plus a timer, and the reboot lost the timer); default 30 min, 0 = until turned off by hand; an unreadable file counts as on with no end (fail closed). Replaces the hand guard on the busy file in place_control. The bot's and the door's texts are on main (1414a21). Built on feat/night-game-prep, which is what the GPU host runs: deploy after that branch (B30). Selftests: 5 gate cases, 4 run_services cases, 1 place_control case (`2c33dda`)
+- Submarine mode: gateways_sync copies "local_only": true from the master to the stack's gateways.json, next to cloud_direct. The router and the gateway already read it there, but the sync never wrote it, so turning submarine mode on in the master changed nothing (`6be8952`)
+- vidgen: ComfyUI's pinned memory off by default (VIDGEN_COMFY_ARGS, default --disable-pinned-memory) and the container capped at VIDGEN_MEM 16g (+8 GB swap): with it a 2 s clip held 24-26 GB and left 6 GB of the 31 GB GPU host free, so a person's desktop could not start; without it 10.5-11.4 GB at the same speed (96.2 s against 94.8 and 96.4 s). server.py takes COMFY_ARGS (flags and plain values only). MODELS_TUNING gets a section by what the models make (text, sound, pictures, video) checked against the GPU host's containers: Kokoro, not Chatterbox, is its tts-hq; upscaler and vidpost are not installed anywhere since its reinstall (`cea32a1`)
+- vidgen: Triton gets its own small tmpfs with exec (TRITON_CACHE_DIR=/triton, 512 MB): the nvfp4 text encoder on cards before Blackwell makes Triton compile and load a CUDA helper, and Docker mounts /work noexec, so every video failed at once with "failed to map segment from shared object". With it a 2 s clip took 97.9 s on the 3060 Ti (`3f1f755`)
+
+**Docs and tests**
+
+- SUBMARINE_MODE: the three modes of a bot (third, the providers, the default; lan, the home pool with the usual consent notice; submarine, home only), the master keys behind each, the llm list as a pool, the lan trial on the test bot, and what to do when the internet line or the home side goes down (`0d17333`)
+- CHANGELOG: deploy e1206d8 (fast images by default, the no_host check, the day's ops files) (`179e6e6`)
+
 ## e1206d8 — 2026-11-30
 
 Image ebcf4c3fbed8. Replaces 5538e78. Some stacks were awake and update when idle.
