@@ -24,7 +24,7 @@ gateway image [--quality better|photo|fast] [--size 1024x1024|832x1216|1216x832]
   sunrise, golden light, detailed, photo"). The model reads English far better. Do not add the person's private details.
   The prompt goes **after `--`**; never put the person's words anywhere else in the command.
 - `--quality` picks the model (measured, blind-judged). Asked which model it is, or whether we have some other model: run
-  `gateway modelos image` and answer from it (it also lists models looked at and NOT installed). Never guess a model name.
+  `gateway models image` and answer from it (it also lists models looked at and NOT installed). Never guess a model name.
   - `fast` = SDXL-Lightning (**default**, about 3 s): speed first. If it gets bodies, hands, objects or text wrong, make it again with `better`.
   - `better` = FLUX.2 klein 4B (about 7 s; 15-20 s the first time after it was idle): follows the request closely and **keeps the asked style**
     (comic, cartoon, pixel art, video game, painting, poster), draws hands and bodies right, and writes short text in the picture well. Use it for a drawing style, text in the picture, a

@@ -33,7 +33,7 @@ seconds, and brain RAM. A host section follows.
 | Tools | `tools.tool_search.defer` | tool calls per tool | (shown for context) |
 | Hermes crons | `cron/jobs.json` | runs delivered / silent / skipped in `agent.log` | host wake-ups (alarms the host's sleep observer set for that cron) and minutes it kept the host awake |
 | Always-on, warm | `ops/wake/stacks.json` | person turns per day (telemetry, else `state.db`) | brain RAM all day; minutes its containers kept the host awake |
-| Idle-time work, voice, desktops/places | stacks.json `ocio`, the voice container, gateways.json `escritorios`/`lugares` | `gateway ocio`, `text_to_speech` + `gateway speak`, `gateway escritorio/lugar/maquina` | RAM, or an assignment on a GPU host |
+| Idle-time work, voice, desktops/places | stacks.json `ocio`, the voice container, gateways.json `escritorios`/`lugares` | `gateway idle`, `text_to_speech` + `gateway speak`, `gateway desktop/place/machine` | RAM, or an assignment on a GPU host |
 | Router models | gateways.json `cloud_order` | answered / failed per model in `.model-eval.jsonl` | each failure is a retry before the next model |
 | Background | `processes.json`, `/workdir/jobs/*.json` older than the window | | jobwatch reads them every 5 min |
 

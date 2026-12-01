@@ -153,7 +153,7 @@ Built on what is above, nothing new on the host.
      is not a filter on the person's servers: the Debian watch lists advisories for packages installed in the IMAGE the stacks run. A per-person list of declared systems
      ("my Linux servers") belongs to the `sysadmin` module and does not exist yet; until then attention is "this source, for these people". yt-dlp release notes are an operator matter: do not aim that source at people.
   Baseline items (a system source's first look) are stored as `quiet`, published as quiet and never shown in a revista.
-- **`hub revista [--peek] [--hours N] [--repeat]`** (`hub_client.py`, runs in the stack, reads the read-only `/hub`): items first SEEN by the hub after the last revista (default
+- **`hub digest [--peek] [--hours N] [--repeat]`** (`hub_client.py`, runs in the stack, reads the read-only `/hub`): items first SEEN by the hub after the last revista (default
   window: since the last one, else 24 h, never more than 72 h back; items published more than 24 h before the window start are left out so a new subscription's backlog does not flood
   the first issue), attention first, then by source, per source at most 6, whole digest about 14,000 characters (what does not fit is counted: `NOT SHOWN: N`), every item as one
   fixed line (tag, source, time, link, id) plus title and a 280-character extract between `<<<` and `>>>` with those marks removed from the text. Never a full text. A section
@@ -162,10 +162,10 @@ Built on what is above, nothing new on the host.
   reprints the same digest instead of an empty one; the printed items are marked read in `/workdir/.hub-read.json`; `--peek` and `--hours` consume nothing.
 - **Skill `revista`** (`SKILL_revista.md`, Spanish/Russian/English triggers): how to add and remove sources, how to write the message from the digest (attention first, grouped by topic, links
   kept, nothing invented, gaps said plainly, the agenda only when asked).
-- **Delivery = a Hermes cron `revista`** in the stack: one agent turn per day that runs `hub revista` and writes the message in the stack's own model (the pattern of `resumen-subs`; the
+- **Delivery = a Hermes cron `revista`** in the stack: one agent turn per day that runs `hub digest` and writes the message in the stack's own model (the pattern of `resumen-subs`; the
   waker wakes a sleeping stack for a due cron). The hub still never messages anybody. Created by `ops/revista_enable.sh <name>`.
   A stack whose space lives on the always-on machine hands that turn to the worker type `revista` (workers/WORKERS.md section 10): the same
-  prompt and `hub revista`, one model call and the stack's own bot from there, so the Docker host is not woken for it.
+  prompt and `hub digest`, one model call and the stack's own bot from there, so the Docker host is not woken for it.
 
 ## Security and privacy model
 
@@ -220,7 +220,7 @@ Read marks live in the person's own workdir (`/workdir/.hub-read.json`): the hub
    `docker compose -p aibridge-hub -f hub/docker-compose.hub.yml --env-file hub.env run --rm --name aibridge-hub-run hub run --only-new` once by hand (the `--name` goes BEFORE the service), then `hub feed`.
    If a source failed and is backing off, `... hub retry` makes the next run try it again.
 7. Optional summaries: fill `HUB_LLM_*` in `~/aibridge/hub.env`. They are off by default (items then carry a 6,000-character excerpt spread over the whole video, and the person's agent summarises). If on: one summary per (item, language) for everybody, through one endpoint of your choice (a free tier is enough at about 40 a run); only public material goes through it.
-8. The revista, for each person who wants it: `ops/stack_modules.py add <p> telegram` (and `news` if they lack it), optionally `attention_for` in `hubdata/system.json`; then `ops/revista_enable.sh <p> --paused` while the stack is awake (it copies the `hub` client and the skill into the running container and creates the cron; re-run it after a recreate until the image is rebuilt) and `--resume` when the person agrees. `ops/run_selftests.sh` picks up `revista_selftest.py` by name. Needs `skill_packs.json`: `"revista"` in the `base` skill list (next to `"hub"`), or a pack `"revista": {"title": "Revista", "about": "...", "skills": ["revista"]}` if it should be opt-in. Test with a throwaway stack first: subscribe to one public channel, run the hub once by hand with `--only-new`, `hub revista --peek` in the stack, then let the cron run.
+8. The revista, for each person who wants it: `ops/stack_modules.py add <p> telegram` (and `news` if they lack it), optionally `attention_for` in `hubdata/system.json`; then `ops/revista_enable.sh <p> --paused` while the stack is awake (it copies the `hub` client and the skill into the running container and creates the cron; re-run it after a recreate until the image is rebuilt) and `--resume` when the person agrees. `ops/run_selftests.sh` picks up `revista_selftest.py` by name. Needs `skill_packs.json`: `"revista"` in the `base` skill list (next to `"hub"`), or a pack `"revista": {"title": "Revista", "about": "...", "skills": ["revista"]}` if it should be opt-in. Test with a throwaway stack first: subscribe to one public channel, run the hub once by hand with `--only-new`, `hub digest --peek` in the stack, then let the cron run.
 9. The shared job fetch: `ops/make_jobfinder_bundle.sh` on the desktop, `ops/hub_fetcher_install.sh <bundle>` on the Docker host, add `{"kind":"jobfetch","key":"union"}` to `hubdata/system.json`.
 
 Operations: `docker compose ... run --rm hub status` (no network), `systemctl --user list-timers aibridge-hub.timer`, `journalctl --user -u aibridge-hub`.
@@ -264,5 +264,5 @@ and the per-site politeness stays. No code change is needed. The steps, for whoe
 6. **Check:** `python3 ~/aibridge/hub/hub_start.py` once by hand on the VM; then `hub status` from a stack shows the next run and
    the feed's age.
 
-Jobs that move here next: the shared job fetch (jobfinder module, Chromium), the morning magazine's gathering (`hub revista`) (news and telegram modules),
+Jobs that move here next: the shared job fetch (jobfinder module, Chromium), the morning magazine's gathering (`hub digest`) (news and telegram modules),
 and hernik's YouTube follow-ups.

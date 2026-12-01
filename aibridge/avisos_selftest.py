@@ -9,7 +9,7 @@ on a web-only stack), jobwatch holding a finished job outside the hours, the aib
 next answer (once), and the jobs block listing held notices. Fake clock everywhere it decides; no network.
 Run: python3 -I avisos_selftest.py
 """
-import contextlib, datetime, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, time
+import contextlib, datetime, importlib.machinery, importlib.util, io, json, os, re, subprocess, sys, tempfile, time
 import atexit as _st_atexit, shutil as _st_shutil, signal as _st_signal, sys as _st_sys   # all of this test's temp files go into one folder, removed on every exit path
 os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp(prefix="selftest-")
 _st_atexit.register(_st_shutil.rmtree, tempfile.tempdir, True)
@@ -476,7 +476,9 @@ inst = open(os.path.join(HERE, "workers", "install.sh")).read()
 check("the image installs avisos.py where gateway, jobwatch and the plugin look; install.sh puts it beside worker.py",
       "COPY avisos.py /usr/local/lib/aibridge/avisos.py" in df and '"$SRC/../avisos.py" "$DEST/avisos.py"' in inst)
 skill = open(os.path.join(HERE, "SKILL_job_notify.md")).read()
-check("the skill the bot reads explains --seguimiento, --push and gateway avisos", "--seguimiento" in skill and "--push" in skill and "gateway avisos" in skill)
+check("the skill the bot reads explains --follow-up, --push and gateway notices, with the English names only",
+      "--follow-up" in skill and "--push always" in skill and "gateway notices" in skill and "gateway notice at" in skill
+      and not re.search(r"gateway avisos?\b|--seguimiento|--push (siempre|horario|nunca)", skill))
 
 print("\n" + (f"{len(fails)} FAILED: " + "; ".join(fails) if fails else "avisos_selftest: all ok"))
 sys.exit(1 if fails else 0)

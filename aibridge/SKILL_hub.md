@@ -25,7 +25,7 @@ work around it.
   what was asked and when the shared fetch last ran. Use only the words from `--list`; never invent a region or sector.
 - `hub subscribe telegram @name [--lang es]`: a public Telegram channel, read through its web preview (no login, no bot). Needs the `telegram` module.
   Add `--attention` to any subscribe when the person wants that source first in their revista (`--no-attention` undoes it).
-- `hub revista [--peek]`: the digest for the morning magazine (what is new since the last one, attention first). How to write it from the digest and how to
+- `hub digest [--peek]`: the digest for the morning magazine (what is new since the last one, attention first). How to write it from the digest and how to
   add sources for it is the `revista` skill: read it when the person says "revista", "mis canales", "resumen de lo que sigo".
 - `hub unsubscribe SOURCE_ID`, `hub requests` (the collector's answers to what was asked).
 

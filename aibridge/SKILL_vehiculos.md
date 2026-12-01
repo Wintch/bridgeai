@@ -1,6 +1,6 @@
 ---
 name: vehiculos
-description: "Cars in Argentina: traffic law and road signs, fines and how to pay the least (`gateway vehiculos fine`), the points licence, tolls and TelePASE, mandatory insurance and accidents, the registry, cédula, patente, VTV and licence paperwork, preparing a trip and crossing to Chile, Uruguay or Brazil (`gateway vehiculos trip`), maintenance and diagnosis, and the first-generation VW Gol (Gol cuadrado, 1994) in depth: specs, carburettor, ignition, repairs, reviving a parked car. Use for: me llegó una multa, ¿hago descargo?, fotomulta, pasé sin TelePASE, choqué, se venció el seguro, VTV vencida, vendí el auto, no arranca, se recalienta, ¿qué aceite lleva el Gol?, regular el carburador, viaje a Chile, штраф, car insurance."
+description: "Cars in Argentina: traffic law and road signs, fines and how to pay the least (`gateway vehicles fine`), the points licence, tolls and TelePASE, mandatory insurance and accidents, the registry, cédula, patente, VTV and licence paperwork, preparing a trip and crossing to Chile, Uruguay or Brazil (`gateway vehicles trip`), maintenance and diagnosis, and the first-generation VW Gol (Gol cuadrado, 1994) in depth: specs, carburettor, ignition, repairs, reviving a parked car. Use for: me llegó una multa, ¿hago descargo?, fotomulta, pasé sin TelePASE, choqué, se venció el seguro, VTV vencida, vendí el auto, no arranca, se recalienta, ¿qué aceite lleva el Gol?, regular el carburador, viaje a Chile, штраф, car insurance."
 version: 1.0.0
 author: operator
 license: MIT
@@ -24,10 +24,10 @@ It is in `/usr/local/share/aibridge/vehiculos/`, written in English with the Arg
 Spanish use the Argentine word (*multa*, *descargo*, *cédula verde*, *patente*, *matafuego*, *burro de arranque*), not a
 translation of the English. The documents are long: **never read one whole**.
 
-1. Find the rule: `gateway vehiculos search WORD [WORD...]` (searches the index RULES.md, one line per rule, ignoring accents and
+1. Find the rule: `gateway vehicles search WORD [WORD...]` (searches the index RULES.md, one line per rule, ignoring accents and
    case; a Spanish word such as `multa`, `burro` or `cebador` is also looked up in GLOSSARY.md), or the situation table in
    `README.md` (read only its first 90 lines).
-2. Read only that rule: `gateway vehiculos rule VEH-MUL-10 [VEH-GOL-12 ...]` prints exactly that rule. Without the tool:
+2. Read only that rule: `gateway vehicles rule VEH-MUL-10 [VEH-GOL-12 ...]` prints exactly that rule. Without the tool:
    `grep -n '^### VEH-MUL-10:'` (with the colon) and read to the next line starting with `##`.
 3. Cite the ID ("VEH-MUL-10: pagando dentro del plazo voluntario tenés 50 % de descuento"). Every rule has Rule, Why, How,
    Verify, Don't, Source. Use **How** for the steps and **Don't** for the warning.
@@ -52,15 +52,15 @@ Things to say when they matter:
 Never calculate a fine, a discount, the pay-or-dispute break-even or a trip's fuel and range from memory. Run it and give its
 lines with the values the person gave:
 
-- `gateway vehiculos fine --uf N --uf-value PESOS [--discount 0.5] [--uf-later PESOS] [--p-win 0.6]`: the amount at today's
+- `gateway vehicles fine --uf N --uf-value PESOS [--discount 0.5] [--uf-later PESOS] [--p-win 0.6]`: the amount at today's
   UF, with the voluntary-payment discount, and the chance of winning above which a defence (*descargo*) pays (VEH-MUL-17).
   `--amount PESOS --uf-value PESOS` turns a printed amount back into UF. The UF value is the one of the jurisdiction and the
   date (PBA and CABA differ, VEH-MUL-2): take it from the coupon or the official site, and say its date. The chance of winning is
   the person's own estimate: never invent one; with no evidence the honest answer is "paying in the voluntary window is cheaper".
-- `gateway vehiculos trip --km KM --consumption L_PER_100KM [--tank L] [--reserve 15] [--longest-gap KM] [--price P] [--toll X ...]`:
+- `gateway vehicles trip --km KM --consumption L_PER_100KM [--tank L] [--reserve 15] [--longest-gap KM] [--price P] [--toll X ...]`:
   litres, cost, range on one tank keeping a reserve, refuels, and whether the longest stretch without a station fits
   (VEH-VIA-16). A 1990s 1.6 does about 7 to 10 l/100 km; ask, or say the figure is an assumption.
-- `gateway vehiculos SUBCOMMAND --help` explains the options. Numbers take a decimal comma or point (8,5 or 8.5); write 2340, not
+- `gateway vehicles SUBCOMMAND --help` explains the options. Numbers take a decimal comma or point (8,5 or 8.5); write 2340, not
   "2.340" (the tool refuses it as ambiguous). Exit code 1 for `trip` means a stretch does not fit, not a crash.
 
 ## Fines, tolls and scams

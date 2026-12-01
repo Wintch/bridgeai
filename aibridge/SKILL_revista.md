@@ -16,7 +16,7 @@ metadata:
 revista"; the bot took it for this digest, ran it, reported "0 sources" and asked for links, and the person had to explain. The word is
 this digest only when the message is about what they follow or the morning message ("mi revista", "qué hay de nuevo", the 07:30 one, adding
 a source). When this conversation, or the summary of an earlier part of it, is about a printed magazine, an issue, an article or a photo or
-video of one, "la revista" is THAT: do not run `hub revista`. If you cannot tell, ask once, in one line: "¿La revista de novedades (lo que
+video of one, "la revista" is THAT: do not run `hub digest`. If you cannot tell, ask once, in one line: "¿La revista de novedades (lo que
 seguís) o la revista que estamos investigando?" In your own messages never write only "la revista" for this digest: say **"la revista de
 novedades"** (ru: «дайджест»), so a magazine in the conversation is never mistaken for it.
 
@@ -24,13 +24,13 @@ The person follows sources: public Telegram channels, blogs, news and security f
 reads them at night, once for everybody, with no login and no third-party bot in between. Every morning the person gets a **revista**: a short
 message with what was posted, the things that need attention first, and a link for every item so they can check the source themselves.
 
-You do not fetch anything yourself. You read what the collector prepared with `hub revista` and write the message from it.
+You do not fetch anything yourself. You read what the collector prepared with `hub digest` and write the message from it.
 
 ## Producing the revista (the daily cron does this; also when the person asks "qué hay de nuevo")
 
-1. Run `hub revista`. It prints a digest and remembers where it ended, so the next one starts there. If the person only wants to look
-   ("mirá qué hay, pero no lo cierres") use `hub revista --peek`; `hub revista --hours 48` looks at a fixed window, also without consuming.
-   If you run it twice within 30 minutes you get the same digest back (so a retry never loses it): `hub revista --repeat` does that on purpose.
+1. Run `hub digest`. It prints a digest and remembers where it ended, so the next one starts there. If the person only wants to look
+   ("mirá qué hay, pero no lo cierres") use `hub digest --peek`; `hub digest --hours 48` looks at a fixed window, also without consuming.
+   If you run it twice within 30 minutes you get the same digest back (so a retry never loses it): `hub digest --repeat` does that on purpose.
 2. The digest has fixed sections. Use them as they are:
    - `== ATTENTION ==`: items from sources marked as needing attention (a security feed, an outage channel). Tell these **first**, under a
      heading «Atención» / «Внимание» / "Attention": what happened, why it may matter **according to the item's own text**, and the link.

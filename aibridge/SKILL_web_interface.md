@@ -43,7 +43,7 @@ inside the chat request as base64 (a third bigger than the file) together with t
 **32 MB** by the image default, **96 MB** where the stack compose sets `AIBRIDGE_API_MAX_REQUEST_MB` (all new and recreated stacks; it was 10 MB until the build that added this rule). So about 20 MB of pictures in one
 message (60 MB where it is 96), counting the pictures already in the conversation. When the person sees "Request body too large": the files in this chat
 add up to more than that. Say so with the number, tell them to send the large file alone in a **new chat** (the history is what
-piles up) or to send a link you fetch with `gateway bajar`. The file you need is on disk at `/openwebui-uploads/...` anyway, so
+piles up) or to send a link you fetch with `gateway download`. The file you need is on disk at `/openwebui-uploads/...` anyway, so
 the original at full size is never lost by a refused message that did not reach you.
 
 ## Delivering files

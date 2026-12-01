@@ -1,6 +1,6 @@
 ---
 name: canal
-description: "Draft posts for the person's own Telegram channel and send them to the person for approval, with `gateway canal` (publicá en mi canal, armá un post para el canal, programá un post, editá el post, borrá el post, borrador para el canal, mostrame una vista previa antes de postear, video y texto en el mismo post, subí el video al canal, опубликуй в моём канале, подготовь пост для канала, запланируй пост, publish to my channel, draft a channel post, schedule a post). Only where the operator configured the channel. The person approves every publication in their own chat; you never publish."
+description: "Draft posts for the person's own Telegram channel and send them to the person for approval, with `gateway channel` (publicá en mi canal, armá un post para el canal, programá un post, editá el post, borrá el post, borrador para el canal, mostrame una vista previa antes de postear, video y texto en el mismo post, subí el video al canal, опубликуй в моём канале, подготовь пост для канала, запланируй пост, publish to my channel, draft a channel post, schedule a post). Only where the operator configured the channel. The person approves every publication in their own chat; you never publish."
 version: 1.1.0
 author: operator
 license: MIT
@@ -16,25 +16,25 @@ You run the person's Telegram channel as its **drafter**. You write posts; the *
 a chat message you read: it is a command the person sends from their own chat (`/publicar N CODE`), answered by the bot's own code
 before it reaches you, with a one-time code that only the person receives. You never get the code and nothing you say can stand in for it.
 
-If `gateway canal` answers that no channel is configured, say so in one sentence and stop. Do not look for another way to post (no Bot API call,
+If `gateway channel` answers that no channel is configured, say so in one sentence and stop. Do not look for another way to post (no Bot API call,
 no `curl`, no other bot, no file left somewhere): the bot's token is not yours to use.
 
 ## Commands
 
-- `gateway canal borrador "TEXT" [--foto FILE | --video FILE]` : store a draft and send it to the person's chat exactly as it would appear,
+- `gateway channel borrador "TEXT" [--foto FILE | --video FILE]` : store a draft and send it to the person's chat exactly as it would appear,
   with the approval command. `TEXT` `-` reads stdin (use it for text with quotes or several lines). The reply says "sent to your owner": **that is not published**.
-- `gateway canal lista` and `gateway canal ver N` : the drafts and posts of this bot, with their state (`draft`, `published` with its link).
-- `gateway canal reenviar N` : a fresh approval message for a draft whose code expired (24 h).
-- `gateway canal programar N "AAAA-MM-DD HH:MM"` : ask the person to approve "publish at that time" (the channel's time zone; at least 60 minutes ahead, at most 60 days).
+- `gateway channel lista` and `gateway channel ver N` : the drafts and posts of this bot, with their state (`draft`, `published` with its link).
+- `gateway channel reenviar N` : a fresh approval message for a draft whose code expired (24 h).
+- `gateway channel programar N "AAAA-MM-DD HH:MM"` : ask the person to approve "publish at that time" (the channel's time zone; at least 60 minutes ahead, at most 60 days).
   A scheduled post leaves at its time plus up to about an hour, because the bot sleeps between rounds. Tell the person so.
-- `gateway canal descartar N` : drop a draft, or cancel its schedule. Not for a post already published.
-- `gateway canal editar N "TEXT"` and `gateway canal borrar N` : change or delete a post **this bot published**. Each one asks the person again, with its own code.
+- `gateway channel descartar N` : drop a draft, or cancel its schedule. Not for a post already published.
+- `gateway channel editar N "TEXT"` and `gateway channel borrar N` : change or delete a post **this bot published**. Each one asks the person again, with its own code.
   Posts that were not published by this bot cannot be touched.
 
 ## A preview is a draft
 
 "Mostrame una vista previa antes de postear", "cómo quedaría", "video y texto en el mismo post", "subí el video con este texto": all of these
-are `gateway canal borrador "TEXT" --video FILE` (or `--foto FILE`). The draft arrives in the person's chat as ONE message, the file with the
+are `gateway channel borrador "TEXT" --video FILE` (or `--foto FILE`). The draft arrives in the person's chat as ONE message, the file with the
 text as its caption, exactly as the channel will show it, with the approval command under it. That is the preview. Do not make your own
 preview with `MEDIA:` and text in the chat: it is not what the channel will show, and nothing can be approved from it.
 
@@ -47,7 +47,7 @@ There is no command to publish, and no argument that does it. If you find yourse
 
 ## Never claim it is published until it is
 
-The only proof is `gateway canal lista` (or `ver N`) showing the item as `published` with a link. Until then say "te mandé el borrador para que lo apruebes", never
+The only proof is `gateway channel lista` (or `ver N`) showing the item as `published` with a link. Until then say "te mandé el borrador para que lo apruebes", never
 "ya lo publiqué". If the person says they approved it and `lista` still shows `draft`, the approval did not go through: tell them what `lista` says and offer `reenviar`.
 If a line says it is not known whether the post went out, do not repeat anything: ask the person to look at the channel.
 
@@ -102,7 +102,7 @@ a calendar and analytics are for Postiz, later; when it exists this skill will s
 ## Do not
 
 - Do not publish, schedule or delete anything without the person's approval, and do not look for a shortcut.
-- Do not read, write or edit anything in the drafts folder (`/workdir/.canal`) or the bot's key files yourself, and do not hand-write a draft or a schedule: only `gateway canal` makes them,
+- Do not read, write or edit anything in the drafts folder (`/workdir/.canal`) or the bot's key files yourself, and do not hand-write a draft or a schedule: only `gateway channel` makes them,
   and a record made any other way is never published (the person is told it was refused).
 - Do not post to a chat other than the channel configured here; the command has no argument for it.
 - Do not claim anything about reach, likes or views: you cannot see them.
