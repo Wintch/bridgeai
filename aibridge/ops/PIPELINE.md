@@ -187,6 +187,16 @@ that did not. New lines never carry a `rev=` key, so a reader of the classic lin
 itself did; `pending=` stays the notes left on the host at the end. `python3 ops/deploy_log.py show [N]` prints the last deploys with
 their phases (it reads the older line shapes too).
 
+## The test battery and the lanes
+
+`ops/run_selftests.sh` (the pre-push hook, `smoke`, `deploy_ops.sh`, `redeploy_router.sh`) remembers a pass per clean tree. It reads that
+cached pass BEFORE it takes the `selftests` lane lock (`ops/lib/lane_lock.sh`): a caller whose exact code already passed answers at once
+instead of waiting for a battery that runs for another session (`smoke` and `deploy_ops` waited up to 4.4 and 3 min that way). Under the
+lock it computes the key again from the tree as it is then and checks once more, so a caller that waited for a battery of the same code
+reads its pass instead of running it twice, and a pass is only ever recorded for the tree the tests ran on. The tests start longest first:
+the last run's time per test is kept in `<git common dir>/selftest-times` and `ops/selftest_order.py` orders by it (a test with no time yet
+starts first); the results still print in the list's order. `ops/selftest_order_selftest.py` checks all of this in a throwaway repo.
+
 ## After every batch: checks, and telling people what is known broken
 
 `python3 ops/after_batch.py [--wake [--place NAME]] [--chat]` (from the build machine, host details in the untracked

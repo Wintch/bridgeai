@@ -5,13 +5,13 @@
 # A pass is remembered per version of the code: when the working tree is clean (git status shows nothing), the key is HEAD's tree plus the
 # python and node versions, kept in <git common dir>/selftest-pass/. The same tree is not tested again by the next caller (the pre-push hook,
 # deploy_ops.sh, redeploy_router.sh: one deploy used to run all of them three times, ~20 min). A dirty tree is always tested.
+# The cached pass is read before the lane lock (no wait when the answer is known) and again under it, from the tree as it is then.
+# Tests start longest first (the last run's times in <git common dir>/selftest-times, ops/selftest_order.py); results print in list order.
 # SELFTEST_FORCE=1 (or -v) runs them anyway. Commit BEFORE running them: a run on a dirty tree is not remembered, so the next caller (the
 # pipeline's smoke stage) runs them all again.
 # A new test is picked up by its name: *_selftest.py in the repo root or ops/, plus the few listed below. Not here:
 # ops/wake/selftest.py (it starts real containers: run it on the server, `python3 ~/aibridge/ops/wake/selftest.py`).
 set -uo pipefail
-. "$(dirname "$0")/lib/lane_lock.sh"
-lane_lock selftests 1800 || exit 75      # one battery at a time on this machine: a second push waits for the first
 cd "$(dirname "$0")/.."
 # Git exports GIT_DIR (and GIT_INDEX_FILE, ...) to hooks; in a linked worktree GIT_DIR is absolute. The tests that make
 # throwaway repos (git init, git config, git add) inherited it and wrote into the real repository instead: core.bare=true,
@@ -20,31 +20,45 @@ cd "$(dirname "$0")/.."
 # core.worktree, hooksPath, user.*, remote URLs, includes): other sessions add [branch "..."] entries meanwhile, and a whole-file
 # checksum failed runs that had broken nothing.
 . ops/lib/repo_cfg.sh                     # the cd above: we are in aibridge/
+. ops/lib/lane_lock.sh
 repo_cfg="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/config"
 unset $(git rev-parse --local-env-vars 2>/dev/null)
-cfg_before=$(repo_cfg_sum "$repo_cfg")
 VERBOSE=; [ "${1:-}" = -v ] && VERBOSE=1
 
 # --- the cached pass of this exact code (see the header) ---
 pass_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/selftest-pass"
-pass_key=""
-if [ -z "$(git status --porcelain 2>/dev/null)" ] && tree=$(git rev-parse 'HEAD^{tree}' 2>/dev/null); then
-  pass_key=$(printf '%s %s %s' "$tree" "$(python3 --version 2>&1)" "$(node --version 2>/dev/null)" | sha256sum | cut -c1-24)
-fi
-if [ -n "$pass_key" ] && [ -z "$VERBOSE" ] && [ "${SELFTEST_FORCE:-0}" != 1 ] && [ -f "$pass_dir/$pass_key" ]; then
-  echo "selftests: this exact code (tree ${tree:0:12}) already passed: $(cat "$pass_dir/$pass_key"). SELFTEST_FORCE=1 runs them again."
-  exit 0
-fi
-# --- only docs since the last FULL pass: docs outside the image that no selftest names (ops/change_kind.py docs-only) need no battery.
-# The base stays the last full pass, so any code change since then runs everything; the privacy scan of the hook still runs.
-if [ -n "$pass_key" ] && [ -z "$VERBOSE" ] && [ "${SELFTEST_FORCE:-0}" != 1 ] && [ -s "$pass_dir/last-full-tree" ]; then
-  base=$(cat "$pass_dir/last-full-tree")
-  if why=$(python3 ops/change_kind.py docs-only "$base" "$tree" 2>/dev/null); then
-    mkdir -p "$pass_dir" && echo "only docs since the full pass of tree ${base:0:12} ($why), $(date '+%Y-%m-%d %H:%M')" > "$pass_dir/$pass_key"
-    echo "selftests: only docs changed since the last full pass (tree ${base:0:12}: $why): not run. SELFTEST_FORCE=1 runs them."
+pass_key=""; tree=""
+pass_key_now() {   # the key of the code as it is now: empty when the tree is dirty (a dirty tree is always tested)
+  pass_key=""; tree=""
+  if [ -z "$(git status --porcelain 2>/dev/null)" ] && tree=$(git rev-parse 'HEAD^{tree}' 2>/dev/null); then
+    pass_key=$(printf '%s %s %s' "$tree" "$(python3 --version 2>&1)" "$(node --version 2>/dev/null)" | sha256sum | cut -c1-24)
+  fi
+}
+cached_pass() {    # exit 0 when this exact code already passed, or only docs changed since the last full pass
+  [ -n "$pass_key" ] && [ -z "$VERBOSE" ] && [ "${SELFTEST_FORCE:-0}" != 1 ] || return 0
+  if [ -f "$pass_dir/$pass_key" ]; then
+    echo "selftests: this exact code (tree ${tree:0:12}) already passed: $(cat "$pass_dir/$pass_key"). SELFTEST_FORCE=1 runs them again."
     exit 0
   fi
-fi
+  # only docs since the last FULL pass: docs outside the image that no selftest names (ops/change_kind.py docs-only) need no battery.
+  # The base stays the last full pass, so any code change since then runs everything; the privacy scan of the hook still runs.
+  if [ -s "$pass_dir/last-full-tree" ]; then
+    local base why; base=$(cat "$pass_dir/last-full-tree")
+    if why=$(python3 ops/change_kind.py docs-only "$base" "$tree" 2>/dev/null); then
+      mkdir -p "$pass_dir" && echo "only docs since the full pass of tree ${base:0:12} ($why), $(date '+%Y-%m-%d %H:%M')" > "$pass_dir/$pass_key"
+      echo "selftests: only docs changed since the last full pass (tree ${base:0:12}: $why): not run. SELFTEST_FORCE=1 runs them."
+      exit 0
+    fi
+  fi
+}
+# Before the lane lock: a caller whose code already passed answers at once. The pipeline's smoke and deploy_ops waited up to 4.4 and
+# 3 min for a battery that was running for another session, only to read this same cached answer (2026-12-01).
+pass_key_now; cached_pass
+lane_lock selftests 1800 || exit 75      # one battery at a time on this machine: a second push waits for the first
+# Again under the lock, from the tree as it is NOW: the run we waited for may have just passed this code, and the tree may have changed
+# while we waited (the key, and the pass recorded at the end, must name the tree these tests run on).
+pass_key_now; cached_pass
+cfg_before=$(repo_cfg_sum "$repo_cfg")
 
 tests=()
 for f in *_selftest.py ops/*_selftest.py ops/hostcare/selftest.py ops/wake/estimate_selftest.py ops/wake/telegram_retry_selftest.py ops/wake/tareas_hook_selftest.py ops/wake/tareas_waker_selftest.py ops/wake/night_waker_selftest.py ops/wake/idle_tab_selftest.py ops/wake/guest_brain_only_selftest.py ops/wake/test_wake_selftest.py ops/wake/warm_selftest.py ops/wake/updates_selftest.py ops/wake/always_selftest.py ops/wake/sleep_hooks_selftest.py ops/wake/ocio_wake_selftest.py ops/analyst/analyst_selftest.py ops/power/power_budget_selftest.py ops/pages-publisher/pages_publisher_selftest.py ops/pages-publisher/pages_preview_selftest.py ops/lib/bus_selftest.py ops/broker/sombra_selftest.py ops/scan/scanner_selftest.py ops/resolve_host/mcp_filter_selftest.py ../gpu-host/imggen/server_selftest.py ../gpu-host/vidgen/server_selftest.py ../gpu-host/vidpost/server_selftest.py ../gpu-host/mosher/server_selftest.py ../gpu-host/gate/gate_selftest.py ../gpu-host/resolve_mcp/resolve_session_selftest.py ../gpu-host/resolve_mcp/gate_integration_selftest.py ../gpu-host/bench_gate_selftest.py ../gpu-host/gpu_selfcheck_selftest.py ../gpu-host/driver_watch_selftest.py ../gpu-host/upkeep/upkeep_selftest.py ../gpu-host/host_caps_selftest.py ../gpu-host/door/door_selftest.py ../gpu-host/gate/place_control_selftest.py ../gpu-host/places/place_selftest.py ../gpu-host/places/place_memguard_selftest.py ../gpu-host/places/hostcache_selftest.py ../gpu-host/places/desktop_links_selftest.py ../gpu-host/places/desktop_style_selftest.py ../gpu-host/places/lan_discovery_selftest.py ../gpu-host/places/migrate_btrfs_selftest.py ../gpu-host/places/places_net_selftest.py; do
@@ -118,15 +132,25 @@ run_one() {   # index, command
   fi
   echo "$rc $((SECONDS - s))" > "$work/$1.rc"
 }
+# Longest first: the parallel part ends when its slowest test does, so a 60-116 s test that starts last stretched the whole run (one at
+# the end of the list ran 05:03-05:05 alone on 2026-12-01). The last run's time per test is kept in <git common dir>/selftest-times
+# ("command<TAB>seconds"); a test with no time yet (new) starts first. Only the start order changes: the results below still print in
+# the list's order. ops/selftest_order.py decides; if it fails the list's order is used.
+times_file="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo "$work")/selftest-times"
+mapfile -t order < <(printf '%s\n' "${tests[@]}" | python3 -I ops/selftest_order.py order "$times_file" 2>/dev/null)
+[ "${#order[@]}" = "${#tests[@]}" ] || order=("${!tests[@]}")
 t0=$SECONDS
 serial=()
-for i in "${!tests[@]}"; do
+for i in "${order[@]}"; do
   if [[ "${tests[$i]}" =~ $SERIAL ]] || [ "$JOBS" -le 1 ]; then serial+=("$i"); continue; fi
   while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n 2>/dev/null || true; done
   run_one "$i" "${tests[$i]}" &
 done
 wait
 for i in "${serial[@]}"; do run_one "$i" "${tests[$i]}"; done
+# the times of this run for the next one's order (the parallel run's time, before any retry alone)
+for i in "${!tests[@]}"; do read -r _ secs < "$work/$i.rc" 2>/dev/null && printf '%s\t%s\n' "${tests[$i]}" "$secs"; done \
+  | python3 -I ops/selftest_order.py record "$times_file" 2>/dev/null || true
 
 # A test that failed among the parallel ones is run once more, alone. Different tests failed now and then in a full parallel run
 # (gate socket, vidpost, gateway links, gateway web) and never alone or 4-8 at once, so the cause was not found. Passing alone makes it
