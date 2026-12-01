@@ -24,6 +24,20 @@ Runs on the always-on machine (the wake service's VM), bound to its LAN address 
     to look). Only the client address the waker allows gets an answer;
   - each game server in OVERVIEW_GAME_SERVERS ("name=host:port,..."), Quake III protocol (getstatus): map, players, score, ping (ping 0 is
     one of the server's own bots: counted apart, never as a person).
+NOC (phase 1), none of it ever asks a machine anything:
+  - Zabbix (OVERVIEW_ZABBIX_URL, its JSON-RPC address, https only unless OVERVIEW_ZABBIX_ALLOW_HTTP=1): read by a background loop every
+    OVERVIEW_ZABBIX_EVERY_S (60 s) and cached, so page views never add API calls. Only the hosts of the host groups named in
+    OVERVIEW_ZABBIX_GROUPS (comma-separated exact names; "name/*" adds the groups under "name/", no other wildcard) are asked for: agent availability, CPU, memory, disk /, uptime, the
+    GPU items whose keys start with OVERVIEW_ZABBIX_GPU_KEYS, and open problems with their severity. The token is a systemd credential
+    (OVERVIEW_ZABBIX_TOKEN_FILE, %d/zabbix.token), sent only as "Authorization: Bearer" (Zabbix 7), never in a URL, a log, the page or an
+    error; a redirect is refused (the token never follows it). No token: the module is off and the page says "Zabbix: sin token". A Zabbix
+    that does not answer keeps the last data with its age and never slows the page;
+  - /mapa/state.json for nodomapo (its live layer: {updatedAt, nodes: {id: up|down|warn}, links, sources, src, age}), from the wake
+    service and the Zabbix cache only, mapped to nodomapo's node ids by OVERVIEW_MAPA_MAP (a JSON file on this machine's disk, never in the
+    repo). Precedence: the wake service (asleep: the node is left out, grey, src "dormida (despertador)"), then Zabbix availability, then
+    Zabbix problems (warn/down by severity);
+  - /mapa/: a pinned nodomapo build and the real preset.json served from OVERVIEW_MAPA_DIR: files under that directory only (no "..", no
+    hidden files, no symlink out of it), html/js/css/json/svg/png only, no directory listing, GET only.
 A machine named in OVERVIEW_STACKS_MACHINE or OVERVIEW_GATE_MACHINE that the wake service does not list (or a wake service that does not
 answer) is in an unknown state: its service is not asked either. The wake service, the power budget and the game servers are asked at the
 same time, then the waker and the gate at the same time, each with a short timeout, so a page never takes more than about 4 s even with
@@ -32,7 +46,7 @@ Each machine and bot card's colour says its state (asleep, on its way, awake, wo
 name and a legend under each heading. The page refreshes itself every 15 s; /overview.json gives the same data. Place and stack names and numbers only: never chat content, names of
 people's chats, files, windows or URLs.
 """
-import html, json, math, os, re, socket, threading, time, urllib.error, urllib.request
+import datetime, html, json, math, os, re, socket, ssl, stat, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -53,6 +67,38 @@ STATE_RETRY_S = 600     # the gate refused the host token on /state: asked again
 THERMAL_TTL_S = 55      # the gate's heat log gains a row a minute: read at most once a minute
 THERMAL_MIN = 120       # minutes of the heat log asked for (the gate hands out its last 120 rows)
 NO_REQUEST = "alarma propia o a mano"   # the wake service's reason for a wake nobody asked for
+
+
+def env_int(name, default, lo):
+    try:
+        return max(lo, int(os.environ.get(name, default)))
+    except ValueError:
+        return default
+
+
+ZBX_URL = os.environ.get("OVERVIEW_ZABBIX_URL", "")                 # e.g. https://<zabbix>/api_jsonrpc.php ("" = off)
+ZBX_TOKEN_FILE = os.environ.get("OVERVIEW_ZABBIX_TOKEN_FILE", "")   # %d/zabbix.token (systemd credential)
+ZBX_GROUPS = [g.strip() for g in os.environ.get("OVERVIEW_ZABBIX_GROUPS", "").split(",") if g.strip()]
+ZBX_GPU_KEYS = [k.strip() for k in os.environ.get("OVERVIEW_ZABBIX_GPU_KEYS", "nvml.device.utilization,nvml.device.temperature,"
+                                                  "nvml.device.power.usage").split(",") if k.strip()]
+ZBX_ALLOW_HTTP = os.environ.get("OVERVIEW_ZABBIX_ALLOW_HTTP", "") == "1"   # plain http sends the token in clear: off unless said so
+ZBX_EVERY_S = env_int("OVERVIEW_ZABBIX_EVERY_S", 60, 30)            # one read of Zabbix per this, whatever the page views
+ZBX_WARN_SEV = env_int("OVERVIEW_ZABBIX_WARN_SEV", 2, 0)            # an open problem of this severity or more: the node is warn
+ZBX_DOWN_SEV = env_int("OVERVIEW_ZABBIX_DOWN_SEV", 5, 0)            # ... of this severity or more: down (5 = disaster)
+ZBX_S = 4.0             # seconds per API call (they run in the background loop: the page never waits for them)
+ZBX_STALE_S = 600       # the last good Zabbix read older than this is not trusted (state.json leaves it out, the page says so)
+ZBX_VALUE_OLD_S = 600   # an item value older than this is old (a sleeping or dead agent's last value): shown with its age, never as now
+ZBX_GROUPS_TTL_S = 600  # the host group names are resolved again after this
+ZBX_MAX = 1_000_000     # bytes read from one API answer at most (parsed it is ~5x that; up to 4 answers at once under MemoryMax=96M)
+ZBX_CALL_S = 10         # seconds one API call may take in all (a server that drips its answer never holds the loop)
+ZBX_BASE_KEYS = {"system.cpu.util": "cpu", "vm.memory.utilization": "mem", "vfs.fs.size[/,pused]": "disk", "system.uptime": "uptime",
+                 "agent.ping": "ping", "zabbix[host,active_agent,available]": "active", "zabbix[host,agent,available]": "passive"}
+MAPA_DIR = os.environ.get("OVERVIEW_MAPA_DIR", "")                  # the pinned nodomapo build + the real preset.json ("" = no /mapa/)
+MAPA_MAP = os.environ.get("OVERVIEW_MAPA_MAP", "")                  # node id -> {machine, on, zabbix, power} (JSON, local disk only)
+MAPA_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+              ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png"}
+MAPA_MAX = 8_000_000    # bytes of one static file at most (MemoryMax=96M)
+WAKE_TTL_S = 10         # /mapa/state.json reads the wake service at most this often (nodomapo polls every few seconds)
 
 
 def fetch(url, token=None, timeout=ASK_S):
@@ -404,6 +450,399 @@ def start_of(st, asks, run, now):
     return out
 
 
+# ==== Zabbix (read-only, background loop, cached) ====
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None             # a redirect is an error: the token never follows it to another address
+
+
+ZBX_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+ZBX_LOCK = threading.Lock()     # guards ZBX
+ZBX_RUN = threading.Lock()      # one refresh at a time
+ZBX = {"status": "pending", "why": None, "at": 0, "tried": 0, "hosts": {}, "groups": None, "groups_at": 0, "groups_found": 0}
+ZBX_WHY_ES = {"timeout": "no contestó a tiempo", "unreachable": "no responde", "tls": "el certificado no valida", "auth": "rechazó el token",
+              "api": "error de la API", "bad_answer": "respuesta que no se entiende", "too_big": "respuesta demasiado grande",
+              "redirect": "redirige a otro lado (no se sigue: el token no viaja)", "http": "error HTTP", "internal": "error interno"}
+ZBX_SEV_ES = {0: "sin clasificar", 1: "información", 2: "aviso", 3: "media", 4: "alta", 5: "desastre"}
+
+
+def zbx_call(token, method, params, timeout=None):
+    """(result, None) or (None, a fixed reason word). The token only in the Authorization header; nothing of an error's text is kept."""
+    body = json.dumps({"jsonrpc": "2.0", "method": method, "params": params, "id": 1}).encode()
+    req = urllib.request.Request(ZBX_URL, data=body, method="POST",
+                                 headers={"Content-Type": "application/json-rpc", "Authorization": "Bearer " + token})
+    try:
+        end = time.monotonic() + ZBX_CALL_S
+        with ZBX_OPENER.open(req, timeout=timeout or ZBX_S) as r:
+            raw = b""
+            while len(raw) <= ZBX_MAX:
+                if time.monotonic() > end:
+                    return None, "timeout"
+                chunk = r.read1(65536)      # what has arrived: a plain read(n) would wait for all n bytes
+                if not chunk:
+                    break
+                raw += chunk
+    except urllib.error.HTTPError as e:
+        e.close()
+        return None, "redirect" if 300 <= e.code < 400 else "auth" if e.code in (401, 403) else "http"
+    except (socket.timeout, TimeoutError):
+        return None, "timeout"
+    except urllib.error.URLError as e:
+        return None, "tls" if isinstance(e.reason, ssl.SSLError) else "timeout" if isinstance(e.reason, (socket.timeout, TimeoutError)) else "unreachable"
+    except ssl.SSLError:
+        return None, "tls"
+    except Exception:
+        return None, "unreachable"
+    if len(raw) > ZBX_MAX:
+        return None, "too_big"
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        return None, "bad_answer"
+    if not isinstance(d, dict):
+        return None, "bad_answer"
+    if "error" in d:
+        err = d["error"] if isinstance(d["error"], dict) else {}
+        txt = " ".join(str(err.get(k, "")) for k in ("message", "data")).lower()
+        return None, "auth" if ("authoriz" in txt or "session" in txt or "token" in txt) else "api"
+    return d.get("result"), None
+
+
+def zbx_float(v):
+    """A Zabbix lastvalue (a string) as a finite float, or None."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def zbx_name(v, n=64):
+    return re.sub(r"[\x00-\x1f\x7f]", "", v)[:n] if isinstance(v, str) else None
+
+
+def zbx_avail(h, vals, now):
+    """'available', 'unavailable' or 'unknown' from the host's active agent (active_available), its agent interfaces and the availability
+    items: any source that says available wins (a host with a working active agent and a closed passive port is up)."""
+    says = []
+    says.append({"1": "available", "2": "unavailable"}.get(str(h.get("active_available"))))
+    for i in h.get("interfaces") if isinstance(h.get("interfaces"), list) else ():
+        if isinstance(i, dict) and str(i.get("type")) == "1":
+            says.append({"1": "available", "2": "unavailable"}.get(str(i.get("available"))))
+    for k in ("active", "passive"):
+        v = vals.get(k)
+        if v and v["v"] is not None:
+            says.append({1: "available", 2: "unavailable"}.get(int(v["v"])))
+    p = vals.get("ping")
+    if p and p["v"] == 1 and p["t"] and now - p["t"] <= ZBX_VALUE_OLD_S:
+        says.append("available")
+    return "available" if "available" in says else "unavailable" if "unavailable" in says else "unknown"
+
+
+def zbx_gpu_field(key):
+    k = key.lower()
+    return "c" if "temp" in k else "w" if "power" in k else "pct" if "util" in k else None
+
+
+def zbx_build(hosts, items, gpu_items, problems, trig_hosts, now):
+    """The snapshot {host: {...}} from the API answers. Items and problems of a host that host.get did not list (outside the groups) are
+    dropped, so a wrong answer can never put another group's host on the page."""
+    byid = {}
+    for h in hosts if isinstance(hosts, list) else ():
+        if isinstance(h, dict) and isinstance(h.get("hostid"), str) and zbx_name(h.get("host")):
+            byid[h["hostid"]] = {"h": h, "vals": {}, "gpu": {}, "problems": []}
+    for it in items if isinstance(items, list) else ():
+        if isinstance(it, dict) and it.get("hostid") in byid and it.get("key_") in ZBX_BASE_KEYS:
+            byid[it["hostid"]]["vals"][ZBX_BASE_KEYS[it["key_"]]] = {"v": zbx_float(it.get("lastvalue")), "t": num(zbx_float(it.get("lastclock"))) or None}
+    for it in gpu_items if isinstance(gpu_items, list) else ():
+        if isinstance(it, dict) and it.get("hostid") in byid and isinstance(it.get("key_"), str):
+            f, v, t = zbx_gpu_field(it["key_"]), zbx_float(it.get("lastvalue")), num(zbx_float(it.get("lastclock"))) or None
+            g = byid[it["hostid"]]["gpu"]
+            if f and v is not None and (f not in g or v > g[f]):      # several cards: the highest of each
+                g[f] = round(v, 1)
+                g["t"] = max(g.get("t") or 0, t or 0) or None
+    for p in problems if isinstance(problems, list) else ():
+        if not isinstance(p, dict):
+            continue
+        sev = num(zbx_float(p.get("severity")))
+        for hid in trig_hosts.get(p.get("objectid"), ()):
+            if hid in byid and sev is not None:
+                byid[hid]["problems"].append({"name": zbx_name(p.get("name"), 120) or "?", "sev": sev, "since": num(zbx_float(p.get("clock"))),
+                                              "ack": str(p.get("acknowledged")) == "1"})
+    out = {}
+    for hid, r in byid.items():
+        h, vals = r["h"], r["vals"]
+        pick = lambda k: {"v": round(vals[k]["v"], 1), "t": vals[k]["t"]} if vals.get(k) and vals[k]["v"] is not None else None
+        probs = sorted(r["problems"], key=lambda x: (-x["sev"], -(x["since"] or 0)))
+        out[zbx_name(h["host"])] = {"name": zbx_name(h.get("name")) or zbx_name(h["host"]), "avail": zbx_avail(h, vals, now),
+                                    "maint": str(h.get("maintenance_status")) == "1", **{k: pick(k) for k in ("cpu", "mem", "disk", "uptime")},
+                                    "gpu": r["gpu"] or None, "problems": probs[:20], "n_problems": len(probs),
+                                    "worst": probs[0]["sev"] if probs else None}
+    return dict(sorted(out.items()))
+
+
+def zbx_group_wanted(name):
+    """A configured group: an exact name, or "X/*" for the groups under "X/" (Zabbix's nested names). No other wildcard: "dc/g*" or
+    "dc?" are taken literally, so a client's group with a similar name ("dc-tenant", "dc/gpu-client") is never matched by accident."""
+    return any(name == pat or (pat.endswith("/*") and len(pat) > 2 and name.startswith(pat[:-1])) for pat in ZBX_GROUPS)
+
+
+def zbx_set(**kw):
+    with ZBX_LOCK:
+        before = (ZBX["status"], ZBX["why"])
+        ZBX.update(kw)
+        after = (ZBX["status"], ZBX["why"])
+    if before != after:      # a change of state goes to the journal: fixed words only (never the URL's answer, never the token)
+        print(f"zabbix: {after[0]}" + (f" ({after[1]})" if after[1] else ""), flush=True)
+
+
+def zbx_refresh():
+    """One read of Zabbix into ZBX (the background loop calls it; nothing else does). A failed read keeps the last good hosts and their time."""
+    if not ZBX_RUN.acquire(blocking=False):
+        return
+    try:
+        now = time.time()
+        if not ZBX_URL:
+            return zbx_set(status="off", why=None)
+        scheme = urllib.parse.urlsplit(ZBX_URL).scheme
+        if scheme != "https" and not (scheme == "http" and ZBX_ALLOW_HTTP):
+            return zbx_set(status="not_https", why=None)
+        token = read_token(ZBX_TOKEN_FILE)
+        if not token:
+            return zbx_set(status="no_token", why=None)
+        if not ZBX_GROUPS:
+            return zbx_set(status="no_groups", why=None)
+        with ZBX_LOCK:
+            ids = ZBX["groups"] if ZBX["groups"] is not None and now - ZBX["groups_at"] < ZBX_GROUPS_TTL_S else None
+        zbx_set(tried=now)
+        if ids is None:
+            res, why = zbx_call(token, "hostgroup.get", {"output": ["groupid", "name"]})
+            if why:
+                return zbx_set(status="error", why=why)
+            ids = sorted({g["groupid"] for g in (res if isinstance(res, list) else ()) if isinstance(g, dict) and isinstance(g.get("groupid"), str)
+                          and isinstance(g.get("name"), str) and zbx_group_wanted(g["name"])})
+            zbx_set(groups=ids, groups_at=now, groups_found=len(ids))
+        if not ids:
+            return zbx_set(status="no_groups_found", why=None, hosts={})
+        sel = {"groupids": ids}
+        calls = {"hosts": ("host.get", {**sel, "output": ["hostid", "host", "name", "maintenance_status", "active_available"],
+                                        "selectInterfaces": ["type", "available"], "filter": {"status": "0"}}),
+                 "items": ("item.get", {**sel, "output": ["hostid", "key_", "lastvalue", "lastclock"], "monitored": True,
+                                        "filter": {"key_": list(ZBX_BASE_KEYS)}}),
+                 "problems": ("problem.get", {**sel, "output": ["eventid", "objectid", "name", "severity", "clock", "acknowledged"], "source": 0,
+                                              "object": 0, "suppressed": False, "severities": list(range(min(ZBX_WARN_SEV, ZBX_DOWN_SEV, 5), 6)),
+                                              "sortfield": ["eventid"], "sortorder": "DESC", "limit": 500})}
+        if ZBX_GPU_KEYS:
+            calls["gpu"] = ("item.get", {**sel, "output": ["hostid", "key_", "lastvalue", "lastclock"], "monitored": True,
+                                         "search": {"key_": ZBX_GPU_KEYS}, "startSearch": True, "searchByAny": True, "limit": 500})
+        with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+            futs = {k: pool.submit(zbx_call, token, m, p) for k, (m, p) in calls.items()}
+            got = {k: f.result() for k, f in futs.items()}
+        why = next((w for _, w in got.values() if w), None)
+        if why:
+            return zbx_set(status="error", why=why)
+        probs = got["problems"][0] if isinstance(got["problems"][0], list) else []
+        tids = sorted({p["objectid"] for p in probs if isinstance(p, dict) and isinstance(p.get("objectid"), str)})
+        trig_hosts = {}
+        if tids:
+            res, why = zbx_call(token, "trigger.get", {"output": ["triggerid"], "triggerids": tids, "selectHosts": ["hostid"]})
+            if why:
+                return zbx_set(status="error", why=why)
+            for t in res if isinstance(res, list) else ():
+                if isinstance(t, dict) and isinstance(t.get("hosts"), list):
+                    trig_hosts[t.get("triggerid")] = [h.get("hostid") for h in t["hosts"] if isinstance(h, dict)]
+        hosts = zbx_build(got["hosts"][0], got["items"][0], got.get("gpu", (None,))[0], probs, trig_hosts, now)
+        zbx_set(status="ok", why=None, at=time.time(), hosts=hosts)
+    except Exception:
+        zbx_set(status="error", why="internal")
+    finally:
+        ZBX_RUN.release()
+
+
+def zbx_loop():
+    while True:
+        zbx_refresh()
+        time.sleep(ZBX_EVERY_S)
+
+
+def zbx_view(now=None):
+    """What the page, the JSON and state.json read: a copy of the cache with its age; never an API call. None when Zabbix is not configured."""
+    if not ZBX_URL:
+        return None
+    now = time.time() if now is None else now
+    with ZBX_LOCK:
+        z = {k: ZBX[k] for k in ("status", "why", "at", "tried", "hosts", "groups_found")}
+    age = int(now - z["at"]) if z["at"] else None
+    return {**z, "groups_wanted": len(ZBX_GROUPS), "age_s": age, "stale": age is None or age > ZBX_STALE_S}
+
+
+# ==== the map file: nodomapo node id -> machine (wake service), on (the machine it runs on), zabbix host, power name ====
+
+MAP_RE = re.compile(r"[A-Za-z0-9._:/-]{1,80}")
+MAP_CACHE = {"key": None, "nodes": {}}
+
+
+def mapa_nodes():
+    """{node id: {machine, on, zabbix, power}} from OVERVIEW_MAPA_MAP ({"nodes": {...}}), read again when the file changes; {} without it."""
+    try:
+        st = os.stat(MAPA_MAP) if MAPA_MAP else None
+    except OSError:
+        st = None
+    if st is None:
+        return {}
+    key = (st.st_mtime_ns, st.st_size)
+    with LOCK:
+        if MAP_CACHE["key"] == key:
+            return MAP_CACHE["nodes"]
+    try:
+        d = json.load(open(MAPA_MAP)) if st.st_size < 1_000_000 else {}
+    except (OSError, ValueError):
+        d = {}
+    nodes = {}
+    for nid, e in (d.get("nodes").items() if isinstance(d, dict) and isinstance(d.get("nodes"), dict) else ()):
+        if isinstance(nid, str) and MAP_RE.fullmatch(nid) and isinstance(e, dict):
+            nodes[nid] = {k: e[k][:64] for k in ("machine", "on", "zabbix", "power") if isinstance(e.get(k), str) and e[k]}
+    with LOCK:
+        MAP_CACHE.update(key=key, nodes=nodes)
+    return nodes
+
+
+def machine_of_host(host, zh, machines):
+    """(machine, itself) for a Zabbix host: the wake service's machine it is (itself True: the map's "machine", else the same name in any
+    case) or runs on (the map's "on", itself False); (None, False) when neither."""
+    nodes = mapa_nodes().values()
+    for key, itself in (("machine", True), ("on", False)):
+        for e in nodes:
+            if e.get("zabbix") == host and e.get(key):
+                return e[key], itself
+    low = {m.lower(): m for m in machines}
+    for n in (host, (zh or {}).get("name")):
+        if isinstance(n, str) and n.lower() in low:
+            return low[n.lower()], True
+    return None, False
+
+
+def power_of_host(host, zh, machine, power):
+    """The power budget's row for a Zabbix host: the map's "power" name, else its machine's name, else the same name; None if absent."""
+    ms = (power or {}).get("machines") or {}
+    names = [e["power"] for e in mapa_nodes().values() if e.get("zabbix") == host and e.get("power")] + [machine, host, (zh or {}).get("name")]
+    low = {m.lower(): m for m in ms}
+    for n in names:
+        if isinstance(n, str) and n.lower() in low:
+            return ms[low[n.lower()]]
+    return None
+
+
+# ==== /mapa/state.json: the wake service, then Zabbix availability, then problems ====
+
+WAKE_CACHE = {"at": 0, "ok": False, "awake": {}}
+WAKE_LOCK = threading.Lock()
+
+
+def wake_cached():
+    """(answered, {machine: awake}, read time) from the wake service, read at most every WAKE_TTL_S (only the wake service: this never asks
+    a machine)."""
+    with WAKE_LOCK:
+        if time.time() - WAKE_CACHE["at"] >= WAKE_TTL_S:
+            d = get_json(WAKE, None, WAKE_S)
+            WAKE_CACHE.update(at=time.time(), ok=isinstance(d, dict),
+                              awake={m: bool(st.get("despierta")) for m, st in (d.items() if isinstance(d, dict) else ()) if isinstance(st, dict)})
+        return WAKE_CACHE["ok"], dict(WAKE_CACHE["awake"]), WAKE_CACHE["at"]
+
+
+def node_state(e, wake_ok, awake, zv):
+    """(status or None, src, which source's age applies: "despertador", "zabbix" or None) of one node. Status None: left out of "nodes"
+    (grey in nodomapo), src says why."""
+    mach = e.get("machine") or e.get("on")
+    mine = None
+    if mach:
+        mine = awake.get(mach) if wake_ok else None
+        if mine is False:
+            return None, "dormida (despertador)" if e.get("machine") else f"su máquina {mach} duerme (despertador)", "despertador"
+        if mine is None:
+            return None, "sin dato del despertador (no se la consulta)", None
+    host = e.get("zabbix")
+    if not host:
+        return ("up", "despierta (despertador)", "despertador") if mine else (None, "sin fuente", None)
+    zlive = bool(zv) and zv["status"] == "ok" and not zv["stale"]
+    zh = zv["hosts"].get(host) if zlive else None
+    if zh is None:
+        why = "zabbix: sin dato reciente" if not zlive else "zabbix: no está en los grupos leídos"
+        return ("up", "despierta (despertador); " + why, "despertador") if mine else (None, why, None)
+    if zh["avail"] == "unavailable":
+        return ("warn", "despierta (despertador), agente de Zabbix sin respuesta", "zabbix") if mine else ("down", "zabbix: agente sin respuesta", "zabbix")
+    w = zh["worst"]
+    if w is not None and w >= ZBX_DOWN_SEV:
+        return "down", f"zabbix: problema {ZBX_SEV_ES.get(w, w)}", "zabbix"
+    if w is not None and w >= ZBX_WARN_SEV:
+        return "warn", f"zabbix: problema {ZBX_SEV_ES.get(w, w)}", "zabbix"
+    if zh["avail"] == "available" or mine:
+        return "up", "zabbix" + (" + despertador" if mine else ""), "zabbix"
+    return None, "zabbix: disponibilidad desconocida", None
+
+
+def mapa_state(now=None):
+    """nodomapo's live layer. Reads the wake service (cached) and the Zabbix cache only: never a machine, never the gate or the waker.
+    age: seconds since the data behind each node's status was read (the Zabbix read or the wake service's)."""
+    now = time.time() if now is None else now
+    wake_ok, awake, wake_at = wake_cached()
+    zv = zbx_view(now)
+    nodes, src, age = {}, {}, {}
+    for nid, e in mapa_nodes().items():
+        status, why, by = node_state(e, wake_ok, awake, zv)
+        src[nid] = why
+        if status:
+            nodes[nid] = status
+        if by == "zabbix" and zv["age_s"] is not None:
+            age[nid] = zv["age_s"]
+        elif by == "despertador":
+            age[nid] = max(0, int(now - wake_at))
+    stamp = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return {"updatedAt": stamp, "nodes": nodes, "links": {},
+            "sources": [{"id": "despertador", "live": wake_ok}, {"id": "zabbix", "live": bool(zv) and zv["status"] == "ok" and not zv["stale"]}],
+            "src": src, "age": age}
+
+
+# ==== /mapa/: static files of a pinned nodomapo build ====
+
+def mapa_file(rel):
+    """(open binary file, size, content type) of a file under MAPA_DIR, or None: no "..", no hidden part, no empty part, no symlink out of
+    the directory nor to a hidden file in it, regular files with a known extension only, no listing ("" is index.html). The caller sends
+    it in chunks and closes it (never a whole file in memory per request: MemoryMax=96M)."""
+    if not MAPA_DIR:
+        return None
+    try:
+        rel = urllib.parse.unquote(rel, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    rel = rel or "index.html"
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") or p.startswith(".") or "\\" in p or "\x00" in p for p in parts):
+        return None
+    ctype = MAPA_TYPES.get(os.path.splitext(parts[-1])[1].lower())
+    if not ctype:
+        return None
+    root = os.path.realpath(MAPA_DIR)
+    full = os.path.realpath(os.path.join(root, *parts))
+    if not full.startswith(root + os.sep) or any(p.startswith(".") for p in os.path.relpath(full, root).split(os.sep)):
+        return None             # a symlink inside the directory may not point at a hidden file either (link.json -> .git/config)
+    try:
+        fd = os.open(full, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)    # O_NONBLOCK: a FIFO named *.js never hangs the request
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAPA_MAX:
+            return None
+        f = os.fdopen(fd, "rb")
+        fd = None
+        return f, st.st_size, ctype
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 def collect():
     out = {"ts": int(time.time()), "machines": {}, "gpu": None, "gpu_machine": GATE_MACHINE, "gpu_host": None, "bots": None, "servers": [], "power": None}
     asks = {}
@@ -438,11 +877,23 @@ def collect():
         for name, addr, f in games:
             st = f.result()
             out["servers"].append({"label": name, "addr": addr, "up": st is not None, **(st or {})})
+    zv = zbx_view(out["ts"])          # the cache only: a page view never calls Zabbix
+    by_machine = {}
+    if zv:
+        rows = {}
+        for host, zh in zv["hosts"].items():
+            m, itself = machine_of_host(host, zh, out["machines"])
+            rows[host] = {**zh, "machine": m, "power": power_of_host(host, zh, m if itself else None, out["power"])}
+            if m and itself and m not in by_machine:
+                by_machine[m] = {"host": host, **zh}
+        zv = {**zv, "hosts": rows}
+    out["zabbix"], out["mapa"] = zv, bool(MAPA_DIR)
     for m, st in out["machines"].items():
         gh = out["gpu_host"] if m == GATE_MACHINE else None
         st.update(start_of(st, asks.get(m, []), gh.get("run") if gh else None, out["ts"]))
         pw = (out["power"] or {}).get("machines", {}).get(m)
         st["power"] = pw
+        st["zabbix"] = by_machine.get(m)
     return out
 
 
@@ -457,6 +908,7 @@ body{margin:0;padding:1.4rem;max-width:1200px;margin:auto}h1{font-size:1.6rem;fo
 .legend{display:flex;flex-wrap:wrap;gap:.2rem 1rem;color:var(--muted);font-size:.85rem;margin:-.2rem 0 .6rem}
 .lg::before{content:"";display:inline-block;width:.7rem;height:.7rem;border-radius:2px;background:var(--c);margin-right:.35rem;vertical-align:-.05rem}
 .card b{font-weight:500;font-size:1.05rem}.kv{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}.warn{color:var(--stop)}
+.scroll{overflow-x:auto}.dim{color:var(--muted)}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:.25rem .6rem .25rem 0;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:400}"""
 
 
@@ -665,6 +1117,108 @@ def gpu_lines(gh, now):
     return lines
 
 
+def pct(v):
+    return f"{round(v['v'])}%" if v and v.get("v") is not None else "—"
+
+
+def zbx_newest(zh):
+    """The time of the host's newest value (CPU, memory, disk, uptime, GPU), or None."""
+    ts = [v["t"] for v in (zh.get(k) for k in ("cpu", "mem", "disk", "uptime")) if v and v.get("t")] + [(zh.get("gpu") or {}).get("t") or 0]
+    return max(ts) or None
+
+
+def gpu_text(g):
+    if not g:
+        return "—"
+    parts = [f"{round(g['pct'])}%" if g.get("pct") is not None else None, f"{round(g['c'])} °C" if g.get("c") is not None else None,
+             f"{round(g['w'])} W" if g.get("w") is not None else None]
+    return " · ".join(x for x in parts if x) or "—"
+
+
+def problems_text(zh, asleep=False):
+    """"2 problemas (peor: alta)", in the warn colour unless the machine sleeps (its agent's silence is expected then)."""
+    n = zh.get("n_problems") or 0
+    if not n:
+        return "sin problemas"
+    worst = ZBX_SEV_ES.get(zh.get("worst"), "?")
+    txt = f"{n} problema{'' if n == 1 else 's'} (peor: {worst})"
+    return txt if asleep or (zh.get("worst") or 0) < ZBX_WARN_SEV else f"<span class=warn>{txt}</span>"
+
+
+def zabbix_line(zh, awake, now):
+    """The machine card's Zabbix line: CPU, memory, disk /, GPU, problems and the age of the values (a sleeping machine's are frozen)."""
+    if not zh:
+        return ""
+    parts = [f"CPU {pct(zh.get('cpu'))}", f"memoria {pct(zh.get('mem'))}", f"disco / {pct(zh.get('disk'))}"]
+    if zh.get("gpu"):
+        parts.append("GPU " + gpu_text(zh["gpu"]))
+    parts.append(problems_text(zh, asleep=not awake))
+    if awake and zh.get("avail") == "unavailable":
+        parts.append("<span class=warn>agente sin respuesta</span>")
+    t = zbx_newest(zh)
+    if not awake:
+        tail = f" · valores de antes de dormir (hace {ago(now - t)})" if t else " · dormida: sin valores"
+    elif t and now - t > ZBX_VALUE_OLD_S:
+        tail = f" · <span class=warn>dato de hace {ago(now - t)}</span>"
+    else:
+        tail = ""
+    return "Zabbix: " + " · ".join(parts) + tail
+
+
+ZBX_STATUS_ES = {"pending": "primera lectura en curso", "no_token": "sin token",
+                 "not_https": "la dirección no es https (el token viajaría sin cifrar): no se consulta",
+                 "no_groups": "sin grupos configurados (OVERVIEW_ZABBIX_GROUPS): no se consulta"}
+
+
+def zabbix_block(zv, machines, now):
+    """The "Zabbix" section: one row per host of the configured groups, next to its machine's state and its watts."""
+    if not zv:
+        return ""
+    e = html.escape
+    st = zv["status"]
+    if st in ZBX_STATUS_ES:
+        return f"<h2>Zabbix</h2><p class=st>Zabbix: {ZBX_STATUS_ES[st]}</p>"
+    if st == "no_groups_found":
+        return f"<h2>Zabbix</h2><p class=st>Zabbix: ninguno de los {zv['groups_wanted']} grupos configurados existe o el token no lo ve.</p>"
+    hosts = zv["hosts"]
+    note = ""
+    if st == "error":
+        when = f": datos de hace {ago(zv['age_s'])}" if zv.get("age_s") is not None else ": sin datos todavía"
+        note = f"<p class=st><span class=warn>Zabbix {ZBX_WHY_ES.get(zv.get('why'), 'no responde')}{when}</span></p>"
+    elif zv["stale"]:
+        note = f"<p class=st><span class=warn>Zabbix: dato viejo (de hace {ago(zv['age_s'])})</span></p>"
+    bad = sum(1 for h in hosts.values() if h["n_problems"] or h["avail"] == "unavailable")
+    head = (f"<h2>Zabbix · {len(hosts)} equipo{'' if len(hosts) == 1 else 's'} · {bad} con problemas o sin respuesta</h2>"
+            f"<p class=st>Leído cada {ZBX_EVERY_S} s" + (f", el último hace {ago(zv['age_s'])}" if zv.get("age_s") is not None else "") +
+            " · solo los grupos configurados · un valor viejo es de un agente dormido o caído, nunca de ahora</p>")
+    if not hosts:
+        return head + note
+    rows = ""
+    for host, h in hosts.items():
+        m = h.get("machine")
+        asleep = bool(m) and (machines.get(m) or {}).get("awake") is False
+        if asleep:
+            word = "<span class=dim>dormida (despertador)</span>"
+        elif h.get("maint"):
+            word = "en mantenimiento"
+        else:
+            word = {"available": "disponible", "unavailable": "<span class=warn>sin respuesta</span>"}.get(h["avail"], "desconocido")
+        t = zbx_newest(h)
+        old = bool(t) and now - t > ZBX_VALUE_OLD_S
+        age = (f"hace {ago(now - t)}" if t else "—")
+        age = f"<span class=dim>{age}</span>" if asleep else f"<span class=warn>{age}</span>" if old else age
+        pw = h.get("power") or {}
+        watts = f"≈ {pw['est_w']} W" if pw.get("est_w") is not None else "—"
+        up = ago(h["uptime"]["v"]) if h.get("uptime") and not asleep else "—"
+        probs = problems_text(h, asleep)
+        if h["problems"]:
+            probs += "".join(f"<div class=kv>{e(ZBX_SEV_ES.get(p['sev'], '?'))}: {e(p['name'])}</div>" for p in h["problems"][:3])
+        vals = "".join(f"<td{' class=dim' if asleep or old else ''}>{x}</td>" for x in (pct(h.get("cpu")), pct(h.get("mem")), pct(h.get("disk")), gpu_text(h.get("gpu"))))
+        rows += f"<tr><td>{e(h['name'])}</td><td>{word}</td>{vals}<td>{up}</td><td>{watts}</td><td>{probs}</td><td>{age}</td></tr>"
+    return (head + note + "<div class=scroll><table><tr><th>Equipo</th><th>Estado</th><th>CPU</th><th>Memoria</th><th>Disco /</th><th>GPU</th>"
+            "<th>Encendido</th><th>Consumo</th><th>Problemas</th><th>Dato</th></tr>" + rows + "</table></div>")
+
+
 def machine_card(m, st, now, gh=None):
     e = html.escape
     awake = st["awake"]
@@ -712,6 +1266,9 @@ def machine_card(m, st, now, gh=None):
     pw = st.get("power") or {}
     if pw.get("est_w") is not None:
         lines.append(f"consumo estimado ≈ {pw['est_w']} W" + (f" · {pw['source']}" if pw.get("source") else ""))
+    zl = zabbix_line(st.get("zabbix"), awake, now)
+    if zl:
+        lines.append(zl)
     cls, word = machine_look(st, now, gh)
     return f"<div class='card {cls}'><b>{e(m)}</b> <span class=tag>{e(word)}</span>" + "".join(f"<div class=kv>{x}</div>" for x in lines) + "</div>"
 
@@ -719,14 +1276,23 @@ def machine_card(m, st, now, gh=None):
 def page(d):
     e = html.escape
     t = time.strftime("%H:%M:%S", time.localtime(d["ts"]))
-    body = f"<h1>Vista general</h1><p class=st>Actualizado {t} · se refresca cada 15 s · <a href=/overview.json style='color:var(--amber)'>JSON</a></p>"
+    mapa = " · <a href=/mapa/ style='color:var(--amber)'>mapa</a>" if d.get("mapa") else ""
+    body = f"<h1>Vista general</h1><p class=st>Actualizado {t} · se refresca cada 15 s · <a href=/overview.json style='color:var(--amber)'>JSON</a>{mapa}</p>"
     body += "<h2>Máquinas</h2>" + (legend(MACHINE_LEGEND) if d["machines"] else "")
     pw = d.get("power")
     if pw and pw.get("total_w") is not None:
         cap = f" de {pw['limit_w']} W permitidos (presupuesto {pw['budget_w']} W)" if pw.get("limit_w") is not None and pw.get("budget_w") is not None else ""
         hold = " · <span class=warn>al tope: no entra nada nuevo</span>" if pw.get("hold") else ""
         queue = f" · en cola: {e(', '.join(pw['queue']))}" if pw.get("queue") else ""
-        body += f"<p class=kv>Consumo estimado ≈ {pw['total_w']} W{cap}{hold}{queue}</p>"
+        room = ""
+        if pw.get("limit_w") is not None:
+            r = pw["limit_w"] - pw["total_w"]
+            room = f" · quedan {r} W" if r >= 0 else f" · <span class=warn>pasado por {-r} W</span>"
+        body += f"<p class=kv>Consumo estimado ≈ {pw['total_w']} W{cap}{room}{hold}{queue}</p>"
+    if pw:
+        other = [(n, v) for n, v in pw["machines"].items() if n not in d["machines"] and v.get("est_w") is not None]
+        if other:
+            body += "<p class=kv>Otras máquinas del presupuesto de consumo: " + " · ".join(f"{e(n)} ≈ {v['est_w']} W" for n, v in other) + "</p>"
     body += "<div class=grid>"
     gh = d.get("gpu_host")
     if gh is not None:
@@ -734,6 +1300,7 @@ def page(d):
     for m, st in d["machines"].items():
         body += machine_card(m, st, d["ts"], gh if m == d.get("gpu_machine") else None)
     body += "</div>"
+    body += zabbix_block(d.get("zabbix"), d["machines"], d["ts"])
     bm, b = d.get("bots_machine"), d.get("bots")
     if bm:
         where = f" · {e(bm['name'])}" if bm.get("name") else ""
@@ -820,7 +1387,28 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
+        path = self.path.split("?", 1)[0].split("#", 1)[0]
+        if path == "/mapa":
+            return self._send(301, b"", "text/plain", {"Location": "/mapa/"})
+        if path == "/mapa/state.json":
+            if not MAPA_MAP:
+                return self._send(404, b"not found", "text/plain")
+            return self._send(200, json.dumps(mapa_state()).encode(), "application/json")
+        if path.startswith("/mapa/"):
+            f = mapa_file(path[len("/mapa/"):])
+            if f is None:
+                return self._send(404, b"not found", "text/plain")
+            fh, size, ctype = f
+            with fh:
+                self._send(200, b"", ctype, {"Content-Length": str(size)}, cache="no-cache")
+                left = size                 # the size checked at open: a file that grows meanwhile never sends more than announced
+                while left > 0:
+                    chunk = fh.read(min(65536, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            return
         if path not in ("/", "/overview.json"):
             return self._send(404, b"not found", "text/plain")
         d = collect()
@@ -828,12 +1416,17 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(d).encode(), "application/json")
         return self._send(200, page(d).encode(), "text/html; charset=utf-8")
 
-    def _send(self, code, body, ctype):
+    def _send(self, code, body, ctype, extra=None, cache="no-store"):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if "Content-Length" not in (extra or {}):
+            self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -842,6 +1435,8 @@ def main():
     host, _, port = LISTEN.rpartition(":")
     srv = ThreadingHTTPServer((host, int(port)), H)
     print(f"overview on {LISTEN}", flush=True)
+    if ZBX_URL:
+        threading.Thread(target=zbx_loop, daemon=True).start()     # the only caller of Zabbix: one read every ZBX_EVERY_S
     srv.serve_forever()
 
 

@@ -560,5 +560,343 @@ check("every state word's colour reads on a card (4.5:1 or more; asleep's word u
       {k: round(contrast(VARS[k], VARS["surface"]), 2) for k in ("amber", "ok", "wake", "hold", "stop", "muted") if contrast(VARS[k], VARS["surface"]) < 4.5}, {})
 check("the asleep border stands apart from a card (3:1 or more for a border)", contrast(VARS["sleep"], VARS["surface"]) >= 3, True)
 
+
+# ==== NOC phase 1: Zabbix (stub server), /mapa/state.json, /mapa/ static files ====
+import contextlib, http.client, io
+ZTOKEN = "zbx-SECRET-TOKEN-0123456789abcdef"
+ZCALLS = []                  # (method, params, Authorization, path, raw body) of every request the stub got
+ZMODE = {"m": "ok"}          # ok | 500 | hang | redirect | autherr | leaky | drip | huge
+ZGROUPS = [{"groupid": "11", "name": "dc/core"}, {"groupid": "12", "name": "dc/gpu"}, {"groupid": "13", "name": "lab/a"},
+           {"groupid": "99", "name": "tenant-zeta"}, {"groupid": "98", "name": "dc/gpu-tenant"}, {"groupid": "97", "name": "lab"},
+           {"groupid": "96", "name": "labx/b"}, {"groupid": "95", "name": "dc/corE"}, {"groupid": "94", "name": "dcXcore"}]
+ZT = int(time.time())
+ZHOSTS = [
+    {"hostid": "101", "host": "node-ok", "name": "Node OK", "g": "11", "active_available": "1", "maintenance_status": "0", "interfaces": []},
+    {"hostid": "102", "host": "node-gpu", "name": "gpuhost", "g": "12", "active_available": "2", "maintenance_status": "0", "interfaces": []},
+    {"hostid": "103", "host": "node-down", "name": "node-down", "g": "11", "active_available": "0", "maintenance_status": "0",
+     "interfaces": [{"type": "1", "available": "2"}]},
+    {"hostid": "104", "host": "node-high", "name": "node-high", "g": "11", "active_available": "1", "maintenance_status": "0", "interfaces": []},
+    {"hostid": "105", "host": "node-disaster", "name": "node-disaster", "g": "11", "active_available": "1", "maintenance_status": "0", "interfaces": []},
+    {"hostid": "106", "host": "node-agentdown", "name": "pve-a", "g": "11", "active_available": "2", "maintenance_status": "0", "interfaces": []},
+    {"hostid": "107", "host": "node-vm", "name": "node-vm", "g": "11", "active_available": "1", "maintenance_status": "0", "interfaces": []},
+    {"hostid": "199", "host": "tenant-host", "name": "Tenant Hidden Host", "g": "99", "active_available": "1", "maintenance_status": "0", "interfaces": []}]
+def zitems():
+    out = []
+    for h in ZHOSTS:
+        t = ZT - 7200 if h["host"] == "node-gpu" else ZT - 30          # the sleeping host's values are frozen two hours ago
+        for k, v in (("system.cpu.util", "12.34"), ("vm.memory.utilization", "40.0"), ("vfs.fs.size[/,pused]", "55.5"), ("system.uptime", "90000"),
+                     ("system.cpu.util[,iowait]", "99")):
+            out.append({"hostid": h["hostid"], "key_": k, "lastvalue": v, "lastclock": str(t)})
+    for k, v in (("nvml.device.utilization[GPU-1]", "37"), ("nvml.device.temperature[GPU-1]", "61"), ("nvml.device.power.usage[GPU-1]", "74.6"),
+                 ("nvml.device.memory.used[GPU-1]", "1000")):
+        out.append({"hostid": "102", "key_": k, "lastvalue": v, "lastclock": str(ZT - 7200)})
+    out.append({"hostid": "101", "key_": "nvml.device.temperature[GPU-0]", "lastvalue": "nan", "lastclock": str(ZT)})
+    return out
+ZPROBLEMS = [{"eventid": "5", "objectid": "t104", "name": "High CPU <b>x</b>", "severity": "4", "clock": str(ZT - 600), "acknowledged": "0"},
+             {"eventid": "6", "objectid": "t105", "name": "Disk full", "severity": "5", "clock": str(ZT - 60), "acknowledged": "0"},
+             {"eventid": "7", "objectid": "t102", "name": "Agent not available", "severity": "3", "clock": str(ZT - 7000), "acknowledged": "0"},
+             {"eventid": "8", "objectid": "t199", "name": "Tenant problem", "severity": "5", "clock": str(ZT - 60), "acknowledged": "0"}]
+ZTRIG = {"t104": ["104"], "t105": ["105"], "t102": ["102"], "t199": ["199"]}
+CATCH = []                   # Authorization headers that reached the redirect's target
+
+
+class FakeZabbix(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def do_GET(self):        # the redirect's target: records what reached it
+        CATCH.append(self.headers.get("Authorization")); self.send_response(200); self.end_headers()
+
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        req = json.loads(raw)
+        m, prm = req["method"], req.get("params") or {}
+        ZCALLS.append((m, prm, self.headers.get("Authorization"), self.path, raw, "auth" in req))
+        if ZMODE["m"] == "hang":
+            time.sleep(3)
+        if ZMODE["m"] == "drip":         # a valid answer, one byte at a time: each read is quick, the whole never ends in time
+            b = json.dumps({"jsonrpc": "2.0", "id": 1, "result": [{"groupid": "11", "name": "dc/core"}] * 50}).encode()
+            self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers()
+            try:
+                for i in range(len(b)):
+                    self.wfile.write(b[i:i + 1]); self.wfile.flush(); time.sleep(0.05)
+            except OSError:
+                pass
+            return
+        if ZMODE["m"] == "huge":         # more than the cap: refused unparsed
+            b = b'{"jsonrpc": "2.0", "id": 1, "result": [' + b'{"groupid": "11", "name": "dc/core"},' * 40000 + b'{}]}'
+            self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers()
+            try:
+                self.wfile.write(b)
+            except OSError:
+                pass
+            return
+        if ZMODE["m"] == "500":
+            self.send_response(500); self.end_headers(); return
+        if ZMODE["m"] == "redirect":
+            self.send_response(302); self.send_header("Location", f"http://127.0.0.1:{ZP}/catch"); self.end_headers(); return
+        if ZMODE["m"] == "autherr":
+            res = None; err = {"code": -32602, "message": "Invalid params.", "data": "Not authorized. " + ZTOKEN}
+        else:
+            gids = prm.get("groupids")
+            inside = lambda hid: (ZMODE["m"] == "leaky" and m != "host.get") or gids is None or any(h["hostid"] == hid and h["g"] in gids for h in ZHOSTS)
+            if m == "hostgroup.get":
+                res = ZGROUPS
+            elif m == "host.get":
+                res = [{k: v for k, v in h.items() if k != "g"} for h in ZHOSTS if inside(h["hostid"])]
+            elif m == "item.get":
+                keys = (prm.get("filter") or {}).get("key_")
+                pre = (prm.get("search") or {}).get("key_")
+                res = [i for i in zitems() if inside(i["hostid"]) and (keys is None or i["key_"] in keys) and (pre is None or any(i["key_"].startswith(x) for x in pre))]
+            elif m == "problem.get":
+                res = [p for p in ZPROBLEMS if any(inside(h) for h in ZTRIG[p["objectid"]])]
+            elif m == "trigger.get":
+                res = [{"triggerid": t, "hosts": [{"hostid": h} for h in ZTRIG[t]]} for t in prm.get("triggerids", []) if t in ZTRIG]
+            else:
+                res = None
+            err = None
+        b = json.dumps({"jsonrpc": "2.0", "id": 1, **({"error": err} if err else {"result": res})}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b)))
+        self.end_headers(); self.wfile.write(b)
+
+
+zsrv = ThreadingHTTPServer(("127.0.0.1", 0), FakeZabbix); zsrv.daemon_threads = True
+threading.Thread(target=zsrv.serve_forever, daemon=True).start()
+ZP = zsrv.server_address[1]
+ztmp = tempfile.mkdtemp(prefix="overview-noc-selftest-")
+ztokf = os.path.join(ztmp, "zabbix.token"); open(ztokf, "w").write(ZTOKEN + "\n")
+LOGS = io.StringIO()
+WAKE3 = {"gpuhost": {"despierta": False, "visto": ZT - 3600, "motivos": []}, "pve-a": {"despierta": True, "visto": ZT, "motivos": []}}
+ROUTES.update({"/estado3": (200, WAKE3), "/g3/host/overview": (200, {"places": [], "host": {}}), "/g3/state": (200, {}),
+               "/g3/host/thermal": (200, {"rows": []}), "/g3/host/maintenance": (200, {}),
+               "/power3": (200, {"total_w": 180, "budget_w": 600, "limit_w": 510, "hold": False, "queue": [], "at": ZT,
+                                 "machines": {"pve-a": {"state": "awake", "est_w": 40, "source": "table"},
+                                              "gpuhost": {"state": "asleep", "est_w": 3, "source": "table"},
+                                              "rack-x": {"state": "awake", "est_w": 25, "source": "table"}}})})
+mapf = os.path.join(ztmp, "map.json")
+json.dump({"nodes": {"n-ok": {"zabbix": "node-ok", "power": "rack-x"}, "n-vm-on-gpu": {"on": "gpuhost", "zabbix": "node-vm"},
+                     "n-gpu": {"machine": "gpuhost", "zabbix": "node-gpu"}, "n-down": {"zabbix": "node-down"}, "n-high": {"zabbix": "node-high"},
+                     "n-disaster": {"zabbix": "node-disaster"}, "n-agentdown-awake": {"machine": "pve-a", "zabbix": "node-agentdown"},
+                     "n-only-wake": {"machine": "pve-a"}, "n-ghost-machine": {"machine": "ghost", "zabbix": "node-ok"},
+                     "n-tenant": {"zabbix": "tenant-host"}, "../bad id": {"zabbix": "node-ok"}, "n-junk": "x"}}, open(mapf, "w"))
+ov.WAKE, ov.STACKS, ov.STACKS_MACHINE, ov.SERVERS, ov.POWER = f"http://127.0.0.1:{P}/estado3", "", "", [], f"http://127.0.0.1:{P}/power3"
+ov.GATE, ov.GATE_MACHINE, ov.TOKEN_FILE, ov.VIEW_TOKEN_FILE = f"http://127.0.0.1:{P}/g3", "gpuhost", ztokf, ""
+ZGROUPS_CONF = ["dc/core", "dc/gpu", "lab/*", "dc/g*", "dc?core", "*"]     # "dc/g*", "dc?core" and "*" are literal names: they match nothing
+ov.ZBX_URL, ov.ZBX_TOKEN_FILE, ov.ZBX_GROUPS, ov.ZBX_ALLOW_HTTP = f"http://127.0.0.1:{ZP}/api_jsonrpc.php", ztokf, ZGROUPS_CONF, True
+ov.MAPA_MAP, ov.WAKE_TTL_S = mapf, 0
+
+
+def zreset(**kw):
+    ov.ZBX.update(status="pending", why=None, at=0, tried=0, hosts={}, groups=None, groups_at=0, groups_found=0, **kw)
+
+
+def zref():
+    with contextlib.redirect_stdout(LOGS):
+        ov.zbx_refresh()
+
+
+def gate_hits():
+    return sum(v for k, v in HITS.items() if k.startswith("/g3/"))
+
+
+def http_get(path, method="GET"):
+    c = http.client.HTTPConnection("127.0.0.1", WEB, timeout=10)
+    c.request(method, path)
+    r = c.getresponse(); body = r.read(); c.close()
+    return r.status, body, r
+
+
+web2 = ThreadingHTTPServer(("127.0.0.1", 0), ov.H); web2.daemon_threads = True
+threading.Thread(target=web2.serve_forever, daemon=True).start()
+WEB = web2.server_address[1]
+
+# ---- the background loop reads Zabbix once per interval; page views, the JSON and state.json never call it
+zreset(); ZCALLS.clear(); ov.ZBX_EVERY_S = 3600
+with contextlib.redirect_stdout(LOGS):
+    threading.Thread(target=ov.zbx_loop, daemon=True).start()
+    for _ in range(100):
+        if ov.ZBX["status"] != "pending":
+            break
+        time.sleep(0.05)
+    one_round = len(ZCALLS)
+    for _ in range(10):
+        http_get("/"); http_get("/overview.json"); http_get("/mapa/state.json")
+check("Zabbix: one read = hostgroup.get, host.get, two item.get, problem.get, trigger.get",
+      sorted(c[0] for c in ZCALLS[:one_round]), ["host.get", "hostgroup.get", "item.get", "item.get", "problem.get", "trigger.get"])
+check("Zabbix: 30 page views (page, JSON, state.json) add no API call", (ov.ZBX["status"], len(ZCALLS)), ("ok", one_round))
+check("Zabbix: the token only in the Authorization header (never in the body, the path or a JSON-RPC 'auth')",
+      ({c[2] for c in ZCALLS}, any(ZTOKEN.encode() in c[4] or ZTOKEN in c[3] or c[5] for c in ZCALLS)), ({"Bearer " + ZTOKEN}, False))
+check("Zabbix: host.get, item.get and problem.get limited to the configured groups (exact names, 'x/*' the groups under 'x/'; similar names, "
+      "other case and glob characters never)",
+      {c[0]: c[1].get("groupids") for c in ZCALLS if c[0] in ("host.get", "item.get", "problem.get")},
+      {"host.get": ["11", "12", "13"], "item.get": ["11", "12", "13"], "problem.get": ["11", "12", "13"]})
+zv = ov.zbx_view()
+check("Zabbix: the hosts of those groups only", sorted(zv["hosts"]), ["node-agentdown", "node-disaster", "node-down", "node-gpu", "node-high", "node-ok", "node-vm"])
+n = zv["hosts"]["node-ok"]
+check("Zabbix: values read, an extra key of the same item family ignored, a NaN GPU value dropped",
+      (n["cpu"]["v"], n["mem"]["v"], n["disk"]["v"], n["uptime"]["v"], n["gpu"], n["avail"]), (12.3, 40.0, 55.5, 90000.0, None, "available"))
+check("Zabbix: unavailable from the active agent or from an agent interface",
+      [zv["hosts"][h]["avail"] for h in ("node-gpu", "node-down", "node-agentdown")], ["unavailable", "unavailable", "unavailable"])
+check("Zabbix: GPU items by key prefix (utilization, temperature, power; memory not mapped)", zv["hosts"]["node-gpu"]["gpu"],
+      {"pct": 37.0, "c": 61.0, "w": 74.6, "t": ZT - 7200})
+check("Zabbix: problems per host with severity, worst first", (zv["hosts"]["node-high"]["worst"], zv["hosts"]["node-disaster"]["worst"],
+      zv["hosts"]["node-high"]["problems"][0]["name"], zv["hosts"]["node-ok"]["n_problems"]), (4, 5, "High CPU <b>x</b>", 0))
+
+# ---- a leaky answer (Zabbix returning another group's host): dropped, never on the page
+ZMODE["m"] = "leaky"; zreset(); zref(); ZMODE["m"] = "ok"
+check("items and problems of a host outside the groups in an answer: dropped", ("tenant-host" in ov.ZBX["hosts"],
+      any(p["name"] == "Tenant problem" for h in ov.ZBX["hosts"].values() for p in h["problems"]), len(ov.ZBX["hosts"])), (False, False, 7))
+zreset(); zref()
+d = ov.collect(); h = ov.page(d)
+check("the tenant's host never reaches the page or the JSON", ("Tenant" in h, "tenant" in json.dumps(d).lower()), (False, False))
+
+# ---- the page: Zabbix columns next to each machine, the existing blocks intact
+check("Zabbix table: heading, columns, a row per host", ("<h2>Zabbix · 7 equipos · 5 con problemas o sin respuesta</h2>" in h,
+      "<th>CPU</th><th>Memoria</th><th>Disco /</th><th>GPU</th><th>Encendido</th><th>Consumo</th><th>Problemas</th><th>Dato</th>" in h, h.count("<tr><td>")),
+      (True, True, 7))
+check("Zabbix table: problem names escaped, severity in Spanish", ("alta: High CPU &lt;b&gt;x&lt;/b&gt;" in h, "<b>x</b>" in h), (True, False))
+row = h[h.index("<td>gpuhost</td>"):].split("</tr>")[0]
+check("Zabbix table: a host of a sleeping machine says 'dormida (despertador)', values dimmed, no uptime, problems not alarmed",
+      ("dormida (despertador)" in row, "<td class=dim>12%</td>" in row, "<td>—</td>" in row, "class=warn" in row), (True, True, True, False))
+row = h[h.index("<td>Node OK</td>"):].split("</tr>")[0]
+check("Zabbix table: watts from the power budget through the map's power name, uptime", ("≈ 25 W" in row, "<td>25 h</td>" in row), (True, True))
+cp = text(h[h.index("<b>pve-a</b>"):].split("</div></div>")[0] + "</div>")
+check("machine card (awake): the Zabbix line with CPU, memory, disk, its agent down", cp[-1],
+      "Zabbix: CPU 12% · memoria 40% · disco / 56% · sin problemas · agente sin respuesta")
+cg = text(h[h.index("<b>gpuhost</b>"):].split("</div></div>")[0] + "</div>")
+check("machine card (asleep): frozen values said so, GPU, its problem not alarmed", cg[-1],
+      "Zabbix: CPU 12% · memoria 40% · disco / 56% · GPU 37% · 61 °C · 75 W · 1 problema (peor: media) · valores de antes de dormir (hace 2 h)")
+row = h[h.index("<td>node-vm</td>"):].split("</tr>")[0]
+check("a VM 'on' a sleeping machine: its row says the machine sleeps, it never takes that machine's card (the card shows the machine's own host)",
+      ("dormida (despertador)" in row, "GPU 37%" in cg[-1]), (True, True))
+check("power: what is left under the limit, the budget's machines without a card", ("Consumo estimado ≈ 180 W de 510 W permitidos (presupuesto 600 W) · quedan 330 W" in h,
+      "Otras máquinas del presupuesto de consumo: rack-x ≈ 25 W" in h), (True, True))
+check("the machines' legend still sits under its heading, the cards keep their colour", ("<h2>Máquinas</h2><p class=legend>" in h,
+      "<div class='card s-sleep'><b>gpuhost</b>" in h), (True, True))
+hm = ov.page({**d, "bots_machine": {"name": "bots", "awake": True}, "bots": {**cb, "stacks": [{**B0, **cb["stacks"][0]}]}})
+check("with Zabbix on: the bots, the build age and the Modelos block are unchanged", ("<h2>Modelos" in hm, "atrasado: la última es build b1d9f38" in hm,
+      hm.index("<h2>Zabbix") < hm.index("<h2>Bots") < hm.index("<h2>Modelos")), (True, True, True))
+check("the GPU machine asleep: its gate never asked by the page", gate_hits(), 0)
+
+# ---- /mapa/state.json: precedence wake service > Zabbix availability > problems; asleep left out; src and age per node
+before = gate_hits()
+st, body, _ = http_get("/mapa/state.json"); sj = json.loads(body)
+check("state.json: nodes", sj["nodes"], {"n-ok": "up", "n-down": "down", "n-high": "warn", "n-disaster": "down", "n-agentdown-awake": "warn", "n-only-wake": "up"})
+check("state.json: asleep, unknown and outside-the-groups nodes left out, each with its src",
+      {k: sj["src"][k] for k in ("n-gpu", "n-vm-on-gpu", "n-ghost-machine", "n-tenant")},
+      {"n-gpu": "dormida (despertador)", "n-vm-on-gpu": "su máquina gpuhost duerme (despertador)",
+       "n-ghost-machine": "sin dato del despertador (no se la consulta)", "n-tenant": "zabbix: no está en los grupos leídos"})
+check("state.json: a bad node id and a junk entry of the map file dropped", ("../bad id" in sj["src"], "n-junk" in sj["src"]), (False, False))
+check("state.json: src names the source, an age per node, sources live, an ISO time",
+      (sj["src"]["n-disaster"], sj["src"]["n-only-wake"], sorted(sj["age"]) == sorted(set(sj["nodes"]) | {"n-gpu", "n-vm-on-gpu"}),
+       sj["sources"], bool(_re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", sj["updatedAt"]))),
+      ("zabbix: problema desastre", "despierta (despertador)", True, [{"id": "despertador", "live": True}, {"id": "zabbix", "live": True}], True))
+WAKE3["gpuhost"]["despierta"] = True
+http_get("/mapa/state.json")
+check("state.json never asks a machine: no gate request, asleep or awake", gate_hits(), before)
+WAKE3["gpuhost"]["despierta"] = False
+saved_at = ov.ZBX["at"]; ov.ZBX["at"] = time.time() - 700
+sj = ov.mapa_state()
+check("state.json with a stale Zabbix read: only the wake service decides, nothing claimed from Zabbix",
+      (sj["nodes"], sj["src"]["n-ok"], sj["sources"][1]["live"]),
+      ({"n-agentdown-awake": "up", "n-only-wake": "up"}, "zabbix: sin dato reciente", False))
+check("the page says the Zabbix data is old", "Zabbix: dato viejo (de hace 12 min)" in ov.page(ov.collect()))
+ov.ZBX["at"] = saved_at
+ROUTES["/estado3"] = (500, {})
+sj = ov.mapa_state()
+check("state.json with the wake service down: machine nodes left out, Zabbix-only nodes still shown",
+      (sj["nodes"].get("n-only-wake"), sj["nodes"].get("n-disaster"), sj["sources"][0]["live"]), (None, "down", False))
+ROUTES["/estado3"] = (200, WAKE3)
+ov.MAPA_MAP = ""
+check("no map file: /mapa/state.json is 404", http_get("/mapa/state.json")[0], 404)
+ov.MAPA_MAP = mapf
+
+# ---- outages: kept data with its age, never a slow page, never the token
+ZMODE["m"] = "500"; zref()
+check("Zabbix answering 500: error kept apart, the last hosts kept", (ov.ZBX["status"], ov.ZBX["why"], len(ov.ZBX["hosts"])), ("error", "http", 7))
+check("the page says so with the data's age", "Zabbix error HTTP: datos de hace" in ov.page(ov.collect()))
+ZMODE["m"] = "hang"; ov.ZBX_S = 0.5; ov.ZBX["groups"] = None
+t0 = time.monotonic(); th = threading.Thread(target=zref); th.start()
+time.sleep(0.1); t1 = time.monotonic(); hp = ov.page(ov.collect()); page_s = time.monotonic() - t1
+th.join(); took = time.monotonic() - t0
+check("Zabbix hanging: the read gives up on its own timeout, the page meanwhile is not slowed", (ov.ZBX["why"], took < 2.5, page_s < 1.0), ("timeout", True, True))
+ZMODE["m"] = "ok"; ov.ZBX_S = 4.0
+ZMODE["m"] = "drip"; ov.ZBX_CALL_S = 0.5; ov.ZBX["groups"] = None
+t0 = time.monotonic(); zref(); took = time.monotonic() - t0
+check("Zabbix dripping its answer (each read in time, the whole too slow): the call gives up at its total deadline", (ov.ZBX["why"], took < 2.0), ("timeout", True))
+ZMODE["m"] = "huge"; ov.ZBX_CALL_S = 10; ov.ZBX["groups"] = None; zref()
+check("an answer over the size cap: refused, never parsed, the last hosts kept", (ov.ZBX["why"], len(ov.ZBX["hosts"])), ("too_big", 7))
+ZMODE["m"] = "ok"
+saved_url = ov.ZBX_URL; ov.ZBX_URL = "http://127.0.0.1:9/api_jsonrpc.php"; ov.ZBX["groups"] = None; zref(); ov.ZBX_URL = saved_url
+check("Zabbix not listening: unreachable", (ov.ZBX["status"], ov.ZBX["why"]), ("error", "unreachable"))
+ZMODE["m"] = "autherr"; ov.ZBX["groups"] = None; zref(); ZMODE["m"] = "ok"
+d = ov.collect(); h = ov.page(d)
+check("token refused (the error echoes the token): 'rechazó el token', nothing of the error's text kept",
+      (ov.ZBX["why"], "Zabbix rechazó el token" in h, ZTOKEN in h, ZTOKEN in json.dumps(d), ZTOKEN in json.dumps(ov.ZBX)), ("auth", True, False, False, False))
+ZMODE["m"] = "redirect"; CATCH.clear(); ov.ZBX["groups"] = None; zref(); ZMODE["m"] = "ok"
+check("a redirect is refused: the token never reaches another address", (ov.ZBX["why"], CATCH), ("redirect", []))
+ZCALLS.clear(); ov.ZBX_TOKEN_FILE = os.path.join(ztmp, "missing"); zreset(); zref()
+check("no token: no call, the page says 'Zabbix: sin token'", (ov.ZBX["status"], len(ZCALLS), "<p class=st>Zabbix: sin token</p>" in ov.page(ov.collect())),
+      ("no_token", 0, True))
+ov.ZBX_TOKEN_FILE = ztokf; ov.ZBX_ALLOW_HTTP = False; zreset(); zref()
+check("plain http without OVERVIEW_ZABBIX_ALLOW_HTTP: no call", (ov.ZBX["status"], len(ZCALLS)), ("not_https", 0))
+ov.ZBX_ALLOW_HTTP = True; ov.ZBX_GROUPS = ["nope"]; zreset(); zref()
+check("no configured group exists: host.get never called, the page says so", (ov.ZBX["status"], [c[0] for c in ZCALLS],
+      "ninguno de los 1 grupos configurados" in ov.page(ov.collect())), ("no_groups_found", ["hostgroup.get"], True))
+ov.ZBX_GROUPS = []; zreset(); zref()
+check("no groups configured: no call", (ov.ZBX["status"], len(ZCALLS)), ("no_groups", 1))
+ov.ZBX_GROUPS = ZGROUPS_CONF; zreset(); zref()
+check("the journal lines are fixed words only (never the token, the URL or an error's text)",
+      (ZTOKEN in LOGS.getvalue(), [ln for ln in LOGS.getvalue().splitlines() if not _re.fullmatch(r"zabbix: [a-z_]+( \([a-z_]+\))?", ln)]), (False, []))
+ov.ZBX_URL = ""
+check("no Zabbix URL: no section, no key data", (ov.zbx_view(), "<h2>Zabbix" in ov.page(ov.collect())), (None, False))
+ov.ZBX_URL = f"http://127.0.0.1:{ZP}/api_jsonrpc.php"
+
+# ---- /mapa/: files under the directory only, known types, no listing, GET only
+mroot = os.path.join(ztmp, "mapa"); os.makedirs(os.path.join(mroot, "img")); os.makedirs(os.path.join(mroot, ".git")); os.makedirs(os.path.join(mroot, "sub"))
+out_dir = os.path.join(ztmp, "outside"); os.makedirs(out_dir)
+open(os.path.join(out_dir, "secret.json"), "w").write('"OUTSIDE-SECRET"')
+for name, body in (("index.html", "<!doctype html>MAPA"), ("script.js", "var a=1"), ("style.css", "body{}"), ("preset.json", '{"nodes":[]}'),
+                   ("img/a.png", "PNG"), ("img/b.svg", "<svg/>"), ("notes.txt", "x"), (".git/config", "OUTSIDE-SECRET"), ("sub/index.html", "SUB"),
+                   ("state.json", "STATIC")):
+    open(os.path.join(mroot, name), "w").write(body)
+os.symlink(os.path.join(mroot, "script.js"), os.path.join(mroot, "link-in.js"))
+os.symlink(os.path.join(out_dir, "secret.json"), os.path.join(mroot, "link-out.json"))
+os.symlink(out_dir, os.path.join(mroot, "dir-link"))
+os.symlink(os.path.join(mroot, ".git", "config"), os.path.join(mroot, "link-hidden.json"))
+os.mkfifo(os.path.join(mroot, "fifo.js"))
+ov.MAPA_DIR = mroot
+okp = {"/mapa/": ("text/html; charset=utf-8", b"<!doctype html>MAPA"), "/mapa/script.js": ("text/javascript; charset=utf-8", b"var a=1"),
+       "/mapa/style.css": ("text/css; charset=utf-8", b"body{}"), "/mapa/preset.json": ("application/json", b'{"nodes":[]}'),
+       "/mapa/img/a.png": ("image/png", b"PNG"), "/mapa/img/b.svg": ("image/svg+xml", b"<svg/>"), "/mapa/link-in.js": ("text/javascript; charset=utf-8", b"var a=1"),
+       "/mapa/index.html?v=19": ("text/html; charset=utf-8", b"<!doctype html>MAPA")}
+got = {}
+for pth, (ct, body) in okp.items():
+    stt, b, r = http_get(pth); got[pth] = (stt, r.getheader("Content-Type"), b, r.getheader("X-Content-Type-Options"))
+check("/mapa/: the build's files with their types, a symlink inside the directory allowed, nosniff",
+      {k: v for k, v in got.items() if v != (200, okp[k][0], okp[k][1], "nosniff")}, {})
+bad = ["/mapa/../overview.py", "/mapa/%2e%2e/outside/secret.json", "/mapa/..%2foutside%2fsecret.json", "/mapa/.git/config", "/mapa/%2egit/config",
+       "/mapa/link-out.json", "/mapa/dir-link/secret.json", "/mapa/sub/", "/mapa/img/", "/mapa/notes.txt", "/mapa//etc/passwd", "/mapa/%00.json",
+       "/mapa/img%5c..%5c..%5coutside%5csecret.json", "/mapa/%ff.json", "/mapa/img/../../outside/secret.json", "/mapa/sub", "/mapa/link-hidden.json", "/mapa/fifo.js"]
+t0 = time.monotonic(); res = {pth: http_get(pth)[:2] for pth in bad}; bad_s = time.monotonic() - t0
+check("/mapa/: traversal, encoded traversal, hidden files, symlinks out, directories (no listing), other types: all 404, nothing outside read",
+      ({k: v[0] for k, v in res.items() if v[0] != 404 or b"OUTSIDE-SECRET" in v[1]}, bad_s < 5), ({}, True))
+big = os.urandom(300_000); open(os.path.join(mroot, "big.png"), "wb").write(big)
+stt, b, r = http_get("/mapa/big.png")
+check("/mapa/: a larger file sent whole in chunks, its length announced", (stt, b == big, r.getheader("Content-Length")), (200, True, "300000"))
+stt, b, r = http_get("/mapa")
+check("/mapa redirects to /mapa/", (stt, r.getheader("Location")), (301, "/mapa/"))
+check("/mapa/state.json is the live state, never a file of the same name", (json.loads(http_get("/mapa/state.json")[1]).get("nodes") is not None), True)
+check("/mapa/: GET only", (http_get("/mapa/index.html", "POST")[0], http_get("/mapa/index.html", "PUT")[0]), (501, 501))
+check("the page links the map when it is configured", "<a href=/mapa/" in ov.page(ov.collect()))
+ov.MAPA_DIR = ""
+check("no OVERVIEW_MAPA_DIR: /mapa/ is 404, no link", (http_get("/mapa/")[0], "<a href=/mapa/" in ov.page(ov.collect())), (404, False))
+
+# ---- the unit: the Zabbix credential line, commented, and its file path like the gate's view token
+unit = open(os.path.join(HERE, "bridgeai-overview.service")).read()
+check("unit: commented LoadCredential for zabbix.token and OVERVIEW_ZABBIX_TOKEN_FILE=%d/zabbix.token",
+      ("\n#LoadCredential=zabbix.token:/etc/bridgeai-overview/zabbix.token\n" in unit, "\nEnvironment=OVERVIEW_ZABBIX_TOKEN_FILE=%d/zabbix.token\n" in unit), (True, True))
+check("no token anywhere in what the selftest printed or served", ZTOKEN in LOGS.getvalue(), False)
+ov.ZBX_URL = ""
+
 print("ALL OK" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)
