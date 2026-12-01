@@ -43,6 +43,11 @@ script("pgrep", f'a="$*"; case "$a" in *apt*) [ "$(cat {tmp}/pgrep)" = apt ] && 
 script("docker", f'cat {tmp}/docker')
 script("curl", f'cat {tmp}/gate')
 script("suspend", f'echo suspended >> {suspend_log}')
+# The script runs `sync` before it suspends. The real one flushes every dirty page of the whole machine and waits for the disk: with a
+# build or an image export writing at the same time it took seconds per call, ~12 calls here (the run of 2026-12-01 05:01 took 116 s
+# instead of ~10). A fake in the same PATH records the call, so the order sync-then-suspend is still checked.
+sync_log = os.path.join(tmp, "synced")
+script("sync", f'[ -f {suspend_log} ] && echo "sync after suspend" >> {sync_log} || echo sync >> {sync_log}')
 script("logger", "exit 0")
 host_env = os.path.join(tmp, "host.env"); open(host_env, "w").write("GATE_TOKEN=tok\n")
 conf = os.path.join(tmp, "conf")
@@ -78,7 +83,7 @@ def suspended():
 
 
 def reset():
-    for f in (suspend_log,):
+    for f in (suspend_log, sync_log):
         if os.path.exists(f):
             os.remove(f)
     for f in os.listdir(state) if os.path.isdir(state) else []:
@@ -94,6 +99,8 @@ reset()
 a, b, c = run(), run(), run()
 check("idle: the count goes 1, 2, 3 and the host suspends on the third minute", (a["idle"], b["idle"], c["idle"]) == (1, 2, 3) and suspended() and c["reasons"] == [], (a, b, c))
 check("after suspending the count restarts from zero", open(os.path.join(state, "idle_minutes")).read().strip() == "0")
+check("the disks are synced once, before the suspend (the fake sync from PATH, not the machine's)",
+      os.path.exists(sync_log) and open(sync_log).read().split("\n")[:-1] == ["sync"], open(sync_log).read() if os.path.exists(sync_log) else "no sync")
 
 cases = (
     ("an SSH session", "who", "aishur pts/0 2026-11-23 05:00 (10.0.0.1)\n", "session"),
