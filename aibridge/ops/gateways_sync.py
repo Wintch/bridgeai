@@ -274,7 +274,7 @@ def build(master, name):
     if isinstance(allowed.get("web"), dict) and allowed["web"].get("repo") and allowed["web"].get("url"):
         out["web"] = allowed["web"]             # the person's website repo (gateway web; its deploy key lives in the container)
     ch = allowed.get("canal")
-    if ch is not None:                          # the person's Telegram channel (gateway canal, pack difusion): validated here, a bad entry is dropped and said
+    if ch is not None:                          # the person's Telegram channel (gateway channel, pack broadcast): validated here, a bad entry is dropped and said
         title = ch.get("title") if isinstance(ch, dict) else None
         if isinstance(ch, dict) and isinstance(ch.get("chat"), str) and CANAL_CHAT.match(ch["chat"]) and isinstance(title, str) and title.strip() and len(title) <= 80 and not re.search(r"[\x00-\x1f\x7f]", title):
             out["canal"] = {"chat": ch["chat"], "title": title.strip()}

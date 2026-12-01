@@ -20,25 +20,26 @@ While it is working, you can keep writing; nothing gets lost. If something does,
 
 **Groups that switch on when you want them.** At first only the basics are on. If you ask for something that isn't available, Hermes tells you which group is needed and asks you. It never switches one on by itself.
 
-- `edicion`: edit and convert video, audio and images; understand a video; identify songs.
-- `mundo`: name the song in a video or voice note (your own ACRCloud key); an interpreter later.
-- `revista`: a morning digest of the channels, blogs and news you follow, urgent first.
-- `creativo`: generate images, infographics, diagrams, animations, music and GIFs.
-- `empleo`: search for and evaluate job offers, adapt your CV, follow your applications.
-- `presupuesto`: taxes, utilities and everyday expenses in Argentina; price tracking.
-- `oficina`: PDF, Word, Excel, PowerPoint, meetings, email, Google Workspace and similar.
-- `investigacion`: papers, citations with sources, your own wiki, competitor and X tracking.
-- `programacion`: coding agents, review, testing, GitHub.
-- `codigos`: read and create QR codes and barcodes from photos or videos.
-- `seguridad`: look for viruses in a file downloaded or sent to you: whether it is listed as a known threat (only its hash is sent; the second list needs your own free abuse.ch key, optional) and a scan of its contents on this server, which sends the file to nobody. A result with no detections does not prove it is safe.
-- `electricidad`: electrical work in Argentina: rules, sizing, panels, safety and plans; reviews a photo of a panel.
-- `vehiculos`: your car in Argentina: traffic rules and signs, fines, TelePASE, insurance, papers and inspection, trips, upkeep; the 1990s VW Gol in depth.
-- `sitio`: edit and publish your website, only where it is set up.
+- `editing`: edit and convert video, audio and images; understand a video; identify songs.
+- `world`: name the song in a video or voice note (your own ACRCloud key); an interpreter later.
+- `digest`: a morning digest of the channels, blogs and news you follow, urgent first.
+- `creative`: generate images, infographics, diagrams, animations, music and GIFs.
+- `jobs`: search for and evaluate job offers, adapt your CV, follow your applications.
+- `budget`: taxes, utilities and everyday expenses in Argentina; price tracking.
+- `office`: PDF, Word, Excel, PowerPoint, meetings, email, Google Workspace and similar.
+- `research`: papers, citations with sources, your own wiki, competitor and X tracking.
+- `programming`: coding agents, review, testing, GitHub.
+- `qr`: read and create QR codes and barcodes from photos or videos.
+- `security`: look for viruses in a file downloaded or sent to you: whether it is listed as a known threat (only its hash is sent; the second list needs your own free abuse.ch key, optional) and a scan of its contents on this server, which sends the file to nobody. A result with no detections does not prove it is safe.
+- `electricity`: electrical work in Argentina: rules, sizing, panels, safety and plans; reviews a photo of a panel.
+- `vehicles`: your car in Argentina: traffic rules and signs, fines, TelePASE, insurance, papers and inspection, trips, upkeep; the 1990s VW Gol in depth.
+- `website`: edit and publish your website, only where it is set up.
 - `sysadmin`: look after your own sites and servers: what anyone sees of your site, key expiry reminders, advice citing the security guide. Network and Proxmox where set up. (Formerly `servidores`.)
-- `maquinas`: a remote machine with credit: see its state and its screen. You turn it on, enter and let it go yourself with `/machine on`, `/machine enter` and `/machine off`. Only where the administrator gave you an account.
+- `machines`: a remote machine with credit: see its state and its screen. You turn it on, enter and let it go yourself with `/machine on`, `/machine enter` and `/machine off`. Only where the administrator gave you an account.
 - `team`: tasks between your bots on a Gitea board. Only text travels; the administrator can read it. Only where set up.
-- `ocio`: sketches and tests queued for idle time, never interrupting anyone. Only if the administrator turned it on.
-- `difusion`: your Telegram channel. The bot drafts the posts and you approve each one from your chat with `/publicar NUMBER CODE` (the code reaches only you); only then does it go out. Only where the administrator set up the channel.
+- `idle`: sketches and tests queued for idle time, never interrupting anyone. Only if the administrator turned it on.
+- `broadcast`: your Telegram channel. The bot drafts the posts and you approve each one from your chat with `/publicar NUMBER CODE` (the code reaches only you); only then does it go out. Only where the administrator set up the channel.
+- `place`: your own streaming game PC: run a game by name, see when it is ready to enter, freeze it or switch it off. Only where the administrator gave you one.
 
 To see the list: `/settings packs`. To switch one on: `/settings packs on NAME`. To switch it off: `/settings packs off NAME`. It takes effect in your next conversation (`/new`).
 

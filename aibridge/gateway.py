@@ -157,7 +157,7 @@
                                               the person's own server audited from inside, read-only, with a key the person
                                               installs (public addresses only)
   gateway electricity current|drop|size|coordinate|demand|building|earth|tables|rule|search ...
-                                              offline electrical calculator for Argentina (pack electricidad): current, voltage
+                                              offline electrical calculator for Argentina (pack electricity): current, voltage
                                               drop, cable section and breaker, AEA 90364-7-771 demand and grade, building demand
                                               per phase, earth check; one rule of the guide by ID; each result cites its rule
                                               (aibridge/electricidad.py, guide in electricidad/)
@@ -165,7 +165,7 @@
                                               a job's survey.json drawn as plan, single-line diagram, work sheets
                                               and DXF, with progress per circuit (aibridge/electricidad_plan.py)
   gateway vehicles rule|search|fine|trip ...
-                                              drivers and car owners in Argentina (pack vehiculos): one rule of the guide by
+                                              drivers and car owners in Argentina (pack vehicles): one rule of the guide by
                                               ID or a word search (traffic law, signs, fines, TelePASE, insurance, paperwork,
                                               trips, maintenance, VW Gol 1994); a fine in UF and whether disputing pays; fuel
                                               and range for a trip (aibridge/vehiculos.py, guide in vehiculos/)
@@ -705,7 +705,7 @@ def gate_alive(g):
 # when the wake fails or times out, nothing changes: the host counts as down and the old fallback runs (Groq for speech, Edge for voices, the
 # next host, "off"). Only a machine that does not answer at all on the gate's port is asleep: one that refuses or answers is awake with its gate
 # down, and is not woken (no pointless wait). Several jobs of this stack at once wake it once: a small marker file under a lock says a wake is under way, and a
-# second caller only waits. An idle-time unit (pack ocio) never wakes a host (HERMES_ARCHITECTURE.md "Idle-time work": decided, never).
+# second caller only waits. An idle-time unit (pack idle) never wakes a host (HERMES_ARCHITECTURE.md "Idle-time work": decided, never).
 GPU_WAKE_WAIT = {"stt": 45, "tts": 45, "llm": 60}    # seconds for the gate to answer after the wake; voice stays short (the STT/TTS provider cuts at 150 s)
 GPU_WAKE_WAIT_DEFAULT = 120                           # heavy jobs (image, video, enhance, upscale, transcode, mosh)
 GPU_WAKE_POLL = float(os.environ.get("GATEWAY_GPU_WAKE_POLL", "2"))
@@ -731,7 +731,7 @@ def wake_call(url, motivo, timeout=10):
 
 
 def idle_run_now():
-    """Whether an idle-time unit (pack ocio) is running on this stack: a unit "en_curso" claimed less than 30 min ago in the ocio queue."""
+    """Whether an idle-time unit (pack idle) is running on this stack: a unit "en_curso" claimed less than 30 min ago in the ocio queue."""
     q = os.path.join(os.environ.get("OCIO_DIR", os.path.join(os.environ.get("GATEWAY_WORKDIR", "/workdir"), "ocio")), "queue.json")
     try:
         items = json.load(open(q)).get("items") or []
@@ -11960,7 +11960,7 @@ def cmd_sysadmin(argv):
 
 
 def cmd_electricidad(argv):
-    """`gateway electricidad ...`: offline electrical calculations (pack electricidad; the logic is in /usr/local/bin/electricidad,
+    """`gateway electricidad ...`: offline electrical calculations (pack electricity; the logic is in /usr/local/bin/electricidad,
     aibridge/electricidad.py; `plan ...` passes through to /usr/local/bin/electricidad-plan, aibridge/electricidad_plan.py).
     Only the subcommand (current, drop, size, ..., plan) and the exit code are logged, never the values."""
     exe = shutil.which("electricidad") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "electricidad.py")
@@ -11971,7 +11971,7 @@ def cmd_electricidad(argv):
 
 
 def cmd_vehiculos(argv):
-    """`gateway vehiculos ...`: the vehicles guide and its small offline sums (pack vehiculos; the logic is in /usr/local/bin/vehiculos,
+    """`gateway vehiculos ...`: the vehicles guide and its small offline sums (pack vehicles; the logic is in /usr/local/bin/vehiculos,
     aibridge/vehiculos.py). Only the subcommand (rule, search, fine, trip) and the exit code are logged, never the values."""
     exe = shutil.which("vehiculos") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "vehiculos.py")
     t0 = time.time()
@@ -11994,7 +11994,7 @@ def cmd_tareas(argv):
 
 
 def cmd_ocio(argv):
-    """`gateway ocio ...`: the idle-time queue (pack ocio; the logic is in /usr/local/bin/ocio, aibridge/ocio.py, which logs its own metadata line:
+    """`gateway idle ...` (older name `gateway ocio`): the idle-time queue (pack idle; the logic is in /usr/local/bin/ocio, aibridge/ocio.py, which logs its own metadata line:
     sub and unit number, never a title or a result)."""
     exe = shutil.which("ocio") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "ocio.py")
     return subprocess.run([sys.executable, exe, *argv] if exe.endswith(".py") else [exe, *argv]).returncode
@@ -13117,7 +13117,7 @@ def cmd_aviso(argv):
 
 
 def cmd_canal(argv):
-    """`gateway canal ...`: the person's Telegram channel (pack difusion; the logic is in /usr/local/bin/canal, aibridge/canal.py, which logs its own
+    """`gateway channel ...` (older name `gateway canal`): the person's Telegram channel (pack broadcast; the logic is in /usr/local/bin/canal, aibridge/canal.py, which logs its own
     metadata line: sub and exit code, never text). Without a "canal" block this answers at once and starts nothing."""
     if not isinstance(conf().get("canal"), dict):
         print("This stack has no channel configured (the operator has to add \"canal\" in gateways.json). "

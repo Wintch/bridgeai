@@ -1792,14 +1792,14 @@ _pp = r.person_platform
 r.person_platform = lambda msgs: True
 FINE = [{"role": "system", "content": "Platform: telegram"}, {"role": "user", "content": "me llegó una fotomulta, ¿cómo la pago?"}]
 check("packs: legacy stack (no choice file) gets no note", r.off_packs_for("me llegó una fotomulta"), [])
-_j.dump({"packs": ["empleo"]}, open(r.PACKS_STATE, "w"))
-check("packs: an off pack that matches is found", [n for n, _ in r.off_packs_for("me llegó una fotomulta")], ["vehiculos"])
-check("packs: Russian words match too", [n for n, _ in r.off_packs_for("пришёл штраф за парковку")], ["vehiculos"])
+_j.dump({"packs": ["empleo"]}, open(r.PACKS_STATE, "w"))   # an older (Spanish) id: read as jobs
+check("packs: an off pack that matches is found", [n for n, _ in r.off_packs_for("me llegó una fotomulta")], ["vehicles"])
+check("packs: Russian words match too", [n for n, _ in r.off_packs_for("пришёл штраф за парковку")], ["vehicles"])
 check("packs: nothing for a request no pack covers", r.off_packs_for("hola, ¿cómo estás?"), [])
 check("packs: a pack that is on is never offered", r.off_packs_for("busco trabajo de diseñador"), [])
-check("packs: a pack needing the operator's set-up is never offered", any(n == "lugar" for n, _ in r.off_packs_for("abrí el juego en mi PC")), False)
+check("packs: a pack needing the operator's set-up is never offered", any(n == "place" for n, _ in r.off_packs_for("abrí el juego en mi PC")), False)
 out = r.with_pack_hint(FINE)
-check("packs: the note follows the person's message", (r.PACK_HINT_MARK in out[1]["content"], "paquetes on vehiculos" in out[1]["content"],
+check("packs: the note follows the person's message", (r.PACK_HINT_MARK in out[1]["content"], "paquetes on vehicles" in out[1]["content"],
                                                         out[1]["content"].startswith(FINE[1]["content"])), (True, True, True))
 check("packs: the original messages are untouched", r.PACK_HINT_MARK in FINE[1]["content"], False)
 check("packs: never twice on one message", r.with_pack_hint(out)[1]["content"].count(r.PACK_HINT_MARK), 1)
@@ -1810,10 +1810,10 @@ r.person_platform = lambda msgs: False
 check("packs: a subagent or cron run gets nothing", r.with_pack_hint(FINE)[1]["content"], FINE[1]["content"])
 r.person_platform = lambda msgs: True
 check("packs: the reply note still comes after the pack note", r.with_reply_note(FINE)[1]["content"].count(r.PACK_HINT_MARK), 1)
-check("packs: the suggestion is recorded", r.note_pack_suggestion(FINE), ["vehiculos"])
+check("packs: the suggestion is recorded", r.note_pack_suggestion(FINE), ["vehicles"])
 r.note_pack_suggestion(FINE)
 rows = [_j.loads(l) for l in open(r.SUGGEST_LOG)]
-check("packs: one line per message, the pack name only", [(x["caso"], x["tema"], sorted(x)) for x in rows], [("pack", "vehiculos", ["caso", "tema", "ts"])])
+check("packs: one line per message, the pack name only", [(x["caso"], x["tema"], sorted(x)) for x in rows], [("pack", "vehicles", ["caso", "tema", "ts"])])
 _j.dump({"level": "nada"}, open(r.SHARE_FILE, "w"))
 r.note_pack_suggestion([{"role": "user", "content": "otra multa más, ¿la puedo apelar?"}])
 check("packs: /compartir nada records nothing", sum(1 for _ in open(r.SUGGEST_LOG)), 1)
@@ -1827,7 +1827,7 @@ class _H(r.Handler):
         self.said = text
 h = _H()
 h.ask({}, FINE, "el modelo local cree que la pregunta necesita un modelo más grande", None)
-check("packs: the 🔒 question names the pack that may avoid the cloud", ("💡" in h.said, "prendé el paquete vehiculos" in h.said), (True, True))
+check("packs: the 🔒 question names the pack that may avoid the cloud", ("💡" in h.said, "prendé el paquete vehicles" in h.said), (True, True))
 h.ask({}, [{"role": "user", "content": "contame un chiste largo"}], "x", None)
 check("packs: no tip when no pack covers it", "💡" in h.said, False)
 r.key, r.person_platform = _key_was, _pp

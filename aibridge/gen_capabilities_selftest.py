@@ -81,7 +81,7 @@ home = os.path.join(tmp, "home")
 os.makedirs(home)
 open(os.path.join(home, ".env"), "w").write("GROQ_API_KEY=test-value-not-a-key-0001\n")
 state = os.path.join(tmp, "paquetes.json")
-json.dump({"packs": ["edicion"]}, open(state, "w"))
+json.dump({"packs": ["edicion"]}, open(state, "w"))   # an older (Spanish) id: read as editing
 env = {"PATH": os.environ["PATH"], "GATEWAYS_CONFIG": gwj, "HERMES_HOME": home, "PAQUETES_CATALOG": os.path.join(HERE, "skill_packs.json"),
        "PAQUETES_STATE": state, "PAQUETES_ENV": os.path.join(home, ".env"), "CAP_GATEWAY": os.path.join(HERE, "gateway.py"),
        "CAP_PAQUETES": os.path.join(HERE, "skill_packs.py")}
@@ -96,7 +96,8 @@ rc, out = facts(env)
 lines = [l for l in out.splitlines() if l.strip()]
 check("facts: exit 0 and 4 lines at most (heading + 3)", rc == 0 and 2 <= len(lines) <= 4)
 check("facts: GPU kinds yes/no from gateways.json", "image yes" in out and "stt yes" in out and "makevideo no" in out and "mosh no" in out)
-check("facts: packs on and off from the state file", re.search(r"Packs on: base, edicion; off: .*creativo", out) is not None and "mundo" in out)
+check("facts: packs on and off from the state file, by their English ids (the file has the older id edicion)",
+      re.search(r"Packs on: base, editing; off: .*creative", out) is not None and "world" in out and "edicion" not in out)
 check("facts: keys by name, set and missing", re.search(r"keys set: groq;", out) and "missing:" in out and "geoapify" in out.split("missing:")[1])
 check("facts: no host name, address or key value", not any(x in out for x in ("secret-host-name", "10.9.8", "test-value-not-a-key", "gsk_")))
 check("facts: the operator's zabbix entry counts as set (as `gateway servicios` decides)",
@@ -126,11 +127,11 @@ if m:
         r = subprocess.run(["bash", "-uc", extra + body], env=e, capture_output=True, text=True, timeout=120)
         return r.returncode, open(os.path.join(hh, "SOUL.md")).read()
     open(os.path.join(hh, "SOUL.md"), "w").write("person's own lines\n")
-    json.dump({"packs": ["edicion"]}, open(state, "w"))
+    json.dump({"packs": ["editing"]}, open(state, "w"))
     rc, soul = boot()
     check("boot: the SOUL has the index and the facts after the operator rules", rc == 0 and "## Capabilities index" in soul and "## This bot now" in soul
           and soul.index("bridgeai: operator rules") < soul.index("## Capabilities index") < soul.index("## This bot now") and soul.startswith("person's own lines"))
-    check("boot: the index is cut to the packs on ({edicion}: no channel row, the edicion rows keep their skill, no Packs section)",
+    check("boot: the index is cut to the packs on ({editing}: no channel row, the editing rows keep their skill, no Packs section)",
           "gateway channel" not in soul and "| video-understanding" in soul and "### Packs" not in soul)
     rc5, soul5 = boot(extra="timeout() { return 1; }; ")
     check("boot: when index-for-stack fails the whole index goes in (as before)", rc5 == 0 and "### Packs" in soul5 and "gateway channel" in soul5)
@@ -153,21 +154,21 @@ def for_stack(e):
     return r.returncode, r.stdout
 
 
-json.dump({"packs": ["empleo"]}, open(state, "w"))
+json.dump({"packs": ["jobs"]}, open(state, "w"))
 rc, out = for_stack(env)
-check("index-for-stack {empleo}: exit 0, much shorter than the whole index", rc == 0 and 0 < len(out) < len(full) - 2000)
-check("index-for-stack {empleo}: canal, tareas and gateway image rows are left out",
+check("index-for-stack {jobs}: exit 0, much shorter than the whole index", rc == 0 and 0 < len(out) < len(full) - 2000)
+check("index-for-stack {jobs}: canal, tareas and gateway image rows are left out",
       "gateway channel" not in out and "gateway tasks" not in out and "gateway image" not in out and "| canal" not in out)
-check("index-for-stack {empleo}: the job-search rows stay with their skill", "buscar-empleos \"query\"; browse-page URL` | job-search" in out
+check("index-for-stack {jobs}: the job-search rows stay with their skill", "buscar-empleos \"query\"; browse-page URL` | job-search" in out
       and "`gateway links URL...|--file PATH` | job-search" in out)
-check("index-for-stack {empleo}: base rows stay (downloads, reminders, repeating tasks, live data)",
+check("index-for-stack {jobs}: base rows stay (downloads, reminders, repeating tasks, live data)",
       "| downloads" in out and "| job-notify" in out and "| cron-policy" in out and "| live-data" in out)
-check("index-for-stack {empleo}: base commands of an off pack stay without the skill (video, song, transcode)",
+check("index-for-stack {jobs}: base commands of an off pack stay without the skill (video, song, transcode)",
       re.search(r"`gateway video [^\n]*`$", out, re.M) and re.search(r"`gateway song [^\n]*`$", out, re.M)
       and re.search(r"`gateway transcode [^\n]*`$", out, re.M) and "| video-understanding" not in out and "| gpu-transcode" not in out)
-check("index-for-stack {empleo}: rows with no skill stay; no Packs section; Not here stays",
-      "gateway claude TASK" in out and "paquetes list|on|off" in out and "### Packs" not in out and "- edicion:" not in out and "## Not here" in out)
-check("index-for-stack {empleo}: the title says it is cut and still starts with ## Capabilities index",
+check("index-for-stack {jobs}: rows with no skill stay; no Packs section; Not here stays",
+      "gateway claude TASK" in out and "paquetes list|on|off" in out and "### Packs" not in out and "- editing:" not in out and "## Not here" in out)
+check("index-for-stack {jobs}: the title says it is cut and still starts with ## Capabilities index",
       out.startswith(g.FILTERED_TITLE + "\n") and out.startswith("## Capabilities index"))
 json.dump({"packs": []}, open(state, "w"))
 rc, base_out = for_stack(env)

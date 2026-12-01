@@ -705,7 +705,7 @@ addp = load("gateways_add_person", os.path.join(HERE, "ops", "gateways_add_perso
 cp = addp.add_person({"stacks": {"a": {"canal": {"chat": "@MyChannel1", "title": "x"}, "gpu": ["h"]}}}, "b", "a")
 check("a new person's stack never inherits another person's channel", "canal" not in cp["stacks"]["b"] and cp["stacks"]["b"].get("gpu") == ["h"])
 packs = json.load(open(os.path.join(HERE, "skill_packs.json")))["packs"]
-check("the pack difusion: title, skill canal, gated on the canal config", packs["difusion"]["title"] == "Broadcast: your channel" and packs["difusion"]["skills"] == ["canal"] and packs["difusion"]["gateway_config"] == "canal")
+check("the pack broadcast (older id difusion): title, skill canal, gated on the canal config", packs["broadcast"]["title"] == "Broadcast: your channel" and packs["broadcast"]["skills"] == ["canal"] and packs["broadcast"]["gateway_config"] == "canal")
 skill = open(os.path.join(HERE, "SKILL_canal.md"), encoding="utf-8").read()
 check("the skill has the frontmatter name canal", re.match(r'---\nname: canal\ndescription: "', skill) is not None)
 check("the skill never asks for the code, never claims publication early, and names the limits", "Never ask the person to type, paste, read out or send you the approval code" in skill

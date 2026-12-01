@@ -74,8 +74,8 @@ DEFER_SAVED = {"delegate_task": 4429, "skill_manage": 3529, "browser_vault": 158
 SKILLS_HEADER_OLD = 1168  # Hermes's ## Skills header and closing line before patches/skills_index_lean.py (1067 + 101)
 NAMES_ONLY_LINE = 18      # "  [names only]: " and its newline
 # Typical stacks for --sets (packs on besides the base).
-SETS = [("base only", []), ("posting (marketing)", ["team", "difusion"]), ("job search", ["empleo"]),
-        ("design + jobs (hereug)", ["creativo", "empleo", "oficina", "sitio"]), ("media (hermic)", ["edicion", "creativo", "sitio", "ocio"]),
+SETS = [("base only", []), ("posting (marketing)", ["team", "broadcast"]), ("job search", ["jobs"]),
+        ("design + jobs (hereug)", ["creative", "jobs", "office", "website"]), ("media (hermic)", ["editing", "creative", "website", "idle"]),
         ("all packs chosen", "all"), ("legacy (no choice)", None)]
 
 SHARE_WARN = 1 / 3    # the fixed prompt over a third of the usable window

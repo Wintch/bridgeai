@@ -116,7 +116,11 @@ def main(argv):
         new = cur | set(names) if cmd == "on" else cur - set(names) if cmd == "off" else set(names)
     if cmd == "on" and st is None:
         print(f"{person} has not chosen yet, so every pack was already on: `on` changes nothing. To give them only some, use `set {person} PACK...`.")
-    sp.save_state(new)
+    # The pack ids became English on 2026-12-01 (catalog "renamed": empleo -> jobs, ...). This runs on the host with the new catalog while a
+    # stack may still run an older image whose catalog only knows the older ids and drops the rest: the older id of each pack is written
+    # next to it, so the choice holds on either image (both map to the same pack). Drop this once every stack image has the English catalog.
+    older = {o for o, n in (cat.get("renamed") or {}).items() if n in new}
+    sp.save_state(new | older)
     print(f"{person}: packs on = {', '.join(sorted(new)) or 'only the base'} (written to {sp.STATE})")
     if running(container):
         r = subprocess.run(["docker", "exec", container, "paquetes", "apply"], capture_output=True, text=True)
