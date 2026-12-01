@@ -58,7 +58,7 @@ check("provider of an entry: the router's /home/<name>/v1 (model_guard's gated h
 check("a pinned chain whose last entry is a gated home host by name: counted as home",
       dl.chain_of({"default": "nvidia/nemotron-3.5-super-vl-120b-a12b", "provider": "nvidia", "base_url": None,
                    "fallbacks": [{"provider": "custom", "model": "gemma-4-e4b", "base_url": "http://127.0.0.1:8650/home/gpu-a/v1"}]},
-                  {}, {}, [], [])[1][-1], {"name": "casa gemma-4-e4b", "provider": "home", "model": "gemma-4-e4b"})
+                  {}, {}, [], [])[1][-1], {"name": "casa gemma-4-e4b", "provider": "home", "model": "gemma-4-e4b", "host": "gpu-a"})
 
 MASTER = {"hosts": {"gpu-a": {"llm": 8630, "llm_model": "gemma-4-e4b"}, "gpu-b": {"transcode": 1}},
           "stacks": {"pin": {"gpu": ["gpu-a"]},
@@ -99,6 +99,25 @@ check("no config: no level and no 'if NVIDIA down' either", (rows["noconf"]["lev
 check("if NVIDIA falls: the pinned bot goes to its class-C backup, the NVIDIA-only one to nothing",
       {k: (rows[k]["if_nvidia_down"]["level"], rows[k]["if_nvidia_down"]["reason"]) for k in ("pin", "third", "weak", "nvonly", "lan")},
       {"pin": (2, "main-down"), "third": (2, "main-down"), "weak": (2, "main"), "nvonly": (4, "nothing-left"), "lan": (3, "main")})
+check("provider (now): the provider of the model expected to answer, home by its host",
+      {k: (r["provider"], r["provider_label"]) for k, r in rows.items()},
+      {"pin": ("nvidia", "NVIDIA"), "third": ("nvidia", "NVIDIA"), "weak": ("tokenharbor", "Token Harbor"), "lan": ("home", "Casa (gpu-a)"),
+       "guest-prueba": ("home", "Casa (gpu-a)"), "nvonly": ("nvidia", "NVIDIA"), "noconf": (None, None)})
+check("provider if NVIDIA falls: where each bot would fall to (pinned: its first usable fallback; router: the first usable entry)",
+      {k: rows[k]["if_nvidia_down"]["provider_label"] for k in ("pin", "third", "weak", "nvonly", "lan", "noconf")},
+      {"pin": "Token Harbor", "third": "Token Harbor", "weak": "Token Harbor", "nvonly": None, "lan": "Casa (gpu-a)", "noconf": None})
+check("provider labels: every known provider in Spanish-page form; home by host, the PC as PC, an odd host name not shown",
+      [dl.provider_label({"provider": p}) for p in ("nvidia", "tokenharbor", "openrouter", "gemini", "groq", "cloudflare", "huggingface", "router", "unknown")]
+      + [dl.provider_label({"provider": "home", "host": h}) for h in ("aishur", "pc", "bridgeai-pc", "<b>", None, "h" * 33)],
+      ["NVIDIA", "Token Harbor", "OpenRouter", "Gemini", "Groq", "Cloudflare", "Hugging Face", None, None,
+       "Casa (aishur)", "Casa (PC)", "Casa (PC)", "Casa", "Casa", "Casa"])
+check("the longest host label fits the overview's provider field whole (40 characters, closing parenthesis kept)",
+      len(dl.provider_label({"provider": "home", "host": "h" * 32})) <= 40, True)
+check("a pinned home entry by LAN address: its host from gateways.json's addr; an address nobody lists is plain home",
+      (dl.home_host_of("http://192.0.2.10:8630/v1", {"hosts": {"gpu-a": {"addr": "192.0.2.10"}}}), dl.home_host_of("http://192.0.2.99:8630/v1", MASTER)),
+      ("gpu-a", None))
+check("the pinned fixture's LAN home entry (no addr in MASTER) is labelled plain Casa",
+      dl.provider_label(dl.chain_of(dl.parse_config(PINNED), {}, MASTER, [], [])[1][-1]), "Casa")
 check("a rejected key is skipped (weak's NVIDIA entries)", [e["skip"] for e in rows["weak"]["chain"] if e["provider"] == "nvidia"][:1], ["key-rejected"])
 
 down = {"prov": {"nvidia": {"state": "down"}}}
@@ -155,8 +174,10 @@ s1 = dl.apply_hold({}, base, NOW)
 check("first run: adopted at once, since now", (s1["pin"]["level"], s1["pin"]["since"], s1["pin"]["pending"]), (0, int(NOW), None))
 bad, _ = ev(uptime=down)
 s2 = dl.apply_hold(s1, bad, NOW + 300)
-check("one bad evaluation: level held, pending 1/2, the held row's expected model kept",
-      (s2["pin"]["level"], s2["pin"]["pending"], s2["pin"]["computed"], s2["pin"]["expected"]), (0, {"level": 2, "n": 1}, 2, "nvidia/nemotron-3.5-super-vl-120b-a12b"))
+check("one bad evaluation: level held, pending 1/2, the held row's expected model and provider kept",
+      (s2["pin"]["level"], s2["pin"]["pending"], s2["pin"]["computed"], s2["pin"]["expected"], s2["pin"]["provider_label"]),
+      (0, {"level": 2, "n": 1}, 2, "nvidia/nemotron-3.5-super-vl-120b-a12b", "NVIDIA"))
+check("second bad evaluation's provider is Token Harbor once it moves", dl.apply_hold(s2, bad, NOW + 600)["pin"]["provider_label"], "Token Harbor")
 s3 = dl.apply_hold(s2, bad, NOW + 600)
 check("second bad evaluation in a row: the level moves, since = that run", (s3["pin"]["level"], s3["pin"]["since"], s3["pin"]["pending"]), (2, int(NOW + 600), None))
 s4 = dl.apply_hold(s3, base, NOW + 900)

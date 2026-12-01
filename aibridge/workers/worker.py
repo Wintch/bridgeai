@@ -1884,6 +1884,17 @@ def agenda_cache(cfg, stack, data=None):
     return data
 
 
+def agenda_counts(entries, now):
+    """Counts only, for the operator's overview (status_push.py reads them from the cache): entries, paused, reminders still to send
+    (active recordatorio entries with a next due time), reminders waiting for a retry, entries running now. Never a label or a text."""
+    es = [e for e in entries if isinstance(e, dict)]
+    act = [e for e in es if not e.get("paused") and agenda_file.valid(e)]
+    return {"entries": len(es), "paused": sum(1 for e in es if e.get("paused")),
+            "reminders": sum(1 for e in act if e.get("type") == "recordatorio" and agenda_file.due_at(e, now) is not None),
+            "retrying": sum(1 for e in es if isinstance(e.get("retry"), dict)),
+            "running": sum(1 for e in es if e.get("last_state") == "corriendo")}
+
+
 def agenda_unchanged(c, sig, send, now):
     """Can this tick skip reading the agenda? Only when it is the same file as last time, nothing in it is due, the heartbeat is
     recent and the delivery state to publish did not change. With `apply: docker` and a file of the stack's root, a read is a
@@ -2014,7 +2025,7 @@ def cmd_agenda_tick(cfg, only=None, spawn=True, now=None):
         entries = (snap.get("agenda") or {}).get("entries") or []
         dues = [d for d in (agenda_file.due_at(e, t0) for e in entries if isinstance(e, dict)) if d is not None]
         # one due now keeps the next tick reading (its start may fail and leave the file as it was)
-        agenda_cache(cfg, s, {"sig": sig, "next": min(dues) if dues else None, "read": t0, "send": send})
+        agenda_cache(cfg, s, {"sig": sig, "next": min(dues) if dues else None, "read": t0, "send": send, "counts": agenda_counts(entries, t0)})
         for e in entries:
             if e.get("paused"):
                 continue
