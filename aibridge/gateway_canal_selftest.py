@@ -741,7 +741,8 @@ with contextlib.redirect_stdout(io.StringIO()) as o:
     rcg = gw.cmd_canal(["lista"])
 check("gateway canal answers at once, starting nothing, where no canal is configured", rcg == 3 and "has no channel configured" in o.getvalue())
 gsrc = open(os.path.join(HERE, "gateway.py")).read()
-check("gateway.py dispatches `canal` and documents it", '"canal": cmd_canal' in gsrc and "gateway canal borrador" in gsrc)
+check("gateway.py dispatches `canal` (the older name) and `channel` (English, documented)", '"canal": cmd_canal' in gsrc and '"channel": "canal"' in gsrc
+      and "gateway channel borrador" in gsrc and "  gateway canal " not in gw.__doc__)
 
 print()
 if fails:

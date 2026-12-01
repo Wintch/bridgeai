@@ -173,7 +173,7 @@ done.wait()
 rc, out = run("fin", "x", "--pid", str(done.pid))
 check("a pid that already ended is refused", rc == 2 and "ya terminó" in out, out)
 open(f"{W}/ya.mp4", "w").write("x")
-rc, out = run("fin", "x", "--archivo", f"{W}/ya.mp4")
+rc, out = run("done", "x", "--file", f"{W}/ya.mp4")
 check("a file already there is refused", rc == 2 and "ya existe" in out, out)
 for bad in ("relative/x.mp4", "/etc/passwd.new", "/workdir/../etc/x"):
     rc, out = run("fin", "x", "--archivo", bad)
@@ -204,7 +204,7 @@ check("a track an hour old: refused too", rc == 3 and "60 min" in out, out)
 pin(-34.6100, -58.4000)                                   # about 1.1 km south of the place
 rc, out = run("llegada", "-34.6000,-58.4000", "--radio", "20")
 check("a radius under 50 m is refused", rc == 2 and "Radio" in out, out)
-rc, out = run("llegada", "-34.6000,-58.4000", "--radio", "2000")
+rc, out = run("arrival", "-34.6000,-58.4000", "--radius", "2000")
 check("already inside the radius: says so, creates nothing", rc == 0 and "Ya está a" in out and len(files()) == 3, out)
 rc, out = run("llegada", "-34.6000,-58.4000", "--radio", "300", "Bajate en la próxima")
 j4 = job("aviso-v4.json") if "aviso-v4.json" in files() else {}
@@ -295,11 +295,25 @@ check("no text, place or path in the log", not any(x in logtxt for x in ("pizza"
 
 # --- usage, help ------------------------------------------------------------------------------------------------------------------
 rc, out = run("volar")
-check("an unknown sub: exit 2, a one-line hint", rc == 2 and "gateway help aviso" in out, out)
-out = io.StringIO()
-with contextlib.redirect_stdout(out):
-    rc = gw.cmd_help(["aviso"])
-check("gateway help aviso shows the aviso usage", rc == 0 and "gateway aviso hora" in out.getvalue(), out.getvalue()[:200])
+check("an unknown sub: exit 2, a one-line hint naming the English verb", rc == 2 and "gateway help notice" in out, out)
+for name in ("notice", "aviso"):          # English is the verb; the older Spanish name is a hidden alias with the same text
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = gw.cmd_help([name])
+    check(f"gateway help {name} shows the notice usage in English names (at, in, done, arrival, list, remove, --push always|hours|never)",
+          rc == 0 and "gateway notice at HH:MM [DD/MM|tomorrow]" in out.getvalue() and "[--push always|hours|never] [--follow-up]" in out.getvalue()
+          and "gateway aviso" not in out.getvalue() and "siempre|horario" not in out.getvalue(), out.getvalue()[:200])
+for name in ("notice", "aviso"):          # the top-level dispatch takes both
+    out, real_argv = io.StringIO(), sys.argv
+    sys.argv = ["gateway", name, "volar"]
+    try:
+        with contextlib.redirect_stdout(out):
+            rc = gw.main()
+    finally:
+        sys.argv = real_argv
+    check(f"gateway {name} reaches the notice command (an unknown sub gets its hint)", rc == 2 and "gateway help notice" in out.getvalue(), out.getvalue())
+check("the areas list shows notice and notices, not aviso or avisos", "notice" in gw.usage_areas() and "notices" in gw.usage_areas()
+      and "aviso" not in gw.usage_areas() and "avisos" not in gw.usage_areas())
 
 _tz_old = os.environ.get("HERMES_TZ")
 os.environ["HERMES_TZ"] = "America/Argentina/Buenos_Aires"

@@ -362,7 +362,7 @@ Often a `gateway` subcommand that calls the plain API is better. Decide with the
    often include billing, payment links and token rotation next to the one useful call. A person's bot that anyone can message
    must hold only the one call it needs. That is a per-person API key used by one command.
 3. **Whose key, and how is it stored?** Our rule is each person's own key, checked with a real call and kept in their stack's
-   `.env` (the `SERVICES` table, `gateway servicios guardar`). An OAuth connector per person adds a browser flow, refresh tokens
+   `.env` (the `SERVICES` table, `gateway services guardar`). An OAuth connector per person adds a browser flow, refresh tokens
    and a revocation story for every stack.
 4. **What does the model see?** A gateway command prints fixed sentences, sanitises external text and keeps keys and content out
    of logs. An MCP tool returns the vendor's raw answer into the conversation. That answer is untrusted text that then travels
@@ -382,7 +382,7 @@ behalf.
 ## 4. Planned and not built
 
 Built today: host choice by expected finish time for media jobs (`ranked()` in `gateway.py`, each GPU service answers `GET /status`), and
-`gateway maquina` for remote machines with credit (`MACHINES.md`). File exchange between agents of a pool and GPU job inputs/outputs through a small
+`gateway machine` for remote machines with credit (`MACHINES.md`). File exchange between agents of a pool and GPU job inputs/outputs through a small
 S3 store is a design (`BLOB_STORAGE.md`).
 
 Still design only, listed in the "Open design" section of `GPU_MEDIA_TOOLS.md`: a pool broker with per-stack quotas, a GPU lease and an operator busy
@@ -443,18 +443,18 @@ operator infrastructure (never lent to a person).
 | Groq speech to text (voice notes fallback) | API | cloud | own key | live | `aibridge/gateway.py` (`cmd_transcribe`, `SERVICES`) |
 | Edge TTS (cloud fallback) | CLI | inside the stack container | none | live | `aibridge/gateway.py` (`cmd_speak`) |
 | Hermes web search and page fetch (Keenable backend) | API | cloud, Hermes tool | none | live | `aibridge/start_hermes.sh` |
-| `gateway dato wiki` (Wikipedia) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway dato noticias` (outlet RSS feeds) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway dato dolar`, `economia` (dolarapi, Bluelytics, argentinadatos) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway dato feriados` (argentinadatos, Nager.Date) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway dato pelis` (TMDB) | API | cloud | own key (optional) | live | `aibridge/gateway.py` (`SERVICES`) |
-| `gateway dato clima` (Open-Meteo, ECMWF and GFS side by side, air quality) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway dato aviones` (adsb.lol, adsb.fi) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway mapa buscar` (Geoapify, else Photon, Nominatim) | API | cloud | own key (optional) | live | `aibridge/gateway.py` (`SERVICES`) |
-| `gateway mapa cerca` (Overpass) | API | cloud | none | live | `aibridge/gateway.py` |
-| `gateway mapa ruta` (OSRM by FOSSGIS; transit as a Google Maps link) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data wiki` (Wikipedia) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data noticias` (outlet RSS feeds) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data dolar`, `economia` (dolarapi, Bluelytics, argentinadatos) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data feriados` (argentinadatos, Nager.Date) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data pelis` (TMDB) | API | cloud | own key (optional) | live | `aibridge/gateway.py` (`SERVICES`) |
+| `gateway data clima` (Open-Meteo, ECMWF and GFS side by side, air quality) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway data aviones` (adsb.lol, adsb.fi) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway map buscar` (Geoapify, else Photon, Nominatim) | API | cloud | own key (optional) | live | `aibridge/gateway.py` (`SERVICES`) |
+| `gateway map cerca` (Overpass) | API | cloud | none | live | `aibridge/gateway.py` |
+| `gateway map ruta` (OSRM by FOSSGIS; transit as a Google Maps link) | API | cloud | none | live | `aibridge/gateway.py` |
 | Map pictures (OSM tiles, or CARTO basemaps) | API | cloud | none, or own key for CARTO | live | `aibridge/gateway.py` |
-| `gateway bajar` (yt-dlp, aria2c) | CLI | inside the stack container | none | live | `aibridge/gateway.py`, `aibridge/ops/yt-dlp.conf` |
+| `gateway download` (yt-dlp, aria2c) | CLI | inside the stack container | none | live | `aibridge/gateway.py`, `aibridge/ops/yt-dlp.conf` |
 | Subtitle backlog fetch | CLI | inside the stack container or hub | none | live | `aibridge/subs_fetch.py` |
 | Job portals and the daily check | CLI | inside the stack container | none | live (notices are opt-in per person) | `aibridge/jobpush.py`, `aibridge/buscar-empleos.cjs` |
 | `gateway qr` (zxing-cpp, WeChat QR, zbar) | CLI | inside the stack container | none | live | `aibridge/gateway.py` |
@@ -479,10 +479,10 @@ operator infrastructure (never lent to a person).
 | MCP: EffectCraft headless | MCP | GPU workstation, over SSH | none (key restricted, confined folders) | live on one stack | `gpu-host/mcp_dispatch.sh`, `aibridge/SKILL_effectcraft.md` |
 | MCP: hostcare (per machine) and the ops brain | MCP | each host over SSH; brain in its own stack | operator-owned keys | pilot (built and tested, blocked on the network path) | `aibridge/ops/hostcare/hostcare_mcp.py`, `aibridge/ops/hostcare/HOSTCARE.md` |
 | `mcp_filter.py` allow-list mode | MCP guard | GPU workstation | n/a | planned | `aibridge/GPU_MEDIA_TOOLS.md` |
-| Machine-power provider (sibling project): `gateway maquina`, `/machine` | API | the sibling project | the person's own account on the provider | live where configured | `aibridge/MACHINES.md`, `aibridge/gateway.py` |
-| A person's own game PC: `gateway lugar`, `/lugar` (run a game by name, shader phase, freeze, switch off) | HTTP to the GPU gate's `/host/*` | the GPU host (gate + `host_control.py`) | its own `GATE_HOST_TOKEN` (never the stacks' gate token), kept in the stack's `lugares` block | live where configured (stand-in for the rental panel's Linux agent) | `aibridge/LUGAR.md`, `gpu-host/gate/host_control.py` |
+| Machine-power provider (sibling project): `gateway machine`, `/machine` | API | the sibling project | the person's own account on the provider | live where configured | `aibridge/MACHINES.md`, `aibridge/gateway.py` |
+| A person's own game PC: `gateway place`, `/place` (run a game by name, shader phase, freeze, switch off) | HTTP to the GPU gate's `/host/*` | the GPU host (gate + `host_control.py`) | its own `GATE_HOST_TOKEN` (never the stacks' gate token), kept in the stack's `lugares` block | live where configured (stand-in for the rental panel's Linux agent) | `aibridge/LUGAR.md`, `gpu-host/gate/host_control.py` |
 | Image service (`gateway image`, text to image, SDXL-Lightning) | service | GPU host, port 8660, ComfyUI inside the container only | bearer token | live (one picture at a time, model unloaded after 60 s idle) | `gpu-host/imggen/server.py`, `aibridge/gateway.py` |
-| Sunshine host and Moonlight client (low-latency remote desktop, H.264/HEVC through the GPU's encoder) | service | GPU host, native, as a user systemd unit; the client runs on the person's own PC | per-client pairing PIN; web admin login held by the operator | pilot (paired and used on one host) | `aibridge/gateway.py` (`maquina entrar`, access kind `moonlight`), `aibridge/MACHINES.md` |
+| Sunshine host and Moonlight client (low-latency remote desktop, H.264/HEVC through the GPU's encoder) | service | GPU host, native, as a user systemd unit; the client runs on the person's own PC | per-client pairing PIN; web admin login held by the operator | pilot (paired and used on one host) | `aibridge/gateway.py` (`machine enter`, access kind `moonlight`), `aibridge/MACHINES.md` |
 | PipeWire with a virtual sink for the remote desktop's audio (the host has no sound card) | service | GPU host, user session | none | live on one host | `gpu-host/remote-desktop/REMOTE_DESKTOP.md` |
 | MangoHud (frame limit without vsync) and vkBasalt (SMAA/FXAA/CAS), Vulkan layers from Debian | library | GPU host, per game through the Steam launch options | none | live on one host (limit measured; AA effect not measured) | `gpu-host/remote-desktop/REMOTE_DESKTOP.md` |
 | Browser desktop in a container (Selkies-based webtop image) | service | GPU host, one container per person, LAN address only | per-container login | pilot (no GPU yet, one container) | this file |

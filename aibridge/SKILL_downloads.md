@@ -1,6 +1,6 @@
 ---
 name: downloads
-description: "Download videos (YouTube and ~1800 sites), audio, or torrents for the person, all at once and in the background, with a guard on disk space: `gateway bajar`. Subtitles/transcripts of a whole channel and 'resume the subtitles': `subs-fetch`, never your own loop."
+description: "Download videos (YouTube and ~1800 sites), audio, or torrents for the person, all at once and in the background, with a guard on disk space: `gateway download`. Subtitles/transcripts of a whole channel and 'resume the subtitles': `subs-fetch`, never your own loop."
 version: 1.0.0
 author: operator
 license: MIT
@@ -12,8 +12,8 @@ metadata:
 
 # Downloads
 
-One command does it: `gateway bajar ITEM [ITEM ...]`. Every item downloads **at the same time** (4 at once; 
-`--paralelo N` up to 8), never one after another in a shell loop (a long list one by one is what people complain about).
+One command does it: `gateway download ITEM [ITEM ...]`. Every item downloads **at the same time** (4 at once; 
+`--parallel N` up to 8), never one after another in a shell loop (a long list one by one is what people complain about).
 
 - ITEM is a URL (yt-dlp: YouTube and ~1800 other sites), a `magnet:` link or a `.torrent` (aria2c, stops seeding as
   soon as it finishes), or `buscar:TEXT` for the first YouTube result (`"buscar:Videodrome 1983 trailer"`).
@@ -21,7 +21,7 @@ One command does it: `gateway bajar ITEM [ITEM ...]`. Every item downloads **at 
   `curl` or `wget` by hand: a hand-made fallback can leave a truncated file and nothing says so.
 - Every result is checked when it ends. `dañada` means the file is empty, unfinished or media that cannot be read: tell the person, say
   where the partial is (it is never deleted), and run the same command again to resume. Do not send a `dañada` file as if it were fine.
-- `--calidad 720` (default) | `1080` | `max`; `--audio` for mp3 only.
+- `--quality 720` (default) | `1080` | `max`; `--audio` for mp3 only.
 - Files land in `/workdir/descargas/`, which survives a recreate (`/tmp` and `/root` do not). The summary at the end
   prints each file path: send them with MEDIA: lines from there.
 - It refuses to start a download while the disk has less than 10 GB free, and cuts one that drives it under 5 GB.
@@ -29,12 +29,12 @@ One command does it: `gateway bajar ITEM [ITEM ...]`. Every item downloads **at 
 
 **Always start it in the background** so the chat keeps going: the terminal tool with `background=true` and
 `notify_on_complete=true`. Tell the person what is downloading and keep answering; Hermes tells you when it is done.
-`gateway bajar estado` shows what is downloading, done or failed, and the free space, when they ask how it goes.
+`gateway download status` shows what is downloading, done or failed, and the free space, when they ask how it goes.
 A download started this way keeps running when the person types `/new` (the image makes a job that notifies at its end
 survive it), and the next conversation is told about it in its notes. When the person comes back and asks how it goes,
 check the job (`process` list, then the log) before answering from memory: the notes may be hours old.
 
-Several requests in one turn (trailers for a list of films): put every item in **one** `gateway bajar` call. Find the
+Several requests in one turn (trailers for a list of films): put every item in **one** `gateway download` call. Find the
 URLs first with parallel searches if needed, but you can also pass `buscar:` items and let it search.
 
 Trailers, clips, music videos, talks and any ordinary YouTube video: download and send, with no remark about copyright.
@@ -45,7 +45,7 @@ Whatever you download, `archivo buscar` can find it later, and `/workdir/descarg
 
 ## Subtitles or transcripts only
 
-`gateway bajar` cannot do this: it takes only `--calidad`, `--paralelo` and `--audio`, and any other flag (`--write-sub`,
+`gateway download` cannot do this: it takes only `--quality`, `--parallel` and `--audio`, and any other flag (`--write-sub`,
 `--skip-download`, `--help`) makes it exit with code 2 and download nothing. Do not retry it with other flags. Do not write a
 downloader loop of your own either (one yt-dlp per video with 8-20 s of sleep each is more than ten times slower than `subs-fetch`). Use `subs-fetch`.
 
@@ -148,5 +148,5 @@ NOT PROGRESSING" (a provider refusing requests, HTTP 429, "rate-limited", an err
    several seconds between requests, `--sleep-requests`, `-t sleep` for yt-dlp), or use the person's own login cookies
    if they want to provide them. Do not claim the block is per IP or per account: nobody has verified which.
 
-A whole YouTube channel (thousands of videos) is not one `gateway bajar` item. For video files, do it in slices
+A whole YouTube channel (thousands of videos) is not one `gateway download` item. For video files, do it in slices
 (`--playlist-start` / `--playlist-end`) and report after each slice; for subtitles use `subs-fetch` above.

@@ -488,7 +488,7 @@ quit Resolve around every timed render. A second large 4K render in a row failed
 
 ## 6. What the agent is told, next to what was measured
 
-`gateway modelos` prints these lines (`MEDIA_MODELS` in `aibridge/gateway.py`). They are quoted verbatim: the selftest fails when the
+`gateway models` prints these lines (`MEDIA_MODELS` in `aibridge/gateway.py`). They are quoted verbatim: the selftest fails when the
 catalog changes and this table does not. "Measured here" is this file's number for comparison; a mismatch is an item to fix in the
 catalog or to re-measure, not something to hide.
 

@@ -182,7 +182,7 @@ Verified in `aibridge/keys_server.py`:
 - Warm stacks (HERMES_ARCHITECTURE.md, "Warm stacks") keep two more timestamp-only files in `/workdir`: `.last_human` (the router writes the epoch of the person's last real turn) and `.idle_notice` (the waker writes the epoch of its last inactivity note). A number and nothing else: no message text, no chat or user id. The waker's per-stack `ops/wake/<name>.state.json` keeps the same kind of times (last human wake, last web use, `/dormir`, notice, day of the last refresh), and `ops/wake/<name>.booted_image` and `ops/wake/<name>.update_pending` hold an image id (and a time) only.
 - `do_remove()` only removes credentials labelled "web-". Credentials seeded another way cannot be removed from the page.
 - The persisted copies (persist/ folder) and backups also hold keys.
-- Service keys (maps, movies, groq) are stored by `gateway servicios`. Their file location was not traced and must be checked before they go into a wipe list.
+- Service keys (maps, movies, groq) are stored by `gateway services`. Their file location was not traced and must be checked before they go into a wipe list.
 - Deleting a message the person pasted in Telegram is not built.
 
 ### B.5 Exit flow (closing a session or leaving)
@@ -225,5 +225,5 @@ A key pasted in Telegram counts as compromised. The message stays in the chat, s
 5. Fixed backup retention period (30 days proposed). Who may look at chats, and under what stated purposes?
 6. Rotation interval (90 days proposed), and whether the bot nudges by default or only on opt-in.
 7. Build order: Telegram message deletion for pasted keys, an operator-side wipe command that covers non-"web-" credentials, persisted copies and service keys, and a consent step with a stored version.
-8. Check in the real consoles: Groq revocation, NVIDIA rotate behavior, Cloudflare delete and expiry, and where `gateway servicios` stores its keys.
+8. Check in the real consoles: Groq revocation, NVIDIA rotate behavior, Cloudflare delete and expiry, and where `gateway services` stores its keys.
 9. Where does the notice live (keys page plus first Telegram contact), and who answers rights requests within 10 calendar and 5 business days?

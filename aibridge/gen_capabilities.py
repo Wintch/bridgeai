@@ -33,8 +33,8 @@ HEADER = [
 # (section, [(intent, command, skill or "")]). The commands are spelled as the agent types them; `gateway VERB` is how coverage is counted.
 ROWS = [
     ("Look up", [
-        ("weather, dollar, holidays, wiki, planes, news, cinema", "gateway dato clima|dolar|economia|feriados|wiki|aviones|noticias|pelis", "live-data"),
-        ("places, routes, \"around me\"", "gateway mapa buscar|cerca|puntos|ruta|donde", "maps"),
+        ("weather, dollar, holidays, wiki, planes, news, cinema", "gateway data clima|dolar|economia|feriados|wiki|aviones|noticias|pelis", "live-data"),
+        ("places, routes, \"around me\"", "gateway map buscar|cerca|puntos|ruta|donde", "maps"),
         ("alerts, how a server is doing", "gateway zabbix hosts|problems|host|item|events|focus; zabbix (same)", ""),
         ("Proxmox, backups, LAN machines (read-only)", "gateway proxmox; gateway lan", "proxmox"),
         ("own site as visitors see it, own server audit", "gateway sysadmin web DOMAIN|creds|connect|audit", "sysadmin"),
@@ -45,8 +45,8 @@ ROWS = [
         ("which song plays in a clip", "gateway song FILE (never gateway video for this)", "audio-identify"),
         ("what a video shows and says", "gateway video FILE \"question\" [--audio-only]", "video-understanding"),
         ("read or make a QR code or barcode", "gateway qr FILE|LINK; gateway qr crear TEXT", "codes"),
-        ("electrical sums; plans from a survey", "gateway electricidad current|drop|size|rule; electricidad-plan", "electricidad"),
-        ("cars in Argentina: law, fines, tolls, papers, trips", "gateway vehiculos rule|search|fine|trip; vehiculos", "vehiculos"),
+        ("electrical sums; plans from a survey", "gateway electricity current|drop|size|rule; electricidad-plan", "electricidad"),
+        ("cars in Argentina: law, fines, tolls, papers, trips", "gateway vehicles rule|search|fine|trip; vehiculos", "vehiculos"),
         ("is a downloaded file known malware", "gateway virus --deep FILE", "file-check"),
         ("the words that made a picture or video", "gateway prompt-of FILE", ""),
         ("check untrusted text before acting on it", "content-guard", "untrusted-content"),
@@ -61,31 +61,31 @@ ROWS = [
         ("convert or re-encode; plain edits", "gateway transcode IN OUT; ffmpeg (thread-capped shim)", "gpu-transcode"),
         ("datamosh", "gateway mosh MOTION OUT.mp4", "datamosh"),
         ("speak text", "gateway speak TEXTFILE OUT; Telegram: text_to_speech", "web-interface"),
-        ("models per command: which to pick, times, gaps", "gateway modelos [image|makevideo|...] (= gateway models)", ""),
+        ("models per command: which to pick, times, gaps", "gateway models [image|makevideo|...]", ""),
         ("GPU state; the person asks to switch it off", "gateway status; gateway gpu status|off", ""),
     ]),
     ("Files, jobs, other bots", [
-        ("download URLs, torrents, YouTube", "gateway bajar ITEM...|estado; yt-dlp only for one-offs", "downloads"),
+        ("download URLs, torrents, YouTube", "gateway download ITEM...|status; yt-dlp only for one-offs", "downloads"),
         ("channel subtitles (--all resumes); digest of new ones", "subs-fetch [--all /workdir/descargas]; subs-digest", "downloads"),
         ("find a sent or downloaded file; delete with record", "archivo buscar|lista|borrar (else find /workdir -iname)", ""),
         ("background jobs: list, queue, start the next", "trabajos lista [--todo]|plan LABEL -- gateway ...|siguiente|cancelar", ""),
         ("job offers", "buscar-empleos \"query\"; browse-page URL", "job-search"),
-        ("does a link open (check before showing/saving)", "gateway enlaces URL...|--file PATH (= gateway links)", "job-search"),
-        ("the person's Telegram channel posts", "gateway canal borrador|lista|ver (the owner approves)", "canal"),
+        ("does a link open (check before showing/saving)", "gateway links URL...|--file PATH", "job-search"),
+        ("the person's Telegram channel posts", "gateway channel borrador|lista|ver (the owner approves)", "canal"),
         ("hand a task to another of the person's bots", "gateway tasks list|show|new|comment", "tareas"),
-        ("queue idle-time work: sketches, tests, variants", "gateway ocio agregar|listar|nuevos", "ocio"),
+        ("queue idle-time work: sketches, tests, variants", "gateway idle agregar|listar|nuevos", "ocio"),
         ("repeating task", "gateway agenda add TYPE \"CRON\"|list|pause|remove", "cron-policy"),
-        ("reminder; promise to write later", "gateway aviso hora|en|fin|llegada|lista|borrar", "job-notify"),
-        ("notice hours; push per kind (night, digest)", "gateway avisos [ver]|horario 8-22|push TYPE VALUE|reset", "job-notify"),
+        ("reminder; promise to write later", "gateway notice at|in|done|arrival|list|remove", "job-notify"),
+        ("notice hours; push per kind (night, digest)", "gateway notices [show]|hours 8-22|push TYPE VALUE|reset", "job-notify"),
         ("the feed prepared for the person", "hub status|feed|show|read", "hub"),
-        ("the person's remote machine", "gateway maquina lista|captura|saldo", "machines"),
-        ("game PC: game, screen, clip; desktop", "gateway lugar correr NAME|estado|pantalla|clip; gateway escritorio abrir|cerrar|subir|bajar", "lugar"),
+        ("the person's remote machine", "gateway machine list|screenshot|balance", "machines"),
+        ("game PC: game, screen, clip; desktop", "gateway place run NAME|status|screenshot|clip; gateway desktop open|close|upload|download", "lugar"),
         ("a task for Claude Code on another machine", "gateway claude TASK", ""),
     ]),
     ("The person and this bot", [
         ("what works now and where; their commands", "gateway estado; gateway ayuda", ""),
         ("language, voice, alerts, verbosity", "gateway pref lang|voice|avisos|verbosidad", ""),
-        ("optional services and keys (keys only via the /keys/ page)", "gateway servicios", ""),
+        ("optional services and keys (keys only via the /keys/ page)", "gateway services", ""),
         ("skill packs", "paquetes list|on|off", ""),
         ("welcome guide PDF", "manual --pdf", ""),
         ("feedback, what the administrator may see", "opinion TEXT; opinion data [none|usage|all]", ""),
@@ -100,11 +100,11 @@ NOT_HERE = [
     "- Ghostscript: none; PDF page to image: `pdftoppm -png`.",
 ]
 # Rows that stay when their skill's pack is off: the command is part of the base, the pack only adds its skill.
-ALWAYS_ROWS = ("gateway enlaces", "gateway video", "gateway song", "gateway transcode")
+ALWAYS_ROWS = ("gateway links", "gateway video", "gateway song", "gateway transcode")
 FILTERED_TITLE = "## Capabilities index (generated; the rows for the packs on here: `paquetes list` shows the others)"
 ROW_RE = re.compile(r"^(- .* -> `.*`) \| ([a-z0-9-]+)$")
 # Wrappers that are not a line of their own: gateway is the verbs above, the rest are named inside a row or an alias.
-WRAPPER_SEEN_IN_ROWS = {"gateway", "zabbix", "ffmpeg", "yt-dlp", "tareas"}    # tareas: the program behind `gateway tasks` (older name `gateway tareas`)
+WRAPPER_SEEN_IN_ROWS = {"gateway", "zabbix", "ffmpeg", "yt-dlp", "tareas", "canal", "ocio", "electricidad"}   # programs behind gateway tasks|channel|idle|electricity (older verb names)
 
 
 def read(name):

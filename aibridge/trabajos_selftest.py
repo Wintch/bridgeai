@@ -979,9 +979,22 @@ check("trabajos registrar records the run and prints its id (ISO and epoch times
       rc == 0 and out == e.get("id") and e.get("started") == NOW - 3600 and e.get("ended") == NOW - 3000 and len(e.get("outputs", [])) == 2
       and e.get("origin") == "programado", out + err + str(e))
 rc, out, err = run("registrar", "--origen", "chat", "--agenda", "a7", "--etiqueta", "x", "--estado", "listo", "--inicio", str(NOW - 99), "--fin", str(NOW - 98))
-check("registrar refuses any origin but programado", rc == 2 and "programado" in err, err)
+check("registrar refuses any origin but scheduled (programado)", rc == 2 and "--origin scheduled" in err, err)
 rc, out, err = run("registrar", "--origen", "programado", "--agenda", "a7", "--estado", "listo", "--inicio", str(NOW - 99), "--fin", str(NOW - 98))
-check("registrar names what is missing", rc == 2 and "--etiqueta" in err, err)
+check("registrar names what is missing (by its English flag)", rc == 2 and "--label" in err, err)
+# the English spelling (canonical): record --origin scheduled --label --state done|failed --start --end --kind --files --reason
+rc, out, err = run("record", "--origin", "scheduled", "--agenda", "a8", "--label", "digest", "--state", "failed",
+                   "--start", str(NOW - 600), "--end", str(NOW - 500), "--kind", "subs", "--files", "/workdir/x.md", "--reason", "timeout")
+e8 = next((x for x in t.load()["entries"] if x.get("agenda_id") == "a8"), {})
+check("trabajos record with the English flags and values stores the same entry (origin programado, state fallo, kind, files, reason)",
+      rc == 0 and out == e8.get("id") and e8.get("origin") == "programado" and e8.get("state") == "fallo" and e8.get("kind") == "subs"
+      and e8.get("outputs") == ["/workdir/x.md"] and e8.get("reason") == "timeout" and e8.get("started") == NOW - 600, out + err + str(e8))
+rc, out, err = run("record", "--origin", "scheduled", "--agenda", "a8", "--label", "digest", "--state", "done", "--start", str(NOW - 600), "--end", str(NOW - 400))
+e8 = next((x for x in t.load()["entries"] if x.get("agenda_id") == "a8"), {})
+check("record: the same agenda id and --start again updates that entry (state done -> listo)",
+      rc == 0 and e8.get("state") == "listo" and e8.get("ended") == NOW - 400 and len([x for x in t.load()["entries"] if x.get("agenda_id") == "a8"]) == 1, out + err)
+check("the usage shows the English record line, not the older Spanish one as the command",
+      "trabajos record --origin scheduled" in t.__doc__ and "--state done|failed" in t.__doc__)
 rc, out, err = run("registrar", "--origen", "programado", "--agenda", "a7", "--etiqueta", "x", "--estado", "listo", "--inicio", "ayer", "--fin", str(NOW - 98))
 check("registrar refuses a time it cannot read", rc == 2 and "ISO" in err, err)
 

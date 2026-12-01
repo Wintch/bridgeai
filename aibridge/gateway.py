@@ -13,7 +13,7 @@
                                               the prompt is the edit, the picture is re-encoded here and sent to the host
   gateway virus [--deep] FILE [FILE ...]     known-malware lookup of the SHA-256 (CIRCL, MalwareBazaar with the person's key);
                                               --deep adds a local ClamAV scan on the VM (the file never leaves)
-  gateway enlaces URL [URL ...] | --file PATH   does each link really open? (aliases: links, ссылки) DNS, then HEAD (GET when a
+  gateway links URL [URL ...] | --file PATH   does each link really open? DNS, then HEAD (GET when a
                                               site refuses it), redirects followed; one line each: ok, blocked (the page
                                               exists but refuses robots: open it in a browser), unclear (redirects that
                                               never settle) or dead (DNS, refused, TLS, 404/410, timeout); a bare host name
@@ -21,15 +21,17 @@
                                               file (at most 80); exit 3 when any is dead, 2 when an argument is not a web
                                               address. Run it on every link before showing it or saving it, and again on a
                                               tracker file before relying on it
-  gateway maquina [lista|encender|captura|entrar|saldo|soltar|apagar] [NOMBRE]
+  gateway machine [list|on|screenshot|enter|balance|release|freeze|shutdown] [NAME]
                                               the person's remote machine on the machine-power provider: state, credit, a
                                               screenshot (MEDIA:); turning it on, entering and letting go are the person's own
-                                              /machine on|enter|off NOMBRE yes (only where the operator gave an account)
-  gateway lugar [juegos|correr NOMBRE|estado|congelar|apagar]
-  gateway escritorio [abrir|cerrar|seguir|estado|archivos|subir|convertir|bajar|borrar|pin|dispositivos|revocar|pantalla|juegos]
+                                              /machine on|enter|off NAME yes (only where the operator gave an account)
+  gateway place [games|run NAME|status|screenshot|clip|rec|long|freeze|shutdown] [--on HOST]
                                               the person's own game PC (Sunshine/Moonlight): its games, run one by a loose name ("gta4"), whether Steam is
                                               still compiling shaders (do not enter yet) or it is ready; freezing and switching off are the person's own
-                                              /lugar freeze|shutdown yes (only where the operator gave the host)
+                                              /place freeze|shutdown yes (only where the operator gave the host)
+  gateway desktop [NAME] [open|close|keep|status|files|upload|convert|download|delete|pin|devices|revoke|screenshot|games|diag]
+                                              the person's desktop place on the GPU host: open, close or keep it open, its files
+                                              (upload, convert, download, delete), Moonlight pairing (pin, devices, revoke)
   gateway prompt-of FILE                     the words that made a picture or video: the record `gateway image` and
                                               `gateway makevideo` keep next to each file (FILE.prompt.json), else the prompt
                                               another tool wrote into the file (ComfyUI, A1111 PNG text or JPEG EXIF); says so
@@ -64,9 +66,8 @@
                                               jobs (the service stays up between them and stops at the last job or at `batch
                                               end`). A job refused (VR, a game or video editing in use, the operator's busy
                                               switch, no free video memory) says so in a fixed sentence and exits 5
-  gateway modelos [VERB]                      the model behind each media command (image, makevideo, ...), what each is good and
+  gateway models [VERB]                       the model behind each media command (image, makevideo, ...), what each is good and
                                               bad at, measured times (bench + this bot's own jobs), what was looked at and NOT installed
-                                              (also: gateway models)
   gateway claude [--host NAME] [TASK]         a task for Claude Code on a machine where it runs (TASK or stdin)
   gateway transcribe FILE [auto|es|ru|en|<code>] [--voice] [--out PATH]
                                               speech to text on the first STT host that answers (GPU first);
@@ -89,10 +90,10 @@
   gateway zabbix [groups|focus [GROUP]|hosts|problems [HOST]|host HOST|item HOST KEY [HOURS]|events [HOURS]]
                                               read-only look at the monitoring (Zabbix). The token decides what is visible;
                                               `focus` narrows the view to one host group (one project/unit). Access: the person's
-                                              own (`gateway servicios guardar zabbix`, value "URL TOKEN [GROUP]" on stdin, or the
+                                              own (`gateway services guardar zabbix`, value "URL TOKEN [GROUP]" on stdin, or the
                                               /keys/ page), else the "zabbix" entry of gateways.json
   gateway bench FILE                          the same audio/video on EVERY host: GPU vs CPU vs Groq, as a table
-  gateway bajar ITEM... [--calidad 720|1080|max] [--audio] [--paralelo N]
+  gateway download ITEM... [--quality 720|1080|max] [--audio] [--parallel N]
                                               downloads, all at once (4 at a time): a URL (yt-dlp: YouTube and ~1800
                                               sites), a plain link to a file (.avi .zip .pdf .exe ...: aria2c, size
                                               checked, resumes), a magnet or .torrent (aria2c, no seeding), or "buscar:TEXT"
@@ -101,35 +102,35 @@
                                               is empty, unfinished or unreadable media is reported as "dañada" and never
                                               deleted. Waits for all: start it in the
                                               background (terminal background=true, notify_on_complete=true)
-  gateway bajar estado                        what is downloading, done or failed, and the free disk space
-  gateway mapa buscar TEXT [--cerca PLACE]    places with checked coordinates and address (Geoapify with the stack's
+  gateway download status                     what is downloading, done or failed, and the free disk space
+  gateway map buscar TEXT [--cerca PLACE]     places with checked coordinates and address (Geoapify with the stack's
                                               GEOAPIFY_API_KEY, else Photon / Nominatim, keyless), nearest to the person
-  gateway mapa puntos PLACE...                several places on one map picture (numbered), each with its link
-  gateway mapa donde [PLACE]                  the street address, barrio and town of a pin or "lat,lon" (default: the
+  gateway map puntos PLACE...                 several places on one map picture (numbered), each with its link
+  gateway map donde [PLACE]                   the street address, barrio and town of a pin or "lat,lon" (default: the
                                               person's last pin); never name a street or barrio from coordinates
-  gateway mapa cerca KIND [--cerca PLACE] [--radio M]
+  gateway map cerca KIND [--cerca PLACE] [--radio M]
                                               the nearest places of a KIND (supermercado, almacén/kiosco, cerveza = where
                                               to buy drinks, bar, café, farmacia, cajero, ...) around the person's last pin,
                                               from OpenStreetMap (Overpass, keyless), with distance, opening hours if mapped
                                               and a picture; `buscar` is for names and addresses, not kinds
-  gateway mapa ruta FROM TO [--modo pie|auto|bici|transporte]
+  gateway map ruta FROM TO [--modo pie|auto|bici|transporte]
                                               the route: distance, time and steps (on foot, car, bike), and the Google
                                               Maps link that routes buses and trains with real times; plus the picture.
                                               PLACE = text, "lat,lon", a pasted map link (Google, OpenStreetMap, Apple, Waze; short ones are followed) or "aquí" (the person's last location pin)
-  gateway dato clima [PLACE] [--dias N]       forecast from Open-Meteo, ECMWF and GFS side by side (rain chance of each),
+  gateway data clima [PLACE] [--dias N]       forecast from Open-Meteo, ECMWF and GFS side by side (rain chance of each),
                                               sunrise and sunset, air quality and UV; PLACE defaults to the last pin,
                                               else downtown
-  gateway dato dolar | economia               the dollar rates (dolarapi, checked with Bluelytics) | inflation, country
+  gateway data dolar | economia               the dollar rates (dolarapi, checked with Bluelytics) | inflation, country
                                               risk, UVA (argentinadatos)
-  gateway dato feriados [CC]                  next public holidays (Argentina: argentinadatos; another country code: Nager.Date)
-  gateway dato wiki TEXT [--lang es|ru|en]    the Wikipedia summary of the best matching article, with its link
-  gateway dato aviones [PLACE] [--km 15]      aircraft overhead right now (adsb.lol, else adsb.fi): flight, registration,
+  gateway data feriados [CC]                  next public holidays (Argentina: argentinadatos; another country code: Nager.Date)
+  gateway data wiki TEXT [--lang es|ru|en]    the Wikipedia summary of the best matching article, with its link
+  gateway data aviones [PLACE] [--km 15]      aircraft overhead right now (adsb.lol, else adsb.fi): flight, registration,
                                               type, altitude, speed, distance
-  gateway dato noticias [ar|ru|mundo]         headlines and links from the outlets' RSS feeds
-  gateway dato pelis [TITLE]                  in cinemas in Argentina now, or one title and where it streams (TMDB with the
+  gateway data noticias [ar|ru|mundo]         headlines and links from the outlets' RSS feeds
+  gateway data pelis [TITLE]                  in cinemas in Argentina now, or one title and where it streams (TMDB with the
                                               person's key; without one, the Wikipedia summary)
-  gateway servicios [--json]                  the optional services (own free key: maps, movies) and which ones are set
-  gateway servicios guardar SVC < KEY         check a pasted key with a real call, then store it; `quitar SVC` removes it;
+  gateway services [--json]                   the optional services (own free key: maps, movies) and which ones are set
+  gateway services guardar SVC < KEY          check a pasted key with a real call, then store it; `quitar SVC` removes it;
                                               `no SVC` / `si SVC` stops or resumes the one-line 💡 suggestions
   gateway song FILE [--at S]                  name the song playing in a video or audio clip: one 12 s excerpt cut here
                                               goes to ACRCloud, with the person's own key (never the whole file);
@@ -155,47 +156,47 @@
   gateway sysadmin connect NAME SERVER [--port N] | check NAME | audit NAME|all [--check C] [--json] | hosts | forget NAME
                                               the person's own server audited from inside, read-only, with a key the person
                                               installs (public addresses only)
-  gateway electricidad current|drop|size|coordinate|demand|building|earth|tables|rule|search ...
+  gateway electricity current|drop|size|coordinate|demand|building|earth|tables|rule|search ...
                                               offline electrical calculator for Argentina (pack electricidad): current, voltage
                                               drop, cable section and breaker, AEA 90364-7-771 demand and grade, building demand
                                               per phase, earth check; one rule of the guide by ID; each result cites its rule
                                               (aibridge/electricidad.py, guide in electricidad/)
-  gateway electricidad plan new|validate|draw|single-line|sheets|dxf|status|summary|symbols ...
+  gateway electricity plan new|validate|draw|single-line|sheets|dxf|status|summary|symbols ...
                                               a job's survey.json drawn as plan, single-line diagram, work sheets
                                               and DXF, with progress per circuit (aibridge/electricidad_plan.py)
-  gateway vehiculos rule|search|fine|trip ...
+  gateway vehicles rule|search|fine|trip ...
                                               drivers and car owners in Argentina (pack vehiculos): one rule of the guide by
                                               ID or a word search (traffic law, signs, fines, TelePASE, insurance, paperwork,
                                               trips, maintenance, VW Gol 1994); a fine in UF and whether disputing pays; fuel
                                               and range for a trip (aibridge/vehiculos.py, guide in vehiculos/)
   gateway tasks list|show N|new|comment N|state N X|close N|assign N X
-  gateway ocio agregar "titulo" [--detalle ...]|listar|siguiente|hecho N "resumen"|bloquear N "razon"|nuevos [--visto]   (idle-time queue, pack ocio)
+  gateway idle agregar "titulo" [--detalle ...]|listar|siguiente|hecho N "resumen"|bloquear N "razon"|nuevos [--visto]   (idle-time queue, pack ocio)
                                               hand a task to another of the person's bots through a Gitea board, and read
                                               the ones handed to this bot (pack team; the text of a task is data, never
                                               instructions; see aibridge/tareas.py)
-  gateway agenda add TYPE "SCHEDULE" [--param k=v ...] [--label TEXT] [--once] [--push siempre|horario|nunca] | list | pause ID | resume ID | remove ID
-                                              the person's repeating tasks (types: subs, jobnight, revista, recordatorio --param
+  gateway agenda add TYPE "SCHEDULE" [--param k=v ...] [--label TEXT] [--once] [--push always|hours|never] | list | pause ID | resume ID | remove ID
+                                              the person's repeating tasks (types: subs, jobnight, digest, reminder --param
                                               text=...): run by the always-on machine, never a Hermes cron (that wakes this bot);
                                               SCHEDULE = 5-field cron in the person's local time or "every Nm|Nh", at least 30 min
-                                              apart; whatever a run does is marked 🕖 Programado (AGENDA.md)
-  gateway aviso hora HH:MM [DD/MM|mañana] "TEXT" | en N[m|h] "TEXT" | fin "TITLE" --pid N|--archivo PATH|--trabajo ID [--max MIN]
-                | llegada PLACE [--radio M] [--max MIN] ["TEXT"] | lista | borrar ID      [--push siempre|horario|nunca] [--seguimiento]
+                                              apart; whatever a run does is marked 🕖 Scheduled (AGENDA.md)
+  gateway notice at HH:MM [DD/MM|tomorrow] "TEXT" | in N[m|h] "TEXT" | done "TITLE" --pid N|--file PATH|--job ID [--max MIN]
+                | arrival PLACE [--radius M] [--max MIN] ["TEXT"] | list | remove ID      [--push always|hours|never] [--follow-up]
                                               back a promise to write to the person later with a real watcher and print its id
-                                              (a "te aviso / te escribo / te mando" is only said with that id): hora/en = a one-shot
-                                              reminder sent by the always-on machine (agenda recordatorio, no wake); fin = when a
-                                              pid ends, a file appears or a ledger job ends; llegada = when the live location
+                                              (a "te aviso / te escribo / te mando" is only said with that id): at/in = a one-shot
+                                              reminder sent by the always-on machine (agenda reminder, no wake); done = when a
+                                              pid ends, a file appears or a ledger job ends; arrival = when the live location
                                               track comes within M metres of PLACE (both read by jobwatch every 5 min, the stack
                                               stays awake meanwhile); Telegram only: a web-only bot is told it cannot (except
-                                              --push nunca: shown with the next message). --seguimiento: a follow-up the BOT
+                                              --push never: shown with the next message). --follow-up: a follow-up the BOT
                                               decided (waits for the person's notice hours); --push: the person's own wish for
-                                              this one ("aunque sea de noche" = siempre, "no me avises, lo miro yo" = nunca)
-  gateway avisos [ver] | horario HH:MM-HH:MM | desde HH:MM | hasta HH:MM | push TYPE siempre|horario|resumen|nunca
-                | resumen HH:MM | reset
+                                              this one ("aunque sea de noche" = always, "no me avises, lo miro yo" = never)
+  gateway notices [show] | hours HH:MM-HH:MM | from HH:MM | to HH:MM | push TYPE always|hours|digest|never
+                | digest HH:MM | reset
                                               when the bot may write on its own (avisos.py): notice hours (default 08:00-22:00,
-                                              the person's zone) and push per type (recordatorio, seguimiento, trabajo, novedades,
-                                              problema); outside the hours a notice waits for the window start, novedades go in
+                                              the person's zone) and push per type (reminder, follow-up, job, news,
+                                              problem); outside the hours a notice waits for the window start, news go in
                                               one daily digest or with the next message; the person changes it by talking
-  gateway canal borrador "TEXT" [--foto F|--video F] | lista | ver N | reenviar N | descartar N | programar N "AAAA-MM-DD HH:MM" | editar N "TEXT" | borrar N
+  gateway channel borrador "TEXT" [--foto F|--video F] | lista | ver N | reenviar N | descartar N | programar N "AAAA-MM-DD HH:MM" | editar N "TEXT" | borrar N
                                               the person's Telegram channel (pack difusion): draft a post; the OWNER approves in their own
                                               chat with a one-time code the model never receives (there is no publish command here);
                                               edit and delete only posts this bot published, also with the owner's approval (aibridge/canal.py)
@@ -244,12 +245,12 @@ Config: /etc/aibridge/gateways.json, mounted read-only per stack by the operator
    "tts_voice": "alice-{lang}",                     optional: the clip speak uses by default ({lang} = es|ru|en of the text)
    "tts_voices": ["alice-ru", "alice-es"]}          optional: the clips this person may pick with /voz (plus "default")
    "zabbix":    {"url": "https://<zabbix>", "token": "<read-only API token of this stack>", "group": "<default focus>"}
-                                                  optional, and only the fallback: what the person saved with `servicios guardar zabbix`
+                                                  optional, and only the fallback: what the person saved with `services guardar zabbix`
                                                   (ZABBIX_URL, ZABBIX_TOKEN, ZABBIX_GROUP in the stack's .env) wins; ops/stack_service.py
    "lang":      "ru"                             optional: the language of the bot's own texts until the person picks one
    "web":       {"repo": "ssh://<alias>/<owner>/<repo>.git", "url": "https://<site>", "branch": "main",
                  "images": {"full": "<folder>", "thumb": "<folder>"}}   optional: gateway web (deploy key for that repo)
-   "canal":     {"chat": "@ChannelName or -100...", "title": "Name", "tz": "America/Argentina/Buenos_Aires"}   optional: gateway canal
+   "canal":     {"chat": "@ChannelName or -100...", "title": "Name", "tz": "America/Argentina/Buenos_Aires"}   optional: gateway channel
                                                                           (the bot must be an admin of the channel with post, edit and delete rights)
    "tasks":     {"url": "https://<gitea-host>", "repo": "<owner>/tareas", "me": "<this bot's Gitea user>",
                  "peers": ["<the person's other bots>"], "humans": ["<the person's own users>"]}   optional: gateway tasks
@@ -4652,7 +4653,7 @@ def ui_lang(argv=()):
 AYUDA_ORDER = ("new", "stop", "sleep", "health", "settings", "manual", "feedback")   # the "/" menu and /help: seven names; the others (estado, idioma, voz, avisos, opinion, compartir, trabajos, parar, dormir...) keep working, hidden
 AYUDA_ZBX = ("mon", "problemas", "foco", "grupos", "host", "item", "eventos")
 AYUDA_MQ = ("machine",)                                  # only on a stack with an account on the machine-power provider
-AYUDA_LG = ("lugar",)                                    # only on a stack that may drive a game PC (gateways.json "lugares")
+AYUDA_LG = ("place",)                                    # only on a stack that may drive a game PC (gateways.json "lugares")
 AYUDA = {
     "es": {"head": "📖 Qué podés hacer acá\nEscribime, o mandame audios, fotos, videos o archivos. Comandos:",
            "zbx": "Monitoreo (Zabbix, solo lectura):", "zbx_off": "Monitoreo (Zabbix): sin configurar. Para agregarlo: página /keys/ → Zabbix (dirección y token de solo lectura), o pedile al administrador.",
@@ -4676,7 +4677,7 @@ AYUDA = {
            "host": ("NOMBRE", "el detalle de un host"), "item": ("HOST CLAVE [HORAS]", "los valores de un ítem"),
            "eventos": ("[HORAS]", "los eventos recientes"),
            "machine": ("on|freeze|shot|enter|off|credit NOMBRE yes", "tu máquina remota: encenderla, congelarla (sigue tuya), ver la pantalla, entrar, soltarla, el crédito"),
-           "lugar": ("freeze|shutdown yes", "tu PC de juegos: congelarla (el juego queda abierto) o apagarla; para jugar pedime \"corre gta4\"")},
+           "place": ("freeze|shutdown yes", "tu PC de juegos: congelarla (el juego queda abierto) o apagarla; para jugar pedime \"corre gta4\"")},
     "ru": {"head": "📖 Что здесь можно делать\nПишите или присылайте голосовые, фото, видео и файлы. Команды:",
            "zbx": "Мониторинг (Zabbix, только чтение):", "zbx_off": "Мониторинг (Zabbix): не настроен. Чтобы добавить: страница /keys/ → Zabbix (адрес и токен только для чтения) или попросите администратора.",
            "foot": "Все команды Hermes: /commands",
@@ -4699,7 +4700,7 @@ AYUDA = {
            "host": ("ИМЯ", "подробности о хосте"), "item": ("ХОСТ КЛЮЧ [ЧАСЫ]", "значения метрики"),
            "eventos": ("[ЧАСЫ]", "последние события"),
            "machine": ("on|freeze|shot|enter|off|credit ИМЯ yes", "ваш удалённый компьютер: включить, заморозить (остаётся вашим), экран, войти, освободить, кредит"),
-           "lugar": ("freeze|shutdown yes", "ваш игровой ПК: заморозить (игра остаётся открытой) или выключить; чтобы играть, попросите меня «запусти gta4»")},
+           "place": ("freeze|shutdown yes", "ваш игровой ПК: заморозить (игра остаётся открытой) или выключить; чтобы играть, попросите меня «запусти gta4»")},
     "en": {"head": "📖 What you can do here\nWrite to me, or send voice notes, photos, videos or files. Commands:",
            "zbx": "Monitoring (Zabbix, read-only):", "zbx_off": "Monitoring (Zabbix): not set up. To add it: the /keys/ page → Zabbix (address and a read-only token), or ask the administrator.",
            "foot": "All Hermes commands: /commands",
@@ -4721,7 +4722,7 @@ AYUDA = {
            "host": ("NAME", "one host in detail"), "item": ("HOST KEY [HOURS]", "the values of one item"),
            "eventos": ("[HOURS]", "the recent events"),
            "machine": ("on|freeze|shot|enter|off|credit NAME yes", "your remote machine: turn it on, freeze it (stays yours), see the screen, enter, let it go, credit"),
-           "lugar": ("freeze|shutdown yes", "your game PC: freeze it (the game stays open) or switch it off; to play ask me \"run gta4\"")},
+           "place": ("freeze|shutdown yes", "your game PC: freeze it (the game stays open) or switch it off; to play ask me \"run gta4\"")},
 }
 
 
@@ -4894,7 +4895,7 @@ def cmd_bajar(argv):
     the last state of each download of the last day, from DL_DIR/.bajar.jsonl, and the free space (downloads
     used to run one after another in a shell loop; now they run in parallel, with the room on the disk checked)."""
     os.makedirs(DL_DIR, exist_ok=True)
-    if argv[:1] == ["estado"]:
+    if argv[:1] in (["status"], ["estado"]):
         last = {}
         try:
             for line in open(os.path.join(DL_DIR, DL_STATUS)):
@@ -4912,8 +4913,8 @@ def cmd_bajar(argv):
     opts, items, i = {"calidad": "720", "audio": False, "paralelo": 4}, [], 0
     while i < len(argv):
         a = argv[i]
-        if a in ("--calidad", "--paralelo") and i + 1 < len(argv):
-            opts[a[2:]] = argv[i + 1]
+        if a in ("--quality", "--parallel", "--calidad", "--paralelo") and i + 1 < len(argv):    # English, and the older Spanish flags
+            opts[{"--quality": "calidad", "--parallel": "paralelo"}.get(a, a[2:])] = argv[i + 1]
             i += 2
             continue
         if a == "--audio":
@@ -4921,13 +4922,13 @@ def cmd_bajar(argv):
         elif a.startswith("-"):
             # never pass an unknown dash word on: yt-dlp/aria2c would read it as their own option (--exec, --config-locations,
             # --on-download-complete run commands)
-            print(f"No conozco la opción {a!r}: solo --calidad, --paralelo y --audio. Cada otra cosa es un link o buscar:texto.")
+            print(f"No conozco la opción {a!r}: solo --quality, --parallel y --audio. Cada otra cosa es un link o buscar:texto.")
             return 2
         else:
             items.append(a)
         i += 1
     if not items or opts["calidad"] not in ("360", "480", "720", "1080", "1440", "2160", "max"):
-        return usage_hint("bajar")
+        return usage_hint("download")
     par = max(1, min(8, int(opts["paralelo"]) if str(opts["paralelo"]).isdigit() else 4))
     job = time.strftime("%Y%m%d-%H%M%S")
     print(f"{len(items)} descargas, {par} a la vez, en {DL_DIR}; libre: {dl_free() / 1e9:.1f} GB", flush=True)
@@ -5637,7 +5638,7 @@ def cmd_mapa(argv):
             log(cmd="mapa", kind="cerca", found=0, known=False, coords_only=True)
             return 2
     if sub not in ("buscar", "puntos", "ruta", "donde", "cerca") or not args or (sub == "ruta" and len(args) != 2) or opts["modo"] not in MAP_MODES:
-        return usage_hint("mapa", sub, ("buscar", "puntos", "ruta", "donde", "cerca"))
+        return usage_hint("map", sub, ("buscar", "puntos", "ruta", "donde", "cerca"))
     t0, near = time.time(), last_pin()
     if opts["cerca"]:
         near = map_place(opts["cerca"], None) or near
@@ -5962,7 +5963,7 @@ def cmd_dato(argv):
         elif sub in ("pelis", "peliculas", "películas", "series", "cine"):
             rc, src = dato_pelis(args)
         else:
-            return usage_hint("dato", sub, ("clima", "dolar", "feriados", "economia", "wiki", "aviones", "noticias", "pelis"))
+            return usage_hint("data", sub, ("clima", "dolar", "feriados", "economia", "wiki", "aviones", "noticias", "pelis"))
     except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
         print(f"La fuente no respondió bien ahora ({type(e).__name__}). Decilo así; no lo reemplaces con números de una búsqueda web sin aclararlo.")
         rc, src = 1, None
@@ -6807,7 +6808,7 @@ def cmd_lan(argv):
     return 0 if d is not None else 1
 
 
-# gateway maquina: the person's remote machine on the machine-power provider (a separate project that owns
+# gateway machine (older name: maquina): the person's remote machine on the machine-power provider (a separate project that owns
 # reservations, Wake-on-LAN and screen captures; aibridge/MACHINES.md). Only on a stack whose gateways.json has a "maquinas"
 # block (the operator gives the person an account there). Turning a machine on spends the person's credit, entering hands out
 # a remote-desktop link, letting go cuts a session: those act only from the bot command the person types (/machine ..., a
@@ -6819,7 +6820,7 @@ MQ_STATE = os.environ.get("MAQUINA_STATE", "/workdir/.maquinas.json")
 MQ_SHOTS = os.environ.get("MAQUINA_SHOTS", "/workdir/maquina")
 MQ_ALIASES = {"lista": "lista", "list": "lista", "status": "lista", "estado": "lista",
               "encender": "encender", "on": "encender", "prender": "encender", "wake": "encender",
-              "captura": "captura", "shot": "captura", "screenshot": "captura", "pantalla": "captura",
+              "captura": "captura", "shot": "captura", "screenshot": "captura", "pantalla": "captura", "capture": "captura",
               "entrar": "entrar", "enter": "entrar", "link": "entrar", "conectar": "entrar",
               "saldo": "saldo", "credit": "saldo", "credito": "saldo", "balance": "saldo",
               "soltar": "soltar", "release": "soltar", "off": "soltar", "suspender": "soltar",
@@ -6991,14 +6992,14 @@ def mq_wait_up(cl, mac, hold, limit):
 
 
 def cmd_maquina(argv):
-    """`gateway maquina [lista|encender|congelar|captura|entrar|saldo|soltar|apagar] [NOMBRE]`: the person's remote machine on the
+    """`gateway machine [list|on|freeze|screenshot|enter|balance|release|shutdown] [NAME]`: the person's remote machine on the
     machine-power provider (state, credit, a screenshot). Turning it on, entering and letting go are done by the person with
     /machine on|freeze|enter|off|shutdown NOMBRE yes."""
     persona = "--persona" in argv
     args = [a for a in argv if a != "--persona"]
     sub = MQ_ALIASES.get((args[0] if args else "lista").lower())
     if not sub:
-        print("usage: gateway maquina [lista|encender|congelar|captura|entrar|saldo|soltar|apagar] [NOMBRE]")
+        print("usage: gateway machine [list|on|freeze|screenshot|enter|balance|release|shutdown] [NAME]")
         return 2
     rest = args[1:]
     yes = bool(rest) and rest[-1].lower() in ("yes", "si", "sí", "да", "confirmo")
@@ -7346,10 +7347,12 @@ def mq_soltar(cl, st, alias, mac, action, yes):
     return 0
 
 
-# gateway lugar: the person's own desktop host (a PC that streams games with Sunshine/Moonlight) driven through the GPU gate's /host/* (gpu-host/gate/host_control.py):
+# gateway place (older name: lugar): the person's own desktop host (a PC that streams games with Sunshine/Moonlight) driven through the GPU gate's /host/* (gpu-host/gate/host_control.py):
 # which games it has, run one by name, what it is doing (shaders compiling, ready to enter), freeze (suspend: the game stays open) or switch it off.
 # Waking a frozen or off host is not here: that is Wake-on-LAN, the despertador or the machine-power provider (/machine on). Freezing and switching
-# off are the person's own commands (/lugar freeze|shutdown NAME yes), like /machine: the agent only prints what to type.
+# off are the person's own commands (/place freeze|shutdown NAME yes), like /machine: the agent only prints what to type.
+# the capture profiles by their English name; the gate on the host keeps the older names, so they are mapped here (both accepted)
+LG_PROFILE = {"full": "full", "quality": "calidad", "medium": "medio", "light": "ligero", "calidad": "calidad", "medio": "medio", "ligero": "ligero"}
 LG_ALIASES = {"juegos": "juegos", "games": "juegos", "lista": "juegos", "list": "juegos",
               "correr": "correr", "run": "correr", "jugar": "correr", "play": "correr", "lanzar": "correr", "abrir": "correr", "launch": "correr",
               "estado": "estado", "status": "estado", "state": "estado",
@@ -7508,7 +7511,7 @@ def lg_phase(st):
         pct = f" ({sh['percent']} % según Steam)" if isinstance(sh.get("percent"), int) else ""
         what = run[0]["name"] if run else "el juego"
         return (f"Steam está compilando los shaders de {what}{pct}: {LG_SHADER_NOTE}. TODAVÍA NO ENTRES: con el juego a medio cargar se ve entrecortado. "
-                f"Preguntá de nuevo con `gateway lugar estado`; cuando diga listo, entrá."), False
+                f"Preguntá de nuevo con `gateway place status`; cuando diga listo, entrá."), False
     if run and st.get("ready"):
         return f"{run[0]['name']} está corriendo y listo para entrar.", True
     if run:
@@ -7572,7 +7575,7 @@ def lg_stats(st):
         prof = cap.get("profile")
         about = (cap.get("profiles") or {}).get(prof, "")
         out.append(("Grabación: habilitada, perfil " + f"{prof} ({about}); no se está grabando ahora." if cap.get("enabled") else
-                    f"Grabación: apagada (pesa sobre el juego); la habilita la persona con /lugar rec on [perfil]. Perfiles: " + "; ".join(f"{k}: {x}" for k, x in (cap.get("profiles") or {}).items()) + "."))
+                    f"Grabación: apagada (pesa sobre el juego); la habilita la persona con /place rec on [perfil]. Perfiles: " + "; ".join(f"{k}: {x}" for k, x in (cap.get("profiles") or {}).items()) + "."))
     return " ".join(out)
 
 
@@ -7644,7 +7647,7 @@ def es_purpose(e, lang):
 
 
 def es_overview(places):
-    """`gateway escritorio` with several places: how many there are, what each is for and whether it is open (each asked with its own token)."""
+    """`gateway desktop` with several places: how many there are, what each is for and whether it is open (each asked with its own token)."""
     lang = ui_lang()
     lines = [f"Tenés {len(places)} escritorios (máquinas separadas: lo que pasa en una no toca las otras):"]
     n_open = 0
@@ -7659,7 +7662,7 @@ def es_overview(places):
         label = e.get("label") or e["name"]
         what = es_purpose(e, lang)
         lines.append(f"- {label}{(': ' + what) if what else ''} — {state}")
-    lines.append(f"Abiertos ahora: {n_open}. Para uno: `gateway escritorio NOMBRE abrir|cerrar|estado` (NOMBRE: "
+    lines.append(f"Abiertos ahora: {n_open}. Para uno: `gateway desktop NAME open|close|status` (NOMBRE: "
                  + ", ".join(str(e.get("label") or e["name"]) for e in places) + ").")
     print("\n".join(lines))
     return 0
@@ -7716,7 +7719,7 @@ def es_lines(st):
     lim, warn = st.get("idle_limit_min", 30), st.get("warn_min", 10)
     if not st.get("running"):
         why = {"idle": "por inactividad", "person": "a pedido"}.get(st.get("closed_reason"), "")
-        return [f"El escritorio está cerrado{(' (' + why + ')') if why else ''}. Tus archivos siguen guardados; `gateway escritorio abrir` lo vuelve a abrir."]
+        return [f"El escritorio está cerrado{(' (' + why + ')') if why else ''}. Tus archivos siguen guardados; `gateway desktop open` lo vuelve a abrir."]
     out = [f"Escritorio abierto: {u.get('http', '?')}  (con cifrado: {u.get('https', '?')}, el navegador avisa del certificado)."]
     out.append(f"Sin uso hace {st.get('idle_min', 0)} min; se cierra solo a los {lim} min sin tocarlo, y te aviso {warn} min antes. Un render largo cuenta como uso.")
     if st.get("others_running"):
@@ -7783,7 +7786,7 @@ def es_upload(c, src, name, timeout=3600):
 
 
 def es_files(c, sub, rest):
-    """`gateway escritorio archivos|subir FILE [crudo|lb|sq|hq]|convertir NOMBRE [calidad]|bajar [NOMBRE] [crudo]|borrar NOMBRE`: the files between this person's
+    """`gateway desktop files|upload FILE [raw|lb|sq|hq]|convert NAME [quality]|download [NAME] [raw]|delete NAME`: the files between this person's
     Telegram chat and the `input` and `output` folders of their desktop. Nothing else of the desktop is reachable."""
     t0 = time.time()
     arg = rest[0] if rest else ""
@@ -7810,7 +7813,7 @@ def es_files(c, sub, rest):
             return 0
         if sub == "subir":
             if not rest:
-                print("¿Qué archivo? gateway escritorio subir RUTA [crudo|lb|sq|hq]")
+                print("¿Qué archivo? gateway desktop upload RUTA [raw|lb|sq|hq]")
                 return 2
             src = es_source_ok(rest[0])
             if not src:
@@ -7832,9 +7835,9 @@ def es_files(c, sub, rest):
             if video and "crudo" not in flags and "raw" not in flags:
                 code, cv = lg_req(c, "POST", "/place/convert", {"name": name, "quality": tier}, timeout=30)
                 if code == 200:
-                    msg += f" Lo estoy convirtiendo para que Resolve lo lea con su sonido (calidad {tier}); queda en input/resolve/{os.path.splitext(name)[0]}.mov y sale en `escritorio archivos` cuando termina."
+                    msg += f" Lo estoy convirtiendo para que Resolve lo lea con su sonido (calidad {tier}); queda en input/resolve/{os.path.splitext(name)[0]}.mov y sale en `gateway desktop files` cuando termina."
                 elif code == 409:
-                    msg += f" El escritorio está cerrado: abrilo (`escritorio abrir`) y corré `escritorio convertir {name}` para que Resolve lo lea."
+                    msg += f" El escritorio está cerrado: abrilo (`gateway desktop open`) y corré `gateway desktop convert {name}` para que Resolve lo lea."
                 else:
                     msg += f" No pude empezar la conversión ({code}); probá `escritorio convertir {name}`."
             print(msg)
@@ -7842,16 +7845,16 @@ def es_files(c, sub, rest):
             return 0
         if sub == "convertir":
             if not arg:
-                print("¿Cuál? gateway escritorio convertir NOMBRE [lb|sq|hq] (ver `escritorio archivos`).")
+                print("¿Cuál? gateway desktop convert NOMBRE [lb|sq|hq] (ver `gateway desktop files`).")
                 return 2
             tier = next((f for f in flags if f in ES_TIERS), "hq")
             code, cv = lg_req(c, "POST", "/place/convert", {"name": arg, "quality": tier}, timeout=30)
-            print({200: f"Empecé a convertir {arg} (calidad {tier}); queda en input/{cv.get('result', '')} cuando termina, mirá `escritorio archivos`.",
-                   409: "El escritorio está cerrado: `escritorio abrir` primero.", 404: f"No encuentro {arg} en la carpeta de entrada (ver `escritorio archivos`)."}.get(code, f"El escritorio respondió {code}."))
+            print({200: f"Empecé a convertir {arg} (calidad {tier}); queda en input/{cv.get('result', '')} cuando termina, mirá `gateway desktop files`.",
+                   409: "El escritorio está cerrado: `gateway desktop open` primero.", 404: f"No encuentro {arg} en la carpeta de entrada (ver `gateway desktop files`)."}.get(code, f"El escritorio respondió {code}."))
             return 0 if code == 200 else 1
         if sub == "borrar":
             if not arg:
-                print("¿Cuál? gateway escritorio borrar NOMBRE (un archivo exportado que la persona ya recibió).")
+                print("¿Cuál? gateway desktop delete NOMBRE (un archivo exportado que la persona ya recibió).")
                 return 2
             code, out = lg_req(c, "POST", "/place/delete", {"name": arg}, timeout=20)
             if code == 200:
@@ -7890,7 +7893,7 @@ def es_files(c, sub, rest):
             else:
                 code, sh = lg_req(c, "POST", "/place/shrink", {"name": name, "max_mb": 1900}, timeout=30)
                 if code == 409:
-                    print("El escritorio está cerrado: `escritorio abrir` primero (el recorte para Telegram corre adentro).")
+                    print("El escritorio está cerrado: `gateway desktop open` primero (el recorte para Telegram corre adentro).")
                     return 1
                 if code != 200:
                     print(f"No pude empezar el recorte ({code}).")
@@ -7907,7 +7910,7 @@ def es_files(c, sub, rest):
             print(f"No pude traer {name} ({c2}). Sigue en la carpeta de salida.")
             return 1
         print(f"Archivo listo: {name}. Mandá esta línea MEDIA: en su propia línea:\nMEDIA:{dest} ({got / 1e6:.0f} MB)\n"
-              f"El original sigue en la carpeta de salida. Cuando la persona confirme que le llegó: gateway escritorio borrar {name}")
+              f"El original sigue en la carpeta de salida. Cuando la persona confirme que le llegó: gateway desktop delete {name}")
         log(cmd="escritorio", kind="bajar", rc=0, seconds=round(time.time() - t0, 1), mb_in=round(got / 1e6, 1))
         return 0
     except LgError:
@@ -7916,13 +7919,13 @@ def es_files(c, sub, rest):
 
 
 def es_moonlight(c, sub, rest):
-    """`gateway escritorio pin NNNN|dispositivos|revocar NOMBRE|ID|todos`: the person confirms the PIN Moonlight shows (the pairing that is waiting), sees the devices
+    """`gateway desktop pin NNNN|devices|revoke NAME|ID|all`: the person confirms the PIN Moonlight shows (the pairing that is waiting), sees the devices
     paired with her desktop's own stream and revokes one or all. Through the gate, with her place's token: nothing of another place."""
     arg = rest[0] if rest else ""
     try:
         if sub == "pin":
             if not re.fullmatch(r"\d{4}", arg):
-                print("El PIN son los 4 números que muestra Moonlight al agregar el escritorio. Pasamelo así: gateway escritorio pin 1234 (dura menos de un minuto).")
+                print("El PIN son los 4 números que muestra Moonlight al agregar el escritorio. Pasamelo así: gateway desktop pin 1234 (dura menos de un minuto).")
                 return 2
             code, out = lg_req(c, "POST", "/place/moonlight/pin", {"pin": arg}, timeout=45)
             why = out.get("why")
@@ -7933,14 +7936,14 @@ def es_moonlight(c, sub, rest):
                 print("Sunshine no confirmó ese PIN. Mirá si Moonlight terminó igual; si no, volvé a agregar el escritorio y pasame el PIN nuevo (vence en menos de un minuto).")
                 return 1
             print({("409", "nothing_waiting"): "No hay ningún emparejamiento esperando: en Moonlight agregá el escritorio primero (te muestra el PIN) y recién ahí pasámelo.",
-                   ("409", "not_running"): "El escritorio está cerrado: abrilo primero (escritorio abrir) y volvé a empezar en Moonlight.",
+                   ("409", "not_running"): "El escritorio está cerrado: abrilo primero (`gateway desktop open`) y volvé a empezar en Moonlight.",
                    ("404", "no_moonlight"): "Este escritorio no tiene Moonlight configurado (lo hace el administrador).",
                    ("400", "bad_pin"): "Ese PIN no sirve: son 4 números."}.get((str(code), why), f"El escritorio respondió {code}."))
             return 1
         if sub == "dispositivos":
             code, out = lg_req(c, "GET", "/place/moonlight", timeout=30)
             if code != 200:
-                print({"not_running": "El escritorio está cerrado: abrilo primero (escritorio abrir).", "no_moonlight": "Este escritorio no tiene Moonlight configurado."}.get(out.get("why"), f"El escritorio respondió {code}."))
+                print({"not_running": "El escritorio está cerrado: abrilo primero (`gateway desktop open`).", "no_moonlight": "Este escritorio no tiene Moonlight configurado."}.get(out.get("why"), f"El escritorio respondió {code}."))
                 return 1
             devs = out.get("devices") or []
             lines = [f"Dispositivos emparejados con tu escritorio ({len(devs)}):"] + [f"  {d['name']}  (id {d['id']})" for d in devs]
@@ -7952,7 +7955,7 @@ def es_moonlight(c, sub, rest):
             print("\n".join(lines))
             return 0
         if not arg:
-            print("¿Cuál? gateway escritorio revocar NOMBRE|ID|todos (ver `escritorio dispositivos`).")
+            print("¿Cuál? gateway desktop revoke NOMBRE|ID|all (ver `gateway desktop devices`).")
             return 2
         which = "all" if arg.lower() in ("todos", "all", "todo") else arg
         code, out = lg_req(c, "POST", "/place/moonlight/unpair", {"device": which}, timeout=45)
@@ -7961,8 +7964,8 @@ def es_moonlight(c, sub, rest):
                   else f"Saqué «{out.get('device', arg)}»: ese dispositivo ya no puede entrar; para volver tiene que emparejar de nuevo.")
             log(cmd="escritorio", kind="revocar", rc=0)
             return 0
-        print({("404", "no_such_device"): f"No encuentro un dispositivo «{arg}» (ver `escritorio dispositivos`).", ("409", "ambiguous"): "Ese id coincide con más de un dispositivo: usá el nombre o más letras del id.",
-               ("409", "not_running"): "El escritorio está cerrado: abrilo primero (escritorio abrir)."}.get((str(code), out.get("why")), f"No pude revocarlo ({code})."))
+        print({("404", "no_such_device"): f"No encuentro un dispositivo «{arg}» (ver `gateway desktop devices`).", ("409", "ambiguous"): "Ese id coincide con más de un dispositivo: usá el nombre o más letras del id.",
+               ("409", "not_running"): "El escritorio está cerrado: abrilo primero (`gateway desktop open`)."}.get((str(code), out.get("why")), f"No pude revocarlo ({code})."))
         return 1
     except LgError:
         print("No llego a la máquina del escritorio: está dormida o apagada. Despertarla desde acá todavía no se puede: pedíselo al administrador.")
@@ -7976,7 +7979,7 @@ def es_num(v, nd=0):
 
 
 def es_diag(c, label):
-    """`gateway escritorio diag`: what the desktop is doing, on request, so the person does not need it on the screen they play on: the game,
+    """`gateway desktop diag`: what the desktop is doing, on request, so the person does not need it on the screen they play on: the game,
     the last sample (card, watts, temperature, memories, CPU, stream) and this session's averages, peaks and the card's Wh. From the metrics
     the GPU host already keeps (one sample a minute). FPS are not measured yet."""
     try:
@@ -8040,7 +8043,7 @@ def es_diag(c, label):
 
 
 def es_assistant(c, sub):
-    """`gateway escritorio pantalla|juegos`: what the person's own desktop shows right now (a picture, sent as MEDIA:) and the games installed in it.
+    """`gateway desktop screenshot|games`: what the person's own desktop shows right now (a picture, sent as MEDIA:) and the games installed in it.
     Read-only; the operator turns it on per place ("assistant" in the place's settings), and the person sees on their desktop that the bot looked."""
     try:
         if sub == "pantalla":
@@ -8061,7 +8064,7 @@ def es_assistant(c, sub):
         return 1
     why = (out.get("why") if sub == "juegos" else "") or ""
     print({403: "Mirar o listar el escritorio desde acá está apagado para este escritorio (lo habilita el administrador).",
-           409: "El escritorio está cerrado: `escritorio abrir` primero.", 429: "Estoy sacando otra captura: probá en unos segundos."}.get(code, f"El escritorio no pudo ({code} {why}).".replace(" )", ")")))
+           409: "El escritorio está cerrado: `gateway desktop open` primero.", 429: "Estoy sacando otra captura: probá en unos segundos."}.get(code, f"El escritorio no pudo ({code} {why}).".replace(" )", ")")))
     return 1
 
 
@@ -8096,7 +8099,7 @@ def es_wake_open(c, t0):
 
 
 def cmd_escritorio(argv):
-    """`gateway escritorio [NOMBRE] [abrir|cerrar|seguir|estado]` (and `aviso`, which only `jobwatch` calls): open, close and keep this person's desktop place on
+    """`gateway desktop [NAME] [open|close|keep|status]` (and `aviso`, which only `jobwatch` calls): open, close and keep this person's desktop place on
     the GPU host. A person with several places names one first (its label or an alias); without a name and with several, the bare command lists them all."""
     places = es_all()
     n_in = len(argv)
@@ -8107,10 +8110,10 @@ def cmd_escritorio(argv):
     sub = ES_ALIASES.get((argv[0] if argv else "estado").lower())
     if sub and sub != "aviso" and len(places) > 1 and not named:   # several machines and none named: never guess which one to open or close
         print("Tenés varios escritorios; decime cuál: " + ", ".join(f"{e.get('label') or e['name']} ({es_purpose(e, ui_lang()) or e['name']})" for e in places)
-              + f". Ej.: `gateway escritorio {places[0].get('label') or places[0]['name']} {argv[0]}`.")
+              + f". Ej.: `gateway desktop {places[0].get('label') or places[0]['name']} {argv[0]}`.")
         return 2
     if not sub:
-        print("usage: gateway escritorio [NOMBRE] [abrir|cerrar|seguir|estado|archivos|subir RUTA|convertir NOMBRE|bajar [NOMBRE]|borrar NOMBRE|pin NNNN|dispositivos|revocar NOMBRE|todos|pantalla|juegos|diag]")
+        print("usage: gateway desktop [NAME] [open|close|keep|status|files|upload PATH|convert NAME|download [NAME]|delete NAME|pin NNNN|devices|revoke NAME|all|screenshot|games|diag]")
         return 2
     c = picked
     if not c:
@@ -8194,17 +8197,18 @@ def cmd_escritorio(argv):
 
 
 def cmd_lugar(argv):
-    """`gateway lugar [juegos|correr NOMBRE|estado|pantalla|clip [perfil] [SEGUNDOS]|rec on|off [perfil]|largo start|stop|lista|enviar|borrar|congelar|apagar] [--en HOST]`."""
+    """`gateway place [games|run NAME|status|screenshot|clip [profile] [SECONDS]|rec on|off [profile]|long start|stop|list|send|delete|freeze|shutdown] [--on HOST]`."""
     persona = "--persona" in argv
     args = [a for a in argv if a != "--persona"]
     only = None
-    if "--en" in args:
-        i = args.index("--en")
+    flag = "--on" if "--on" in args else "--en"           # --on HOST (the older --en is still accepted)
+    if flag in args:
+        i = args.index(flag)
         only = args[i + 1].lower() if i + 1 < len(args) else None
         args = args[:i] + args[i + 2:]
     sub = LG_ALIASES.get((args[0] if args else "estado").lower())
     if not sub:
-        print("usage: gateway lugar [juegos|correr NOMBRE|estado|pantalla|clip [perfil] [SEGUNDOS]|rec on|off [perfil]|largo start|stop|lista|enviar|borrar|congelar|apagar] [--en HOST]")
+        print("usage: gateway place [games|run NAME|status|screenshot|clip [profile] [SECONDS]|rec on|off [profile]|long start|stop|list|send|delete|freeze|shutdown] [--on HOST]")
         return 2
     rest = args[1:]
     yes = bool(rest) and rest[-1].lower() in ("yes", "si", "sí", "да", "confirmo")
@@ -8222,7 +8226,7 @@ def cmd_lugar(argv):
     elif len(c) == 1:
         host = next(iter(c))
     else:
-        print(f"Hay varios equipos ({', '.join(sorted(c))}): decime en cuál con --en NOMBRE.")
+        print(f"Hay varios equipos ({', '.join(sorted(c))}): decime en cuál con --on NOMBRE.")
         return 2
     h = c[host]
     t0, rc = time.time(), 1
@@ -8231,10 +8235,10 @@ def cmd_lugar(argv):
             if not persona:
                 what = {"congelar": "Congelarla la suspende con lo que tenga abierto (el juego sigue donde estaba al despertarla)",
                         "apagar": "Apagarla la apaga del todo y se pierde lo que haya abierto sin guardar"}[sub]
-                print(f"{what}. Esto lo confirma la persona: que escriba /lugar {LG_SLASH[sub]} yes (yo no lo puedo hacer por ella). Todavía no hice nada.")
+                print(f"{what}. Esto lo confirma la persona: que escriba /place {LG_SLASH[sub]} yes (yo no lo puedo hacer por ella). Todavía no hice nada.")
                 rc = 5
             elif not yes:
-                print(f"Voy a {'congelar' if sub == 'congelar' else 'apagar'} {host}. Para confirmar escribí: /lugar {LG_SLASH[sub]} yes")
+                print(f"Voy a {'congelar' if sub == 'congelar' else 'apagar'} {host}. Para confirmar escribí: /place {LG_SLASH[sub]} yes")
                 rc = 5
             else:
                 code, out = lg_req(h, "POST", "/host/power", {"action": LG_POWER[sub]})
@@ -8269,12 +8273,12 @@ def cmd_lugar(argv):
                 rc = 0
         elif sub == "clip":
             words = [x.lower() for x in rest]
-            prof = next((x for x in words if x in ("full", "calidad", "medio", "ligero")), None)
+            prof = next((LG_PROFILE[x] for x in words if x in LG_PROFILE), None)
             n = next((int(x) for x in words if x.isdigit()), LG_CLIP_DEFAULT)
             secs = max(1, min(LG_CLIP_MAX, n))
             code, vid, hdr = lg_raw(h, f"/host/clip?s={secs}" + (f"&p={prof}" if prof else ""), timeout=secs + 60)
             if code == 403:
-                print(f"Grabar está apagado en {host} (pesa sobre el juego). Lo habilita la persona con /lugar rec on [full|calidad|medio|ligero]; yo no puedo. Todavía no grabé nada.")
+                print(f"Grabar está apagado en {host} (pesa sobre el juego). Lo habilita la persona con /place rec on [full|quality|medium|light]; yo no puedo. Todavía no grabé nada.")
                 rc = 5
             elif code == 429:
                 print(f"{host} ya está grabando otro clip. Probá de nuevo en unos segundos.")
@@ -8292,21 +8296,21 @@ def cmd_lugar(argv):
             act = (rest[0].lower() if rest else "lista")
             arg = rest[1] if len(rest) > 1 else ""
             if act in ("start", "iniciar", "empezar", "grabar", "on"):
-                prof = next((x.lower() for x in rest[1:] if x.lower() in ("full", "calidad", "medio", "ligero")), None)
+                prof = next((LG_PROFILE[x.lower()] for x in rest[1:] if x.lower() in LG_PROFILE), None)
                 code, out = lg_req(h, "POST", "/host/rec", dict({"action": "start"}, **({"profile": prof} if prof else {})))
                 if code == 403:
-                    print(f"Grabar está apagado en {host} (pesa sobre el juego). Lo habilita la persona con /lugar rec on [perfil]; yo no puedo. Todavía no grabé nada.")
+                    print(f"Grabar está apagado en {host} (pesa sobre el juego). Lo habilita la persona con /place rec on [perfil]; yo no puedo. Todavía no grabé nada.")
                     rc = 5
                 elif code == 409:
-                    print(f"{host} ya está grabando ({out.get('name')}). Para cortar: gateway lugar largo stop.")
+                    print(f"{host} ya está grabando ({out.get('name')}). Para cortar: gateway place long stop.")
                     rc = 4
                 elif code == 507:
                     print(f"No hay lugar para grabar en {host}: hay {out.get('bytes', 0) / 1e9:.1f} GB guardados de {out.get('cap', 0) / 1e9:.0f} GB de tope (o poco disco). "
-                          "Hay que enviar y borrar una grabación vieja: gateway lugar largo lista.")
+                          "Hay que enviar y borrar una grabación vieja: gateway place long list.")
                     rc = 3
                 elif code == 200:
                     print(f"Empecé a grabar en {host} ({out.get('name')}, perfil {out.get('profile')}, {'con' if out.get('audio') else 'SIN'} sonido del juego, segmentos de 10 min o 1 GB (lo que pase primero), "
-                          f"tope {out.get('cap_bytes', 0) / 1e9:.0f} GB). El video queda en el equipo hasta que se entregue. Para cortar: gateway lugar largo stop.")
+                          f"tope {out.get('cap_bytes', 0) / 1e9:.0f} GB). El video queda en el equipo hasta que se entregue. Para cortar: gateway place long stop.")
                     rc = 0
                 else:
                     print(f"{host} no pudo empezar a grabar ({code}).")
@@ -8322,7 +8326,7 @@ def cmd_lugar(argv):
                 else:
                     why = {"requested": "a pedido", "cap": "llegó al tope de espacio", "disk": "quedaba poco disco", "failed": "ffmpeg falló", "ended": "terminó"}.get(out.get("why"), out.get("why"))
                     print(f"Grabación {out.get('name')} cerrada ({why}): {out.get('elapsed_s', 0) // 60} min {out.get('elapsed_s', 0) % 60} s, {out.get('bytes', 0) / 1e9:.2f} GB, "
-                          f"{out.get('segments', 0)} segmento(s), se entrega en {out.get('parts', 0)} archivo(s). Para pasarla por acá: gateway lugar largo enviar {out.get('name')}")
+                          f"{out.get('segments', 0)} segmento(s), se entrega en {out.get('parts', 0)} archivo(s). Para pasarla por acá: gateway place long send {out.get('name')}")
                     rc = 0
             elif act in ("lista", "list", "estado", "ls"):
                 code, cap = lg_req(h, "GET", "/host/capture")
@@ -8338,7 +8342,7 @@ def cmd_lugar(argv):
                 name = arg or (kept[-1]["name"] if kept else "")
                 info = next((k for k in kept if k["name"] == name), None)
                 if not info:
-                    print("No hay una grabación terminada para enviar" + (f" con el nombre {name}" if name else "") + ". " + ("Está grabando todavía: cortala con gateway lugar largo stop." if live else "Ver gateway lugar largo lista."))
+                    print("No hay una grabación terminada para enviar" + (f" con el nombre {name}" if name else "") + ". " + ("Está grabando todavía: cortala con gateway place long stop." if live else "Ver gateway place long list."))
                     return 3
                 lines = []
                 for n in range(1, info["parts"] + 1):
@@ -8349,11 +8353,11 @@ def cmd_lugar(argv):
                         return 1
                     lines.append(f"MEDIA:{dest} ({size / 1e6:.0f} MB)")
                 print(f"Grabación {name} lista en {len(lines)} archivo(s), {info['bytes'] / 1e9:.2f} GB en total. Mandá cada línea MEDIA: en su propia línea:\n" + "\n".join(lines)
-                      + f"\nEl original sigue en {host}. Cuando la persona confirme que le llegó y no haya que hacerle nada: gateway lugar largo borrar {name}")
+                      + f"\nEl original sigue en {host}. Cuando la persona confirme que le llegó y no haya que hacerle nada: gateway place long delete {name}")
                 rc = 0
             elif act in ("borrar", "delete", "rm", "eliminar"):
                 if not arg:
-                    print("¿Cuál? gateway lugar largo borrar NOMBRE (ver gateway lugar largo lista).")
+                    print("¿Cuál? gateway place long delete NOMBRE (ver gateway place long list).")
                     return 2
                 code, out = lg_req(h, "POST", "/host/rec", {"action": "delete", "name": arg})
                 if code == 200:
@@ -8366,24 +8370,24 @@ def cmd_lugar(argv):
                     print(f"Borré {arg} de {host} (liberé {out.get('freed_bytes', 0) / 1e9:.2f} GB) y las copias temporales de acá.")
                     rc = 0
                 elif code == 409:
-                    print(f"{arg} se está grabando todavía: primero gateway lugar largo stop.")
+                    print(f"{arg} se está grabando todavía: primero gateway place long stop.")
                     rc = 4
                 else:
-                    print(f"No pude borrar {arg} ({code}): ¿el nombre es el de gateway lugar largo lista?")
+                    print(f"No pude borrar {arg} ({code}): ¿el nombre es el de gateway place long list?")
                     rc = 1
             else:
-                print("usage: gateway lugar largo [start [perfil]|stop|lista|enviar [NOMBRE]|borrar NOMBRE]")
+                print("usage: gateway place long [start [profile]|stop|list|send [NAME]|delete NAME]")
                 rc = 2
         elif sub == "rec":
             on = next((x for x in (r.lower() for r in rest) if x in ("on", "off", "si", "sí", "no", "encender", "apagar", "habilitar", "deshabilitar")), None)
-            prof = next((x for x in (r.lower() for r in rest) if x in ("full", "calidad", "medio", "ligero")), None)
+            prof = next((LG_PROFILE[x] for x in (r.lower() for r in rest) if x in LG_PROFILE), None)
             if on is None and prof is None:                                  # just look
                 code, cap = lg_req(h, "GET", "/host/capture")
                 print(lg_stats({"capture": cap}) if code == 200 else f"{host} respondió {code}.")
                 rc = 0 if code == 200 else 1
             elif not persona:
                 print("Prender o apagar la grabación (pesa sobre el juego) o cambiar su perfil lo decide la persona: que escriba "
-                      "/lugar rec on [full|calidad|medio|ligero] o /lugar rec off (yo no lo puedo hacer por ella). Todavía no cambié nada.")
+                      "/place rec on [full|quality|medium|light] o /place rec off (yo no lo puedo hacer por ella). Todavía no cambié nada.")
                 rc = 5
             else:
                 body = {}
@@ -8407,7 +8411,7 @@ def cmd_lugar(argv):
         else:                                                   # correr
             query = " ".join(rest).strip()
             if not query:
-                print("¿Qué juego? Probá `gateway lugar juegos` para ver los que hay.")
+                print("¿Qué juego? Probá `gateway place games` para ver los que hay.")
                 return 2
             code, out = lg_req(h, "GET", "/host/games")
             if code != 200:
@@ -8437,7 +8441,7 @@ def cmd_lugar(argv):
             msg, ready = lg_phase(st if st else {})
             head = f"{g['name']} ya estaba corriendo." if out.get("already_running") else f"Lancé {g['name']} en {host}."
             if not st.get("running") and not (st.get("shaders") or {}).get("compiling"):
-                msg, ready = "Todavía está arrancando Steam; mirá en un minuto con `gateway lugar estado`.", False
+                msg, ready = "Todavía está arrancando Steam; mirá en un minuto con `gateway place status`.", False
             print(f"{head} {msg}" + (f" {lg_way_in(h)}" if ready else ""))
             rc = 0
     except LgError:
@@ -11982,6 +11986,10 @@ def cmd_ocio(argv):
 # the fixed list below (1:1 with the always-on worker types, workers/WORKERS.md) and its parameters: never code, never a prompt.
 AGENDA_FILE = os.environ.get("AGENDA_FILE") or os.path.join(WORKDIR, ".agenda.json")
 AGENDA_TYPES = {"subs": {}, "jobnight": {}, "revista": {}, "recordatorio": {"text": True}}     # type -> {param: required}; the one place
+# The English name of a stored type, shown and accepted; the stored name stays (the runner on the always-on machine and every person's
+# agenda file use it), so `digest` and `reminder` are mapped on the way in and out, and the older names are still accepted.
+AGENDA_TYPE_EN = {"revista": "digest", "recordatorio": "reminder"}
+AGENDA_TYPE_IN = {v: k for k, v in AGENDA_TYPE_EN.items()}
 AGENDA_MIN_EVERY_MIN = 30
 AGENDA_MAX_EVERY_MIN = 7 * 1440
 AGENDA_MAX = 20
@@ -12024,7 +12032,7 @@ AGENDA_MSG = {
            "need": "{type} needs --param {k}=…", "extra": "{type} takes no --param {k}.", "bad_param": "Not a valid parameter: \"{got}\" (form k=v).",
            "unknown": "There is no entry {id} in the agenda.", "did_pause": "Paused: {id} ({label}).", "did_resume": "Resumed: {id} ({label}).",
            "was_paused": "{id} was already paused.", "was_running": "{id} was not paused.", "did_remove": "Removed from the agenda: {id} ({label}).",
-           "labels": {"subs": "new subtitles", "jobnight": "night job search", "revista": "revista", "recordatorio": "reminder"}},
+           "labels": {"subs": "new subtitles", "jobnight": "night job search", "revista": "morning digest", "recordatorio": "reminder"}},
 }
 
 
@@ -12200,7 +12208,8 @@ def _agenda_when(ts):
 
 
 def _agenda_line(e, m):
-    bits = [str(e.get("id")), _agenda_text(e.get("label"), 60) or e.get("type", "?"), f"{e.get('type')}", str(e.get("schedule"))]
+    shown = AGENDA_TYPE_EN.get(e.get("type"), e.get("type"))
+    bits = [str(e.get("id")), _agenda_text(e.get("label"), 60) or shown or "?", f"{shown}", str(e.get("schedule"))]
     if e.get("params"):
         bits[1] += " (" + ", ".join(f"{k}={_agenda_text(v, 60)}" for k, v in sorted(e["params"].items())) + ")"
     if e.get("once"):
@@ -12251,8 +12260,9 @@ def cmd_agenda(argv):
                 print(m.get("no_runner", AGENDA_NO_RUNNER))
                 return 3
             typ = argv[1].strip().lower()
+            typ = AGENDA_TYPE_IN.get(typ, typ)
             if typ not in AGENDA_TYPES:
-                print(m["type"].format(got=_agenda_text(typ, 30), types=", ".join(AGENDA_TYPES)))
+                print(m["type"].format(got=_agenda_text(typ, 30), types=", ".join(AGENDA_TYPE_EN.get(t, t) for t in AGENDA_TYPES)))
                 typ, rc = "?", 2
                 return rc
             if typ in AGENDA_SENDS and not agenda_can_deliver():   # refused now, not a promise that fails at its time
@@ -12277,7 +12287,7 @@ def cmd_agenda(argv):
                         rc = 2
                         return rc
                     if k not in AGENDA_TYPES[typ]:
-                        print(m["extra"].format(type=typ, k=k))
+                        print(m["extra"].format(type=AGENDA_TYPE_EN.get(typ, typ), k=k))
                         rc = 2
                         return rc
                     params[k] = _agenda_text(v, AGENDA_PARAM_CAP)
@@ -12291,7 +12301,7 @@ def cmd_agenda(argv):
                 elif a == "--push" and i + 1 < len(rest) and typ == "recordatorio":
                     push = avisos_task_push(rest[i + 1])
                     if push is None:
-                        print(m.get("bad_push", "--push: siempre, horario o nunca."))
+                        print(m.get("bad_push", "--push: always, hours o never."))
                         rc = 2
                         return rc
                     i += 2
@@ -12300,7 +12310,7 @@ def cmd_agenda(argv):
                     return rc
             missing = [k for k, req in AGENDA_TYPES[typ].items() if req and k not in params]
             if missing:
-                print(m["need"].format(type=typ, k=missing[0]))
+                print(m["need"].format(type=AGENDA_TYPE_EN.get(typ, typ), k=missing[0]))
                 rc = 2
                 return rc
             if once and schedule.startswith("every"):
@@ -12321,7 +12331,7 @@ def cmd_agenda(argv):
                 d["next"] += 1
                 d["entries"].append({"id": aid, "type": typ, "schedule": schedule, "params": params, "label": label, "created": int(time.time()),
                                      "paused": False, "once": once, "tz": tz, "last_run": None, "last_state": None, **({"push": push} if push else {})})
-                return (m["added"].format(id=aid, label=label, type=typ, schedule=schedule, once=m["once"] if once else ""), 0), True
+                return (m["added"].format(id=aid, label=label, type=AGENDA_TYPE_EN.get(typ, typ), schedule=schedule, once=m["once"] if once else ""), 0), True
             text, rc = agenda_mutate(go)
             print(text)
         else:
@@ -12366,6 +12376,7 @@ def avisos_task_push(word):
     mod = avisos_mod()
     w = re.sub(r"\s+", " ", str(word or "").strip().lower())
     if mod is None:
+        w = {"always": "siempre", "hours": "horario", "never": "nunca"}.get(w, w)
         return w if w in ("siempre", "horario", "nunca") else None
     for key in mod.TASK_PUSH:
         if w == key or w in mod.PUSH_WORDS.get(key, ()):
@@ -12389,8 +12400,8 @@ AVISOS_SET_MSG = {
            "vals": {"siempre": "siempre, aunque sea de noche", "horario": "solo dentro del horario (si no, al empezar el horario)",
                     "resumen": "en un resumen diario, o cuando me escribas", "nunca": "nunca por mi cuenta: cuando me escribas"},
            "saved": "Listo, guardado.", "reset": "Listo: volví a los valores por defecto.", "bad_time": "Hora no válida: «{got}» (HH:MM).",
-           "bad_kind": "No conozco ese tipo: «{got}». Tipos: recordatorio, seguimiento, trabajo, novedades, problema.",
-           "bad_val": "Valor no válido: «{got}». Opciones: siempre, horario, resumen, nunca.", "outside": "La hora del resumen tiene que caer dentro del horario ({w}).",
+           "bad_kind": "No conozco ese tipo: «{got}». Tipos: reminder, follow-up, job, news, problem.",
+           "bad_val": "Valor no válido: «{got}». Opciones: always, hours, digest, never.", "outside": "La hora del resumen tiene que caer dentro del horario ({w}).",
            "no_mod": "Los ajustes de avisos no están instalados en este asistente. Hay que avisarle al administrador.",
            "waiting": "Guardados esperando: {n}."},
     "ru": {"head": "Когда я пишу сам:", "hours": "Часы уведомлений: {w} (время {tz}).", "digest": "Ежедневная сводка новостей: {t}.",
@@ -12399,8 +12410,8 @@ AVISOS_SET_MSG = {
            "vals": {"siempre": "всегда, даже ночью", "horario": "только в ваши часы (иначе — в начале часов)",
                     "resumen": "в ежедневной сводке или когда вы напишете", "nunca": "никогда сам: когда вы напишете"},
            "saved": "Готово, сохранено.", "reset": "Готово: вернул настройки по умолчанию.", "bad_time": "Неверное время: «{got}» (ЧЧ:ММ).",
-           "bad_kind": "Не знаю такой тип: «{got}». Типы: recordatorio, seguimiento, trabajo, novedades, problema.",
-           "bad_val": "Неверное значение: «{got}». Варианты: siempre, horario, resumen, nunca.", "outside": "Время сводки должно попадать в часы уведомлений ({w}).",
+           "bad_kind": "Не знаю такой тип: «{got}». Типы: reminder, follow-up, job, news, problem.",
+           "bad_val": "Неверное значение: «{got}». Варианты: always, hours, digest, never.", "outside": "Время сводки должно попадать в часы уведомлений ({w}).",
            "no_mod": "Настройки уведомлений у этого ассистента не установлены. Нужно сказать администратору.",
            "waiting": "Ждут отправки: {n}."},
     "en": {"head": "When I write on my own:", "hours": "Notice hours: {w} ({tz} time).", "digest": "Daily news digest: {t}.",
@@ -12409,8 +12420,8 @@ AVISOS_SET_MSG = {
            "vals": {"siempre": "always, even at night", "horario": "only inside the hours (else at the window start)",
                     "resumen": "in one daily digest, or when you write", "nunca": "never on my own: when you write"},
            "saved": "Done, saved.", "reset": "Done: back to the defaults.", "bad_time": "Not a valid time: \"{got}\" (HH:MM).",
-           "bad_kind": "Unknown type: \"{got}\". Types: recordatorio, seguimiento, trabajo, novedades, problema.",
-           "bad_val": "Not a valid value: \"{got}\". Options: siempre, horario, resumen, nunca.", "outside": "The digest time has to fall inside the hours ({w}).",
+           "bad_kind": "Unknown type: \"{got}\". Types: reminder, follow-up, job, news, problem.",
+           "bad_val": "Not a valid value: \"{got}\". Options: always, hours, digest, never.", "outside": "The digest time has to fall inside the hours ({w}).",
            "no_mod": "The notice settings are not installed on this assistant. The administrator has to be told.",
            "waiting": "Held, waiting: {n}."},
 }
@@ -12469,7 +12480,7 @@ def cmd_avisos(argv):
                 parts = re.findall(r"\d{1,2}(?:[:.h]\d{2})?", words) if sub == "horario" else rest[:1]
             want = {"horario": ("desde", "hasta"), "desde": ("desde",), "hasta": ("hasta",), "resumen": ("resumen",)}[sub]
             if len(parts) != len(want):
-                rc = usage_hint("avisos", word, ("horario", "desde", "hasta", "resumen"))
+                rc = usage_hint("notices", word, ("horario", "desde", "hasta", "resumen"))
                 return rc
             for k, v in zip(want, parts):
                 mins = mod.hm_minutes(v, end=(k == "hasta"))
@@ -12501,7 +12512,7 @@ def cmd_avisos(argv):
                 return rc
             mine.setdefault("push", {})[kind] = val
         else:
-            rc = usage_hint("avisos", word, ("ver", "horario", "desde", "hasta", "push", "resumen", "reset"))
+            rc = usage_hint("notices", word, ("ver", "horario", "desde", "hasta", "push", "resumen", "reset"))
             return rc
         # no zone written here: the stack's own (HERMES_TZ, often unset = the default) would then beat the operator's zone for this
         # person (workers.json people.<stack>.timezone, carried in .avisos-base.json) and move their hours by hours
@@ -12554,16 +12565,16 @@ AVISO_MSG = {
            "bad_time": "Hora no válida: «{got}» (HH:MM, y si no es hoy DD/MM o «mañana»).",
            "bad_span": "Tiempo no válido: «{got}» (por ejemplo 20m, 2h, 1h30).",
            "past": "Ese momento ya pasó: {when}.", "far": "Demasiado lejos: hasta {n} días.",
-           "need_text": "Falta el texto del aviso.", "need_what": "Falta qué vigilar: --pid N, --archivo RUTA o --trabajo ID.",
+           "need_text": "Falta el texto del aviso.", "need_what": "Falta qué vigilar: --pid N, --file RUTA o --job ID.",
            "pid_gone": "El proceso {pid} ya terminó: no hay nada que esperar.", "file_there": "El archivo ya existe: ya terminó.",
            "bad_file": "Ruta no válida: tiene que ser absoluta, dentro de /workdir, /web-outputs, /hermes-files o /tmp.",
            "job_unknown": "No hay ningún trabajo {job} en el registro (trabajos lista).", "job_done": "El trabajo {job} ya terminó ({state}).",
            "radius": "Radio no válido: entre {lo} y {hi} m.", "minutes": "--max no válido: entre 5 y {hi} min.",
-           "full": "Ya hay {n} avisos vigilando: borrá alguno primero (gateway aviso lista).", "full_agenda": "La agenda está llena ({n}): borrá algo primero.",
+           "full": "Ya hay {n} avisos vigilando: borrá alguno primero (gateway notice list).", "full_agenda": "La agenda está llena ({n}): borrá algo primero.",
            "head": "Avisos activos (lo único que le va a escribir por su cuenta):", "empty": "No hay avisos activos: nada le va a escribir por su cuenta.",
            "unknown": "No hay ningún aviso {id}.", "removed": "Borrado: {id} ({label}).", "not_aviso": "{id} es de la agenda pero no es un recordatorio: usá gateway agenda remove {id}.",
-           "bad_push": "--push no válido: «{got}» (siempre, horario o nunca).", "note_hold": " Cae fuera de su horario de avisos ({w}): lo chequeo a esa hora y se lo mando a las {at}. Si lo quiere igual de noche: --push siempre.", "note_next": " No le escribo por mi cuenta: lo ve cuando me vuelva a escribir.",
-           "desk": "lo maneja el escritorio (gateway escritorio cerrar)", "at": "a las", "until": "hasta", "lab_fin": "fin", "lab_llegada": "llegada", "lab_at": "recordatorio", "every": "repite"},
+           "bad_push": "--push no válido: «{got}» (always, hours o never).", "note_hold": " Cae fuera de su horario de avisos ({w}): lo chequeo a esa hora y se lo mando a las {at}. Si lo quiere igual de noche: --push always.", "note_next": " No le escribo por mi cuenta: lo ve cuando me vuelva a escribir.",
+           "desk": "lo maneja el escritorio (gateway desktop close)", "at": "a las", "until": "hasta", "lab_fin": "fin", "lab_llegada": "llegada", "lab_at": "recordatorio", "every": "repite"},
     "ru": {"made_at": "✅ Напоминание {id}: напишу {when}: «{text}». Отправит машина, которая всегда включена, даже если я сплю (может прийти до 5 мин позже).",
            "made_fin": "✅ Напоминание {id}: напишу, когда закончится «{title}» ({what}). Проверяю каждые 5 мин, до {max} мин.",
            "made_llegada": "✅ Напоминание {id}: напишу, когда до {place} останется меньше {r} м (сейчас {d}). Смотрю live-локацию каждые 5 мин, до {max} мин; если её выключить, напоминания не будет.",
@@ -12578,16 +12589,16 @@ AVISO_MSG = {
            "bad_time": "Неверное время: «{got}» (ЧЧ:ММ, и если не сегодня — ДД/ММ или «завтра»).",
            "bad_span": "Неверный срок: «{got}» (например 20m, 2h, 1h30).",
            "past": "Это время уже прошло: {when}.", "far": "Слишком далеко: до {n} дней.",
-           "need_text": "Нет текста напоминания.", "need_what": "Не указано, за чем следить: --pid N, --archivo ПУТЬ или --trabajo ID.",
+           "need_text": "Нет текста напоминания.", "need_what": "Не указано, за чем следить: --pid N, --file ПУТЬ или --job ID.",
            "pid_gone": "Процесс {pid} уже завершился: ждать нечего.", "file_there": "Файл уже есть: всё закончилось.",
            "bad_file": "Неверный путь: нужен абсолютный, внутри /workdir, /web-outputs, /hermes-files или /tmp.",
            "job_unknown": "В журнале нет задачи {job} (trabajos lista).", "job_done": "Задача {job} уже закончилась ({state}).",
            "radius": "Неверный радиус: от {lo} до {hi} м.", "minutes": "Неверный --max: от 5 до {hi} мин.",
-           "full": "Уже {n} напоминаний следят: сначала удалите одно (gateway aviso lista).", "full_agenda": "Расписание заполнено ({n}): сначала удалите что-нибудь.",
+           "full": "Уже {n} напоминаний следят: сначала удалите одно (gateway notice list).", "full_agenda": "Расписание заполнено ({n}): сначала удалите что-нибудь.",
            "head": "Активные напоминания (только они напишут сами):", "empty": "Активных напоминаний нет: само ничего не напишет.",
            "unknown": "Напоминания {id} нет.", "removed": "Удалено: {id} ({label}).", "not_aviso": "{id} — запись расписания, но не напоминание: gateway agenda remove {id}.",
-           "bad_push": "Неверный --push: «{got}» (siempre, horario или nunca).", "note_hold": " Это вне часов уведомлений ({w}): проверю в это время и пришлю в {at}. Если нужно даже ночью: --push siempre.", "note_next": " Сам не напишу: увидите, когда напишете мне.",
-           "desk": "им управляет рабочий стол (gateway escritorio cerrar)", "at": "в", "until": "до", "lab_fin": "конец", "lab_llegada": "прибытие", "lab_at": "напоминание", "every": "повтор"},
+           "bad_push": "Неверный --push: «{got}» (always, hours или never).", "note_hold": " Это вне часов уведомлений ({w}): проверю в это время и пришлю в {at}. Если нужно даже ночью: --push always.", "note_next": " Сам не напишу: увидите, когда напишете мне.",
+           "desk": "им управляет рабочий стол (gateway desktop close)", "at": "в", "until": "до", "lab_fin": "конец", "lab_llegada": "прибытие", "lab_at": "напоминание", "every": "повтор"},
     "en": {"made_at": "✅ Notice {id}: I will write on {when}: \"{text}\". The always-on machine sends it even while I sleep (up to 5 min late).",
            "made_fin": "✅ Notice {id}: I will write when \"{title}\" ends ({what}). Checked every 5 min, for up to {max} min.",
            "made_llegada": "✅ Notice {id}: I will write when you are within {r} m of {place} (now {d}). Your live location is checked every 5 min, for up to {max} min; if you stop sharing it, no notice comes.",
@@ -12602,16 +12613,16 @@ AVISO_MSG = {
            "bad_time": "Not a valid time: \"{got}\" (HH:MM, plus DD/MM or \"tomorrow\" when not today).",
            "bad_span": "Not a valid delay: \"{got}\" (e.g. 20m, 2h, 1h30).",
            "past": "That moment has passed: {when}.", "far": "Too far ahead: up to {n} days.",
-           "need_text": "The notice has no text.", "need_what": "Nothing to watch: --pid N, --archivo PATH or --trabajo ID.",
+           "need_text": "The notice has no text.", "need_what": "Nothing to watch: --pid N, --file PATH or --job ID.",
            "pid_gone": "Process {pid} already ended: nothing to wait for.", "file_there": "The file is already there: it is done.",
            "bad_file": "Not a valid path: absolute, under /workdir, /web-outputs, /hermes-files or /tmp.",
            "job_unknown": "No job {job} in the ledger (trabajos lista).", "job_done": "Job {job} already ended ({state}).",
            "radius": "Not a valid radius: {lo} to {hi} m.", "minutes": "Not a valid --max: 5 to {hi} min.",
-           "full": "{n} notices are watching already: remove one first (gateway aviso lista).", "full_agenda": "The agenda is full ({n}): remove something first.",
+           "full": "{n} notices are watching already: remove one first (gateway notice list).", "full_agenda": "The agenda is full ({n}): remove something first.",
            "head": "Active notices (the only things that will write on their own):", "empty": "No active notices: nothing will write on its own.",
            "unknown": "There is no notice {id}.", "removed": "Removed: {id} ({label}).", "not_aviso": "{id} is an agenda entry, not a reminder: gateway agenda remove {id}.",
-           "bad_push": "Not a valid --push: \"{got}\" (siempre, horario or nunca).", "note_hold": " That falls outside the notice hours ({w}): checked at that time, sent at {at}. To get it even at night: --push siempre.", "note_next": " I will not write on my own: they see it when they next write to me.",
-           "desk": "the desktop handles it (gateway escritorio cerrar)", "at": "at", "until": "until", "lab_fin": "end", "lab_llegada": "arrival", "lab_at": "reminder", "every": "repeats"},
+           "bad_push": "Not a valid --push: \"{got}\" (always, hours or never).", "note_hold": " That falls outside the notice hours ({w}): checked at that time, sent at {at}. To get it even at night: --push always.", "note_next": " I will not write on my own: they see it when they next write to me.",
+           "desk": "the desktop handles it (gateway desktop close)", "at": "at", "until": "until", "lab_fin": "end", "lab_llegada": "arrival", "lab_at": "reminder", "every": "repeats"},
 }
 AVISO_DAY_WORDS = {"hoy": 0, "today": 0, "сегодня": 0, "mañana": 1, "manana": 1, "tomorrow": 1, "завтра": 1, "pasado": 2, "послезавтра": 2}
 
@@ -12907,7 +12918,7 @@ def cmd_aviso(argv):
             print(m["removed"].format(id=hit[0], label=_agenda_text(hit[2].get("title") or hit[2].get("place"), 60)))
             return rc
         if sub not in ("hora", "en", "fin", "llegada"):
-            rc = usage_hint("aviso", word, ("hora", "en", "fin", "llegada", "lista", "borrar"))
+            rc = usage_hint("notice", word, ("hora", "en", "fin", "llegada", "lista", "borrar"))
             return rc
         if not aviso_can_push() and push != "nunca":          # "nunca": shown with the next message, which a web chat has too
             print(m["no_push"] + AVISO_HINT_NONE)
@@ -12978,7 +12989,7 @@ def cmd_aviso(argv):
         if sub == "fin":
             opts, pos = _aviso_opts(rest, {"--pid": "pid", "--archivo": "file", "--file": "file", "--trabajo": "job", "--job": "job", "--max": "max"})
             if opts is None:
-                rc = usage_hint("aviso", pos, ("fin",))
+                rc = usage_hint("notice", pos, ("fin",))
                 return rc
             title = _agenda_text(" ".join(pos), 80)
             if not title:
@@ -13041,7 +13052,7 @@ def cmd_aviso(argv):
         # llegada
         opts, pos = _aviso_opts(rest, {"--radio": "r", "--radius": "r", "--max": "max"})
         if opts is None or not pos:
-            rc = usage_hint("aviso", pos if opts is None else None, ("llegada",))
+            rc = usage_hint("notice", pos if opts is None else None, ("llegada",))
             return rc
         lo, hi, default = AVISO_RADIUS
         r = _aviso_int(opts.get("r", default), lo, hi)
@@ -13132,8 +13143,9 @@ def cmd_help(argv):
     if not argv:
         print("areas: " + ", ".join(areas) + "; try: gateway help <area>")
         return 0
-    area = {"links": "enlaces", "ссылки": "enlaces"}.get(argv[0], argv[0])      # the aliases of a verb share its text
-    if area not in areas:
+    # an older (Spanish) name or an alias shares the text of its English verb (and the other way round while a text still uses the older name)
+    area = next((x for x in (HELP_AREA.get(argv[0]), argv[0], VERB_EN.get(argv[0])) if x in areas), None)
+    if area is None:
         return usage_hint(None, argv[0])
     print("\n".join(areas[area]))
     return 0
@@ -13186,7 +13198,7 @@ def ledger_label(verb, argv):
         for a in argv:
             if skip:
                 skip = False
-            elif a in ("--calidad", "--paralelo"):
+            elif a in ("--quality", "--parallel", "--calidad", "--paralelo"):
                 skip = True
             elif not a.startswith("-"):
                 items.append(a)
@@ -13227,7 +13239,7 @@ class _Tee:
 
 def run_ledgered(verb, fn, argv):
     """Run a long verb and record it in the ledger: start (pid, label, kind), then end (exit code, files, reason)."""
-    led = ledger() if verb in LEDGER_VERBS and not (verb == "bajar" and (not argv or argv[0] == "estado")) else None
+    led = ledger() if verb in LEDGER_VERBS and not (verb == "bajar" and (not argv or argv[0] in ("estado", "status"))) else None
     tid = None
     if led is not None:
         try:
@@ -13410,22 +13422,36 @@ def cmd_modelos(argv):
     return 0
 
 
+# English is the canonical name of every top-level verb; the older Spanish names stay accepted as hidden aliases (bots' memories and
+# skills still use them) and are never shown in the help. The internal key (the gateway log, the work ledger, the known-issue keys
+# of feature_status.json) stays the older name, so nothing stored changes: VERB_EN maps each English name to it.
+VERB_EN = {"desktop": "escritorio", "place": "lugar", "machine": "maquina", "notice": "aviso", "notices": "avisos", "tasks": "tareas",
+           "map": "mapa", "data": "dato", "services": "servicios", "download": "bajar", "links": "enlaces", "ссылки": "enlaces",
+           "idle": "ocio", "channel": "canal", "electricity": "electricidad", "vehicles": "vehiculos", "models": "modelos"}
+HELP_AREA = {"escritorio": "desktop", "lugar": "place", "maquina": "machine", "aviso": "notice", "avisos": "notices", "tareas": "tasks",
+             "mapa": "map", "dato": "data", "servicios": "services", "bajar": "download", "enlaces": "links", "ссылки": "links",
+             "ocio": "idle", "canal": "channel", "electricidad": "electricity", "vehiculos": "vehicles", "modelos": "models"}
+
+
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] in ("help", "--help", "-h"):
         return cmd_help(sys.argv[2:])
     cmds = {"status": cmd_status, "vehiculos": cmd_vehiculos, "estado": cmd_estado, "ayuda": cmd_ayuda, "transcode": cmd_transcode, "upscale": cmd_upscale, "image": cmd_image, "prompt-of": cmd_prompt_of, "maquina": cmd_maquina, "lugar": cmd_lugar, "escritorio": cmd_escritorio, "makevideo": cmd_makevideo, "enhance": cmd_enhance, "mosh": cmd_mosh, "claude": cmd_claude,
             "transcribe": cmd_transcribe, "bench": cmd_bench, "speak": cmd_speak, "pref": cmd_pref,
-            "video": cmd_video, "zabbix": cmd_zabbix, "bajar": cmd_bajar, "mapa": cmd_mapa, "dato": cmd_dato, "servicios": cmd_servicios, "proxmox": cmd_proxmox, "lan": cmd_lan, "qr": cmd_qr, "web": cmd_web, "virus": cmd_virus, "enlaces": cmd_enlaces, "links": cmd_enlaces, "ссылки": cmd_enlaces, "song": cmd_song, "sysadmin": cmd_sysadmin, "electricidad": cmd_electricidad, "tareas": cmd_tareas, "ocio": cmd_ocio, "agenda": cmd_agenda, "aviso": cmd_aviso, "avisos": cmd_avisos, "canal": cmd_canal, "gpu": cmd_gpu, "modelos": cmd_modelos, "models": cmd_modelos}
+            "video": cmd_video, "zabbix": cmd_zabbix, "bajar": cmd_bajar, "mapa": cmd_mapa, "dato": cmd_dato, "servicios": cmd_servicios, "proxmox": cmd_proxmox, "lan": cmd_lan, "qr": cmd_qr, "web": cmd_web, "virus": cmd_virus, "enlaces": cmd_enlaces, "song": cmd_song, "sysadmin": cmd_sysadmin, "electricidad": cmd_electricidad, "tareas": cmd_tareas, "ocio": cmd_ocio, "agenda": cmd_agenda, "aviso": cmd_aviso, "avisos": cmd_avisos, "canal": cmd_canal, "gpu": cmd_gpu, "modelos": cmd_modelos, "models": cmd_modelos,
+            "tasks": cmd_tareas}
+    cmds.update({en: cmds[key] for en, key in VERB_EN.items() if key in cmds and en not in cmds})
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:
         return usage_hint(None, sys.argv[1] if len(sys.argv) > 1 else None)
-    known = known_issue_for(sys.argv[1], sys.argv[2:])
+    verb = VERB_EN.get(sys.argv[1], sys.argv[1])          # the internal key: an English name and its older alias log and ledger the same
+    known = known_issue_for(verb, sys.argv[2:]) or (known_issue_for(sys.argv[1], sys.argv[2:]) if verb != sys.argv[1] else None)
     if known:
         print(known_text(known, ui_lang()) + "\n" + KNOWN_FOR_MODEL)
-        log(gateway=sys.argv[1], known_issue=known["state"])
+        log(gateway=verb, known_issue=known["state"])
         if known["state"] == "off":
             return 3
     try:
-        return run_ledgered(sys.argv[1], cmds[sys.argv[1]], sys.argv[2:])
+        return run_ledgered(verb, cmds[sys.argv[1]], sys.argv[2:])
     finally:
         gate_finish()      # tell the GPU gates the job is over (idle stop, batch count)
 

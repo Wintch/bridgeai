@@ -10,10 +10,12 @@
   trabajos contexto                   the block of text the jobs plugin puts in front of every model turn (empty when nothing to say)
   trabajos aviso --peek [--lang L]    the cut/failed jobs the person has not been told about, as JSON {"ids": [...], "text": "..."}
   trabajos aviso --ack ID[,ID...]     they were told (the router calls this once the notice is shown)
-  trabajos registrar --origen programado --agenda ID --etiqueta LABEL --estado listo|fallo --inicio TS --fin TS
-                     [--tipo KIND] [--archivos PATH ...] [--motivo TEXT]
+  trabajos record --origin scheduled --agenda ID --label LABEL --state done|failed --start TS --end TS
+                     [--kind KIND] [--files PATH ...] [--reason TEXT]
                                       record a run that happened OUTSIDE the bot: the agenda runner on the always-on machine (AGENDA.md);
-                                      TS = epoch seconds or ISO 8601; the same agenda id and start again updates that entry (a retry)
+                                      TS = epoch seconds or ISO 8601; the same agenda id and start again updates that entry (a retry).
+                                      The older Spanish spelling (registrar --origen programado --etiqueta --estado listo|fallo
+                                      --inicio --fin --tipo --archivos --motivo) is still accepted
 
 Why. A list of jobs that only exists in the model's own words is not a list: the model announced "launching the next one"
 without a tool call, the person changed conversation, and nothing remembered what was pending, what had run and what had died.
@@ -1607,7 +1609,7 @@ def record_scheduled(agenda_id, label, state, started, ended, kind="other", outp
     if not AGENDA_ID.fullmatch(agenda_id):
         return None, "bad agenda id"
     if state not in ("listo", "fallo"):
-        return None, "estado must be listo or fallo"
+        return None, "state must be done or failed"
     try:
         started, ended = int(started), int(ended)
     except (TypeError, ValueError):
@@ -1616,7 +1618,7 @@ def record_scheduled(agenda_id, label, state, started, ended, kind="other", outp
         return None, "times out of order or in the future"
     label = clean(label, 80, generic=False)
     if not label:
-        return None, "etiqueta is needed"
+        return None, "label is needed"
     kind = kind if kind in KINDS else "other"
     outs = [clean(o, 200, generic=False) for o in (outputs or []) if str(o).startswith("/")][:10]
 
@@ -1644,12 +1646,20 @@ def _when(text):
     return int(dt.timestamp())
 
 
+# `trabajos record`'s English flags and values, and the older Spanish ones (still accepted: an agenda runner older than this file sends
+# them). Stored values stay as they were (origin "programado", state listo|fallo): every reader of the ledger knows those.
+REC_FLAGS = {"--origin": "--origen", "--label": "--etiqueta", "--state": "--estado", "--start": "--inicio", "--end": "--fin",
+             "--kind": "--tipo", "--files": "--archivos", "--reason": "--motivo"}
+REC_VALUES = {"scheduled": SCHEDULED, "done": "listo", "failed": "fallo"}
+
+
 def _cmd_registrar(args):
-    """trabajos registrar --origen programado --agenda ID --etiqueta X --estado listo|fallo --inicio TS --fin TS [--tipo K] [--archivos P...]
-    [--motivo X]: for the agenda runner. Prints the entry id; a refusal is one line on stderr and exit 2."""
+    """trabajos record --origin scheduled --agenda ID --label X --state done|failed --start TS --end TS [--kind K] [--files P...]
+    [--reason X] (or the older Spanish spelling): for the agenda runner. Prints the entry id; a refusal is one line on stderr and exit 2."""
     known = ("--origen", "--agenda", "--etiqueta", "--estado", "--inicio", "--fin", "--tipo", "--archivos", "--motivo")
     opts, key = {"--archivos": []}, None
     for a in args:
+        a = REC_FLAGS.get(a, a)
         if a in known:
             key = a
             if a != "--archivos":
@@ -1661,22 +1671,26 @@ def _cmd_registrar(args):
         else:
             print(f"trabajos registrar: unexpected argument {clean(a, 40)!r}", file=sys.stderr)
             return 2
+    for k in ("--origen", "--estado"):
+        if opts.get(k) in REC_VALUES:
+            opts[k] = REC_VALUES[opts[k]]
     if opts.get("--origen") != SCHEDULED:
-        print("trabajos registrar: --origen programado is the only origin recorded from outside the bot", file=sys.stderr)
+        print("trabajos record: --origin scheduled is the only origin recorded from outside the bot", file=sys.stderr)
         return 2
     missing = [k for k in ("--agenda", "--etiqueta", "--estado", "--inicio", "--fin") if not opts.get(k)]
     if missing:
-        print("trabajos registrar: missing " + " ".join(missing), file=sys.stderr)
+        en = {old: new for new, old in REC_FLAGS.items()}
+        print("trabajos record: missing " + " ".join(en.get(k, k) for k in missing), file=sys.stderr)
         return 2
     try:
         started, ended = _when(opts["--inicio"]), _when(opts["--fin"])
     except (ValueError, OverflowError):
-        print("trabajos registrar: --inicio/--fin take epoch seconds or ISO 8601", file=sys.stderr)
+        print("trabajos record: --start/--end take epoch seconds or ISO 8601", file=sys.stderr)
         return 2
     tid, why = record_scheduled(opts["--agenda"], opts["--etiqueta"], opts["--estado"], started, ended, kind=opts.get("--tipo") or "other",
                                 outputs=opts["--archivos"], reason=opts.get("--motivo") or "")
     if tid is None:
-        print(f"trabajos registrar: {why}", file=sys.stderr)
+        print(f"trabajos record: {why}", file=sys.stderr)
         return 2
     print(tid)
     return 0

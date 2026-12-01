@@ -18,7 +18,7 @@ turn it on without a bot. The door is one small web front, always on, that every
   only thing the router forwards from the internet: one HTTPS port for every place.
 - **Waking:** the door asks the existing wake service for the host (Wake-on-LAN) and waits for the gate.
 - **Opening and closing:** the door calls the GPU gate's `/place/start`, `/place/stop`, `/place/state` and `/place/keep` with that place's own token,
-  exactly like the bot does (`gateway escritorio`). The gate's rules stay the only rules: idle clock, an open game holds the place, `hold`.
+  exactly like the bot does (`gateway desktop`). The gate's rules stay the only rules: idle clock, an open game holds the place, `hold`.
 - **Entering:** the door reverse-proxies the person's session (HTTPS and the WebSocket that carries the stream) to the place's LAN address and port,
   adding the place's basic-auth header. The place ports stop being forwarded by the router: they answer only on the LAN, from the door.
 - **Night:** a schedule on the door (or the gate) closes places at a set hour unless a game is open or the operator holds them, and the host then sleeps
@@ -26,7 +26,7 @@ turn it on without a bot. The door is one small web front, always on, that every
 
 ## One gate, many fronts
 
-The person may use whichever front they have: the Telegram bot (`gateway escritorio abrir|cerrar|...`), a web bot, or the door. All of them call the
+The person may use whichever front they have: the Telegram bot (`gateway desktop open|close|...`), a web bot, or the door. All of them call the
 same gate endpoints with the same per-place token, so the state is the same everywhere and nothing new decides who may open what.
 
 ## Security

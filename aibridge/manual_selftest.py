@@ -47,10 +47,11 @@ tables = {l: [ln for ln in t.splitlines() if ln.startswith("|")] for l, t in tex
 check("the 'what works where' table has the same rows in the three", len({len(v) for v in tables.values()}) == 1 and len(tables["es"]) >= 10
       and all(ln.count("|") == 4 for v in tables.values() for ln in v))
 check("the table says what the web chat cannot do (reminders, /produccion, commands)",
-      all(w in t for t in texts.values() for w in ("/feedback data", "/produccion", "/lugar", "👍")))
+      all(w in t for t in texts.values() for w in ("/feedback data", "/produccion", "👍")) and all("/place" in t or "/lugar" in t for t in texts.values()))
 ayuda_src = open(f"{HERE}/gateway.py", encoding="utf-8").read()
 plug_src = open(f"{HERE}/hermes_plugins/aibridge-controls/__init__.py", encoding="utf-8").read()
-builtin = {"commands", "stop", "new", "retry", "undo", "model", "btw"}
+builtin = {"commands", "stop", "new", "retry", "undo", "model", "btw",
+           "lugar"}     # the older name of /place, still a quick command (start_hermes.sh); the Spanish manual keeps it
 known = {c for c in re.findall(r'"([a-z]+)":\s*\(', ayuda_src)} | {c for c in re.findall(r'\("([a-z]+)", cmd_', plug_src)} | builtin
 for l, t in texts.items():
     used = set(re.findall(r"(?<![\w/])/([a-z]{3,})\b", re.sub(r"https?://\S+", "", t)))

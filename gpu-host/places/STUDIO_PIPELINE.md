@@ -7,9 +7,9 @@ licensed seat has its own bot and does the Studio-only work for everyone else. T
 
 - **The desktop never signs into Telegram.** The person's Telegram account stays in the Telegram app on their phone or PC and with their own bot. The desktop and the bot share
   exactly two folders, `input` and `output`, through the GPU gate (the place's own token). Nothing else connects them. (built: `place_control.py` file bridge,
-  `gateway escritorio subir|bajar|archivos|borrar`)
+  `gateway desktop upload|download|files|delete`)
 - **The person sees everything graphically.** `Input` and `Output` are ordinary folders on the desktop. The person reviews, renames and deletes there, and the bot's view
-  (`escritorio archivos`) is always the folder as it is. There is no second copy to keep in sync.
+  (`gateway desktop files`) is always the folder as it is. There is no second copy to keep in sync.
 - **Originals are kept.** What the person forwards to the bot lands untouched in `input/originals/`. Whatever the bot makes from it goes next to it and never replaces it.
 - **The GPU only through the gate.** Conversions, renders and Studio jobs are gate tasks with a lease, like everything else on the host.
 - **Between people, only with consent and a log.** A project leaves an editor's place for the Studio seat only when the editor asks, only to a seat of the same studio, and

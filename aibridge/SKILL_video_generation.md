@@ -13,7 +13,7 @@ metadata:
 # Video requests ("make a 5-second video of Spider-Man")
 
 **Use the real model.** If this assistant has a video machine, `gateway makevideo` makes a short clip **with sound** from text
-(MiniMax H3; times per length and what it does badly: `gateway modelos makevideo`).
+(MiniMax H3; times per length and what it does badly: `gateway models makevideo`).
 Not every assistant has one: when it does not, the command says `GPU: not on this bot`; say so at once and offer a code animation (see the end) only if they ask.
 
 ```

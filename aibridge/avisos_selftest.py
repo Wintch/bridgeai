@@ -9,7 +9,7 @@ on a web-only stack), jobwatch holding a finished job outside the hours, the aib
 next answer (once), and the jobs block listing held notices. Fake clock everywhere it decides; no network.
 Run: python3 -I avisos_selftest.py
 """
-import contextlib, datetime, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, time
+import contextlib, datetime, importlib.machinery, importlib.util, io, json, os, re, subprocess, sys, tempfile, time
 import atexit as _st_atexit, shutil as _st_shutil, signal as _st_signal, sys as _st_sys   # all of this test's temp files go into one folder, removed on every exit path
 os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp(prefix="selftest-")
 _st_atexit.register(_st_shutil.rmtree, tempfile.tempdir, True)
@@ -357,6 +357,27 @@ rc2, out2 = run(gw.cmd_avisos, "push", "cosas", "siempre")
 rc3, out3 = run(gw.cmd_avisos, "desde", "25:00")
 check("gateway avisos: a bad value, an unknown type, a bad time are refused (exit 2)", (rc, rc2, rc3) == (2, 2, 2)
       and "Valor no válido" in out and "No conozco ese tipo" in out2 and "Hora no válida" in out3, (out, out2, out3))
+# the English names (canonical) give the same stored values: the stored kinds and push values stay Spanish (avisos.py KINDS/PUSH)
+rc, out = run(gw.cmd_avisos, "push", "job", "always")
+rc2, out2 = run(gw.cmd_avisos, "push", "follow-up", "hours")
+rc3, out3 = run(gw.cmd_avisos, "push", "news", "digest")
+rc4, out4 = run(gw.cmd_avisos, "push", "reminder", "never")
+rc5, out5 = run(gw.cmd_avisos, "push", "problem", "always")
+saved = json.load(open(f"{W}/.avisos.json"))
+check("gateway notices push with the English kinds and values: stored under the older names (job -> trabajo, follow-up -> seguimiento ...)",
+      (rc, rc2, rc3, rc4, rc5) == (0, 0, 0, 0, 0) and saved["push"] == {"trabajo": "siempre", "seguimiento": "horario", "novedades": "resumen",
+                                                                          "recordatorio": "nunca", "problema": "siempre"}, saved)
+rc, out = run(gw.cmd_avisos, "hours", "8-21")
+rc2, out2 = run(gw.cmd_avisos, "show")
+check("gateway notices hours / show (English sub-verbs)", rc == rc2 == 0 and json.load(open(f"{W}/.avisos.json"))["desde"] == "08:00"
+      and "21:00" in out2, (out, out2))
+rc, out = run(gw.cmd_avisos, "push", "cosas", "always")
+rc2, out2 = run(gw.cmd_avisos, "push", "job", "a veces")
+check("the refusals list the English kinds and values, not the stored Spanish ones",
+      "reminder, follow-up, job, news, problem" in out and "always, hours, digest, never" in out2 and "recordatorio" not in out and "siempre" not in out2, (out, out2))
+check("help shows `gateway notices` with the English kinds and values, never the older words",
+      "gateway notices [show] | hours HH:MM-HH:MM" in gw.__doc__ and "push TYPE always|hours|digest|never" in gw.__doc__
+      and "(reminder, follow-up, job, news,\n" in gw.__doc__ and "gateway avisos" not in gw.__doc__)
 rc, out = run(gw.cmd_avisos, "horario", "24h")
 check("gateway avisos horario 24h: always open", rc == 0 and json.load(open(f"{W}/.avisos.json"))["desde"] == json.load(open(f"{W}/.avisos.json"))["hasta"])
 rc, out = run(gw.cmd_avisos, "reset")
@@ -455,7 +476,9 @@ inst = open(os.path.join(HERE, "workers", "install.sh")).read()
 check("the image installs avisos.py where gateway, jobwatch and the plugin look; install.sh puts it beside worker.py",
       "COPY avisos.py /usr/local/lib/aibridge/avisos.py" in df and '"$SRC/../avisos.py" "$DEST/avisos.py"' in inst)
 skill = open(os.path.join(HERE, "SKILL_job_notify.md")).read()
-check("the skill the bot reads explains --seguimiento, --push and gateway avisos", "--seguimiento" in skill and "--push" in skill and "gateway avisos" in skill)
+check("the skill the bot reads explains --follow-up, --push and gateway notices, with the English names only",
+      "--follow-up" in skill and "--push always" in skill and "gateway notices" in skill and "gateway notice at" in skill
+      and not re.search(r"gateway avisos?\b|--seguimiento|--push (siempre|horario|nunca)", skill))
 
 print("\n" + (f"{len(fails)} FAILED: " + "; ".join(fails) if fails else "avisos_selftest: all ok"))
 sys.exit(1 if fails else 0)

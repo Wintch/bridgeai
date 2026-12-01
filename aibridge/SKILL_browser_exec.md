@@ -44,7 +44,7 @@ capture_screenshot("/workdir/capturas/example.png")
   `MEDIA:/workdir/...` line (Hermes delivers only files younger than 10 minutes). A local file should open with
   `new_tab("file:///workdir/...")` (not tested; if it fails, say so instead of retrying).
 - **Do not use the browser for public data a plain request can read** (prices, weather, docs, an API): use `curl`, the
-  `gateway` commands (`gateway dato`, `gateway mapa`) or a script. The browser is for pages that need JavaScript, clicks
+  `gateway` commands (`gateway data`, `gateway map`) or a script. The browser is for pages that need JavaScript, clicks
   or a login, and it is slow and heavy on this server.
 - Playwright scripts for the person's own projects run through `terminal` with that project's venv python, never through
   `browser_exec`.

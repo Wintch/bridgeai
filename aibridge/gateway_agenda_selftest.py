@@ -84,8 +84,10 @@ check("every 0h is too often, beyond a week too rare", S("every 0h")[1] == ("oft
 # --- add, list ------------------------------------------------------------------------------------------------------
 rc, out = run("list")
 check("an empty agenda says so (es)", rc == 0 and out == "Tu agenda está vacía.", out)
-rc, out = run("add", "recordatorio", "0 9 * * 1-5", "--param", "text=tomar agua\nahora", "--label", "agua")
-check("add a reminder: id a1, short answer in Spanish with the 🕖 mark", rc == 0 and out.startswith("Agendado a1: «agua» (recordatorio), 0 9 * * 1-5.") and "🕖 Programado" in out, out)
+rc, out = run("add", "reminder", "0 9 * * 1-5", "--param", "text=tomar agua\nahora", "--label", "agua")
+check("add a reminder (English type name): id a1, short answer in Spanish with the 🕖 mark, the type shown in English",
+      rc == 0 and out.startswith("Agendado a1: «agua» (reminder), 0 9 * * 1-5.") and "🕖 Programado" in out, out)
+check("the stored type keeps its older name (the runner and every agenda file use it)", entries()[0]["type"] == "recordatorio", str(entries()))
 e = entries()[0]
 check("the entry has exactly the agreed fields, the text on one line, never code or a prompt",
       set(e) == {"id", "type", "schedule", "params", "label", "created", "paused", "once", "tz", "last_run", "last_state"}
@@ -93,17 +95,17 @@ check("the entry has exactly the agreed fields, the text on one line, never code
 check("the file is 0600 and no temp file is left", stat.S_IMODE(os.stat(AG).st_mode) == 0o600
       and sorted(os.listdir(f"{tmp}/workdir")) == [".agenda-runner", ".agenda.json", ".agenda.lock"], str(os.listdir(f"{tmp}/workdir")))
 rc, out = run("add", "recordatorio", "0 9 * * 1-5", "--param", "text=tomar agua ahora")
-check("the same type, schedule and params again is not repeated", rc == 0 and "Ya está en la agenda: a1" in out and len(entries()) == 1, out)
+check("the same type (its older Spanish name, still accepted), schedule and params again is not repeated", rc == 0 and "Ya está en la agenda: a1" in out and len(entries()) == 1, out)
 rc, out = run("add", "subs", "every 3h")
 check("add subs with a default label in the person's language", rc == 0 and "«subtítulos nuevos» (subs), every 3h" in out and entries()[1]["params"] == {}, out)
 rc, out = run("add", "jobnight", "30 4 * * *", "--once")
 check("--once is kept on a cron schedule", rc == 0 and entries()[2]["once"] is True and ", una sola vez" in out, out)
-rc, out = run("add", "revista", "every 2h", "--once")
+rc, out = run("add", "digest", "every 2h", "--once")
 check("--once with every is refused", rc == 2 and "--once" in out and len(entries()) == 3, out)
 
 # --- refusals -------------------------------------------------------------------------------------------------------
 rc, out = run("add", "backup", "0 3 * * *")
-check("an unknown type is refused and the valid ones are listed", rc == 2 and "backup" in out and "subs, jobnight, revista, recordatorio" in out, out)
+check("an unknown type is refused and the valid ones are listed", rc == 2 and "backup" in out and "subs, jobnight, digest, reminder" in out and "revista" not in out, out)
 rc, out = run("add", "recordatorio", "0 9 * * *")
 check("a reminder without its text is refused", rc == 2 and "--param text=" in out, out)
 rc, out = run("add", "subs", "every 3h", "--param", "cmd=rm -rf /")
@@ -123,15 +125,15 @@ rc, out = run("pause", "a2")
 check("pause twice says so, rc 0", rc == 0 and "ya estaba en pausa" in out, out)
 rc, out = run("list")
 check("list shows every entry, the paused one marked, never run yet", rc == 0 and out.splitlines()[0].startswith("Tu agenda") and "• a2 · subtítulos nuevos · subs · every 3h · en pausa" in out
-      and "a1 · agua (text=tomar agua ahora) · recordatorio" in out and "todavía no corrió" in out, out)
+      and "a1 · agua (text=tomar agua ahora) · reminder" in out and "todavía no corrió" in out, out)
 rc, out = run("resume", "a2")
 check("resume", rc == 0 and "Reanudada: a2" in out and entries()[1]["paused"] is False, out)
 rc, out = run("remove", "a9")
 check("an unknown id", rc == 2 and "a9" in out, out)
 rc, out = run("borrar", "a3")
 check("remove (Spanish alias)", rc == 0 and "Borrada de la agenda: a3" in out and [e["id"] for e in entries()] == ["a1", "a2"], out)
-rc, out = run("add", "revista", "30 7 * * *")
-check("ids never come back after a remove", rc == 0 and entries()[-1]["id"] == "a4", out)
+rc, out = run("add", "digest", "30 7 * * *")
+check("ids never come back after a remove; `digest` is stored as revista", rc == 0 and entries()[-1]["id"] == "a4" and entries()[-1]["type"] == "revista", out)
 
 # --- what the runner writes is shown --------------------------------------------------------------------------------
 d = json.load(open(AG))
@@ -148,7 +150,9 @@ lang("en")
 rc, out = run("list")
 check("English", rc == 0 and out.startswith("Your agenda") and "paused" in out and "🕖 Scheduled" in out, out)
 rc, out = run("add", "nope", "every 1h")
-check("English refusal lists the types", rc == 2 and "Types: subs, jobnight, revista, recordatorio." in out, out)
+check("English refusal lists the types", rc == 2 and "Types: subs, jobnight, digest, reminder." in out, out)
+check("help shows the English type names and push values",
+      "types: subs, jobnight, digest, reminder" in gw.__doc__ and "[--push always|hours|never]" in gw.__doc__)
 
 # --- the lock: POSIX, held by another process (the runner on the always-on space) -------------------------------------------
 holder = subprocess.Popen([sys.executable, "-c", "import fcntl, sys; f = open(sys.argv[1], 'r+'); fcntl.lockf(f, fcntl.LOCK_EX); "

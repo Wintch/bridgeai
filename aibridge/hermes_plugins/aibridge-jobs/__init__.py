@@ -83,7 +83,7 @@ SKIP_PLATFORMS = {"cron"}
 NO_NOTICE_PLATFORMS = SKIP_PLATFORMS | {"subagent"}     # a delegated subagent's reply goes to the parent model, not to the person: no notice, no language check
 _LANG_SLIPS = {}                                      # session id -> the wrong language of its last reply, until the next turn says so
 _REGISTERS = {}                                       # session id -> "vos" or "tu", the person's last clear Spanish register
-LONG_VERB = re.compile(r"(?:^|[\s;&|(])gateway\s+(?:image|makevideo|enhance|upscale|transcode|mosh|bajar)\b")
+LONG_VERB = re.compile(r"(?:^|[\s;&|(])gateway\s+(?:image|makevideo|enhance|upscale|transcode|mosh|bajar|download)\b")
 # The claimed-work guard (step 5). A tool that only reads does not make anything, so it does not back a "being made" claim.
 READ_ONLY_TOOLS = frozenset({"web_search", "web_extract", "read_file", "search_files", "session_search", "memory", "skill_view", "skills_list",
                              "todo", "todo_list", "vision_analyze", "video_analyze", "clarify", "tool_search", "tool_describe", "read_terminal",

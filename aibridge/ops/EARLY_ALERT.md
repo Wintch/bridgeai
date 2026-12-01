@@ -48,7 +48,7 @@ A signal whose source file is absent (an image without the writers, a stack with
 | `unanswered` | computed: awake brain, last message newer than the last reply, 30 min of silence with no model call, no registered job (`/workdir/jobs/*.json`) and no fresh job-scan marker, message under 3 h old, brain up 3+ min | 3 |
 | `model_err` | telemetry: failed model API calls (not Hermes's background model) | 0.5 each |
 | `failed_turn`, `empty_turn` | telemetry: failed / empty turns of people's channels (not cron) | 2 each |
-| `links_dead` | telemetry: `gateway enlaces` calls that found a dead link | 1 each |
+| `links_dead` | telemetry: `gateway links` calls that found a dead link | 1 each |
 | `rejected` (k = http413, http500..., or payload) | a web chat message the person sent never reached the bot: Open WebUI logged "Error processing chat payload" (with the API's "HTTP <code>" just before it when the API refused, e.g. 413 for a chat with too many photos). The stack's Open WebUI is the container of its `web` list in `stacks.json` that ends in `open-webui` | 3 (one lost message alerts) |
 
 ## Scoring, cooldown, resolve

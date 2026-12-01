@@ -82,7 +82,7 @@ _SEP = r"(?:^|[\s;&|(`$'\"])"
 N2_PATTERNS = [
     ("publish", re.compile(r"\bgit\b[^|;&\n]*\bpush\b", re.I)),
     ("publish", re.compile(r"\bgateway\s+web\s+(publicar|produccion|producción|deshacer|publish|production|undo|subir)\b", re.I)),
-    ("publish", re.compile(r"\bgateway\s+canal\b(?!\s+(estado|lista|ver|status|list)\b)", re.I)),
+    ("publish", re.compile(r"\bgateway\s+(canal|channel)\b(?!\s+(estado|lista|ver|status|list|show)\b)", re.I)),   # English verb, older name
     ("publish", re.compile(_SEP + r"(rclone|sftp|lftp|ftp|twine)\b", re.I)),
     ("publish", re.compile(r"\b(npm|pnpm|yarn|cargo|gem)\s+publish\b", re.I)),
     ("publish", re.compile(r"\bcurl\b[^|;&\n]*(\s-T\b|--upload-file|\s-X\s*['\"]?(POST|PUT|PATCH|DELETE)\b|\s--data|\s-d\b|\s-F\b|--form\b|--json\b)", re.I)),
@@ -107,8 +107,8 @@ N2_PATTERNS = [
     ("mail", re.compile(_SEP + r"(sendmail|msmtp|mutt|neomutt|mailx|mail|swaks|ssmtp)(\s|$)", re.I)),
     ("mail", re.compile(r"\bsmtplib\b|\bnodemailer\b|\bgmail\b[^|;&\n]*\bsend\b|\bgateway\s+(mail|correo)\b", re.I)),
     ("delegate", re.compile(_SEP + r"hermes(\s|$)(?!\s*(--version|-V)\b)", re.I)),
-    ("delegate", re.compile(r"\b(?:tasks|tareas)\s+(crear|asignar|nueva|nuevo|assign|create|new|comentar|comment|cerrar|close|responder|reply)\b", re.I)),
-    ("power", re.compile(r"\bgateway\s+(maquina|lugar|escritorio)\b[^|;&\n]*\b(apagar|congelar|reiniciar|off|freeze|reboot|suspender)\b", re.I)),
+    ("delegate", re.compile(r"\b(tareas|tasks)\s+(crear|asignar|nueva|nuevo|assign|create|new|comentar|comment|cerrar|close|responder|reply)\b", re.I)),
+    ("power", re.compile(r"\bgateway\s+(maquina|lugar|escritorio|machine|place|desktop)\b[^|;&\n]*\b(apagar|congelar|reiniciar|off|freeze|reboot|suspender|shutdown|poweroff)\b", re.I)),
     ("power", re.compile(_SEP + r"(shutdown|poweroff|reboot|halt|systemctl\s+(poweroff|suspend|reboot|halt))(\s|$)", re.I)),
 ]
 
@@ -121,9 +121,12 @@ READ_CMDS = {"ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", 
 FIND_BAD = {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}
 GIT_READ = {"status", "log", "diff", "show", "rev-parse", "ls-files", "blame", "branch", "remote", "describe", "shortlog"}
 GATEWAY_READ = {"ayuda", "help", "-h", "--help", "estado", "status", "state", "image", "enhance", "upscale", "transcribe", "speak", "video",
-                "mapa", "dato", "enlaces", "links", "qr", "lan", "modelos", "models", "vehiculos", "electricidad"}
+                "mapa", "dato", "enlaces", "links", "qr", "lan", "modelos", "models", "vehiculos", "electricidad",
+                "map", "data", "vehicles", "electricity"}      # the English verbs and their older (Spanish) names
 GATEWAY_SUB = {"web": {"estado", "verificar", "status", "check", "ver"}, "maquina": {"estado", "status", "encender", "on", "wake", "lista", "list"},
-               "tasks": {"list", "show", "lista", "listar", "ver"}, "tareas": {"lista", "listar", "list", "ver", "show"}, "servicios": {"lista", "list", "ver"}}
+               "machine": {"estado", "status", "encender", "on", "wake", "lista", "list"}, "tasks": {"list", "show", "lista", "listar", "ver"},
+               "services": {"lista", "list", "ver"},
+               "tareas": {"lista", "listar", "list", "ver", "show"}, "servicios": {"lista", "list", "ver"}}
 LIST_ONLY = {"trabajos": {"lista", "list", "ver", "show"}}
 DYNAMIC = re.compile(r"(^|[\s;&|(])(eval|source\s+/dev/stdin|base64\s+(-d|--decode))\b", re.I)
 SUBST = re.compile(r"\$\(|`|<\(")
@@ -550,12 +553,22 @@ def binary_new(words, since):
     return bool(p) and new_file(os.path.realpath(p), since)
 
 
+# gateway verbs: English is the canonical name, the older Spanish one a hidden alias (gateway.py VERB_EN); an operator's "cmd:gateway maquina"
+# also covers `gateway machine`, and the other way round
+GATEWAY_VERB_PAIRS = {"desktop": "escritorio", "place": "lugar", "machine": "maquina", "notice": "aviso", "notices": "avisos", "tasks": "tareas",
+                      "map": "mapa", "data": "dato", "services": "servicios", "download": "bajar", "links": "enlaces", "idle": "ocio",
+                      "channel": "canal", "electricity": "electricidad", "vehicles": "vehiculos", "models": "modelos"}
+GATEWAY_VERB_PAIRS.update({old: en for en, old in list(GATEWAY_VERB_PAIRS.items())})
+
+
 def _hi_cmd(words, hi):
-    line = " ".join(words)
+    lines = [" ".join(words)]
+    if len(words) > 1 and os.path.basename(words[0]) == "gateway" and words[1] in GATEWAY_VERB_PAIRS:
+        lines.append(" ".join(["gateway", GATEWAY_VERB_PAIRS[words[1]]] + list(words[2:])))
     for h in hi:
         if h.startswith("cmd:"):
             c = h[4:].strip()
-            if c and (line == c or line.startswith(c + " ")):
+            if c and any(line == c or line.startswith(c + " ") for line in lines):
                 return True
     return False
 
