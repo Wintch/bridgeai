@@ -363,7 +363,23 @@ def log(**kw):
         kw["gate_refused"] = GATE["refused"][0]
     if GATE["error"] and "gate_error" not in kw:         # a gate answered with something else than 200, 202 or 409, or did not answer (a fixed word)
         kw["gate_error"] = GATE["error"]
+    if kw.get("gateway") in COLD_VERBS and "cold" not in kw and isinstance(kw.get("host"), str):
+        cold = job_cold(kw["host"])
+        if cold is not None:
+            kw["cold"] = cold
     append_line(LOG, kw)
+
+
+# The stage checks (ops/telemetry.py slow_stages, ops/stage_expect.json) leave out a job whose GPU host or service was started for it.
+COLD_VERBS = ("image", "makevideo", "enhance", "upscale", "transcode", "mosh", "stt", "tts")
+
+
+def job_cold(host):
+    """1 when this command woke the GPU host, or when the gate answered 202 (starting) for HOST; None otherwise. Never 0: a gate's 200
+    or a host without a gate does not mean the model is loaded (a ComfyUI worker exits by itself after its idle time inside a running
+    container), so telemetry tells a warm job from the jobs before it. The 202 is read from GATE["started"] (a set of host names) once
+    gate_ready records it there."""
+    return 1 if GATE["woke"] or host in (GATE.get("started") or ()) else None
 
 
 def mb(path):
@@ -12867,7 +12883,7 @@ MEDIA_MODELS = {
              "licence": "MiniMax H3 Community License (not valid in the EU, UK, South Korea, USA)",
              "good": "motion with sound from a description; a start picture keeps a character or scene",
              "weak": "faces that are small in the frame come out poorly (a face-refine step is evaluated, not installed)",
-             "bench": "measured per job (GPU free, model may need loading): 2 s ~3.7 min, 3 s ~4.3 min, 5 s ~7 min, 10 s ~7.5-15 min, 30 s ~22 min; waiting behind other jobs or a running Resolve comes on top",
+             "bench": "measured per job (GPU free, model may need loading): 2 s ~1.6 min warm on the current video stack; 3 s ~4.3 min, 5 s ~7 min, 10 s ~7.5-15 min, 30 s ~22 min on the older one (not re-measured, likely shorter now); waiting behind other jobs or a running Resolve comes on top",
              "log": ("makevideo", None)},
         ],
     },

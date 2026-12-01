@@ -1,0 +1,17 @@
+{
+  "_doc": [
+    "Expected values of the read-only unlock checks (gpu-host/unlocks.py), per machine role. Copy to BUILD_DIR/unlocks.json (after_batch) or",
+    "gpu-host/unlocks.json on the GPU host (gpu_selfcheck.py, unlocks.py) to change one; a key left out keeps the default in unlocks.py DEFAULTS.",
+    "null: no expected value yet (record only) until the operator decides it. Only drift fails a check; unknown and record never do.",
+    "The GPU host's service flags and power caps are not here: they come from run_services.sh and power_profiles.conf.",
+    "ram_mts / dimms need the root oneshot that writes /run/bridgeai/hwfacts.json; until then they are unknown.",
+    "A machine's own hardware (driver, pcie_gen / pcie_width, ram_mts / dimms, zram_gb) is null here and in DEFAULTS: write it only in the",
+    "untracked copy, e.g. \"pc\": {\"driver\": \"<version>\", \"pcie_gen\": 3, \"pcie_width\": 16, \"ram_mts\": 3200, \"dimms\": 2}."
+  ],
+  "gpu_host": {"persistence": "Enabled", "cpu_driver": "active", "epp": "performance", "governor": null, "boost": "1",
+               "rest_cap_w": null, "unlock_ratio_min": 0.75, "cap_tolerance_w": 1.0},
+  "pc": {"llm_unit": "bridgeai-llm-pc.service", "llm_flags": "-fa on -ub 1024 -b 2048 -c 81920 -np 2 -kvu --no-cache-idle-slots",
+         "llm_service": "llm", "driver": null, "persistence": null, "governor": "schedutil", "boost": "1", "pcie_gen": null,
+         "pcie_width": null, "ram_mts": null, "dimms": null, "cap_tolerance_w": 1.0},
+  "docker_host": {"zram_gb": null, "zram_slack": 0.1, "governor": null, "ram_mts": null, "dimms": null}
+}

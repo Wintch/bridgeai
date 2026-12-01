@@ -1400,6 +1400,49 @@ try:
 finally:
     r.cloud_direct, r.decide, r.local_host, r.idle_gap_hours = _saved
 
+# llama.cpp's own timings (its last streamed chunk, or the whole answer) go on the router's `local` line, with the host that answered:
+# the stage checks (ops/stage_expect.json) judge the home model's read speed against its card
+_m = r.Meter()
+_m.line(b'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"timings":{"prompt_n":3000,"prompt_ms":5940.1,"prompt_per_second":505.04,'
+        b'"predicted_n":40,"predicted_per_second":37.21}}')
+check("meter: llama.cpp timings read off the last chunk", _m.timings, {"prompt_n": 3000, "prompt_per_second": 505.04, "predicted_per_second": 37.21})
+_m2 = r.Meter()
+_m2.chunk({"usage": None, "timings": {"prompt_n": True, "prompt_per_second": "fast"}})
+check("meter: odd timings values are dropped", _m2.timings, {})
+check("local_timings: nothing reported, nothing added", (r.local_timings(r.Meter(), "http://h"), r.local_timings(None, "http://h"), r.local_timings(_m2, "h")),
+      ({}, {}, {}))
+_gwf = r.GATEWAYS
+_had = os.path.exists(_gwf)
+_old_gw = open(_gwf).read() if _had else None
+open(_gwf, "w").write(_json.dumps({"llm": [{"name": "pc", "url": "http://127.0.0.1:1/", "model": "m"}]}))
+check("local_timings: speeds rounded, prompt tokens and the host's gateways name", r.local_timings(_m, "http://127.0.0.1:1"),
+      {"pp_tps": 505.0, "tg_tps": 37.2, "prompt_n": 3000, "llm": "pc"})
+
+
+class LocalTimed(LocalPost):
+    def forward(self, url, body, headers, notice, turn=None, idle=0, need_text=False):
+        self.meter = meter_with("ok", "stop")
+        self.meter.chunk({"timings": {"prompt_n": 900, "prompt_per_second": 2870.4, "predicted_per_second": 75.0}})
+        return True
+
+
+r.cloud_direct, r.local_host = (lambda: False), (lambda: ("http://127.0.0.1:1", "m"))
+r.decide, r.idle_gap_hours = (lambda msgs, tokens=0: ("local", "local", "kt", True)), (lambda msgs: None)
+try:
+    _h = LocalTimed("stop")
+    _bd = _json.dumps({"messages": [{"role": "user", "content": "hola, ¿qué tal?"}], "tools": [{"type": "function", "function": {"name": "f"}}]}).encode()
+    _h.rfile, _h.headers = _io.BytesIO(_bd), {"Content-Length": str(len(_bd))}
+    _h.do_POST()
+    _ll = [_json.loads(x) for x in open(r.LOG).read().splitlines() if '"local"' in x][-1]
+    check("local route: the log line carries the home model's timings and host",
+          (_ll.get("route"), _ll.get("pp_tps"), _ll.get("tg_tps"), _ll.get("prompt_n"), _ll.get("llm")), ("local", 2870.4, 75.0, 900, "pc"))
+finally:
+    r.cloud_direct, r.decide, r.local_host, r.idle_gap_hours = _saved
+    if _had:
+        open(_gwf, "w").write(_old_gw)
+    else:
+        os.remove(_gwf)
+
 _bench = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ops", "bench_models.py")
 if os.path.exists(_bench):                                  # not in the image
     check("bench_models.py --or-private sends the same provider preferences as the router",

@@ -805,7 +805,8 @@ POOL = 50                                              # quantile grid that stan
 ETA_MAX_PENDING = 12                                   # queued jobs that get an ETA (each is a resampled sum over the ones in front)
 # Seconds, end to end at 130 W, warm (gpu-host/MODELS_TUNING.md, the gateway catalog MEDIA_MODELS): only a first guess, used until a
 # recipe has MIN_SAMPLES runs of its own. Every --secs the gateway allows is in the table; any other value has no prior.
-PRIOR_VIDEO_S = {2: 213, 3: 256, 5: 418, 8: 434, 10: 446, 15: 706, 20: 946, 30: 1301}
+# 2 s was re-measured on the current video stack (97 s, 2026-12-01); 3-30 s are from the older stack until re-measured.
+PRIOR_VIDEO_S = {2: 97, 3: 256, 5: 418, 8: 434, 10: 446, 15: 706, 20: 946, 30: 1301}
 PRIOR_IMAGE_S = {"better": 10, "photo": 25, "fast": 5}
 PRIOR_VERB_S = {"enhance": 60, "upscale": 15, "transcode": 60, "mosh": 60}
 _NORMAL = statistics.NormalDist()

@@ -295,6 +295,8 @@ def fake_run(cmd, **kw):
                 return subprocess.CompletedProcess(cmd, 0, "PID\n" + "".join(f"{p}\n" for p in TOP[args[2]]), "")
             return subprocess.CompletedProcess(cmd, 1, "", "")
         return subprocess.CompletedProcess(cmd, 1, "", "")
+    if args[:1] == ["git"] and "rev-parse" in args:  # the host's ComfyUI checkout (unlocks.py comfy_rev)
+        return subprocess.CompletedProcess(cmd, 0, "abc123def456\n", "")
     if "--save-as" in args:
         open(args[args.index("--save-as") + 1], "wb").write(b"proj")
     elif "render" in args and "--out" in args:
@@ -462,6 +464,10 @@ def main():
     el = [json.loads(l) for l in open(os.path.join(tmp, "home", "results.jsonl"))]
     rows = {l["task"]: l["row"] for l in el if l["kind"] == "cap"}
     check("recheck tasks: exit 0 and a row for each", (rc, sorted(rows)), (0, ["imggen", "transcoder", "upscaler", "vidgen", "vidpost"]))
+    cb = json.load(open(os.path.join(tmp, "home", "comfy_benched.json")))
+    check("an image/video run records the ComfyUI commit it measured (unlocks.py comfy_version compares with it)", cb["comfy"], "abc123def456")
+    check("a run without an image or video task records no ComfyUI commit",
+          bg.note_comfy_benched(None, [{"task": "stt", "rows": [1]}, {"task": "imggen", "rows": [], "error": "x"}]), None)
     check("vidgen: frames from the model's grid (5 s = 124 frames, not 5 x 24 = 120): frames_per_wh and wh_per_frame, gross and net18",
           (rows["vidgen"]["per_output"]["units_per_job"], sorted(rows["vidgen"]["per_output"]["gross"]), sorted(rows["vidgen"]["per_output"]["net18"])),
           ({"frames": 124.0}, ["frames_per_wh", "wh_per_frame"], ["frames_per_wh", "wh_per_frame"]))

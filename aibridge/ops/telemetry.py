@@ -13,9 +13,12 @@ What is collected (~/.local/state/telemetry.db, on this host only):
   turns   stack, time, channel (telegram/web/cron), seconds to the final answer, tool calls, tool errors, failed
           (Hermes marked it failed_turn, or no answer at all), empty answer, model, a short hash of the session id
   errors  stack, time, provider, model, HTTP code of failed model API calls (agent.log)
-  wakes   stack, time, reason, seconds, outcome (waker journal)
+  wakes   stack, time, reason, seconds, outcome, first boot on a new image (waker journal)
   host    available RAM, swap used, disk use
-  gw      every gateway call (gateway.py): which gateway, host, seconds, GPU/CPU seconds, MB in/out, fallback, error
+  gw      every gateway call (gateway.py): which gateway, host, seconds, GPU/CPU seconds, MB in/out, fallback, error, the job's recipe and
+          predicted seconds, cold start, GPU power limit; on the router's home-model lines its prompt tokens and speeds
+  stage_samples  every timed sample of a stage in ops/stage_expect.json once, with the background that took it out (slow_stages: a
+          slow median or one far-off run alerts the ops bot as slow:<stage>:<group>; the weekly report compares the medians with E)
   gwhost  each gateway host (ops/gateways.json) up or down, every run
   delegations  one row per delegate_task delegation (2026-11-27: bots hand long tasks to background subagents in their container):
           hashed delegation id and parent session (the same hash as turns.session), started, ended (when it left "running", or
@@ -48,7 +51,7 @@ each collect pushes per stack awake (0/1), running subagents, CPU % of one core 
 people's diagnostics of the last hour (context per call, cache %, compactions, tokens, calls/tools per turn, waits, turns, cost), to the
 trapper host made by `ops/zabbix/provision.py stacks-host` (template ops/zabbix/template_bridgeai_stacks.yaml).
 """
-import argparse, datetime as dt, io, json, os, re, sqlite3, subprocess, sys, tarfile, time, urllib.request
+import argparse, datetime as dt, io, json, math, os, re, sqlite3, statistics, subprocess, sys, tarfile, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "lib"))
@@ -361,6 +364,22 @@ WAKE_RE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[(\S+)\] (ready after 
                      r"wake \((\w+)\) gave up: no memory|evicted by the RAM guard)")
 
 
+def wake_row(line):
+    """(stack, ts, reason, seconds, outcome, first_boot) of one waker journal line, or None. first_boot: the waker's "first on this image"
+    suffix (the first boot on a new image runs every config set once), only known on "ready" lines."""
+    m = WAKE_RE.match(line)
+    if not m:
+        return None
+    ts, name, what = epoch(m.group(1)), m.group(2), m.group(3)
+    if what.startswith("ready"):
+        return (name, ts, m.group(5), float(m.group(4)), "ok", int(line.rstrip().endswith(" first on this image")))
+    if what.startswith("boot"):
+        return (name, ts, "", None, "timeout", None)
+    if what.startswith("wake"):
+        return (name, ts, m.group(6), None, "no_memory", None)
+    return (name, ts, "", None, "evicted", None)
+
+
 def sh(*args, inp=None, timeout=120):
     return subprocess.run(args, input=inp, capture_output=True, text=True, timeout=timeout)
 
@@ -392,8 +411,13 @@ def db():
                                       cost real, prompt_max real, compactions int);
       create index if not exists diag_stack_ts on diag(stack, ts);
       create table if not exists tooluse(ts real, stack, kind, tool, prog, calls int, seconds real, errors int);
-      create index if not exists tooluse_stack_ts on tooluse(stack, ts);""")
+      create index if not exists tooluse_stack_ts on tooluse(stack, ts);
+      create table if not exists stage_samples(stage, grp, ts real, value real, excluded, unique(stage, grp, ts));
+      create index if not exists host_ts on host(ts);
+      create index if not exists gw_host_ts on gw(host, ts);""")
     ensure_turns_unique(c)
+    add_columns(c, "gw", GW_NEW_COLS)
+    add_columns(c, "wakes", (("first_boot", "int"),))
     cols = [r[1] for r in c.execute("pragma table_info(turns)")]
     if "image" not in cols:
         c.execute("alter table turns add column image")   # the build each turn ran on (2026-11-27: rollout by build), NULL before
@@ -408,6 +432,21 @@ def db():
         c.execute("update turns set kind = case source when 'subagent' then 'subagent' when 'cron' then 'cron' else 'person' end")
         c.commit()
     return c
+
+
+# Added to gw on 2026-12-01 for the stage checks (slow_stages): NULL in older rows. recipe and predicted_s come from the job's log line;
+# cold: 1 when the GPU host or service was started for this job, 0 when the gateway knows it was not; limit_w: the GPU power limit of the
+# run; prompt_n, pp_tps, tg_tps, llm: the home model's own timings and host on the router's `local` lines.
+GW_NEW_COLS = (("recipe", ""), ("predicted_s", "real"), ("cold", "int"), ("limit_w", "real"), ("prompt_n", "int"), ("pp_tps", "real"),
+               ("tg_tps", "real"), ("llm", ""))
+
+
+def add_columns(c, table, cols):
+    have = {r[1] for r in c.execute(f"pragma table_info({table})")}
+    for name, typ in cols:
+        if name not in have:
+            c.execute(f"alter table {table} add column {name} {typ}".rstrip())
+    c.commit()
 
 
 PERSON = "coalesce(kind, 'person') != 'subagent'"   # turns that count as people's (and cron's): never a subagent's own turns
@@ -791,6 +830,38 @@ def gw_clean(d):
     return d
 
 
+def _num(x):
+    """A finite number, else None: json.loads gives inf for Infinity or 1e400, and the log is container-writable."""
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
+
+
+def _count(x, top=10 ** 9):
+    """A whole number in [0, top), else None (SQLite takes no integer past 2**63)."""
+    v = _num(x)
+    return int(v) if v is not None and 0 <= v < top else None
+
+
+def _flag(x):
+    return int(x) if x in (0, 1, True, False) else None
+
+
+def gw_recipe(d):
+    """The recipe of a job's line: its own field (gateway.py copies it from the work ledger), else rebuilt from the fields older lines carry
+    (as trabajos.recipe_of_log). A chained video's part line is "makevideo part", never a whole job."""
+    r = d.get("recipe")
+    if isinstance(r, str) and r:
+        return r[:60]
+    g = d.get("gateway")
+    if g == "makevideo":
+        return "makevideo part" if d.get("part") is not None else f"makevideo s={d.get('secs') or 3}"
+    if g == "gpu_wake":                              # a wake another job had already started is only its tail
+        return "gpu_wake shared" if d.get("shared") else "gpu_wake"
+    if g == "image" and d.get("ok"):
+        ref = bool(d.get("ref"))
+        return "image q=" + ("better" if ref else str(d.get("quality") or "better")) + (" ref" if ref else "")
+    return g if g in ("enhance", "upscale", "transcode", "mosh") else None
+
+
 def gw_normalize(d):
     """A router decision as a gw row: the route goes in `host`, ok unless no model answered."""
     if d.get("gateway") != "router":
@@ -1149,10 +1220,13 @@ def collect_stack(c, s, now, last_run, first, new_turns, running=None):
     gw_since = c.execute("select max(ts) from gw where stack=?", (name,)).fetchone()[0] or now - FIRST_LOOKBACK_S
     calls = stack_gateway_log(s, gw_since)
     for d in calls:
-        c.execute("insert or ignore into gw values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        c.execute("insert or ignore into gw(stack, ts, gateway, host, ok, fallback, seconds, gpu_seconds, cpu_seconds, mb_in, mb_out, error, down, "
+                  "recipe, predicted_s, cold, limit_w, prompt_n, pp_tps, tg_tps, llm) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (name, d.get("ts"), d.get("gateway"), d.get("host"), int(bool(d.get("ok"))), int(bool(d.get("fallback"))),
                    d.get("seconds"), d.get("gpu_seconds"), d.get("cpu_seconds"), d.get("mb_in"), d.get("mb_out"),
-                   d.get("error"), ",".join(d.get("down") or [])))
+                   d.get("error"), ",".join(d.get("down") or []), gw_recipe(d), _num(d.get("predicted_s")), _flag(d.get("cold")),
+                   _num(d.get("limit_w")), _count(d.get("prompt_n")), _num(d.get("pp_tps")),
+                   _num(d.get("tg_tps")), d.get("llm")[:40] if isinstance(d.get("llm"), str) else None))
     if not first:
         gateway_alerts(name, calls)
 
@@ -1201,19 +1275,9 @@ def collect(c, stacks):
     since_j = dt.datetime.fromtimestamp(last_run - 60, dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     r = sh("journalctl", "--user", "-u", "aibridge-waker", "--since", since_j + " UTC", "--no-pager", "-o", "cat")
     for line in r.stdout.splitlines():
-        m = WAKE_RE.match(line)
-        if not m:
-            continue
-        ts, name, what = epoch(m.group(1)), m.group(2), m.group(3)
-        if what.startswith("ready"):
-            row = (name, ts, m.group(5), float(m.group(4)), "ok")
-        elif what.startswith("boot"):
-            row = (name, ts, "", None, "timeout")
-        elif what.startswith("wake"):
-            row = (name, ts, m.group(6), None, "no_memory")
-        else:
-            row = (name, ts, "", None, "evicted")
-        c.execute("insert or ignore into wakes values(?,?,?,?,?)", row)
+        row = wake_row(line)
+        if row:
+            c.execute("insert or ignore into wakes(stack, ts, reason, seconds, outcome, first_boot) values(?,?,?,?,?,?)", row)
     for s in stacks:
         p = tts_probe(s)
         if p is None:
@@ -1265,6 +1329,11 @@ def collect(c, stacks):
     if not first:
         alerts(c, stacks, new_turns, disk)
         c.commit()
+        try:   # the stage checks (ops/stage_expect.json) must never stop the collection
+            slow_stages(c)
+            c.commit()
+        except Exception as e:
+            print(f"collect: stage checks failed ({type(e).__name__}: {str(e)[:120]})")
     print(f"collect: {len(new_turns)} new turn(s), host avail={mem}MB swap={swap}MB disk={disk}%")
 
 
@@ -1332,6 +1401,292 @@ def backup_ages(stacks):
             pass
         ages[s["name"]] = (time.time() - newest) / 3600 if newest else None
     return ages
+
+
+# ---------------- slow stages (ops/stage_expect.json) ----------------
+STAGE_EXPECT = os.path.join(HERE, "stage_expect.json")
+STAGE_LOOKBACK_S = 3 * 86400       # source rows re-read each tick; a row already in stage_samples is skipped before its background is read
+STAGE_KEEP_S = 90 * 86400
+BG_WORDS = {"B1": "cold start", "B3": "power limit not the profile's", "B4": "another job on the same GPU", "B6": "first boot on a new image",
+            "B7": "the home model's other slot busy", "B8": "stacks host short of memory", "?": "background not known"}
+BG_SEEN = ("B1", "B3", "B4", "B6", "B7", "B8")   # what this db can tell; any other code a stage excludes makes its samples "?" (never clean)
+GPU_JOBS = ("image", "makevideo", "enhance", "upscale", "transcode", "mosh", "stt", "tts")
+MAX_JOB_S = 4 * 3600               # a gw line is written at the job's end: a line up to this much later may still cover a moment
+STAGE_SETTLE_S = 900               # a job or home-model call is judged once its neighbours of the last 15 min have written their lines
+
+
+def stage_conf(path=None):
+    try:
+        with open(path or STAGE_EXPECT, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) and isinstance(d.get("stages"), list) else None
+    except (OSError, ValueError):
+        return None
+
+
+def card_of(host, hosts):
+    """The graphics card of a gateways host: its `card` field, else a known card name found in its `gpu` text (case-insensitive)."""
+    h = hosts.get(host) if isinstance(hosts, dict) else None
+    if not isinstance(h, dict):
+        return None
+    if isinstance(h.get("card"), str):
+        return h["card"]
+    text = str(h.get("gpu") or "").lower()
+    for card in CARDS:
+        if card.lower() in text:
+            return card
+    return None
+
+
+CARDS = ("RTX 3060 Ti", "GTX 1070 Ti", "GTX 1660 SUPER")
+
+
+def stage_rows(c, st, since, hosts):
+    """[(group, ts, value, background dict)] of one telemetry stage from the db, newer than SINCE. A gw job carries `job` (stack, host,
+    gateway, end, start) and a home-model call `call` (stack, llm host, end, start), for background() to look at the other jobs."""
+    src, out = st.get("source"), []
+    if src == "wakes":
+        for stack, ts, secs, first in c.execute("select stack, ts, seconds, first_boot from wakes where outcome='ok' and seconds is not null "
+                                                "and ts>?", (since,)):
+            out.append((stack, ts, secs, {"first_boot": first}))
+    elif src == "turns":
+        for stack, ts, secs in c.execute("select stack, ts, seconds from turns where failed=0 and tools=0 and seconds is not null and ts>? "
+                                         "and coalesce(kind, 'person')='person'", (since,)):
+            out.append((stack, ts, secs, {}))
+    elif src == "router_local":
+        for stack, llm, ts, tps, n, limit, secs in c.execute(
+                "select stack, llm, ts, pp_tps, prompt_n, limit_w, seconds from gw where gateway='router' and host='local' "
+                "and pp_tps is not null and llm is not null and ts>?", (since,)):
+            if (n or 0) >= st.get("min_prompt_n", 0) and card_of(llm, hosts) == st.get("card"):
+                out.append((llm, ts, tps, {"limit_w": limit, "call": (stack, llm, ts, ts - (secs or 0))}))
+    elif src == "gw":
+        rx = re.compile(st["recipe_re"]) if st.get("recipe_re") else None
+        for stack, host, ts, secs, recipe, cold, limit in c.execute(
+                "select stack, host, ts, seconds, recipe, cold, limit_w from gw where gateway=? and ok=1 and fallback=0 and seconds is not null "
+                "and host is not null and ts>?", (st.get("gateway"), since)):
+            if st.get("recipe") and recipe != st["recipe"] or rx and not rx.fullmatch(recipe or ""):
+                continue
+            if st.get("card") and card_of(host, hosts) != st["card"]:
+                continue
+            grp = f"{host} {recipe}" if st.get("per") == "recipe" else host
+            out.append((grp, ts, secs, {"cold": cold, "limit_w": limit, "job": (stack, host, st.get("gateway"), ts, ts - secs)}))
+    return out
+
+
+def gpu_jobs(c, host, t0, t1):
+    """[(stack, gateway, start, end)] of what ran on HOST, in any stack, at some moment between t0 and t1: GPU jobs, GPU wakes and the
+    router's home-model calls this host answered (llm = HOST). start = end - seconds (the line is written at the end)."""
+    marks = ",".join("?" * len(GPU_JOBS))
+    rows = c.execute(f"select stack, gateway, ts - coalesce(seconds, 0), ts from gw where host=? and ts>? and ts<? and gateway in ({marks}, 'gpu_wake')",
+                     (host, t0, t1 + MAX_JOB_S, *GPU_JOBS)).fetchall()
+    rows += c.execute("select stack, 'router', ts - coalesce(seconds, 0), ts from gw where host='local' and ts>? and ts<? and gateway='router' "
+                      "and llm=?", (t0, t1 + MAX_JOB_S, host)).fetchall()
+    return [r for r in rows if r[2] < t1]
+
+
+def job_warm(c, job, within):
+    """True only when the service was surely still loaded when this job began: a job of the same kind ended on the same host less than
+    WITHIN seconds before (the service's own idle exit, stage_expect.json warm_within_s), and nothing else ran or woke on that host in
+    between (the gate may have swapped services). The gateway's cold flag cannot say this: a ComfyUI worker exits by itself after its
+    idle time inside a running container, and the next job loads the model again while the gate answers 200."""
+    stack, host, gateway, end, start = job
+    if not within:
+        return False
+    prev = c.execute("select max(ts) from gw where host=? and gateway=? and ts<? and ts>=?", (host, gateway, start, start - within)).fetchone()[0]
+    return prev is not None and all(g == gateway for _, g, _, _ in gpu_jobs(c, host, prev, start))
+
+
+def others_during(c, me, host, start, end):
+    """The gateways of the other jobs and home-model calls on HOST during [start, end] (a wake is not a job)."""
+    return [g for s, g, _, e in gpu_jobs(c, host, start, end) if (s, e) != me and g != "gpu_wake"]
+
+
+def background(st, bg, ts, c, conf):
+    """The codes that take this sample out. "?" = this stage excludes something the sample's row cannot tell (an older row, or a code
+    this db never sees: BG_SEEN)."""
+    ex, codes = set(st.get("exclude") or []), []
+    job, call = bg.get("job"), bg.get("call")
+    if "B1" in ex:
+        if bg.get("cold") == 1:
+            codes.append("B1")
+        elif job:
+            codes.append(None if job_warm(c, job, (conf.get("warm_within_s") or {}).get(job[2])) else "B1")
+        else:
+            codes.append("?")
+    if "B3" in ex and bg.get("limit_w") is not None and st.get("limit_w") and abs(bg["limit_w"] - st["limit_w"]) > 1:
+        codes.append("B3")
+    if "B4" in ex or "B7" in ex:
+        if job:
+            others = others_during(c, (job[0], job[3]), job[1], job[4], job[3])
+        elif call:
+            others = others_during(c, (call[0], call[2]), call[1], call[3], call[2])
+        else:
+            others = None
+        if others is None:
+            codes.append("?")
+        else:
+            if "B4" in ex and any(g != "router" for g in others):
+                codes.append("B4")
+            if "B7" in ex and "router" in others:
+                codes.append("B7")
+    if "B6" in ex and "first_boot" in bg:
+        codes.append("?" if bg["first_boot"] is None else "B6" if bg["first_boot"] else None)
+    if "B8" in ex:
+        hp = conf.get("host_pressure") or {}
+        w = hp.get("window_s", 600)
+        r = c.execute("select max(swap_used_mb), min(mem_avail_mb) from host where ts between ? and ?", (ts - w, ts + w)).fetchone()
+        if r and r[0] is not None and (r[0] > hp.get("swap_used_mb", 1e9) or r[1] < hp.get("mem_avail_mb", -1)):
+            codes.append("B8")
+    if ex - set(BG_SEEN):
+        codes.append("?")
+    return ",".join(sorted({x for x in codes if x}))
+
+
+def stage_expected(c, st, grp, now):
+    """E of a stage for one group: the documented value, or the learned one (frozen in meta once there are min_n clean samples, after
+    learn_days since the first of them). None while it is still learning."""
+    if st.get("e") is not None:
+        return float(st["e"])
+    key = f"stage_e:{st['id']}:{grp}"
+    v = meta_get(c, key)
+    if v is not None:
+        return float(v)
+    rows = c.execute("select ts, value from stage_samples where stage=? and grp=? and excluded='' order by ts", (st["id"], grp)).fetchall()
+    days = st.get("learn_days", 0)
+    if len(rows) < st.get("min_n", 3) or (days and now - rows[0][0] < days * 86400):
+        return None
+    span = [v for t, v in rows if t <= rows[0][0] + days * 86400] if days else [v for _, v in rows[:st.get("min_n", 3)]]
+    e = statistics.median(span)
+    meta_set(c, key, e)
+    return e
+
+
+def stage_label(st, grp):
+    where = st.get("card") or st.get("where") or ""
+    return f"{st.get('name', st['id'])} on {where} ({grp})" if where else f"{st.get('name', st['id'])} ({grp})"
+
+
+def fmt_v(v, rate):
+    return f"{v:.0f} tok/s" if rate else (f"{v:.1f} s" if v < 10 else f"{v:.0f} s")
+
+
+def slow_stages(c, conf=None, hosts=None, now=None):
+    """The stage checks (ops/stage_expect.json, rows with "check": "telemetry"): every new sample is stored once in stage_samples with the
+    background that takes it out; per stage and group the median of the last k clean samples against max(slow_x * E, E + a), one clean
+    sample past hard_x * E at once; resolved after resolve_clean clean samples in a row under the threshold. Pure SQL over this db: it
+    never wakes anything. Returns the alerts raised (for tests)."""
+    conf = conf or stage_conf()
+    if not conf:
+        return []
+    if hosts is None:
+        try:
+            hosts = json.load(open(GW_MASTER)).get("hosts", {})
+        except (OSError, ValueError, AttributeError):
+            hosts = {}
+    now = now or time.time()
+    rule = conf.get("rule") or {}
+    raised = []
+    for st in conf["stages"]:
+        if not isinstance(st, dict) or st.get("check") != "telemetry" or not st.get("id"):
+            continue
+        rate = st.get("metric") == "rate"
+        new = {}
+        for grp, ts, val, bg in stage_rows(c, st, now - STAGE_LOOKBACK_S, hosts):
+            if (bg.get("job") or bg.get("call")) and ts > now - STAGE_SETTLE_S:
+                continue                                 # a job running beside this one may not have written its line yet
+            if c.execute("select 1 from stage_samples where stage=? and grp=? and ts=?", (st["id"], grp, ts)).fetchone():
+                continue                                 # judged on an earlier look: its background is never read twice
+            ex = background(st, bg, ts, c, conf)
+            c.execute("insert or ignore into stage_samples values(?,?,?,?,?)", (st["id"], grp, ts, val, ex))
+            if not ex:
+                new.setdefault(grp, []).append((ts, val))
+        for grp, fresh in new.items():
+            e = stage_expected(c, st, grp, now)
+            if e is None or e <= 0:
+                continue
+            hx = st["hard_x"] if "hard_x" in st else rule.get("hard_x", 3.0)    # null: no one-run alert for this stage
+            if rate:
+                limit, hard = e * st.get("low_x", rule.get("low_x", 0.67)), (e / hx if hx else -1.0)
+                bad = lambda v: v < limit
+            else:
+                limit = max(st.get("slow_x", rule.get("slow_x", 1.5)) * e, e + (st.get("a") or 0))
+                hard = e * hx if hx else float("inf")
+                bad = lambda v: v > limit
+            # the one-run alert has its own key: its quiet time never swallows the median alert that may follow
+            key, key1, label = f"slow:{st['id']}:{grp}", f"slow1:{st['id']}:{grp}", stage_label(st, grp)
+            quiet = rule.get("quiet_s", 6 * 3600)
+            streak, worst = 0, None
+            for ts, v in sorted(fresh):
+                streak = clean_streak(c, f"stage:{st['id']}:{grp}", "slow", bad(v), 0 if bad(v) else 1)
+                if (v < hard if rate else v > hard) and ts >= now - rule.get("hard_max_age_s", 6 * 3600):
+                    worst = v if worst is None else (min if rate else max)(worst, v)
+            last = c.execute("select ts, value from stage_samples where stage=? and grp=? and excluded='' order by ts desc limit ?",
+                             (st["id"], grp, st.get("k", 5))).fetchall()
+            total = c.execute("select count(*) from stage_samples where stage=? and grp=? and excluded=''", (st["id"], grp)).fetchone()[0]
+            med = statistics.median(v for _, v in last) if last and total >= st.get("min_n", 3) else None
+            if worst is not None and (med is None or not bad(med)):   # one run far off: at once (the median alert says more when it fires)
+                text = (f"{label}: one run at {fmt_v(worst, rate)}, far under the {fmt_v(e, rate)} expected." if rate else
+                        f"{label}: one run took {fmt_v(worst, rate)}, far over the {fmt_v(e, rate)} expected.")
+                notify.alert(key1, text, quiet=quiet)
+                raised.append((key1, text))
+            if med is None:
+                continue
+            if bad(med):
+                why = c.execute("select excluded, count(*) from stage_samples where stage=? and grp=? and excluded!='' and ts>=? group by 1",
+                                (st["id"], grp, last[-1][0])).fetchall()
+                skipped = {}
+                for codes, n in why:
+                    for code in codes.split(","):
+                        skipped[code] = skipped.get(code, 0) + n
+                tail = ("; excluded: " + ", ".join(f"{n} {BG_WORDS.get(k, k)}" for k, n in sorted(skipped.items()))) if skipped else ""
+                text = f"{label}: median {fmt_v(med, rate)} (n={len(last)}) vs {fmt_v(e, rate)} expected{tail}."
+                notify.alert(key, text, quiet=quiet)
+                raised.append((key, text))
+            elif streak >= rule.get("resolve_clean", RESOLVE_CLEAN):
+                for k in (key, key1):
+                    notify.resolve(k, f"{label}: back to normal (median {fmt_v(med, rate)}, {fmt_v(e, rate)} expected)")
+    c.execute("delete from stage_samples where ts < ?", (now - STAGE_KEEP_S,))
+    return raised
+
+
+def unknown_card_hosts(c, t0, conf, hosts):
+    """The gateways hosts that ran a job a card stage judges since t0 but whose card is not known (no `card` field, no card name in their
+    `gpu` text): their samples are dropped, never judged."""
+    gws = {st.get("gateway") for st in conf["stages"] if isinstance(st, dict) and st.get("check") == "telemetry" and st.get("card")
+           and st.get("source") == "gw"}
+    seen = {h for (h,) in c.execute(f"select distinct host from gw where ts>=? and gateway in ({','.join('?' * len(gws))})", (t0, *gws))} if gws else set()
+    seen |= {h for (h,) in c.execute("select distinct llm from gw where ts>=? and gateway='router' and host='local' and pp_tps is not null", (t0,))}
+    return sorted(h for h in seen if isinstance(h, str) and isinstance(hosts.get(h), dict) and card_of(h, hosts) is None)
+
+
+def stage_report(c, t0, conf=None, hosts=None):
+    """Weekly: the learned median of each judged stage next to its documented E, to update stage_expect.json from (never from one run)."""
+    conf = conf or stage_conf()
+    if not conf:
+        return []
+    if hosts is None:
+        try:
+            hosts = json.load(open(GW_MASTER)).get("hosts", {})
+        except (OSError, ValueError, AttributeError):
+            hosts = {}
+    names = {st["id"]: st for st in conf["stages"] if isinstance(st, dict) and st.get("check") == "telemetry" and st.get("id")}
+    lines = []
+    groups = c.execute("select stage, grp, count(*) from stage_samples where ts>=? and excluded='' group by 1, 2 order by 1, 2", (t0,)).fetchall()
+    for stage, grp, n in groups:
+        vals = [v for (v,) in c.execute("select value from stage_samples where stage=? and grp=? and ts>=? and excluded=''", (stage, grp, t0))]
+        st = names.get(stage, {"id": stage})
+        rate = st.get("metric") == "rate"
+        doc = st.get("e")
+        if doc is None:
+            learned = meta_get(c, f"stage_e:{stage}:{grp}")
+            ref = f"learned E {fmt_v(float(learned), rate)}" if learned is not None else "still learning"
+        else:
+            ref = f"documented E {fmt_v(float(doc), rate)}"
+        lines.append(f"  {stage} {grp}: median {fmt_v(statistics.median(vals), rate)} (n={n}), {ref}")
+    nocard = unknown_card_hosts(c, t0, conf, hosts if isinstance(hosts, dict) else {})
+    if nocard:
+        lines.append(f"  not judged, card unknown (add \"card\" to the host in ops/gateways.json): {', '.join(nocard)}")
+    return ["\n⏱️ Stage times (clean samples) vs expected:"] + lines if lines else []
 
 
 # ---------------- reports ----------------
@@ -1435,6 +1790,7 @@ def report(c, stacks, kind, to_stdout):
     if kind == "weekly":
         out.append("\n🔧 What to improve first (impact = times × people affected):")
         out.extend(ranking(c, stacks, t0) or ["  nothing stands out this week"])
+        out.extend(stage_report(c, t0))
     if len(out) == 1:
         out.append("No activity.")
     text = "\n".join(out)

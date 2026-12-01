@@ -197,7 +197,16 @@ the waker active and without tracebacks, failed user units, disk, the guest, the
 installed frontend-design plugin differs from `skills_vendor/frontend-design`, and `docker_host.design_suggestions` counts what the bots
 suggested for the guide (`ops/design_suggestions.py` on the Docker host lists them; `done STACK` once folded in). `--wake` adds the wake drill (wake service → ssh, timed), `--place`
 opens and closes a place through the gate with its own token (desktop answering, no restart, timed; a place already open is not touched),
-`--chat` one short message to the guest. Each check is compared with the previous pass (`BUILD_DIR/out/after-batch.json`): NEW failures
+`--chat` one short message to the guest. Every pass also reads the unlocks (`gpu-host/unlocks.py`, read-only, no root): `unlock.pc.*` on
+the build machine when it runs the home model, `unlock.<docker host>.*` (zram, governor, memory) and `unlock.<gpu host>.*` (persistence, power
+caps, CPU driver and EPP, the services' flags as `run_services.sh` creates them with the host's `host.env`, known only with `GPU_REPO`, the
+ComfyUI version) when awake; expected values in
+`BUILD_DIR/unlocks.json` (shape: `ops/unlocks.json.example`), only a drift fails. `--battery chat|full|auto` runs the guest test battery
+(`ops/ask_guest.py --battery`, tasks in `ops/guest_battery.json`): each task timed and judged pass/slow (a slow one runs once more first, unless it continues an earlier task's session),
+`guest.battery.<task>` checks; `auto` with `--battery-since REV` is full when code of media, the gateway, the gate or the router changed (not docs or selftests), else chat;
+not run while the Docker host sleeps;
+`--battery-if-gpu-awake` never wakes the GPU host for it. A task is skipped, not failed, while something else would spoil its time (a lane
+lock, the stacks host short of memory, the GPU busy). Each check is compared with the previous pass (`BUILD_DIR/out/after-batch.json`): NEW failures
 (the batch probably broke them; exit 1), STILL failing, FIXED. Run it after every deploy and after every batch of host changes.
 
 What each feature is, how it is validated after a deploy (scripts and the tecnico bot) and the effort to automate each check: [FEATURE_MAP.md](FEATURE_MAP.md).

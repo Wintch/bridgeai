@@ -463,6 +463,31 @@ def local_host():
     return hosts[0]
 
 
+def llm_name(url):
+    """The gateways name of the home model host at URL (the stage checks judge the speed against its card), or None."""
+    try:
+        for h in json.load(open(GATEWAYS)).get("llm") or []:
+            if isinstance(h, dict) and str(h.get("url", "")).rstrip("/") == url and isinstance(h.get("name"), str):
+                return h["name"][:40]
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def local_timings(meter, url):
+    """The home model's own numbers for the router's `local` line: prompt tokens read and the read and write speeds (tokens per second),
+    as llama.cpp reported them, plus which host answered. Empty when it reported none (another server, a cut answer)."""
+    t = getattr(meter, "timings", None) or {}
+    if "prompt_per_second" not in t:
+        return {}
+    out = {"pp_tps": round(t["prompt_per_second"], 1), "llm": llm_name(url)}
+    if "prompt_n" in t:
+        out["prompt_n"] = int(t["prompt_n"])
+    if "predicted_per_second" in t:
+        out["tg_tps"] = round(t["predicted_per_second"], 1)
+    return out
+
+
 def up(url):
     try:
         with urllib.request.urlopen(url + "/health", timeout=2) as r:
@@ -2614,6 +2639,7 @@ class Meter:
     def __init__(self):
         self.t0, self.ttfb, self.finish, self.out, self.tok, self.args = time.time(), None, None, 0, None, {}
         self.ptok = None
+        self.timings = None   # llama.cpp's own timings of a home model answer (its last chunk, or the whole answer): prompt_n and speeds
         self.sz = None        # prompt_sizes(): characters by part of the request, set by forward()
         self.text = []
         self.neurons = None   # Cloudflare Workers AI reports usage.neurons on every chunk (its free plan is 10,000 a day)
@@ -2643,6 +2669,10 @@ class Meter:
             self.tok = u["completion_tokens"]
         if isinstance(u, dict) and isinstance(u.get("prompt_tokens"), int) and not isinstance(u["prompt_tokens"], bool):
             self.ptok = u["prompt_tokens"]            # what the call sent: the part that grows with the context
+        t = d.get("timings")
+        if isinstance(t, dict):
+            self.timings = {k: t[k] for k in ("prompt_n", "prompt_per_second", "predicted_per_second")
+                            if isinstance(t.get(k), (int, float)) and not isinstance(t[k], bool)}
         n = u.get("neurons") if isinstance(u, dict) else None
         if isinstance(n, (int, float)) and not isinstance(n, bool):   # per chunk in a stream, the total in a whole answer: add them up
             self.neurons = (self.neurons or 0) + n
@@ -2994,7 +3024,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not aux:
                     local_reply(self.meter)
                 if first:
-                    log(route="local", reason=reason, seconds=round(time.time() - t0, 1))
+                    log(route="local", reason=reason, seconds=round(time.time() - t0, 1), **local_timings(self.meter, url))
                 return
             if ok is BROKEN:
                 return log(route="none", reason="se cortó la respuesta del modelo local", tried=0, aux=aux)
@@ -3044,7 +3074,7 @@ class Handler(BaseHTTPRequestHandler):
             if not aux:
                 local_reply(self.meter)
             if first:
-                log(route="local", reason=SUBMARINE, seconds=round(time.time() - t0, 1))
+                log(route="local", reason=SUBMARINE, seconds=round(time.time() - t0, 1), **local_timings(self.meter, url))
             return
         if ok is BROKEN:
             return log(route="none", reason="se cortó la respuesta del modelo local", tried=0, aux=aux, submarine=True)
@@ -3289,7 +3319,7 @@ class Handler(BaseHTTPRequestHandler):
                     for c in d.get("choices") or []:
                         if isinstance(c, dict):
                             m.choice(c, False)
-                    m.chunk({"usage": d.get("usage")})
+                    m.chunk({"usage": d.get("usage"), "timings": d.get("timings")})
                 msg = (d.get("choices") or [{}])[0].get("message", {})
                 if need_text and not msg.get("tool_calls") and not text_of(msg).strip():
                     return "empty answer (" + str((d.get("choices") or [{}])[0].get("finish_reason")) + ")"

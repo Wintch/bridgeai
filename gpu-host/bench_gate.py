@@ -1947,6 +1947,30 @@ def recover_bench_start(ctx, err):
     return 3
 
 
+def note_comfy_benched(ctx, results, u=None):
+    """After an image or video task measured without an error: the host's ComfyUI commit goes to <home>/comfy_benched.json, the version
+    unlocks.py's comfy_version compares the checkout with (drift until a bench confirms a change). Returns the commit, or None."""
+    if not any(r.get("task") in ("imggen", "vidgen") and not r.get("error") and not r.get("interrupted") and r.get("rows") for r in results):
+        return None
+    try:
+        if u is None:
+            spec = importlib.util.spec_from_file_location("bench_gate_unlocks", os.path.join(HERE, "unlocks.py"))
+            u = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(u)
+
+        def cmd(argv, timeout=15):
+            r = ctx.run(argv, capture_output=True, text=True, timeout=timeout)
+            return r.returncode, r.stdout or ""
+        rev = u.comfy_rev(cmd, ctx.env or {})
+        if rev:
+            u.confirm_comfy(ctx.home, rev, ctx.now())
+            log(f"ComfyUI {rev}: recorded as measured (gpu_selfcheck's comfy_version compares the checkout with it)")
+        return rev
+    except Exception as e:  # noqa: BLE001 (a side note: never fails the bench)
+        log(f"ComfyUI version not recorded: {type(e).__name__}")
+        return None
+
+
 def main(argv=None, deps=None):
     deps = deps or {}
     args = parse_args(argv if argv is not None else sys.argv[1:], deps.get("home"), deps.get("videos"))
@@ -2092,6 +2116,7 @@ def main(argv=None, deps=None):
             rc = rc or 4
     if results:
         summarize(ctx, results)
+        note_comfy_benched(ctx, results)
     return rc
 
 

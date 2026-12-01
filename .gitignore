@@ -56,6 +56,8 @@ aibridge/ops/key_state.json
 aibridge/ops/web-ratings/
 aibridge/ops/hostcare/hostcare.json
 gpu-host/host.env
+# expected unlock values of this host (unlocks.py); the shape is aibridge/ops/unlocks.json.example
+gpu-host/unlocks.json
 
 # hub (hub/HUB.md): per-server state and secrets
 aibridge/hub.env

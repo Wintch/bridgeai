@@ -297,6 +297,18 @@ check("run: the gate sequence is state, bench start at 130 W, (state polls while
 check("run: the gate is polled while the probe runs (so that a session that starts ends it)", [p for _, p, _ in gate.calls].count("/state") > 2, True)
 check("run: the bench asked for the fixed cap", gate.calls[1][2], {"stack": "selfcheck", "watts": 130})
 check("run: the cap was applied while measuring and is back after", (r["cap_w"], host.limit), (130, 200))
+u_items = {i["item"]: i["state"] for i in (r.get("unlocks") or {}).get("items", [])}
+check("run: the result carries the unlocks section (read-only; persistence read, unknowns never drift)",
+      (u_items.get("persistence"), u_items.get("unlock_param"), "drift" in (r.get("unlocks") or {})), ("ok", "ok", True))
+check("run: the unlocks never change the verdict", r["reasons"], [])
+check("run: the unlocks start nothing (no docker run besides the probe, no docker start/stop)",
+      [c[:2] for c in host.calls if c[:1] == ["docker"] and c[1] in ("run", "start", "stop", "create")], [["docker", "run"]])
+ctx_u = world()[0]
+out_u = io.StringIO()
+with contextlib.redirect_stdout(out_u):
+    code_u = sc.main(["unlocks"], {"host": ctx_u["host"], "state_dir": ctx_u["state_dir"], "gate": ctx_u["gate"], "no_signals": True})
+check("unlocks mode: prints the UNLOCK lines, exit 0, no gate call",
+      (code_u, out_u.getvalue().startswith("UNLOCK "), ctx_u["gate"].calls), (0, True, []))
 docker = [c for c in host.calls if c[:2] == ["docker", "run"]][0]
 check("run: the container is throwaway, read-only, offline, no capabilities, probe mounted read-only",
       all(x in docker for x in ("--rm", "--read-only", "--cap-drop", "--gpus", "--network", "none", "no-new-privileges")) and "/x/probe.py:/probe.py:ro" in docker, True)
