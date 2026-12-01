@@ -156,8 +156,11 @@ fi
 # A job peaks at ~18 GB of RAM: the container is capped at 26 GB (+18 GB swap) so a runaway is killed here, not the desktop.
 # A 5 s clip took 395 s at 130 W (VIDEO_BENCH_RESULTS.md, B4b); nothing raises the power cap for it yet.
 if sel vidgen && [ -n "${VIDEO_TOKEN:-}" ]; then
+  # Triton (the nvfp4 text encoder on cards before Blackwell) compiles a small CUDA helper and loads it: Docker mounts a tmpfs noexec, so
+  # it gets its own small one with exec (TRITON_CACHE_DIR) instead of /work (2026-12-01: "failed to map segment from shared object").
   run vidgen --gpus all -p 8670:8670 -e VIDEO_TOKEN="$VIDEO_TOKEN" -e IDLE_S="${VIDGEN_IDLE_S:-120}" --cap-drop ALL --security-opt no-new-privileges \
     --pids-limit 512 --memory 26g --memory-swap 44g --tmpfs /work:rw,size=3g,uid=$SVC_UID,gid=$SVC_GID "${SVC[@]}" \
+    -e TRITON_CACHE_DIR=/triton --tmpfs /triton:rw,exec,size=512m,uid=$SVC_UID,gid=$SVC_GID \
     -v "${IMGGEN_COMFY:-$HOME/imggen/ComfyUI}":/w/ComfyUI:ro -v "${VIDGEN_MODELS:-$MODELS_DIR/../videogen/models}":/models:ro \
     --log-opt max-size=1m --log-opt max-file=2 vidgen:latest
 elif sel vidgen && [ ${#SEL[@]} -gt 0 ]; then
