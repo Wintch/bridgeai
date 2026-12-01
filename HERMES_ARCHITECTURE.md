@@ -363,6 +363,14 @@ Person controls that work without the model (plugin `aibridge-controls`):
   decide() estimates start + unread tokens at that host's speed (the gate's saved prompt cache counts); over 30 s the person is asked
   for the cloud while the model reads in the background. The router's GET handler never wakes a model (Hermes reads /props and
   /v1/models before each turn; that read used to make a cold model look warm).
+- A home model by name through the router (01/12): `http://127.0.0.1:8650/home/<name>/v1` reaches the gateways.json llm host `<name>`
+  with the gate's lease around each call, the body as Hermes wrote it (no routing, no reasoning default, no 🔒 question). A model 4xx keeps
+  its code and message; anything else is a 503, at once (no connection tried) when the gate did not start a stopped model. Its GETs never
+  wake the model. A name must be an llm host of this stack (gateways.json, so a stack not allowed the host's llm gets a 404 and no wake).
+  Each call is one gateway-log line, route `home` (its own ok and the model's timings; telemetry keeps a failure a failure), and a call
+  with tools marks `.last_model_call` like the router's own turns. ops/degraded_level.py counts such a chain entry as the home model. For any provider that names a gated home host: straight to
+  the host, a model the gate had stopped (idle, or to make room for an image job) stayed stopped and each call waited for a connect
+  timeout (~33 s per attempt; one turn took 353 s on the 8 GB card).
 - Idle compaction (`"idle_compact_tokens": N` per stack in stacks.json; off when absent): right before an idle stop the waker writes
   `/workdir/.compactar.json` and holds the stop (10 min at most) until Hermes answers in `/workdir/.compactar.done.json`. A housekeeping
   chore added by `patches/idle_compact.py` compacts the latest Telegram session through the `/compress` path when its last
@@ -493,6 +501,7 @@ Cloud model choice:
   healthy runs. On 429 or 402 it excludes same-provider candidates (same quota); with nothing else healthy it stays and alerts.
 - Never switches a `custom/*` primary (the local-first router does its own failover, only with consent) or a primary outside the catalog that still answers 200.
 - Chain rewrite: with a cloud primary it sets `fallback_providers` to the healthy entries and appends the local `llm` host as `{provider: custom, model, base_url}` at the end (not probed).
+  A host behind a GPU gate gets the router's `/home/<name>/v1` as base_url, so the gate starts its model before each call.
   With the local-first router as primary it keeps `fallback_providers: []`.
 - Reordering `fallback_providers` needs no restart (Hermes re-reads it every turn). New environment variables do. `config.yaml` writes take the shared lock
   `$XDG_RUNTIME_DIR/hermes-config.lock` (also taken by the model menu). Restart is `docker restart -t 45`, deferred while a turn runs. State is in `~/.local/state/model_guard.json`. It
@@ -610,6 +619,7 @@ What v0.23.4 changed for us (2026-11-26):
 | `code_auto_approve` | `execute_code` runs with no approval on every platform (`AIBRIDGE_CODE_APPROVAL=auto`; `ask` per stack restores the gate) | The people do not read Python; a web turn could not show the prompt and was refused every time (NOTICES.md) |
 | `cron_min_interval` | No scheduled job runs more often than every 5 min (`AIBRIDGE_CRON_MIN_MINUTES`, 0 = off) | An every-minute job made it hard to tell what woke a stack |
 | `help_menu` | Bare `/help` and the Telegram menu show `gateway ayuda` | Hermes listed about 80 developer built-ins and none of the person's commands |
+| `home_model_review` | The automatic background review leaves skills alone when it would run on a home model (a gateways.json llm host or the router, except the router of a `cloud_direct` stack, which sends it to the cloud); `AIBRIDGE_HOME_REVIEW=memory` (default: memory review kept) \| `off` \| `on`. `/refine` is not touched | On 01/12 a small home model as main model rewrote the `image-requests` skill twice in its reviews (a language rule pasted into the title, a procedure of its own) |
 | `home_row_custom` | The home row (`custom`, `local-first`) resolves to the home router | Picking it in `/model` saved `local-first` under the first custom provider, so the cloud was asked for a model that does not exist |
 | `mcp_parked_probe_cap` | A parked MCP server is probed again every 5 min at most (`AIBRIDGE_MCP_PARKED_PROBE_MAX_S`) | v0.23 backs off up to an hour; our media MCP servers are on a GPU host that sleeps when idle, so its tools could stay missing that long after it wakes |
 | `media_caption` | One video or picture plus up to 1024 characters of text arrives as one Telegram message with the text as caption | Hermes sent the text first and the media after, two messages |

@@ -89,6 +89,8 @@
       {"path": "gpu-host/bench_hosts.py", "side": "benchmark", "regex": "MODEL = \"([^\"]+)\""}]},
     {"id": "router-port", "name": "Router port inside the container", "points": [
       {"path": "aibridge/router.py", "side": "router.py", "regex": "\"ROUTER_PORT\", \"(\\d+)\""},
-      {"path": "aibridge/start_hermes.sh", "side": "start_hermes.sh", "regex": "ROUTER_PORT:-(\\d+)"}]}
+      {"path": "aibridge/start_hermes.sh", "side": "start_hermes.sh", "regex": "ROUTER_PORT:-(\\d+)"},
+      {"path": "aibridge/ops/model_guard.py", "side": "model_guard (home model by name in the fallback chain)", "regex": "ROUTER_HOME = \"http://127\\.0\\.0\\.1:(\\d+)/home/\""},
+      {"path": "aibridge/patches/home_model_review.py", "side": "home_model_review patch", "regex": "os\\.environ\\.get\\(\"ROUTER_PORT\"\\) or (\\d+)"}]}
   ]
 }

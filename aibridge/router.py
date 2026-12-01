@@ -679,6 +679,25 @@ def gate_get(g, path, timeout=3):
         return {}
 
 
+# ---- a home model by its own name: /home/<name>/v1/... (01/12, a guest on an 8 GB card) ----
+# A provider whose base_url is the llm host itself (Hermes's fallback chain, a provider added by hand) skips the gate: once the gate
+# stops the model (its idle stop, or to make room for an image job) nothing starts it again, and each call waits for a connect timeout
+# (~33 s per attempt; one turn took 353 s). Through this path every call takes the gate's lease first, like the router's own calls.
+# The body goes as Hermes wrote it: no routing, no reasoning default, no notice, no 🔒 question.
+HOME_PATH = re.compile(r"^/home/([A-Za-z0-9_.-]{1,40})(/[^?#]*)?")
+
+
+def home_named(name):
+    """(url, model) of the gateways.json llm host called NAME, or (None, None)."""
+    try:
+        for h in json.load(open(GATEWAYS)).get("llm") or []:
+            if isinstance(h, dict) and h.get("name") == name and isinstance(h.get("url"), str) and h["url"]:
+                return h["url"].rstrip("/"), h.get("model", "local")
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None, None
+
+
 # ---- a cold home model and a long conversation (19/11: 32k tokens took 193 s to read on a 6 GB card after the idle stop) ----
 # Before decide() wakes the home model, cold_eta() estimates how long it would take to read this conversation: nothing when it is up;
 # when it is stopped, its start plus the tokens the gate's saved prompt cache does not hold (the gate saves it at the idle stop and
@@ -3137,6 +3156,9 @@ class Handler(BaseHTTPRequestHandler):
         # agent, right before the turn's POST. 19/11: that GET started the model, so decide() found it "up" (with nothing read yet),
         # skipped the cold-start estimate and a /new conversation sat 80 s reading 19k tokens. A stopped model answers 404 here, as
         # before the gate, and Hermes takes the context size from /v1/models.
+        home = HOME_PATH.match(self.path)
+        if home:
+            return self.home_get(home.group(1), home.group(2) or "/")
         url = None if cloud_direct() else local_entry()[0]
         if self.path.rstrip("/") in ("/health", "/v1/health"):
             return self.reply(200, {"status": "ok"})
@@ -3180,7 +3202,72 @@ class Handler(BaseHTTPRequestHandler):
                    "session": (_current.get("session") or "")[:8], "feedback": vote, "msg": str(d.get("message_id") or "")[:32]})
         return self.reply(200, {"counted": True, "model": _current["model"]})
 
+    def home_get(self, name, sub):
+        """GET on a home model by name: passed on while it runs. A stopped one is not started (see do_GET); its model list is
+        answered here, so Hermes can still build the agent."""
+        url, model = home_named(name)
+        if not url:
+            return self.reply(404, {"error": "no such home model"})
+        if up(url):
+            try:
+                with urllib.request.urlopen(url + sub, timeout=5) as r:
+                    return self.reply(r.status, r.read(1 << 20), r.headers.get("Content-Type") or "application/json")
+            except urllib.error.HTTPError as e:
+                return self.reply(e.code, e.read(65536) or b"{}")
+            except Exception:
+                pass
+        if sub.rstrip("/") in ("/v1/models", "/models"):
+            return self.reply(200, {"object": "list", "data": [{"id": model, "object": "model", "owned_by": "bridgeai",
+                                                                 "context_length": LOCAL_WINDOW}]})
+        return self.reply(404, {"error": "not found"})
+
+    def home_post(self, name, sub):
+        """A chat call to a home model by name, inside the gate's lease (HOME_PATH). A refusal of the model (4xx: a prompt
+        too long) keeps its code and message, so Hermes can compact; anything else that sent nothing is a 503."""
+        try:                                           # read first: an unread body on this keep-alive connection would be taken for the next request
+            raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        except ValueError:
+            raw = b""
+        url, _ = home_named(name)
+        if not url or not sub.rstrip("/").endswith("/chat/completions"):
+            return self.reply(404, {"error": "not found"})
+        try:
+            body = json.loads(raw or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
+            return self.reply(400, {"error": {"message": "router: the body is not a JSON object", "type": "router"}})
+        if body.get("tools"):                          # early alert: a brain whose main model is a home model by name is still working
+            try:
+                touch_epoch(LAST_MODEL_CALL)
+            except Exception:
+                pass
+        t0 = time.time()
+        hold = gate_hold(url)
+        if hold is None and gate_for(url)[0] is not None and not up(url):
+            # the gate refused (busy card, a bench), does not answer or the host is off, and the model is not running: say so now
+            # instead of a connection attempt that can only fail (up to CONNECT_TIMEOUT on a powered-off host)
+            log(route="home", host=name, ok=False, error="gate", seconds=round(time.time() - t0, 1))
+            return self.reply(503, {"error": {"message": f"router: home model {name} unavailable (the GPU gate did not start it)",
+                                              "type": "router"}})
+        try:
+            ok = self.forward(url + sub.rstrip("/"), with_slot(body, url, not body.get("tools")), {}, None,
+                              idle=IDLE_LOCAL if body.get("stream") else IDLE_LOCAL_WHOLE)
+        finally:
+            gate_release(hold)
+        if ok is True or ok is BROKEN:
+            return log(route="home", host=name, ok=ok is True, seconds=round(time.time() - t0, 1),
+                       **({} if ok is BROKEN else local_timings(getattr(self, "meter", None), url)))
+        log(route="home", host=name, ok=False, error=ok, seconds=round(time.time() - t0, 1))
+        code = re.match(r"HTTP (4\d\d)", ok or "")
+        if code and code.group(1) != "429":
+            return self.reply(int(code.group(1)), {"error": {"message": getattr(self, "rejection", "") or ok, "type": "home"}})
+        return self.reply(503, {"error": {"message": f"router: home model {name} unavailable ({ok})", "type": "router"}})
+
     def do_POST(self):
+        home = HOME_PATH.match(self.path)
+        if home:
+            return self.home_post(home.group(1), home.group(2) or "")
         if self.path.rstrip("/") == "/router/feedback":
             return self.feedback()
         if not self.path.rstrip("/").endswith("/chat/completions"):
@@ -3555,6 +3642,7 @@ class Handler(BaseHTTPRequestHandler):
         with nothing sent (self.probe_kind = "tool" or "claim"); a stream cut before [DONE] is an error with nothing sent."""
         stream = bool(body.get("stream"))
         self.probe_kind = None
+        self.rejection = ""                          # the backend's own reason for a 4xx (home_post passes it on)
         m = self.meter = Meter()
         m.sz = prompt_sizes(body)
         sc = self.scrub = Scrub(getattr(self, "scrub_on", True))
@@ -3564,7 +3652,8 @@ class Handler(BaseHTTPRequestHandler):
             if e.code == 429:
                 learn_limit(url, headers, e)
             elif 400 <= e.code < 500:
-                if TOO_LONG_RE.search(note_rejection(url, e) or ""):
+                self.rejection = note_rejection(url, e) or ""
+                if TOO_LONG_RE.search(self.rejection):
                     return f"HTTP {e.code} too long"
             return f"HTTP {e.code}"
         except Exception as e:

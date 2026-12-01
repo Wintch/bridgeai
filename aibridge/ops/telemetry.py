@@ -812,7 +812,8 @@ ROUTER_ROUTES = {"local": "at home", "nube": "cloud", "ask": "asked permission",
                  "colgado": "cloud model hung", "rechazo": "a model refused the request (4xx)",
                  "cupo-agotado": "free allowance used up", "gate": "the GPU gate did not give the home model",
                  "cold": "home model cold, long read estimated", "prewarm": "home model read the conversation in the background",
-                 "submarino": "submarine mode: the home model could not answer"}
+                 "submarino": "submarine mode: the home model could not answer",
+                 "home": "a home model by name (/home/<name>/v1: model_guard's last fallback, a provider set by hand)"}
 # "colgado" (a timeout), "rechazo" (a 4xx with its reason, item 89), "cupo-agotado" (a weekly allowance used up, item
 # 88) and "gate" (the home model's GPU gate refused or did not answer) are notes about one backend logged next to the turn's own decision.
 
@@ -871,6 +872,10 @@ def gw_normalize(d):
         return dict(d, host=route, ok=False,
                     error=f"{d.get('host')}: " + (f"HTTP {d.get('code')} {d.get('why') or ''}".strip() if route == "rechazo"
                                                   else f"until {d.get('until')}"))
+    if route == "home":                             # one call to a home model by name: its own ok, and the host and reason when it failed
+        ok = d.get("ok") is True
+        return dict(d, host=route, ok=ok,
+                    error=None if ok else f"{d.get('host')}: {d.get('error') or '?'}")
     if route == "submarino":                        # submarine mode (local_only): home only, and home did not answer
         return dict(d, host=route, ok=False, error=f"submarine mode, home model unavailable: {d.get('reason') or '?'}")
     return dict(d, host=route, ok=route != "none",

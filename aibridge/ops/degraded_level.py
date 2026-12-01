@@ -191,12 +191,14 @@ def home_off(features, name, now):
 # ---------------------------------------------------------------- chains and tiers
 
 def entry_provider(provider, base_url):
-    """Provider key of a pinned entry: by its base_url host (a private address is the home model, loopback the stack's router), else
-    a provider name inside the provider string (custom:nvidia-pensar is NVIDIA)."""
-    host = urllib.parse.urlparse(base_url).hostname if base_url else None
+    """Provider key of a pinned entry: by its base_url host (a private address is the home model, loopback the stack's router, and the
+    router's /home/<name>/v1 a home model by name, model_guard's chain entry for a gated host), else a provider name inside the provider
+    string (custom:nvidia-pensar is NVIDIA)."""
+    u = urllib.parse.urlparse(base_url) if base_url else None
+    host = u.hostname if u else None
     if host:
         if host in LOOPBACK:
-            return "router"
+            return "home" if u.path.startswith("/home/") else "router"
         if host in HOST_PROVIDER:
             return HOST_PROVIDER[host]
         try:

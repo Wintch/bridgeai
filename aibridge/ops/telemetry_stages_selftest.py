@@ -109,6 +109,12 @@ try:
     check("a line with prompt_n 1e400 is stored with those fields empty, and the ingest goes on", row == [(None, None, None, None)], row)
 except Exception as e:   # noqa: BLE001
     check("a line with prompt_n 1e400 is stored with those fields empty, and the ingest goes on", False, repr(e))
+n_ok = tel.gw_normalize({"ts": now, "gateway": "router", "route": "home", "host": "pc", "ok": True, "seconds": 3.0, "llm": "pc", "pp_tps": 400.0})
+n_bad = tel.gw_normalize({"ts": now, "gateway": "router", "route": "home", "host": "pc", "ok": False, "error": "gate", "seconds": 0.4})
+got = ((n_ok["host"], n_ok["ok"], n_ok["error"], n_ok["llm"], n_ok["pp_tps"]), (n_bad["host"], n_bad["ok"], n_bad["error"]))
+check("a home call by name: its own ok and timings kept; a failed one stays a failure with host and reason",
+      got == (("home", True, None, "pc", 400.0), ("home", False, "pc: gate")), got)
+check("the report knows the home route", "home" in tel.ROUTER_ROUTES)
 idx = {r[1] for r in c.execute("select * from sqlite_master where type='index'")}
 check("the host table and gw have their time indexes (the B8 and B1/B4 lookups)", {"host_ts", "gw_host_ts"} <= idx, idx)
 

@@ -216,14 +216,23 @@ def read_config(c):
     return text, (prov.group(1) if prov else None), (model.group(1) if model else None), entries
 
 
+ROUTER_HOME = "http://127.0.0.1:8650/home/"   # the stack's router, by host name (router.py HOME_PATH)
+HOME_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")   # the names router.py HOME_PATH accepts (another one stays direct)
+
+
 def local_llms(c):
     """[(model, base_url)] of the stack's local LLM gateways (/etc/aibridge/gateways.json "llm"): always last in the
     chain. Not probed: a GPU host that is off fails fast (connection refused), and it is only reached when every cloud
-    provider above it already failed. Its prompts stay at home."""
+    provider above it already failed. Its prompts stay at home. A host behind a GPU gate goes through the stack's router
+    (/home/<name>/v1): the router asks the gate to start the model before each call. Straight to the host, a model the gate
+    had stopped stayed stopped and every call waited for a connect timeout."""
     _, out, _ = dexec(c, "cat /etc/aibridge/gateways.json 2>/dev/null")
     try:
-        return [(h["model"], h["url"].rstrip("/") + "/v1") for h in json.loads(out or "{}").get("llm", [])]
-    except (ValueError, KeyError, AttributeError):
+        conf = json.loads(out or "{}")
+        gates = conf.get("gates") if isinstance(conf.get("gates"), dict) else {}
+        return [(h["model"], ROUTER_HOME + h["name"] + "/v1" if isinstance(h.get("name"), str) and HOME_NAME.match(h["name"])
+                 and h["name"] in gates else h["url"].rstrip("/") + "/v1") for h in conf.get("llm", [])]
+    except (ValueError, KeyError, AttributeError, TypeError):
         return []
 
 

@@ -53,6 +53,12 @@ check("provider of an entry: custom:nvidia-pensar, a provider host, a private ad
       [dl.entry_provider("custom:nvidia-pensar", None), dl.entry_provider("custom", "https://tokenharbor.ai/v1"),
        dl.entry_provider("custom", "http://192.0.2.10:8630/v1"), dl.entry_provider("nvidia", "http://127.0.0.1:8650/v1")],
       ["nvidia", "tokenharbor", "home", "router"])
+check("provider of an entry: the router's /home/<name>/v1 (model_guard's gated home host) is the home model, not the router",
+      dl.entry_provider("custom", "http://127.0.0.1:8650/home/gpu-a/v1"), "home")
+check("a pinned chain whose last entry is a gated home host by name: counted as home",
+      dl.chain_of({"default": "nvidia/nemotron-3.5-super-vl-120b-a12b", "provider": "nvidia", "base_url": None,
+                   "fallbacks": [{"provider": "custom", "model": "gemma-4-e4b", "base_url": "http://127.0.0.1:8650/home/gpu-a/v1"}]},
+                  {}, {}, [], [])[1][-1], {"name": "casa gemma-4-e4b", "provider": "home", "model": "gemma-4-e4b"})
 
 MASTER = {"hosts": {"gpu-a": {"llm": 8630, "llm_model": "gemma-4-e4b"}, "gpu-b": {"transcode": 1}},
           "stacks": {"pin": {"gpu": ["gpu-a"]},
