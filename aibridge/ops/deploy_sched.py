@@ -15,6 +15,8 @@ DEPLOY_POLL_S (5) seconds from a read of the host (load, /proc/meminfo, `docker 
   * at least DEPLOY_LAUNCH_GAP_S (3) since the previous boot started, so the host read shows it first (measured: with load at 0.25/CPU
     of 16 and 9 GB spare, the old 10 s gap, not the host, set the pace: 11 stacks took ~170 s, one boot alone 33 s, 3-4 at once 44 s);
   * fewer than DEPLOY_MAX_INFLIGHT in flight, when set (1 = the old one-by-one order; default 0 = no cap besides the above).
+The limits in use (max_inflight, load_per_cpu) are printed and go on the `recreates` phase line; `--limits` prints them alone (ops/pipeline.sh
+adds them to the deploy's start and end lines in deploys.log).
 With nothing in flight one is started anyway (never fewer than one: the deploy always moves on, as the serial loop did). A stack whose brain
 is already running costs nothing (the script refuses it at once): it is started at once, without the checks or the gap, and takes no gap. A failed recreate never stops the others.
 
@@ -134,8 +136,20 @@ class Host:
 
     def recreate(self, stack, log_path):
         log = open(log_path, "w")
-        return subprocess.Popen(["ssh", "-n", "-o", "BatchMode=yes", self.host, f"cd ~/aibridge && ops/recreate_hermes.sh {stack}"],
-                                stdout=log, stderr=subprocess.STDOUT, start_new_session=True), log
+        return subprocess.Popen(recreate_cmd(self.host, stack), stdout=log, stderr=subprocess.STDOUT, start_new_session=True), log
+
+
+def recreate_cmd(host, stack, env=os.environ):
+    """The ssh command of one recreate. Under ops/pipeline.sh's shared connection (ops/lib/ssh_mux.sh, SSH_MUX_DIR set) each recreate,
+    a session of up to several minutes, gets its own connection (ControlPath=none): the host reads stay on the shared one, which then
+    never carries more than a few sessions at once (sshd's MaxSessions)."""
+    own = ["-o", "ControlPath=none"] if env.get("SSH_MUX_DIR") else []
+    return ["ssh", "-n", "-o", "BatchMode=yes", *own, host, f"cd ~/aibridge && ops/recreate_hermes.sh {stack}"]
+
+
+def limits_kv(cfg):
+    """The recreate limits as deploys.log fields: max_inflight (0 = no cap besides load, memory and max_awake) and load_per_cpu."""
+    return {"max_inflight": cfg["max_inflight"], "load_per_cpu": cfg["load_per_cpu"]}
 
 
 def run(stacks, host, cfg, results_path, phases_path=None, logdir=None, out=print, clock=time.time, sleep=time.sleep):
@@ -150,8 +164,8 @@ def run(stacks, host, cfg, results_path, phases_path=None, logdir=None, out=prin
     if conf.get("telemetry_error"):
         out(f"telemetry not readable on the host ({conf['telemetry_error']}): needs from stacks.json / {cfg['default_need_mb']} MB")
     needs = {s: need_mb(s, peaks, info.get(s), cfg["default_need_mb"]) for s in stacks}
-    out(f"parallel recreates: load < {cfg['load_per_cpu']}/CPU of {conf.get('ncpu')}, reserve {cfg['reserve_mb']} MB, max_awake {cfg['max_awake']}; "
-        f"needs " + ", ".join(f"{s} {needs[s]} MB" for s in stacks))
+    out(f"parallel recreates: load < {cfg['load_per_cpu']}/CPU of {conf.get('ncpu')}, reserve {cfg['reserve_mb']} MB, max_awake {cfg['max_awake']}, "
+        f"max in flight {cfg['max_inflight'] or 'no cap'} (DEPLOY_MAX_INFLIGHT); needs " + ", ".join(f"{s} {needs[s]} MB" for s in stacks))
     logdir = logdir or os.path.dirname(os.path.abspath(results_path))
     queue, inflight, watching, done = list(stacks), {}, {}, {}
     last_launch, last_why = -1e9, None
@@ -230,7 +244,7 @@ def run(stacks, host, cfg, results_path, phases_path=None, logdir=None, out=prin
     wall = clock() - t_all
     for s, t_end in watching.items():   # not waited for (DEPLOY_WAIT_STOPS=1 waits): the waker stops it and logs when
         phase("stop", clock() - t_end, stack=s, result="pending"); done[s]["stop"] = "the waker stops it (not waited for)"
-    phase("recreates", wall, stacks=len(stacks))
+    phase("recreates", wall, stacks=len(stacks), **limits_kv(cfg))
     with open(results_path, "w") as f:
         for s in stacks:
             f.write(f"{s} {done[s]['rc']}\n")
@@ -246,6 +260,9 @@ def run(stacks, host, cfg, results_path, phases_path=None, logdir=None, out=prin
 
 
 def main(argv):
+    if argv == ["--limits"]:   # ops/pipeline.sh puts them on the deploy's start and end lines in deploys.log
+        print(" ".join(f"{k}={v}" for k, v in limits_kv(CFG_DEFAULTS).items()))
+        return 0
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--host", required=True); ap.add_argument("--results", required=True)
     ap.add_argument("--phases"); ap.add_argument("--logdir"); ap.add_argument("stacks", nargs="+")

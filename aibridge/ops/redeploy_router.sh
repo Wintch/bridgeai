@@ -168,13 +168,6 @@ ids="$(ssh "$HOST" "docker image inspect -f '{{.Id}}' aibridge-hermes-agent:$TAG
 read -r old_id new_id <<<"$ids"
 if [ "$old_id" = "$new_id" ]; then echo "image unchanged ($new_id): nothing differed from the last build"
 else echo "image rebuilt: $old_id -> $new_id; rollback tag aibridge-hermes-agent:$TAG"; fi
-# Retention after the build: KEEP_AGENT_TAGS / KEEP_BASE_TAGS newest rollback tags (each one can pin ~10 GB after a base
-# rebuild). Under the containerd image store most "build cache" is the images' own layers, but the unused part can still be
-# several GB, so it is pruned whole, not by age (several deploys in one day pruned nothing with an age filter).
-t_ph=$SECONDS
-ssh "$HOST" "$PRUNE_REMOTE; df -h / | tail -1 | awk '{print \"disk: \" \$4 \" free (\" \$5 \" used)\"}'"
-ph prune $((SECONDS - t_ph))
-
 # A stack found awake is not recreated now: leave the waker a note (JSON with the image id, ~aibridge/ops/wake/<name>.update_pending; the file holds
 # no secret and is git-ignored). Written atomically; a recreate that succeeds removes it.
 mark_pending() {
@@ -189,6 +182,14 @@ clear_pending() { [[ "$1" =~ ^[A-Za-z0-9_.-]+$ ]] && ssh "$HOST" "rm -f aibridge
 # Exit: 1 when any recreate failed (whatever the others did), else 3 when any stack was left to the waker, else 0.
 results="$(mktemp)"; sched_logs="${DEPLOY_LOGDIR:-$(mktemp -d)}"; mkdir -p "$sched_logs"
 python3 ops/deploy_sched.py --host "$HOST" --results "$results" ${DEPLOY_PHASES:+--phases "$DEPLOY_PHASES"} --logdir "$sched_logs" "${STACKS[@]}"
+# Retention once every recreate has ended (it ran before them: 6-21 s on the path to the first recreate, its disk work beside the boots, and
+# the old image was still in use then): KEEP_AGENT_TAGS / KEEP_BASE_TAGS newest rollback tags (each one can pin ~10 GB after a base
+# rebuild). Under the containerd image store most "build cache" is the images' own layers, but the unused part can still be
+# several GB, so it is pruned whole, not by age (several deploys in one day pruned nothing with an age filter). The disk guard above
+# still prunes first when the host is short of space before the pull.
+t_ph=$SECONDS
+ssh "$HOST" "$PRUNE_REMOTE; df -h / | tail -1 | awk '{print \"disk: \" \$4 \" free (\" \$5 \" used)\"}'"
+ph prune $((SECONDS - t_ph))
 rc=0; awake=0
 for s in "${STACKS[@]}"; do
   code="$(awk -v s="$s" '$1 == s { print $2 }' "$results")"
