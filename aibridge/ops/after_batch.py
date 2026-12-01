@@ -303,6 +303,59 @@ if found:
 else:
     print(f"CHECK secrets_in_history.{name} ok none of {len(secrets)} secret(s) from its gateways.json in the history")
 '''
+# B34: a person asked a GPU tool and no machine took it ("no_host" in the telemetry). Video generation was out for every bot for 8 days
+# (2026-11-23 to 12-01: the GPU host was reinstalled without it) and only a person hitting it told us. Last 24 h, per tool:
+# - nobody tried a host ("" down) and no bot's gateways.json lists that service now: the fleet lost it -> fail;
+# - nobody tried a host, but other bots have it: not set up for this bot (may be on purpose) -> ok, with the count;
+# - hosts were tried and none answered: they were off or unreachable for a person's request -> fail.
+# A hole that is filled since (the bot's file lists the service now) turns ok with "set up since". Counts only, no prompts.
+NO_HOST_PY = r"""
+import glob, json, os, sqlite3, sys, time
+DB, ROOT = sys.argv[1], sys.argv[2]
+KEY = {"makevideo": "video", "image": "image", "transcode": "transcode", "upscale": "upscale", "enhance": "vidpost", "mosh": "mosh",
+       "stt": "stt", "tts": "tts"}
+views = {}
+for f in glob.glob(f"{ROOT}/stacks/*/gateways/gateways.json"):
+    views[f.split("/")[-3]] = f
+for f in glob.glob(f"{ROOT}/guests/*/gateways/gateways.json"):
+    views["guest-" + f.split("/")[-3]] = f
+views["hernik"] = f"{ROOT}/gateways-hernik/gateways.json"
+has = {}
+for n, f in views.items():
+    try:
+        has[n] = {k for k, v in json.load(open(f)).items() if isinstance(v, list) and v}
+    except (OSError, ValueError):
+        pass
+try:
+    db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    rows = db.execute("select stack, gateway, coalesce(down, '') from gw where error = 'no_host' and ts > ?", (time.time() - 86400,)).fetchall()
+except sqlite3.Error as e:
+    print(f"CHECK gpu_no_host fail telemetry unreadable ({type(e).__name__})"); sys.exit()
+seen = {}
+for stack, gw, down in rows:
+    tried = [t for t in down.split(",") if t and ":" not in t]        # "groq:no_key" is the cloud step, not a GPU host
+    seen.setdefault((gw, stack, bool(tried)), 0)
+    seen[(gw, stack, bool(tried))] += 1
+fails, notes = [], []
+for (gw, stack, tried), c in sorted(seen.items()):
+    k = KEY.get(gw, gw)
+    if tried:
+        fails.append(f"{gw}: {c} request(s) of {stack} found no machine answering")
+    elif k in has.get(stack, set()):
+        notes.append(f"{gw}: {c} of {stack} before it was set up (set up since)")
+    elif not any(k in v for v in has.values()):
+        fails.append(f"{gw}: {c} request(s) of {stack}, and no bot has a {k} machine any more")
+    else:
+        notes.append(f"{gw}: {c} of {stack} (not set up for this bot)")
+if fails:
+    print("CHECK gpu_no_host fail " + "; ".join(fails + notes))
+else:
+    print("CHECK gpu_no_host ok " + ("; ".join(notes) if notes else "no GPU request without a machine in 24 h"))
+"""
+DOCKER_HOST_SCRIPT += r'''
+python3 -I - ~/.local/state/telemetry.db "$PWD" <<'NHPY'
+''' + NO_HOST_PY + r'''NHPY
+'''
 DOCKER_HOST_SCRIPT += r'''
 for n in $(python3 -c 'import json; print(" ".join(s["name"] for s in json.load(open("ops/wake/stacks.json"))["stacks"]))'); do
   if [ "$n" = hernik ]; then p=hermes-config; g=gateways-hernik; else p=stacks/$n/persist; g=stacks/$n/gateways; fi

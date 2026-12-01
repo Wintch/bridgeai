@@ -77,6 +77,39 @@ os.remove(DB)
 check("S11: no history yet is ok", run_hs(), "CHECK secrets_in_history.hernik ok no history yet (2 secret(s) in gateways.json)")
 check("S11: the loop runs it per stack in a throwaway container with read-only mounts and no network",
       all(x in ab.DOCKER_HOST_SCRIPT for x in ("secrets_in_history", "--network none", ":/p:ro", ":/g:ro", "<<'HSPY'")), True)
+# ---- B34: GPU requests that found no machine (telemetry gw, error no_host), last 24 h
+import shutil, time
+nh = tempfile.mkdtemp()
+def nh_view(path, d):
+    os.makedirs(os.path.dirname(f"{nh}/{path}"), exist_ok=True); json.dump(d, open(f"{nh}/{path}", "w"))
+def nh_run(*rows):
+    db = f"{nh}/t.db"
+    if os.path.exists(db):
+        os.remove(db)
+    c = sqlite3.connect(db); c.execute("create table gw (stack text, ts real, gateway text, error text, down text)")
+    c.executemany("insert into gw values (?,?,?,?,?)", rows); c.commit(); c.close()
+    return subprocess.run([sys.executable, "-I", "-", db, nh], input=ab.NO_HOST_PY, capture_output=True, text=True).stdout.strip()
+now = time.time()
+nh_view("gateways-hernik/gateways.json", {"image": [{"name": "a", "url": "u"}], "stt": [{"name": "v", "url": "u"}]})
+nh_view("stacks/disenador/gateways/gateways.json", {"image": [{"name": "a", "url": "u"}]})
+nh_view("guests/prueba/gateways/gateways.json", {"stt": [{"name": "v", "url": "u"}]})
+check("no_host: nothing in 24 h is ok (an older one does not count)", nh_run(("hernik", now - 90000, "makevideo", "no_host", "")),
+      "CHECK gpu_no_host ok no GPU request without a machine in 24 h")
+check("no_host: a service no bot has any more fails (the B34 case: video gone for the whole fleet)",
+      nh_run(("hernik", now - 60, "makevideo", "no_host", ""), ("hernik", now - 30, "makevideo", "no_host", "")),
+      "CHECK gpu_no_host fail makevideo: 2 request(s) of hernik, and no bot has a video machine any more")
+check("no_host: a service other bots have is 'not set up for this bot', ok", nh_run(("guest-prueba", now - 60, "image", "no_host", "")),
+      "CHECK gpu_no_host ok image: 1 of guest-prueba (not set up for this bot)")
+check("no_host: set up since is ok", nh_run(("hernik", now - 60, "image", "no_host", "")),
+      "CHECK gpu_no_host ok image: 1 of hernik before it was set up (set up since)")
+check("no_host: machines tried and none answered fails; a cloud step (groq:no_key) is not a machine",
+      (nh_run(("guest-prueba", now - 60, "stt", "no_host", "aishur-voz,groq:no_key")), nh_run(("guest-prueba", now - 60, "stt", "no_host", "groq:no_key"))),
+      ("CHECK gpu_no_host fail stt: 1 request(s) of guest-prueba found no machine answering",
+       "CHECK gpu_no_host ok stt: 1 of guest-prueba before it was set up (set up since)"))
+check("no_host: an unreadable telemetry fails", subprocess.run([sys.executable, "-I", "-", f"{nh}/missing/x.db", nh], input=ab.NO_HOST_PY,
+      capture_output=True, text=True).stdout.strip(), "CHECK gpu_no_host fail telemetry unreadable (OperationalError)")
+check("no_host: the host script runs it", "<<'NHPY'" in ab.DOCKER_HOST_SCRIPT and "telemetry.db" in ab.DOCKER_HOST_SCRIPT, True)
+shutil.rmtree(nh)
 # ---- the guest chat check waits for /health even when the guest looks running (a boot the waker is putting to sleep), restarts it if it stops
 import inspect
 src = inspect.getsource(ab.main)
