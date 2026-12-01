@@ -2,10 +2,17 @@
 """overview.py: the operator's one page on the LAN: every machine, every desktop place, every game server. Stdlib only, read-only.
 
 Runs on the always-on machine (the wake service's VM), bound to its LAN address only (never forwarded by the router). Each request asks:
-  - the wake service's /estado: which machines are awake or asleep, when each last woke (why, how long it took) and the next alarm a
-    machine set for itself (it never wakes anything);
-  - the GPU gate's /host/overview with the host token (file OVERVIEW_GATE_TOKEN_FILE, 0600): the machine's load and every place (state, watchers,
-    game, countdown, CPU, memory, VRAM), from the gate's last tick; skipped when that machine is asleep;
+  - the wake service's /estado: which machines are awake or asleep, when each last woke (why, how long it took), the wake requests made
+    while it slept (motivos), the last Wake-on-LAN and the next alarm a machine set for itself (it never wakes anything);
+  - the power budget on this same machine (aibridge/ops/power, OVERVIEW_POWER_URL, default http://127.0.0.1:8795/power, "" = off): the
+    estimated watts of each machine and the total against the budget; skipped quietly when it does not answer;
+  - the GPU gate with the host token (file OVERVIEW_GATE_TOKEN_FILE, 0600), all skipped when that machine is asleep: /host/overview (the
+    machine's load and every place: state, watchers, game, countdown, CPU, memory, VRAM, from the gate's last tick), /host/maintenance,
+    /host/thermal (the gate's heat log, a row a minute while the machine is up and none while it sleeps: its newest gap is the last wake,
+    so the page knows when the machine woke without asking it anything new; read at most once a minute) and /state (the card's power
+    limit, free VRAM, services and leases, blocked, self-check: today the gate gives it to the stacks' token only, so a refusal is
+    remembered and /state is asked again only every 10 min). A start is matched with the wake requests and the last WOL to say why the
+    machine started, or that nobody asked for it;
   - the bots' waker (aibridge/ops/wake/waker.py, "overview" in its stacks.json) at OVERVIEW_STACKS_URL (http://<bots host>:<port>/__wake/all):
     every Hermes stack's state (asleep, awake, starting...), idle time, a turn running, the person's last turn, the next cron wake and the
     short image id, from the waker's last tick; skipped while OVERVIEW_STACKS_MACHINE sleeps (never woken to look). Only the client address
@@ -13,12 +20,13 @@ Runs on the always-on machine (the wake service's VM), bound to its LAN address 
   - each game server in OVERVIEW_GAME_SERVERS ("name=host:port,..."), Quake III protocol (getstatus): map, players, score, ping (ping 0 is
     one of the server's own bots: counted apart, never as a person).
 A machine named in OVERVIEW_STACKS_MACHINE or OVERVIEW_GATE_MACHINE that the wake service does not list (or a wake service that does not
-answer) is in an unknown state: its service is not asked either. The wake service and the game servers are asked at the same time, then the
-waker and the gate at the same time, each with a short timeout, so a page never takes more than about 4 s even with everything down.
+answer) is in an unknown state: its service is not asked either. The wake service, the power budget and the game servers are asked at the
+same time, then the waker and the gate at the same time, each with a short timeout, so a page never takes more than about 4 s even with
+everything down.
 The page refreshes itself every 15 s; /overview.json gives the same data. Place and stack names and numbers only: never chat content, names of
 people's chats, files, windows or URLs.
 """
-import html, json, os, re, socket, time, urllib.request
+import html, json, math, os, re, socket, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -30,16 +38,31 @@ TOKEN_FILE = os.environ.get("OVERVIEW_GATE_TOKEN_FILE", "")
 STACKS = os.environ.get("OVERVIEW_STACKS_URL", "")                 # e.g. http://<bots host>:8662/__wake/all
 STACKS_MACHINE = os.environ.get("OVERVIEW_STACKS_MACHINE", "")     # the bots host's name in the wake service, to skip it while asleep
 SERVERS = [s.split("=", 1) for s in os.environ.get("OVERVIEW_GAME_SERVERS", "").split(",") if "=" in s]
-WAKE_S, ASK_S, GAME_S = 1.5, 2.0, 1.5   # seconds: the wake service, then the waker and the gate (together), the game servers (all along)
+POWER = os.environ.get("OVERVIEW_POWER_URL", "http://127.0.0.1:8795/power")   # the power budget on this machine; "" = not asked
+WAKE_S, ASK_S, GAME_S, POWER_S = 1.5, 2.0, 1.5, 1.0   # seconds: the wake service, then the waker and the gate (together), the game servers
+                                                      # (all along), the power budget (along with the wake service)
+START_REQ_S = 900       # a wake request up to 15 min before a start is that start's reason (a wake may wait in the power budget's queue)
+STATE_RETRY_S = 600     # the gate refused the host token on /state: asked again only after this
+THERMAL_TTL_S = 55      # the gate's heat log gains a row a minute: read at most once a minute
+THERMAL_MIN = 120       # minutes of the heat log asked for (the gate hands out its last 120 rows)
+NO_REQUEST = "alarma propia o a mano"   # the wake service's reason for a wake nobody asked for
 
 
-def get_json(url, token=None, timeout=ASK_S):
+def fetch(url, token=None, timeout=ASK_S):
+    """(HTTP status, parsed JSON); (None, None) when nothing answers in time."""
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token} if token else {})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read() or b"{}")
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        e.close()
+        return e.code, None
     except Exception:
-        return None
+        return None, None
+
+
+def get_json(url, token=None, timeout=ASK_S):
+    return fetch(url, token, timeout)[1]
 
 
 def q3_status(addr, timeout=GAME_S):
@@ -75,8 +98,11 @@ def q3_status(addr, timeout=GAME_S):
 
 
 def num(v):
-    """An int, or None: the numbers of another service are shown, never trusted to be numbers."""
-    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    """An int, or None: the numbers of another service are shown, never trusted to be numbers (json reads NaN and Infinity as floats:
+    dropped, int() of them would raise and blank the page)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or (isinstance(v, float) and not math.isfinite(v)):
+        return None
+    return int(v)
 
 
 BOT_STATES = ("awake", "asleep", "starting", "queued", "updating", "stopping", "unknown")
@@ -118,35 +144,246 @@ def installed_counts(g):
     return g
 
 
-def gate_overview():
+def gate_token():
     try:
-        token = open(TOKEN_FILE).read().strip() if TOKEN_FILE else ""
+        return open(TOKEN_FILE).read().strip() if TOKEN_FILE else ""
     except OSError:
-        token = ""
-    return get_json(GATE.rstrip("/") + "/host/overview", token) if token else None
+        return ""
+
+
+def clean_asks(v):
+    """The wake service's motivos (a request is noted only while the machine does not answer: each one is a wake request), oldest first, as
+    [(t, reason)]. A machine that tells the wake service it is back (/motivos) empties its list; one that never does keeps them all."""
+    out = [(num(x.get("t")), x["motivo"][:120]) for x in (v if isinstance(v, list) else ())
+           if isinstance(x, dict) and num(x.get("t")) and isinstance(x.get("motivo"), str)]
+    return sorted(out)
+
+
+def clean_maint(m):
+    """The gate's maintenance: None (off) or {until (None: until the operator lifts it), why, owner}."""
+    if not isinstance(m, dict):
+        return None
+    return {"until": num(m.get("until")), "why": m["why"][:80] if isinstance(m.get("why"), str) else "",
+            "owner": m.get("owner") if m.get("owner") in ("operator", "power") else "operator"}
+
+
+SERVICE_RE = re.compile(r"[a-z0-9-]{1,24}")
+
+
+def clean_gate_state(s):
+    """The gate's /state reduced to what the machine card shows, each of the expected type."""
+    if not isinstance(s, dict):
+        return None
+    g = s.get("gpu") if isinstance(s.get("gpu"), dict) else {}
+    svcs = {}
+    for n, v in (s.get("services").items() if isinstance(s.get("services"), dict) else ()):
+        if isinstance(n, str) and SERVICE_RE.fullmatch(n) and isinstance(v, dict) and (v.get("running") is True or num(v.get("leases"))):
+            svcs[n] = {"running": v.get("running") is True, "leases": num(v.get("leases")) or 0, "idle_left_s": num(v.get("idle_left_s"))}
+    sc = s.get("selfcheck") if isinstance(s.get("selfcheck"), dict) else {}
+    return {**{k: num(g.get(k)) for k in ("limit_w", "default_w", "free_mb", "draw_w")},
+            "blocked": s.get("blocked") if s.get("blocked") in ("vr", "busy", "maintenance") else None,
+            "maintenance": clean_maint(s.get("maintenance")), "services": dict(sorted(svcs.items())), "up_s": num(s.get("up_s")),
+            "selfcheck": {"verdict": sc["verdict"], "extra_cost_pct": num(sc.get("extra_cost_pct"))} if sc.get("verdict") in ("ok", "degraded", "error") else None}
+
+
+def clean_thermal(d):
+    """The gate's /host/thermal: its rows [{t, gpu_c, gpu_w, cpu_c, level}] oldest first and how many it had in the window (samples)."""
+    if not isinstance(d, dict) or not isinstance(d.get("rows"), list):
+        return None
+    flt = lambda v: round(float(v), 1) if num(v) is not None else None
+    rows = [{"t": num(r.get("t")), "gpu_c": flt(r.get("gpu_c")), "gpu_w": flt(r.get("gpu_w")), "cpu_c": flt(r.get("cpu_c")),
+             "level": r.get("level") if r.get("level") in ("ok", "warm", "hot") else None}
+            for r in d["rows"] if isinstance(r, dict) and num(r.get("t"))]
+    return {"rows": sorted(rows, key=lambda r: r["t"]), "samples": num(d.get("samples"))}
+
+
+LOCK = threading.Lock()
+CACHE = {"thermal": None, "thermal_at": 0, "run": None, "state_refused_at": 0}
+
+
+def awake_run(th, now):
+    """{start, prev_end, open, gap} of the machine's current awake run from the gate's heat log (a row a minute while it is up, none while it
+    sleeps, so the newest gap is its last wake), or None when the log stopped. open: no gap in what the gate handed out, so the run began
+    before that (it hands out its last 120 rows only); prev_end: the last row before the sleep. A run seen open is chained to the one read
+    before when the two overlap, so a page looked at least every 2 h keeps the start of a long run (until this service restarts)."""
+    ts = [r["t"] for r in th["rows"]] if th else []
+    if not ts:
+        return None
+    steps = sorted(b - a for a, b in zip(ts, ts[1:]))
+    gap = max(180, 3 * (steps[len(steps) // 2] if steps else 60))
+    if now - ts[-1] > gap:
+        return None
+    run = None
+    for i in range(len(ts) - 1, 0, -1):
+        if ts[i] - ts[i - 1] > gap:
+            run = {"start": ts[i], "prev_end": ts[i - 1], "open": False}
+            break
+    if run is None:
+        cut = th.get("samples") is not None and th["samples"] > len(ts)        # the gate cut older rows of the window
+        began_here = not cut and ts[0] - (now - THERMAL_MIN * 60) > gap          # nothing before it in the window: it began there
+        run = {"start": ts[0], "prev_end": None, "open": not began_here}
+    with LOCK:
+        prev = CACHE["run"]
+        if run["open"] and prev and prev["start"] <= run["start"] and prev["last"] >= run["start"] - gap:
+            run = {**run, "start": prev["start"], "prev_end": prev["prev_end"], "open": prev["open"]}
+        CACHE["run"] = {**run, "last": ts[-1]}
+    return {**run, "gap": gap}
+
+
+def gate_thermal(token):
+    with LOCK:
+        if CACHE["thermal"] is not None and time.time() - CACHE["thermal_at"] < THERMAL_TTL_S:
+            return CACHE["thermal"]
+    th = clean_thermal(get_json(GATE.rstrip("/") + f"/host/thermal?minutes={THERMAL_MIN}", token))
+    if th is not None:
+        with LOCK:
+            CACHE["thermal"], CACHE["thermal_at"] = th, time.time()
+    return th
+
+
+def gate_state(token):
+    """The gate's /state with the host token, or None. Refused (the gate gives /state to the stacks' token only): asked again in 10 min."""
+    with LOCK:
+        if time.time() - CACHE["state_refused_at"] < STATE_RETRY_S:
+            return None
+    code, d = fetch(GATE.rstrip("/") + "/state", token)
+    if code in (401, 403):
+        with LOCK:
+            CACHE["state_refused_at"] = time.time()
+    return clean_gate_state(d) if code == 200 else None
+
+
+def gate_host():
+    """The GPU machine's own facts for its card, all from the gate with the host token, asked at the same time."""
+    token = gate_token()
+    if not token:
+        return {"token": False}
+    base = GATE.rstrip("/")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        ov = pool.submit(fetch, base + "/host/overview", token)
+        mt = pool.submit(get_json, base + "/host/maintenance", token)
+        th = pool.submit(gate_thermal, token)
+        st = pool.submit(gate_state, token)
+        code, overview = ov.result()
+        state, maint, thermal = st.result(), mt.result(), th.result()
+    last = thermal["rows"][-1] if thermal and thermal["rows"] else None
+    return {"token": True, "code": code, "overview": overview, "state": state,
+            "maintenance": state["maintenance"] if state else clean_maint(maint.get("maintenance")) if isinstance(maint, dict) else None,
+            "heat": last if last and time.time() - last["t"] <= 180 else None, "run": awake_run(thermal, time.time())}
+
+
+POWER_STATES = ("asleep", "awake", "working", "unknown", "admitted")
+
+
+def power_source(src):
+    """The power budget's source of an estimate in fixed Spanish words (any other text is dropped)."""
+    if not isinstance(src, str):
+        return None
+    m = re.fullmatch(r"gpu (\d{1,4}) W", src)
+    if m:
+        return f"placa {m.group(1)} W"
+    if src.startswith("reserved for its wake"):
+        return "reservada para su despertar"
+    return {"table": "según la tabla", "gate silent: counted at load": "el gate no responde: contada a plena carga",
+            "unknown: counted at load": "estado desconocido: contada a plena carga"}.get(src)
+
+
+def clean_power(d):
+    if not isinstance(d, dict) or not isinstance(d.get("machines"), dict):
+        return None
+    ms = {str(n)[:40]: {"state": v.get("state") if v.get("state") in POWER_STATES else "unknown", "est_w": num(v.get("est_w")),
+                        "source": power_source(v.get("source"))}
+          for n, v in d["machines"].items() if isinstance(v, dict)}
+    return {**{k: num(d.get(k)) for k in ("total_w", "budget_w", "limit_w", "at")}, "hold": d.get("hold") is True, "machines": ms,
+            "queue": [q[:40] for q in d.get("queue") or [] if isinstance(q, str)][:10] if isinstance(d.get("queue"), list) else []}
+
+
+def start_of(st, asks, run, now):
+    """When an awake machine started and why: {start_t, start_src, start_sure, start_open, start_reason, start_reason_t, start_requests,
+    start_by_wol}. Sources, best first: the gate's heat log (the machine's own minutes, "gate"); what the machine told the wake service on
+    its way back ("despertar"); else the last WOL ("wol") or the last request ("pedido"), which only say when it was last woken, not that
+    it stayed awake since. A start is matched with the requests noted while the machine slept (up to 15 min before it) and the last WOL:
+    its reason is the first of them, as the wake service names a machine's last wake (later ones came while it was booting)."""
+    out = {"start_t": None, "start_src": None, "start_sure": False, "start_open": False, "start_reason": None, "start_reason_t": None,
+           "start_requests": 0, "start_by_wol": False}
+    if not st["awake"]:
+        return out
+    wol = st.get("last_wol_t")
+
+    def match(t0, lo):
+        hit = [a for a in asks if lo <= a[0] <= t0 + 30]
+        out["start_requests"] = len(hit)
+        if hit:
+            out["start_reason_t"], out["start_reason"] = hit[0]     # the first one sent the WOL; later ones came while it booted
+        out["start_by_wol"] = bool(wol and lo <= wol <= t0 + 30)
+
+    told = st.get("last_wake_t")
+    if run and not run["open"]:
+        out.update(start_t=run["start"], start_src="gate", start_sure=True)
+        if told and abs(told - run["start"]) <= run["gap"] + 60:                 # the machine told the wake service too: its reason
+            out.update(start_reason=st.get("last_wake"), start_reason_t=told, start_requests=num(st.get("last_wake_asks")) or 0,
+                       start_by_wol=bool(wol and told - START_REQ_S <= wol <= told))
+        else:
+            match(run["start"], max(run["start"] - START_REQ_S, (run["prev_end"] or 0) - 60))
+        return out
+    if told and (not run or told <= run["start"] + run["gap"]):               # up since before the log's first row: it can be that wake
+        out.update(start_t=told, start_src="despertar", start_sure=True, start_reason=st.get("last_wake"), start_reason_t=told,
+                   start_requests=num(st.get("last_wake_asks")) or 0, start_by_wol=bool(wol and told - START_REQ_S <= wol <= told))
+        return out
+    if run:                                                                     # awake for longer than the log shows
+        out.update(start_t=run["start"], start_src="gate", start_open=True)
+        if wol and wol < run["start"]:                                          # the last WOL was before: probably that one
+            out.update(start_t=wol, start_src="wol")
+            match(wol, wol - START_REQ_S)
+        return out
+    if wol:
+        out.update(start_t=wol, start_src="wol")
+        match(wol, wol - START_REQ_S)
+    elif asks:
+        out.update(start_t=asks[-1][0], start_src="pedido")
+        match(asks[-1][0], asks[-1][0] - START_REQ_S)
+    return out
 
 
 def collect():
-    out = {"ts": int(time.time()), "machines": {}, "gpu": None, "gpu_machine": GATE_MACHINE, "bots": None, "servers": []}
-    with ThreadPoolExecutor(max_workers=min(16, 3 + len(SERVERS))) as pool:
+    out = {"ts": int(time.time()), "machines": {}, "gpu": None, "gpu_machine": GATE_MACHINE, "gpu_host": None, "bots": None, "servers": [], "power": None}
+    asks = {}
+    with ThreadPoolExecutor(max_workers=min(24, 4 + len(SERVERS))) as pool:
         games = [(name, addr, pool.submit(q3_status, addr)) for name, addr in SERVERS]   # all along, they never depend on a machine's state
+        power = pool.submit(get_json, POWER, None, POWER_S) if POWER else None          # this machine's own service: never wakes anything
         wake = pool.submit(get_json, WAKE, None, WAKE_S).result() or {}
         for m, st in (wake.items() if isinstance(wake, dict) else ()):
             if isinstance(st, dict):
                 last = st.get("ultimo_despertar") if isinstance(st.get("ultimo_despertar"), dict) else {}
-                out["machines"][m] = {"awake": bool(st.get("despierta")), "seen": st.get("visto"), "last_wake": last.get("motivo"),
-                                      "last_wake_t": num(last.get("t")), "last_wake_took_s": num(last.get("tardo_s")), "next_alarm": num(st.get("proxima"))}
+                wait = st.get("espera_potencia") if isinstance(st.get("espera_potencia"), dict) else {}
+                asks[m] = clean_asks(st.get("motivos"))
+                out["machines"][m] = {"awake": bool(st.get("despierta")), "seen": num(st.get("visto")),
+                                      "last_wake": last["motivo"][:120] if isinstance(last.get("motivo"), str) else None,
+                                      "last_wake_t": num(last.get("t")), "last_wake_took_s": num(last.get("tardo_s")), "next_alarm": num(st.get("proxima")),
+                                      "last_wake_asks": num(last.get("pedidos")), "last_wol_t": num(st.get("ultimo_wol")), "asks": len(asks[m]),
+                                      "last_ask_t": asks[m][-1][0] if asks[m] else None, "last_ask": asks[m][-1][1] if asks[m] else None,
+                                      "power_wait": {"t": num(wait.get("t")), "position": num(wait.get("posicion"))} if num(wait.get("t")) else None}
         # a machine asleep, or in an unknown state, is never asked: a request must not be what keeps it, or makes it, awake
         bots_awake, gpu_awake = machine_awake(out["machines"], STACKS_MACHINE), machine_awake(out["machines"], GATE_MACHINE)
         bots = pool.submit(get_json, STACKS) if STACKS and bots_awake else None
-        gate = pool.submit(gate_overview) if GATE and gpu_awake else None
+        gate = pool.submit(gate_host) if GATE and gpu_awake else None
         out["bots"] = clean_bots(bots.result()) if bots else None
         out["bots_machine"] = {"name": STACKS_MACHINE, "awake": bots_awake} if STACKS else None
         out["gpu_machine_awake"] = gpu_awake if GATE else None
-        out["gpu"] = installed_counts(gate.result()) if gate else None
+        gh = gate.result() if gate else None
+        if gh:
+            ovw = gh.pop("overview", None)
+            out["gpu"] = installed_counts(ovw) if isinstance(ovw, dict) else None
+            out["gpu_host"] = gh
+        out["power"] = clean_power(power.result()) if power else None
         for name, addr, f in games:
             st = f.result()
             out["servers"].append({"label": name, "addr": addr, "up": st is not None, **(st or {})})
+    for m, st in out["machines"].items():
+        gh = out["gpu_host"] if m == GATE_MACHINE else None
+        st.update(start_of(st, asks.get(m, []), gh.get("run") if gh else None, out["ts"]))
+        pw = (out["power"] or {}).get("machines", {}).get(m)
+        st["power"] = pw
     return out
 
 
@@ -195,25 +432,127 @@ def bot_card(s):
     return f"<div class='card {cls}'><b>{e(s['name'])}</b>" + "".join(f"<div class=kv>{x}</div>" for x in lines) + "</div>"
 
 
-def machine_card(m, st, now):
+def at(t, fmt="%d/%m %H:%M"):
+    """A time of another service as local time; "?" for one out of range (it must never blank the page)."""
+    try:
+        return time.strftime(fmt, time.localtime(t))
+    except (OverflowError, ValueError, OSError, TypeError):
+        return "?"
+
+
+BLOCKED_ES = {"vr": "bloqueada: alguien la usa (VR, un juego o Resolve)", "busy": "bloqueada: ocupada por algo fuera del gate"}
+SELFCHECK_ES = {"ok": "bien", "degraded": "rendimiento bajo", "error": "con error"}
+
+
+def gpu_lines(gh, now):
+    """The GPU machine's own facts (gate, host token): heat and watts, free VRAM, power limit, services, blocked, maintenance, self-check."""
     e = html.escape
-    lines = ["despierta" if st["awake"] else "dormida"]
+    lines = []
+    h, st = gh.get("heat"), gh.get("state") or {}
+    ov = gh.get("overview_host") if isinstance(gh.get("overview_host"), dict) else {}
+    vt, vu = num(ov.get("vram_total_mb")), num(ov.get("vram_used_mb"))
+    if h:
+        lvl = {"warm": " · <span class=warn>tibia</span>", "hot": " · <span class=warn>caliente</span>"}.get(h.get("level"), "")
+        parts = [f"{round(h['gpu_w'])} W" if h.get("gpu_w") is not None else None, f"{round(h['gpu_c'])} °C" if h.get("gpu_c") is not None else None]
+        cpu = f" · CPU {round(h['cpu_c'])} °C" if h.get("cpu_c") is not None else ""
+        if any(parts):
+            lines.append("placa " + " · ".join(x for x in parts if x) + cpu + lvl)
+    if st.get("free_mb") is not None:
+        lines.append(f"VRAM libre {round(st['free_mb'] / 1024, 1)} GB")
+    elif vt:
+        lines.append(f"VRAM libre {round((vt - (vu or 0)) / 1024, 1)} de {round(vt / 1024, 1)} GB")
+    if st.get("limit_w") is not None:
+        lines.append(f"límite de la placa {st['limit_w']} W" + (f" (por defecto {st['default_w']} W)" if st.get("default_w") is not None else ""))
+    svcs = st.get("services") or {}
+    if svcs:
+        lines.append("servicios: " + ", ".join(e(n) + ("" if v["running"] else " (arrancando)") + (f" · {v['leases']} pedido{'' if v['leases'] == 1 else 's'}" if v["leases"] else "")
+                                               for n, v in svcs.items()))
+    elif gh.get("state"):
+        lines.append("servicios: ninguno prendido")
+    if st.get("blocked") in BLOCKED_ES:
+        lines.append(f"<span class=warn>{BLOCKED_ES[st['blocked']]}</span>")
+    mt = gh.get("maintenance")
+    if mt:
+        end = f"hasta las {at(mt['until'], '%H:%M')}" if mt.get("until") else "sin hora de fin"
+        who = " por consumo" if mt.get("owner") == "power" else ""
+        lines.append(f"<span class=warn>en mantenimiento{who} {end}</span>" + (f": {e(mt['why'])}" if mt.get("why") else ""))
+    sc = st.get("selfcheck")
+    if sc:
+        cost = f" (+{sc['extra_cost_pct']}% de costo)" if sc.get("extra_cost_pct") else ""
+        txt = f"autochequeo: {SELFCHECK_ES[sc['verdict']]}{cost}"
+        lines.append(txt if sc["verdict"] == "ok" else f"<span class=warn>{txt}</span>")
+    if st.get("up_s") is not None:
+        lines.append(f"encendida desde {at(now - st['up_s'])} (cuenta las suspensiones)")
+    return lines
+
+
+def machine_card(m, st, now, gh=None):
+    e = html.escape
+    awake = st["awake"]
+    src, t0 = st.get("start_src"), st.get("start_t")
+    if not awake:
+        head = "dormida"
+    elif t0 and src == "gate" and st.get("start_open"):
+        head = f"despierta hace más de {ago(now - t0)} (el registro del gate no tiene cortes)"
+    elif t0:
+        head = f"despierta desde {at(t0)} (hace {ago(now - t0)})" + {
+            "wol": " · probable: el último WOL" + (f" (el registro del gate no tiene cortes en las últimas {ago(now - gh['run']['start'])})"
+                                                 if gh and gh.get("run") else "; la máquina no dio su dato"),
+            "pedido": " · probable: el último pedido; la máquina no dio su dato"}.get(src, "")
+    else:
+        head = "despierta (sin dato de cuándo arrancó)"
+    lines = [head]
     if st.get("last_wake"):
         when = f" hace {ago(now - st['last_wake_t'])}" if st.get("last_wake_t") else ""
         took = f", tardó {st['last_wake_took_s']} s" if st.get("last_wake_took_s") is not None else ""
         lines.append(f"último despertar{when}: {e(str(st['last_wake']))}{took}")
-    if st.get("next_alarm") and not st["awake"] and st["next_alarm"] > now:
-        lines.append("se despierta sola a las " + time.strftime("%H:%M", time.localtime(st["next_alarm"])))
-    return f"<div class='card{' on' if st['awake'] else ''}'><b>{e(m)}</b>" + "".join(f"<div class=kv>{x}</div>" for x in lines) + "</div>"
+    if awake and t0 and src != "despertar" and not (src == "gate" and st.get("start_open")) and not (st.get("last_wake_t") and st.get("start_reason_t") == st["last_wake_t"]):
+        wol = " · por WOL" if st.get("start_by_wol") else ""
+        n = f" · {st['start_requests']} pedidos" if (st.get("start_requests") or 0) > 1 else ""
+        if st.get("start_reason"):
+            lines.append(f"motivo de inicio: {e(st['start_reason'])}{n}{wol}")
+        elif st.get("start_by_wol"):
+            lines.append("motivo de inicio: un WOL sin pedido anotado")
+        else:
+            lines.append("motivo de inicio: arranque sin pedido registrado (alarma propia, a mano o encendido)")
+    ask_t = st.get("last_ask_t")
+    in_start = bool(ask_t and awake and t0 and (st.get("start_requests") or 0) > 0 and ask_t <= t0 + 30)   # one of the start's requests
+    if ask_t and not in_start and ask_t != st.get("last_wake_t"):
+        lines.append(f"último pedido: hace {ago(now - st['last_ask_t'])} · {e(st['last_ask'])}")
+    if st.get("last_wol_t") and not (awake and st.get("start_by_wol")):
+        lines.append(f"último WOL: hace {ago(now - st['last_wol_t'])}")
+    if not awake and st.get("seen") and st["seen"] < now - 60:
+        lines.append(f"vista despierta por última vez hace {ago(now - st['seen'])}")
+    if st.get("next_alarm") and not awake and st["next_alarm"] > now:
+        lines.append("se despierta sola a las " + at(st["next_alarm"], "%H:%M"))
+    pwt = st.get("power_wait") or {}
+    if not awake and pwt.get("t") and now - pwt["t"] < 1800:
+        lines.append("<span class=warn>en espera por consumo</span>" + (f" (puesto {pwt['position']})" if pwt.get("position") else "") + f" desde hace {ago(now - pwt['t'])}")
+    if awake and gh:
+        lines += gpu_lines(gh, now)
+    pw = st.get("power") or {}
+    if pw.get("est_w") is not None:
+        lines.append(f"consumo estimado ≈ {pw['est_w']} W" + (f" · {pw['source']}" if pw.get("source") else ""))
+    return f"<div class='card{' on' if awake else ''}'><b>{e(m)}</b>" + "".join(f"<div class=kv>{x}</div>" for x in lines) + "</div>"
 
 
 def page(d):
     e = html.escape
     t = time.strftime("%H:%M:%S", time.localtime(d["ts"]))
     body = f"<h1>Vista general</h1><p class=st>Actualizado {t} · se refresca cada 15 s · <a href=/overview.json style='color:var(--amber)'>JSON</a></p>"
-    body += "<h2>Máquinas</h2><div class=grid>"
+    body += "<h2>Máquinas</h2>"
+    pw = d.get("power")
+    if pw and pw.get("total_w") is not None:
+        cap = f" de {pw['limit_w']} W permitidos (presupuesto {pw['budget_w']} W)" if pw.get("limit_w") is not None and pw.get("budget_w") is not None else ""
+        hold = " · <span class=warn>al tope: no entra nada nuevo</span>" if pw.get("hold") else ""
+        queue = f" · en cola: {e(', '.join(pw['queue']))}" if pw.get("queue") else ""
+        body += f"<p class=kv>Consumo estimado ≈ {pw['total_w']} W{cap}{hold}{queue}</p>"
+    body += "<div class=grid>"
+    gh = d.get("gpu_host")
+    if gh is not None:
+        gh = {**gh, "overview_host": (d.get("gpu") or {}).get("host") if isinstance((d.get("gpu") or {}).get("host"), dict) else {}}
     for m, st in d["machines"].items():
-        body += machine_card(m, st, d["ts"])
+        body += machine_card(m, st, d["ts"], gh if m == d.get("gpu_machine") else None)
     body += "</div>"
     bm, b = d.get("bots_machine"), d.get("bots")
     if bm:
@@ -233,10 +572,10 @@ def page(d):
             body += f"<h2>Bots{where}</h2><p class=st>El servicio que despierta los bots no responde.</p>"
     g = d.get("gpu")
     if g and g.get("places") is not None:
-        h = g.get("host") or {}
+        h = g.get("host") if isinstance(g.get("host"), dict) else {}
         body += (f"<h2>Escritorios · {g.get('running', 0)} prendidos, {g.get('watched', 0)} con alguien mirando</h2>"
                  f"<p class=kv>Máquina: CPU {h.get('cpu_pct', '…')}% · memoria {h.get('mem_used_gb', '?')}/{h.get('mem_total_gb', '?')} GB · placa {h.get('gpu_pct', '?')}% · "
-                 f"video {round(float(h.get('vram_used_mb') or 0) / 1024, 1)}/{round(float(h.get('vram_total_mb') or 0) / 1024, 1)} GB</p><div class=grid>")
+                 f"video {round((num(h.get('vram_used_mb')) or 0) / 1024, 1)}/{round((num(h.get('vram_total_mb')) or 0) / 1024, 1)} GB</p><div class=grid>")
         for p in g["places"]:
             cls = "watched" if p.get("running") and (p.get("viewers") or 0) > 0 else "on" if p.get("running") else ""
             if p.get("running"):
@@ -267,8 +606,14 @@ def page(d):
                 for x in fits) + "</p>"
     elif d.get("gpu_machine_awake") is None and d.get("gpu_machine"):
         body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios: estado desconocido (el servicio que despierta las máquinas no la conoce o no responde; no se la consulta).</p>"
+    elif d.get("gpu_machine_awake") and (d.get("gpu_host") or {}).get("token") is False:
+        body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está despierta, pero esta página no tiene el token del host (gate.token).</p>"
+    elif d.get("gpu_machine_awake") and (d.get("gpu_host") or {}).get("code") in (401, 403):
+        body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está despierta, pero el gate rechaza el token del host (revisar gate.token y GATE_HOST_TOKEN).</p>"
+    elif d.get("gpu_machine_awake"):
+        body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está despierta, pero el gate no responde.</p>"
     else:
-        body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está dormida o no responde.</p>"
+        body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está dormida (no se la despierta para mirar).</p>"
     body += "<h2>Servidores de juego</h2>"
     for s in d["servers"]:
         if not s["up"]:

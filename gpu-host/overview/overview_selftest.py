@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Offline checks for overview.py: a fake wake service, a fake bots' waker (/__wake/all), a fake gate and a fake Quake III server, all on
-127.0.0.1. Checks that the bots' machine is never asked while it sleeps, that the waker's answer is reduced to the fields the page shows,
-that every name is escaped, and the page's Spanish texts.
+"""Offline checks for overview.py: a fake wake service, a fake power budget, a fake bots' waker (/__wake/all), a fake gate and a fake
+Quake III server, all on 127.0.0.1. Checks that the bots' machine and the GPU machine are never asked while they sleep, that every answer is
+reduced to the fields the page shows, that every name is escaped, the start of a machine (the gate's heat log, what the machine told the
+wake service, the last WOL) matched with its wake requests, the GPU machine's card (heat, VRAM, limit, services, blocked, maintenance,
+self-check), the estimated watts, and the page's Spanish texts.
 Run: python3 -I overview_selftest.py"""
 import importlib.util, json, os, socket, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,6 +32,8 @@ BOTS = {"ts": NOW, "mem_available_mb": 6144, "max_awake": 6, "awake": 2, "stacks
     {"name": "<b>demo-c</b>", "state": "hacked", "idle_s": "12", "turn": "yes", "busy": "x"},
     "not a row"]}
 HITS = {"wake": 0, "bots": 0, "gate": 0}
+ROUTES = {}      # path -> (code, data): the later sections' fake gate and power budget
+AUTH = []        # (path, Authorization) of every request to ROUTES
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -37,6 +41,12 @@ class Fake(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path.split("?")[0]
+        if p in ROUTES:
+            HITS[p] = HITS.get(p, 0) + 1; AUTH.append((self.path, self.headers.get("Authorization")))
+            code, data = ROUTES[p]
+            b = json.dumps(data).encode()
+            self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b)))
+            self.end_headers(); self.wfile.write(b); return
         if p == "/estado":
             HITS["wake"] += 1; data = WAKE
         elif p == "/__wake/all":
@@ -69,7 +79,7 @@ def q3():
                        b"12 35 \"^1Ra^7ven\"\n-1 0 \"bot\"\n", addr)
 threading.Thread(target=q3, daemon=True).start()
 
-os.environ.update({"OVERVIEW_WAKE_URL": f"http://127.0.0.1:{P}/estado", "OVERVIEW_STACKS_URL": f"http://127.0.0.1:{P}/__wake/all",
+os.environ.update({"OVERVIEW_WAKE_URL": f"http://127.0.0.1:{P}/estado", "OVERVIEW_POWER_URL": f"http://127.0.0.1:{P}/power", "OVERVIEW_STACKS_URL": f"http://127.0.0.1:{P}/__wake/all",
                    "OVERVIEW_STACKS_MACHINE": "bots", "OVERVIEW_GATE_URL": "", "OVERVIEW_GAME_SERVERS": f"quake=127.0.0.1:{udp.getsockname()[1]},muerto=127.0.0.1:9"})
 spec = importlib.util.spec_from_file_location("overview", os.path.join(HERE, "overview.py"))
 ov = importlib.util.module_from_spec(spec); spec.loader.exec_module(ov)
@@ -166,13 +176,16 @@ tok = os.path.join(tempfile.mkdtemp(prefix="overview-selftest-"), "token")
 try:
     open(tok, "w").write("x")
     ov.WAKE, ov.STACKS, ov.STACKS_MACHINE = f"http://127.0.0.1:{P}/slow/estado", f"http://127.0.0.1:{P}/slow/all", ""
+    saved_power, ov.POWER = ov.POWER, f"http://127.0.0.1:{P}/slow/power"
+    ov.CACHE.update(thermal=None, thermal_at=0, state_refused_at=0)
     ov.GATE, ov.GATE_MACHINE, ov.TOKEN_FILE = f"http://127.0.0.1:{P}/slow", "", tok
     ov.SERVERS = [[f"s{i}", f"127.0.0.1:{silent.getsockname()[1]}"] for i in range(6)]
     t0 = time.monotonic(); d = ov.collect(); took = time.monotonic() - t0
 finally:
     os.remove(tok)
     ov.WAKE, ov.STACKS, ov.STACKS_MACHINE, ov.GATE, ov.GATE_MACHINE, ov.TOKEN_FILE, ov.SERVERS = saved
-check("everything hanging: the wake service, the waker, the gate and six silent game servers in under 4.5 s",
+    ov.POWER = saved_power
+check("everything hanging: the wake service, the power budget, the waker, the gate (4 asks) and six silent game servers in under 4.5 s",
       (took < 4.5, d["machines"], d["bots"], d["gpu"], [s["up"] for s in d["servers"]]), (True, {}, None, None, [False] * 6))
 print(f"     (took {took:.1f} s)")
 t0 = time.monotonic(); r = ov.q3_status("127.0.0.1:9"); took = time.monotonic() - t0
@@ -205,6 +218,218 @@ hp = ov.page(dp)
 check("the page shows the machine's profile, how many games each place has (never which: the page has no login) and which games fit, escaped",
       "con ray tracing" in hp and "RTX &lt;3060&gt;" in hp and "herkos 2 (42.5 GB)" in hp and "Quake" not in hp and "Control ✗ falta ray tracing" in hp and "<3060>" not in hp, True)
 check("the JSON of the page carries counts only too", dp["gpu"]["installed"], {"herkos": {"games": 2, "gb": 42.5}})
+
+# ==== machine cards: when and why a machine started, the GPU machine's own facts, the estimated watts ====
+G = f"http://127.0.0.1:{P}/g"
+tokdir = tempfile.mkdtemp(prefix="overview-selftest-")
+tok = os.path.join(tokdir, "token"); open(tok, "w").write("host-token")
+ov.WAKE, ov.STACKS, ov.STACKS_MACHINE, ov.SERVERS = f"http://127.0.0.1:{P}/estado2", "", "", []
+ov.GATE, ov.GATE_MACHINE, ov.TOKEN_FILE, ov.POWER = G, "aishur", tok, f"http://127.0.0.1:{P}/power"
+START = NOW - 1800                                 # the gate's heat log: up 2 h ago to 1 h 40 min ago, a sleep, up again 30 min ago
+ROWS = [{"t": NOW - 7200 + 60 * k, "gpu_c": 40.0, "gpu_w": 20.0, "cpu_c": 45.0, "level": "ok", "throttle": ""} for k in range(21)] + \
+       [{"t": START + 60 * k, "gpu_c": 61.0, "gpu_w": 74.6, "cpu_c": 55.0, "level": "ok", "throttle": ""} for k in range(30)]
+ROWS[-1]["t"] = NOW - 20
+STIT = "hernik:stt (desde 192.0.2.64)"
+WAKE2 = {"pve4": {"despierta": True, "visto": NOW, "proxima": None, "motivos": [], "ultimo_wol": NOW - 666,
+                  "ultimo_despertar": {"t": NOW - 660, "motivo": "operador:pruebas (desde 192.0.2.144)", "pedidos": 1, "tardo_s": 6}},
+         "aishur": {"despierta": True, "visto": NOW, "proxima": None, "ultimo_wol": START - 50,
+                    "motivos": [{"t": NOW - 18000, "motivo": "puerta (desde 192.0.2.65)"}, {"t": START - 60, "motivo": STIT},
+                                {"t": START - 40, "motivo": STIT}, {"t": "x", "motivo": "junk"}, "junk"]}}
+POWER = {"total_w": 180, "budget_w": 600, "limit_w": 510, "release_w": 450, "hold": False, "queue": [], "at": NOW,
+         "machines": {"pve4": {"state": "awake", "est_w": 40, "source": "table"}, "aishur": {"state": "working", "est_w": 140, "source": "gpu 75 W"},
+                      "x": {"state": "<b>", "est_w": "9", "source": "<script>alert(1)</script>"}}}
+GSTATE = {"gpu": {"name": "RTX", "limit_w": 130.0, "default_w": 170.0, "min_w": 100, "max_w": 170, "free_mb": 6144, "draw_w": 74.6},
+          "blocked": "vr", "maintenance": {"until": NOW + 1800, "why": "pruebas <x>", "owner": "operator"}, "up_s": 86400,
+          "services": {"llm": {"port": 8630, "running": True, "leases": 2, "mode": "interactive", "idle_left_s": 300},
+                       "stt": {"port": 8620, "running": False, "leases": 0, "mode": None, "idle_left_s": None},
+                       "<bad>": {"running": True, "leases": 1}},
+          "selfcheck": {"verdict": "degraded", "reasons": ["ratio_low"], "age_s": 60, "driver": "595.1", "extra_cost_pct": 12}}
+ROUTES.update({"/estado2": (200, WAKE2), "/power": (200, POWER),
+               "/g/host/overview": (200, {"places": [], "host": {"vram_used_mb": 1024, "vram_total_mb": 8192}, "running": 0, "watched": 0}),
+               "/g/host/maintenance": (200, {"maintenance": {"until": NOW + 600, "why": "power: 520/510 W", "owner": "power"}}),
+               "/g/host/thermal": (200, {"minutes": 120, "samples": len(ROWS), "peaks": {}, "rows": ROWS}),
+               "/g/state": (401, {"why": "token"})})
+
+
+def text(card):
+    import re as _re
+    import html as _html
+    return [_html.unescape(_re.sub(r"<[^>]+>", "", x)) for x in card.split("<div class=kv>")[1:]]
+
+
+def fresh():
+    ov.CACHE.update(thermal=None, thermal_at=0, run=None, state_refused_at=0)
+
+
+fresh(); AUTH.clear()
+d = ov.collect()
+a, p4 = d["machines"]["aishur"], d["machines"]["pve4"]
+check("aishur: the start from the gate's heat log (first row after its newest gap), sure", (a["start_t"], a["start_src"], a["start_sure"], a["start_open"]),
+      (START, "gate", True, False))
+check("aishur: the reason is the first request before the start, two requests, by WOL", (a["start_reason"], a["start_reason_t"], a["start_requests"], a["start_by_wol"]),
+      (STIT, START - 60, 2, True))
+check("motivos: junk rows dropped, the newest request and the last WOL", (a["asks"], a["last_ask_t"], a["last_wol_t"]), (3, START - 40, START - 50))
+check("the gate is asked with the host token only", {h for _, h in AUTH if _.startswith("/g/")}, {"Bearer host-token"})
+check("the host token refused on /state: remembered", ov.CACHE["state_refused_at"] > 0 and d["gpu_host"]["state"] is None)
+check("/state refused: the maintenance comes from /host/maintenance", d["gpu_host"]["maintenance"], {"until": NOW + 600, "why": "power: 520/510 W", "owner": "power"})
+check("power: per machine, unknown state and a source that is not a fixed word dropped",
+      (p4["power"], a["power"], d["power"]["machines"]["x"]), ({"state": "awake", "est_w": 40, "source": "según la tabla"},
+                                                               {"state": "working", "est_w": 140, "source": "placa 75 W"}, {"state": "unknown", "est_w": None, "source": None}))
+h = ov.page(d)
+ca = h[h.index("<b>aishur</b>"):]; ca = ca[:ca.index("</div></div>") + 6]
+cp = h[h.index("<b>pve4</b>"):]; cp = cp[:cp.index("</div></div>") + 6]
+ta, tp = text(ca), text(cp)
+check("aishur card: awake since, reason with WOL and requests, no separate last request or WOL line",
+      (ta[0], ta[1], any(x.startswith("último pedido") or x.startswith("último WOL") for x in ta)),
+      (f"despierta desde {ov.at(START)} (hace 30 min)", f"motivo de inicio: {STIT} · 2 pedidos · por WOL", False))
+check("aishur card: heat and watts, free VRAM from the places' load, maintenance of the power budget, estimated watts",
+      ("placa 75 W · 61 °C · CPU 55 °C" in ta, "VRAM libre 7.0 de 8.0 GB" in ta,
+       f"en mantenimiento por consumo hasta las {time.strftime('%H:%M', time.localtime(NOW + 600))}: power: 520/510 W" in ta,
+       ta[-1]), (True, True, True, "consumo estimado ≈ 140 W · placa 75 W"))
+check("pve4 card: awake since, today's last-wake line unchanged, no reason or WOL line (the wake covers them), its watts",
+      tp, [f"despierta desde {ov.at(NOW - 660)} (hace 11 min)", "último despertar hace 11 min: operador:pruebas (desde 192.0.2.144), tardó 6 s",
+           "consumo estimado ≈ 40 W · según la tabla"])
+check("the total against the budget", "Consumo estimado ≈ 180 W de 510 W permitidos (presupuesto 600 W)" in h)
+check("nothing raw from the power budget", "alert(1)" in h, False)
+print("\n     -- the two machine cards (selftest data) --")
+for name, t in (("aishur", ta), ("pve4", tp)):
+    print("     [" + name + "]"); [print("       " + x) for x in t]
+print()
+
+# ---- the refusal is remembered: /state not asked again within 10 min, the heat log read at most once a minute
+before = (HITS.get("/g/state", 0), HITS.get("/g/host/thermal", 0))
+d = ov.collect()
+check("refused /state and a fresh heat log are not asked again", (HITS.get("/g/state", 0), HITS.get("/g/host/thermal", 0)), before)
+check("the start holds from the cached log", d["machines"]["aishur"]["start_t"], START)
+
+# ---- a gate that gives /state: limit, services, blocked, maintenance, self-check, boot time
+fresh(); ROUTES["/g/state"] = (200, GSTATE)
+d = ov.collect()
+gs = d["gpu_host"]["state"]
+check("/state cleaned: numbers, running or leased services only, a bad name dropped", (gs["limit_w"], gs["default_w"], gs["free_mb"], list(gs["services"]), gs["blocked"]),
+      (130, 170, 6144, ["llm"], "vr"))
+ta = text(ov.machine_card("aishur", d["machines"]["aishur"], d["ts"], {**d["gpu_host"], "overview_host": d["gpu"]["host"]}))
+check("aishur card with /state: free VRAM, limit and default, services and leases, blocked, the operator's maintenance (escaped), self-check, boot",
+      ("VRAM libre 6.0 GB" in ta, "límite de la placa 130 W (por defecto 170 W)" in ta, "servicios: llm · 2 pedidos" in ta,
+       "bloqueada: alguien la usa (VR, un juego o Resolve)" in ta,
+       f"en mantenimiento hasta las {time.strftime('%H:%M', time.localtime(NOW + 1800))}: pruebas <x>" in ta,
+       "autochequeo: rendimiento bajo (+12% de costo)" in ta, f"encendida desde {ov.at(d['ts'] - 86400)} (cuenta las suspensiones)" in ta),
+      (True,) * 7)
+check("the maintenance's why is escaped in the html", "pruebas &lt;x&gt;" in ov.page(d) and "pruebas <x>" not in ov.page(d))
+ROUTES["/g/state"] = (401, {"why": "token"})
+
+# ---- a request after the start (the machine did not answer for a moment) shows apart; a start nobody asked for
+WAKE2["aishur"]["motivos"].append({"t": NOW - 300, "motivo": "puerta (desde 192.0.2.65)"})
+fresh(); d = ov.collect(); ta = text(ov.page(d).split("<b>aishur</b>")[1].split("</div></div>")[0] + "</div>")
+check("a later request: 'último pedido' line", "último pedido: hace 5 min · puerta (desde 192.0.2.65)" in ta)
+WAKE2["aishur"]["motivos"] = [{"t": NOW - 18000, "motivo": "puerta (desde 192.0.2.65)"}]
+WAKE2["aishur"]["ultimo_wol"] = NOW - 18000
+fresh(); d = ov.collect(); a = d["machines"]["aishur"]
+ta = text(ov.machine_card("aishur", a, d["ts"], d["gpu_host"]))
+check("no request near the start: started without a request, the old request and WOL listed apart",
+      (a["start_reason"], a["start_by_wol"], "motivo de inicio: arranque sin pedido registrado (alarma propia, a mano o encendido)" in ta,
+       "último pedido: hace 5 h · puerta (desde 192.0.2.65)" in ta, "último WOL: hace 5 h" in ta), (None, False, True, True, True))
+
+# ---- a long run: the log has no gap and the gate cut older rows; chained to the run read before, else the last WOL, else 'more than'
+WAKE2["aishur"]["motivos"] = [{"t": START - 40, "motivo": STIT}]; WAKE2["aishur"]["ultimo_wol"] = START - 50
+fresh(); ov.collect()                                                   # reads the run with its gap: starts at START
+ROUTES["/g/host/thermal"] = (200, {"minutes": 120, "samples": 200, "rows": ROWS[-25:]})   # later: only rows after START, cut
+ov.CACHE.update(thermal=None, thermal_at=0)
+d = ov.collect(); a = d["machines"]["aishur"]
+check("a long run chained to the one read before: the start holds, sure", (a["start_t"], a["start_src"], a["start_open"]), (START, "gate", False))
+fresh(); d = ov.collect(); a = d["machines"]["aishur"]               # the page restarted: no run read before
+ta = text(ov.machine_card("aishur", a, d["ts"], d["gpu_host"]))
+check("an open run with the last WOL before it: probably that WOL, said so",
+      (a["start_t"], a["start_src"], a["start_reason"], ta[0]),
+      (START - 50, "wol", STIT, f"despierta desde {ov.at(START - 50)} (hace 31 min) · probable: el último WOL (el registro del gate no tiene cortes en las últimas {ov.ago(NOW - ROWS[-25]['t'])})"))
+WAKE2["aishur"]["ultimo_wol"] = None
+fresh(); d = ov.collect(); a = d["machines"]["aishur"]
+ta = text(ov.machine_card("aishur", a, d["ts"], d["gpu_host"]))
+check("an open run and no WOL: awake for more than the log shows, no reason claimed",
+      (ta[0], any(x.startswith("motivo de inicio") for x in ta)), (f"despierta hace más de {ov.ago(NOW - ROWS[-25]['t'])} (el registro del gate no tiene cortes)", False))
+ROUTES["/g/host/thermal"] = (200, {"minutes": 120, "samples": len(ROWS), "peaks": {}, "rows": ROWS})
+WAKE2["aishur"]["ultimo_wol"] = START - 50
+
+# ---- no heat log (gate silent on it): the last WOL, said so
+ROUTES["/g/host/thermal"] = (404, {"why": "not_found"})
+fresh(); d = ov.collect(); a = d["machines"]["aishur"]
+ta = text(ov.machine_card("aishur", a, d["ts"], d["gpu_host"]))
+check("no heat log: the start from the last WOL, marked probable, reason matched",
+      (a["start_src"], ta[0], ta[1]), ("wol", f"despierta desde {ov.at(START - 50)} (hace 31 min) · probable: el último WOL; la máquina no dio su dato",
+                                       f"motivo de inicio: {STIT} · por WOL"))
+ROUTES["/g/host/thermal"] = (200, {"minutes": 120, "samples": len(ROWS), "peaks": {}, "rows": ROWS})
+
+# ---- the host token refused on /host/overview: the desktops section says so
+ROUTES["/g/host/overview"] = (401, {"why": "token"})
+fresh(); d = ov.collect()
+check("the gate refuses the host token: the page says so", "el gate rechaza el token del host" in ov.page(d))
+ROUTES["/g/host/overview"] = (200, {"places": [], "host": {"vram_used_mb": 1024, "vram_total_mb": 8192}, "running": 0, "watched": 0})
+
+# ---- no token file: nothing asked of the gate, the page says the token is missing, the card still has its start from the WOL
+ov.TOKEN_FILE = os.path.join(tokdir, "missing")
+fresh(); before = {k: v for k, v in HITS.items() if k.startswith("/g/")}
+d = ov.collect()
+check("no token: the gate is not asked, the page says so, the start comes from the last WOL",
+      ({k: v for k, v in HITS.items() if k.startswith("/g/")} == before, "no tiene el token del host" in ov.page(d), d["machines"]["aishur"]["start_src"]),
+      (True, True, "wol"))
+ov.TOKEN_FILE = tok
+
+# ---- aishur asleep: the gate is never asked; the card: last request, last WOL, last seen, its watts asleep
+WAKE2["aishur"].update(despierta=False, visto=NOW - 900)
+POWER["machines"]["aishur"] = {"state": "asleep", "est_w": 3, "source": "table"}
+fresh(); before = {k: v for k, v in HITS.items() if k.startswith("/g/")}
+d = ov.collect(); a = d["machines"]["aishur"]
+check("the GPU machine asleep: nothing asked of its gate", {k: v for k, v in HITS.items() if k.startswith("/g/")}, before)
+ta = text(ov.machine_card("aishur", a, d["ts"], d["gpu_host"]))
+check("asleep card", ta, ["dormida", f"último pedido: hace 31 min · {STIT}", "último WOL: hace 31 min", "vista despierta por última vez hace 15 min",
+                          "consumo estimado ≈ 3 W · según la tabla"])
+WAKE2["aishur"]["espera_potencia"] = {"t": NOW - 120, "posicion": 1, "total_w": 500, "limite_w": 510}
+d = ov.collect()
+check("a wake waiting for power is shown on a sleeping machine", "en espera por consumo (puesto 1) desde hace 2 min" in text(ov.machine_card("aishur", d["machines"]["aishur"], d["ts"]))[-2])
+
+# ---- pve4 with a request after its last wake (it differs): shown; power absent or off: no line, nothing breaks
+WAKE2["pve4"]["motivos"] = [{"t": int(time.time()) - 30, "motivo": "telegram:demo"}]
+ov.POWER = f"http://127.0.0.1:{P}/nothing"
+d = ov.collect(); tp = text(ov.machine_card("pve4", d["machines"]["pve4"], d["ts"]))
+check("pve4: a request that differs from its last wake is added; power absent: no watts", (tp[-1], d["power"], "Consumo estimado" in ov.page(d)),
+      ("último pedido: hace 30 s · telegram:demo", None, False))
+ov.POWER = ""; before = HITS.get("/power", 0); d = ov.collect()
+check("power off: not asked", (HITS.get("/power", 0), d["power"]), (before, None))
+os.remove(tok)
+check("start_of on a sleeping machine is empty", ov.start_of({"awake": False}, [], None, NOW)["start_t"], None)
+
+# ---- two different requests before a start: the first one sent the WOL (as the wake service names a last wake); the later one, made while
+# it booted, is not listed apart; one after the start is
+asks = [(START - 60, "a:primero"), (START - 20, "b:mientras-arrancaba")]
+run = {"start": START, "prev_end": NOW - 6000, "open": False, "gap": 180}
+so = ov.start_of({"awake": True, "last_wol_t": START - 60}, asks, run, NOW)
+check("the start's reason is the first request in its window", (so["start_reason"], so["start_reason_t"], so["start_requests"]), ("a:primero", START - 60, 2))
+st = {"awake": True, "last_wol_t": START - 60, "asks": 2, "last_ask_t": START - 20, "last_ask": "b:mientras-arrancaba", **so}
+check("a later request of the same start is not listed apart", any(x.startswith("último pedido") for x in text(ov.machine_card("aishur", st, NOW))), False)
+st.update(last_ask_t=NOW - 60, last_ask="c:despues")
+check("a request after the start is", "último pedido: hace 60 s · c:despues" in text(ov.machine_card("aishur", st, NOW)))
+
+# ---- odd values from the other services never blank the page: NaN, Infinity, out-of-range times, wrong types
+open(tok, "w").write("host-token")
+WAKE2["aishur"] = {"despierta": True, "visto": float("inf"), "proxima": 1e300, "ultimo_wol": float("nan"), "motivos": [{"t": float("inf"), "motivo": "x"}, {"t": None, "motivo": "y"}],
+                   "ultimo_despertar": {"t": 10 ** 20, "motivo": 42, "pedidos": "1", "tardo_s": float("nan")}, "espera_potencia": {"t": float("-inf")}}
+WAKE2["pve4"] = {"despierta": False, "visto": 10 ** 20, "proxima": 10 ** 20, "motivos": None, "ultimo_wol": "ayer", "ultimo_despertar": []}
+ROUTES["/g/host/thermal"] = (200, {"samples": float("nan"), "rows": [{"t": NOW - 60, "gpu_w": float("nan"), "gpu_c": float("inf"), "cpu_c": "50", "level": "hot"}, "x"]})
+ROUTES["/g/host/maintenance"] = (200, {"maintenance": {"until": 10 ** 20, "why": 7, "owner": "x"}})
+ROUTES["/g/host/overview"] = (200, ["not", "a", "dict"])
+ov.POWER = f"http://127.0.0.1:{P}/power"
+POWER.update(total_w=float("inf"), machines={"aishur": {"state": "awake", "est_w": float("nan"), "source": None}})
+fresh()
+try:
+    d = ov.collect(); h = ov.page(d); err = None
+except Exception as ex:   # the check below names it
+    err, h = repr(ex), ""
+ta = text(h[h.index("<b>aishur</b>"):].split("</div></div>")[0] + "</div>") if "<b>aishur</b>" in h else []
+check("odd values: the page renders, the bad numbers dropped, the out-of-range times shown as '?'",
+      (err, d["machines"]["aishur"]["last_wake"], d["machines"]["aishur"]["seen"], d["gpu"], "en mantenimiento hasta las ?" in ta, "Consumo estimado" in h),
+      (None, None, None, None, True, False))
+ov.POWER = ""
+os.remove(tok)
 
 print("ALL OK" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)
