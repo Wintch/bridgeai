@@ -2,7 +2,7 @@
 # one the operator tool generates and shows once.
 Port 2222
 HostKey /config/hostkeys/ssh_host_ed25519_key
-# uid 0 counts as root for sshd: the only account allowed (AllowUsers) is the SFTP-only one, chrooted below
+# uid 0 (a stack whose bot is root) counts as root for sshd: the only account allowed (AllowUsers) is the SFTP-only one, chrooted below
 PermitRootLogin yes
 PubkeyAuthentication no
 PasswordAuthentication yes
@@ -27,4 +27,5 @@ PermitTTY no
 Subsystem sftp internal-sftp
 Match User __USER__
     ChrootDirectory /srv/view
-    ForceCommand internal-sftp -u 022
+    # the umask of what the person uploads (the entrypoint puts SFTP_UMASK in: 022 as before, 007 for a stack whose agent is unprivileged)
+    ForceCommand internal-sftp -u __UMASK__

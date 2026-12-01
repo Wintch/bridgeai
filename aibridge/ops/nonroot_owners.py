@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Owners of a stack's writable folders, for ops/stack_nonroot.sh (S7). Runs as root inside a throwaway container with the folders mounted
-at /m/0, /m/1, ... (the files there are root's and the host account has no sudo); never follows a link.
+at /m/0, /m/1, ... (the files there are root's and the host account has no sudo); never follows a link. A mount may be a single file (hernik's
+key files): then that file is its only entry.
 
   nonroot_owners.py record M0 [M1 ...]          prints "index<TAB>uid:gid<TAB>relative path" per entry, NUL-separated (the undo list)
   nonroot_owners.py give UID:GID M0 [M1 ...]    gives every entry to UID:GID
@@ -24,11 +25,16 @@ def walk(top):
             yield n if rel == "." else os.path.join(rel, n)
 
 
+def at(m, rel):
+    """The entry `rel` of mount m: m itself for "" (a mount may be a single file, where m + "/" would not exist)."""
+    return os.path.join(m, rel) if rel else m
+
+
 def record(mounts, out):
     for i, m in enumerate(mounts):
         n = 0
         for rel in walk(m):
-            st = os.lstat(os.path.join(m, rel))
+            st = os.lstat(at(m, rel))
             out.write(f"{i}\t{st.st_uid}:{st.st_gid}:{st.st_mode & 0o7777:o}\t{rel}\0".encode("utf-8", "surrogateescape"))
             n += 1
         print(f"recorded {n} entries of {m}", file=sys.stderr)
@@ -54,7 +60,7 @@ def plan_restore(listed, mounts):
         known = listed.get(i, {})
         for rel in walk(m):
             u, g, mode = known.get(rel, (0, 0, None))
-            out.append((os.path.join(m, rel), u, g, mode))
+            out.append((at(m, rel), u, g, mode))
     return out
 
 
@@ -92,7 +98,7 @@ def main(argv):
     if cmd == "give":
         u, g = (int(x) for x in argv[1].split(":"))
         mounts = argv[2:]
-        changes = [(os.path.join(m, rel), u, g) for m in mounts for rel in walk(m)]
+        changes = [(at(m, rel), u, g) for m in mounts for rel in walk(m)]
     elif cmd == "give-shared":
         u, g = (int(x) for x in argv[1].split(":"))
         sg, shared = int(argv[2]), {int(x) for x in argv[3].split(",") if x != ""}
@@ -100,7 +106,7 @@ def main(argv):
         changes = []
         for i, m in enumerate(mounts):
             for rel in walk(m):
-                path = os.path.join(m, rel)
+                path = at(m, rel)
                 changes.append((path, u, sg, shared_mode(path)) if i in shared else (path, u, g))
     else:
         listed = parse(open(argv[1], "rb").read())

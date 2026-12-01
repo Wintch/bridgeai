@@ -2,6 +2,8 @@
 # Recreate one stack's Hermes container from the current image, safely (run on the Docker host from ~/aibridge).
 #
 #   ops/recreate_hermes.sh hernik|<stack name>
+#   ops/recreate_hermes.sh hernik|<stack name> --web   only the stack's nginx (web), with the same compose files: S7's nonroot override gives
+#                                                    it DAC_READ_SEARCH to serve what the agent writes (ops/stack_nonroot.sh runs this)
 #
 # The procedure as a script: refuses unless the stack's Hermes is STOPPED (asleep; never recreate a live
 # person's container), records config.yaml / .env / auth.json / model / number of keys of the persisted copy (root-owned, read
@@ -15,10 +17,18 @@
 # Rebuild the image first (docker compose build hermes-agent) and test it on guests/prueba (ops/provision_guest.sh prueba).
 set -uo pipefail
 cd "$(dirname "$0")/.."
-NAME="${1:?usage: ops/recreate_hermes.sh hernik|<stack name>|guest-<name>}"
+NAME="${1:?usage: ops/recreate_hermes.sh hernik|<stack name>|guest-<name> [--web]}"
+WEB_ONLY=; [ "${2:-}" = --web ] && WEB_ONLY=1
 if [ "$NAME" = hernik ]; then
   C=aibridge-hermes-agent; PERSIST="$PWD/hermes-config"; SVC=hermes-agent
   COMPOSE=(docker compose)
+  if [ -e nonroot ]; then   # S7: hernik runs as the unprivileged uid (ops/stack_nonroot.sh on hernik). Naming files with -f stops compose
+    # from picking up docker-compose.override.yml (this host's ports and its Bot API bridge) by itself: it is named here too.
+    [ -f stacks/nonroot.hernik.override.yml ] || { echo "the marker ./nonroot exists but stacks/nonroot.hernik.override.yml does not: deploy the ops files first" >&2; exit 2; }
+    COMPOSE=(docker compose -f docker-compose.yml)
+    [ -f docker-compose.override.yml ] && COMPOSE+=(-f docker-compose.override.yml)
+    COMPOSE+=(-f stacks/nonroot.hernik.override.yml)
+  fi
 elif [[ "$NAME" == guest-* ]]; then   # a guest the waker manages (ops/wake/stacks_add.py --guest): guests/<name>, latest (a pipeline guest stage's image.override.yml is left out)
   G="${NAME#guest-}"; C="$NAME"; PERSIST="$PWD/guests/$G/persist"; SVC=hermes
   [ -f "guests/$G/.env" ] || { echo "no guest guests/$G" >&2; exit 2; }
@@ -40,6 +50,12 @@ if [ "$NAME" != hernik ] && [[ "$NAME" != guest-* ]] && [ -e "ops/wake/$NAME.can
   [[ "$CANARY_IMG" =~ ^aibridge-hermes-agent:build-[A-Za-z0-9._-]+$ ]] || { echo "$OVR does not pin an aibridge-hermes-agent:build-<rev> image" >&2; exit 2; }
   COMPOSE+=(-f "$OVR")
   echo "canary : $NAME is pinned to $CANARY_IMG ($OVR); latest is not used for it"
+fi
+if [ -n "$WEB_ONLY" ]; then   # the nginx only: it serves web-outputs; nothing of the agent is touched (it may be awake)
+  [[ "$NAME" != guest-* ]] || { echo "a guest has no web service" >&2; exit 2; }
+  "${COMPOSE[@]}" up -d --no-deps --force-recreate web 2>&1 | grep -v "variable is not set" | tail -2
+  rc=${PIPESTATUS[0]}; [ "$rc" = 0 ] && echo "web: recreated ($(docker inspect -f '{{.HostConfig.CapAdd}}' "$( [ "$NAME" = hernik ] && echo aibridge-web || echo "stack-$NAME-web")" 2>/dev/null))"
+  exit "$rc"
 fi
 # One recreate per stack at a time: the waker applies pending updates by itself (ops/wake/updates.py) and the operator may run ops/redeploy_router.sh
 # meanwhile; two `up --force-recreate` of one stack would fight over the container name. The second one backs off with the "busy" exit code.

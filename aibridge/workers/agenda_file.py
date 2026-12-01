@@ -26,6 +26,7 @@ import fcntl
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -174,7 +175,9 @@ def mutate(workdir, fn):
     """Read, fn(entries by id), write when fn returns (result, True). The lock is held only for this, never across a run. A missing or
     unreadable file is never created or written over here (the bot owns its creation)."""
     path, lock = paths(workdir)
-    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)     # opened for writing: lockf takes a write lock
+    # opened for writing: lockf takes a write lock. 0660 (less the umask): in an S7 space the agent and the runner both open it for
+    # writing, as the same uid or through the space's group
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o660)
     try:
         fcntl.lockf(fd, fcntl.LOCK_EX)
         try:
@@ -193,7 +196,7 @@ def mutate(workdir, fn):
                     json.dump(d, f, ensure_ascii=False, indent=1)
                     f.flush()
                     os.fsync(f.fileno())
-                os.chmod(tmp, 0o600)
+                os.chmod(tmp, stat.S_IMODE(st.st_mode) & 0o660)   # the bot's file keeps its mode (S7: 0660, shared with the group)
                 if os.getuid() == 0 and (st.st_uid, st.st_gid) != (0, 0):
                     os.chown(tmp, st.st_uid, st.st_gid)
                 os.replace(tmp, path)
