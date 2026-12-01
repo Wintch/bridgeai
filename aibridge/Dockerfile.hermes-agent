@@ -439,6 +439,10 @@ RUN curl -fsSL -o /usr/local/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/release
 
 WORKDIR /workdir
 COPY start_hermes.sh /app/start_hermes.sh
+# The boot config's sets and gets in one Python (hermes_config_batch.py docstring): start_hermes.sh runs it as
+# `hermes --run-module aibridge_config_batch`, so it sits in Hermes's own tree, on the launcher's sys.path. Copied before the step that
+# compiles the tree and records its bytecode fingerprint (below), which also checks that the launcher finds it as the agent's uid.
+COPY hermes_config_batch.py /root/.hermes/hermes-agent/aibridge_config_batch.py
 COPY SOUL_bridgeai.md /app/SOUL_bridgeai.md
 COPY soul_filter.py /app/soul_filter.py
 # the capabilities index (committed, checked against a fresh run by gen_capabilities_selftest.py) and its boot-time facts block
@@ -591,6 +595,9 @@ RUN set -e; H=/root/.hermes; PY=$(ls -d "$H"/tools/python-3*/bin/python3 | head 
     AH=$(getent passwd "$AGENT_UID" | cut -d: -f6); [ "$AH" = /root ] || { echo "S7: uid $AGENT_UID must have /root as its home in /etc/passwd" >&2; exit 1; }; \
     setpriv --reuid "$AGENT_UID" --regid "$AGENT_UID" --clear-groups env HOME="$AH" /root/.local/bin/hermes --version >/dev/null \
       || { echo "S7: hermes does not start as uid $AGENT_UID (install state it cannot read or write?)" >&2; exit 1; }; \
+    o=$(setpriv --reuid "$AGENT_UID" --regid "$AGENT_UID" --clear-groups env HOME="$AH" /root/.local/bin/hermes --run-module aibridge_config_batch 2>&1 || true); \
+    case "$o" in *"usage: hermes --run-module aibridge_config_batch DIR"*) ;; \
+      *) echo "the launcher does not find the boot config helper (start_hermes.sh would fall back to the slow way): $o" >&2; exit 1 ;; esac; \
     setpriv --reuid "$AGENT_UID" --regid "$AGENT_UID" --clear-groups env HOME="$AH" ssh -V 2>/dev/null \
       || { echo "S7: ssh does not run as uid $AGENT_UID (it needs the uid in /etc/passwd)" >&2; exit 1; }
 
