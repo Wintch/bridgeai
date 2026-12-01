@@ -528,6 +528,9 @@ COPY archivo.py /usr/local/bin/archivo
 COPY trabajos.py /usr/local/bin/trabajos
 # the private-link filter of the answers (public_links.py docstring): the aibridge-jobs plugin's output hook and tareas both load it
 COPY public_links.py /usr/local/lib/aibridge/public_links.py
+# notice hours and push per type (avisos.py docstring): gateway avisos/aviso, jobwatch and the aibridge-jobs plugin load it; the
+# always-on runner has its own copy beside worker.py (workers/install.sh)
+COPY avisos.py /usr/local/lib/aibridge/avisos.py
 COPY opinion.py /usr/local/bin/opinion
 COPY sysadmin.py /usr/local/bin/sysadmin
 # gateway tareas: the task board between one person's bots (reads content_guard.py from /app)

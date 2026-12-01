@@ -22,6 +22,12 @@ Registry: one JSON file per job in /workdir/jobs/ (the bind-mounted dir, so it s
                                             # sharing it: said once, and the watch ends
 Their messages follow the person's language (es/ru/en).
 
+Notice hours (avisos.py, operator 2026-12-01): a finished job ("trabajo") outside the person's hours is not printed but put in their
+notice queue (/workdir/.avisos-cola.json); the always-on runner sends it at the window start, grouped with anything else held, and the
+person sees it at once if they write first. A failure ("problema") and an arrival the person asked for ("recordatorio") go out at once.
+A job file's own "push" (siempre|horario|nunca, from `gateway aviso ... --push`) wins. Held only while an always-on runner reads this
+space (.agenda-runner fresh): with none, everything is printed as before, except "nunca" (it waits for the next message either way).
+
 A job is reported once, then its file is deleted. Unreadable files are renamed *.bad and reported (and removed after 7
 days). A file younger than 3 seconds is left for the next run: the agent may still be writing it.
 """
@@ -34,6 +40,9 @@ import subprocess
 import time
 
 REGISTRY = os.environ.get("JOBWATCH_DIR", "/workdir/jobs")
+WORKDIR = os.environ.get("JOBWATCH_WORKDIR") or os.path.dirname(REGISTRY.rstrip("/")) or "/workdir"
+AVISOS_MODULE = os.environ.get("AVISOS_MODULE") or "/usr/local/lib/aibridge/avisos.py"
+RUNNER_MAX_AGE_S = 3 * 3600             # gateway.py AGENDA_RUNNER_MAX_AGE_S
 GATEWAY = os.environ.get("JOBWATCH_GATEWAY", "gateway")
 TRACK = os.environ.get("AIBRIDGE_LOCATION_TRACK", "/workdir/.location-track.jsonl")
 LEDGER = os.path.join(os.environ.get("TRABAJOS_DIR", "/workdir/.trabajos"), "ledger.json")
@@ -142,7 +151,61 @@ def minutes(started) -> str:
         return "?"
 
 
-def report(line: str) -> None:
+_AVISOS = []
+
+
+def _avisos():
+    if not _AVISOS:
+        mod = None
+        for path in (AVISOS_MODULE, os.path.join(os.path.dirname(os.path.abspath(__file__)), "avisos.py")):
+            if os.path.isfile(path):
+                try:
+                    import importlib.machinery
+                    import importlib.util
+                    loader = importlib.machinery.SourceFileLoader("aibridge_avisos", path)
+                    spec = importlib.util.spec_from_loader("aibridge_avisos", loader)
+                    mod = importlib.util.module_from_spec(spec)
+                    loader.exec_module(mod)
+                except Exception:
+                    mod = None
+                break
+        _AVISOS.append(mod)
+    return _AVISOS[0]
+
+
+def runner_alive(now=None):
+    try:
+        with open(os.path.join(WORKDIR, ".agenda-runner")) as f:
+            return (now or time.time()) - int(f.read().strip() or 0) < RUNNER_MAX_AGE_S
+    except (OSError, ValueError):
+        return False
+
+
+def held(line, kind, job, now=None):
+    """Put the line in the person's notice queue instead of printing it, when their hours say so. True when it was queued. Any problem
+    (no module, an unwritable queue) = False: printed now, never lost."""
+    mod = _avisos()
+    if mod is None or not kind:
+        return False
+    now = int(now or time.time())
+    try:
+        eff = mod.load(WORKDIR, None, os.environ.get("HERMES_TZ"))
+        q = mod.read_queue(WORKDIR)
+        dec = mod.decide(kind, (job or {}).get("push"), eff, now, q.get("digest_last"))
+        if dec["action"] == "send" or (dec["action"] == "hold" and not runner_alive(now)):
+            return False
+        lang = (job or {}).get("lang") if (job or {}).get("lang") in ("es", "ru", "en") else None
+        item = mod.make_item(kind, dec["state"], line, at=dec["at"], push=dec["push"], checked=now, lang=lang, tz=eff["tz"], now=now,
+                             src=f"jobwatch:{(job or {}).get('aviso') or (job or {}).get('title') or ''}:{(job or {}).get('started') or ''}"[:80])
+        return bool(mod.put(WORKDIR, item, now))
+    except Exception:
+        return False
+
+
+def report(line: str, kind: str = None, job: dict = None) -> None:
+    """Printed now (Hermes delivers it), or held for the person's notice hours (`kind`: trabajo, problema, recordatorio)."""
+    if held(line, kind, job):
+        return
     print(line, flush=True)   # out before the file is deleted: a later failure must not lose a finished job's message
 
 
@@ -232,14 +295,14 @@ def watch_llegada(path: str, job: dict) -> bool:
         if d <= radius:
             hm = time.strftime("%H:%M", time.localtime(t))
             title = str(job.get("title") or "").strip()[:120]
-            report(txt(job, "arrived_text" if title else "arrived", title=title, d=dist_text(d), place=place, hm=hm))
+            report(txt(job, "arrived_text" if title else "arrived", title=title, d=dist_text(d), place=place, hm=hm), "recordatorio", job)
             os.remove(path)
             return True
     last = pts[-1][0] if pts else since
     if time.time() - started > num(job.get("timeout_min"), 120) * 60:
-        report(txt(job, "far_timeout", place=place, max=f"{num(job.get('timeout_min'), 120):g}"))
+        report(txt(job, "far_timeout", place=place, max=f"{num(job.get('timeout_min'), 120):g}"), "problema", job)
     elif time.time() - max(last, started) > TRACK_STALE_S:
-        report(txt(job, "stale", place=place, mins=minutes(last)))
+        report(txt(job, "stale", place=place, mins=minutes(last)), "problema", job)
     else:
         return False
     os.remove(path)
@@ -257,13 +320,14 @@ def watch_aviso_fin(path: str, job: dict) -> bool:
     plain = {k: job[k] for k in ("pid", "done_file") if job.get(k)}
     done = bool(plain) and is_done(plain)
     if state is None and job.get("trabajo") and not plain:
-        report(txt(job, "gone", title=title))
+        report(txt(job, "gone", title=title), "trabajo", job)
     elif state in ("fallo", "cortado", "cancelado"):
-        report(txt(job, {"fallo": "failed", "cortado": "cut", "cancelado": "cancelled"}[state], title=title, mins=minutes(started)))
+        report(txt(job, {"fallo": "failed", "cortado": "cut", "cancelado": "cancelled"}[state], title=title, mins=minutes(started)),
+               "trabajo" if state == "cancelado" else "problema", job)
     elif done or state == "listo":
-        report(txt(job, "done", title=title, mins=minutes(started)) + (f"\n{job['output']}" if job.get("output") else ""))
+        report(txt(job, "done", title=title, mins=minutes(started)) + (f"\n{job['output']}" if job.get("output") else ""), "trabajo", job)
     elif time.time() - started > timeout_min * 60:
-        report(txt(job, "timeout", title=title, max=f"{timeout_min:g}"))
+        report(txt(job, "timeout", title=title, max=f"{timeout_min:g}"), "problema", job)
     else:
         return False
     os.remove(path)
@@ -295,9 +359,9 @@ def check(path: str) -> bool:
         os.remove(path)
         return True
     if done:
-        report(f"✅ {title} terminó (tardó {minutes(started)}).{extra}")
+        report(f"✅ {title} terminó (tardó {minutes(started)}).{extra}", "trabajo", job)
     elif time.time() - started > timeout_min * 60:
-        report(f"⚠️ {title}: no terminó tras {timeout_min:g} min, dejo de vigilarlo.")
+        report(f"⚠️ {title}: no terminó tras {timeout_min:g} min, dejo de vigilarlo.", "problema", job)
     else:
         return False
     os.remove(path)

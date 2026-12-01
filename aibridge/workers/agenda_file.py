@@ -11,7 +11,8 @@ Two ways to run it (worker.py chooses): imported, when this user may read and wr
 with this source on stdin, in a one-shot container of the stacks' image as root with no network (`apply: docker`, as apply.py runs),
 when the file belongs to the stack's root. It prints ONE JSON line then:
   read  WORKDIR                       {"agenda": {...}, "lang": "es|ru|en"}
-  read  WORKDIR SEND                  the same, and SEND (the runner's "can it deliver" state, JSON) written to .agenda-send
+  read  WORKDIR SEND                  the same, and SEND (the runner's "can it deliver" state, JSON) written to .agenda-send;
+                                      SEND's "avisos_base" (the operator's notice hours for this stack) to .avisos-base.json
   start WORKDIR ID NOW                {"started": {"entry": {...}, "due": TS}} or {"started": null} (gone, paused, not due, taken)
   end   WORKDIR ID STARTED STATE [INFO]  {"ended": true|false, "retry_at": TS|null, "tries": N}; INFO (JSON): {"due": TS of the first
                                       try, "retry": a failed send may be tried again, "done": hashes of the chats already sent}
@@ -30,7 +31,8 @@ import tempfile
 import time
 
 TYPES = ("subs", "jobnight", "revista", "recordatorio")   # gateway.py AGENDA_TYPES
-STATES = ("corriendo", "listo", "fallo", "omitido")
+STATES = ("corriendo", "listo", "fallo", "omitido", "esperando_horario", "resumen", "proximo_mensaje")   # the last three: the notice
+# was put in the person's notice queue (avisos.py: outside their hours, the daily digest, only with their next message)
 DEFAULT_TZ = "America/Argentina/Buenos_Aires"             # gateway.py AGENDA_TZ
 _CRON_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
 _CRON_NAMES = {3: ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"),
@@ -263,6 +265,7 @@ def mark(workdir, aid, state):
 
 
 RUNNER_MARK = ".agenda-runner"
+AVISOS_BASE = ".avisos-base.json"    # the operator's default notice hours and push for this stack (avisos.py), for the stack side
 SEND_MARK = ".agenda-send"           # can the runner deliver through this stack's bot? (gateway.py agenda_runner_send)
 SEND_STATES = ("ok", "no_bot", "no_route")
 
@@ -284,6 +287,20 @@ def heartbeat(wd, send=None):
     _put(os.path.join(wd, RUNNER_MARK), str(int(time.time())) + "\n")
     if isinstance(send, dict) and send.get("send") in SEND_STATES:
         _put(os.path.join(wd, SEND_MARK), json.dumps({"ts": int(time.time()), "send": send["send"]}) + "\n")
+    if isinstance(send, dict) and isinstance(send.get("avisos_base"), dict):
+        base = {k: v for k, v in send["avisos_base"].items() if k in ("desde", "hasta", "resumen", "push", "tz")}
+        path = os.path.join(wd, AVISOS_BASE)
+        new = json.dumps(base, ensure_ascii=False, sort_keys=True) + "\n"
+        try:
+            same = open(path, encoding="utf-8").read() == new
+        except OSError:
+            same = False
+        if not same:
+            _put(path, new)
+            try:
+                os.chmod(path, 0o644)       # no secret in it: the stack's side (gateway, jobwatch, the plugin) reads it
+            except OSError:
+                pass
 
 
 def _json_arg(args, i):

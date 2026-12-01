@@ -243,13 +243,18 @@ def run_all(tmp, base):
     revista_job.CLOUD = [("A", base + "/p500/v1", "m-a", "NVIDIA_API_KEY"), ("B", base + "/nokey/v1", "m-b", "TOKENHARBOR_API_KEY"),
                          ("C", base + "/ok/v1", "m-c", "GEMINI_API_KEY")]
 
-    def config(apply="direct", **job):
+    def config(apply="direct", news_push="siempre", **job):
+        """news_push: the operator's push for periodic news on this stack (avisos.py); "siempre" keeps the old send-at-once path that
+        most checks below look at; None = the default (no push: the daily digest or the next message)."""
         jc = {"local_hub": hub, "bot_api": base}
         jc.update(job)
         jc = {k: v for k, v in jc.items() if v is not None}
+        person = {"local_workdir": wd, "jobs": {"revista": jc}}
+        if news_push:
+            person["avisos"] = {"push": {"novedades": news_push}}
         cfg = {"image": "aibridge-hermes-agent:latest", "apply": apply, "state_dir": state,
                "types": {"revista": {"schedule": "*-*-* 07:30:00", "timeout_s": 60}},
-               "people": {"novedades": {"local_workdir": wd, "jobs": {"revista": jc}}}}
+               "people": {"novedades": person}}
         p = os.path.join(tmp, "workers.json")
         json.dump(cfg, open(p, "w"))
         return worker.load_config(p)
@@ -441,6 +446,26 @@ def run_all(tmp, base):
     ok(rc == 1 and evs[-1]["data"].get("reason") == "hub_timeout" and time.time() - t0 < 40 and not Fake.seen,
        "a hung hub container: failed hub_timeout within the deadline, no model call")
     ok(any(a[0] == "kill" for a in [json.loads(x) for x in open(os.path.join(ctl, "docker.log"))]), "a hung hub container is killed")
+
+    # 11. the default for periodic news (operator, 2026-12-01): no push; the magazine waits in the person's notice queue for the daily
+    # digest (or their next message), saved and counted as delivered for the day
+    reset_day()
+    open(os.path.join(ctl, "hub_behavior"), "w").write("ok")
+    qfile = os.path.join(wd, ".avisos-cola.json")
+    if os.path.exists(qfile):
+        os.unlink(qfile)
+    Fake.seen.clear()
+    rc, evs, _ = run(config(news_push=None))
+    q = json.load(open(qfile)) if os.path.exists(qfile) else {"items": []}
+    it = (q.get("items") or [{}])[0]
+    ok(rc == 0 and not tg_calls() and len(q["items"]) == 1 and it.get("kind") == "novedades" and it.get("state") == "resumen"
+       and Fake.answer.strip()[:200] in it.get("text", "") and it.get("src", "").startswith("revista:"),
+       f"default news push: no Telegram call, the magazine waits in the queue for the digest ({len(tg_calls())}, {len(q['items'])}, {it.get('kind')}, {Fake.answer.strip()[:200] in it.get('text', '')}, {it.get('src')})")
+    ok(evs[-1]["subject"] == "ev.worker.revista.done" and evs[-1]["data"].get("queued") == "resumen", "default news push: done, queued=resumen")
+    Fake.seen.clear()
+    rc, evs, _ = run(config(news_push=None))
+    ok(rc == 0 and evs[-1]["data"].get("reason") == "already_sent" and len(json.load(open(qfile))["items"]) == 1,
+       "queued counts as the day's magazine: a second run that day is already_sent, not a second item")
 
 
 if __name__ == "__main__":

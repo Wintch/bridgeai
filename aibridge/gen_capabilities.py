@@ -76,6 +76,7 @@ ROWS = [
         ("queue idle-time work: sketches, tests, variants", "gateway ocio agregar|listar|nuevos", "ocio"),
         ("repeating task", "gateway agenda add TYPE \"CRON\"|list|pause|remove", "cron-policy"),
         ("reminder; promise to write later", "gateway aviso hora|en|fin|llegada|lista|borrar", "job-notify"),
+        ("notice hours; push per kind (night, digest)", "gateway avisos [ver]|horario 8-22|push TYPE VALUE|reset", "job-notify"),
         ("the feed prepared for the person", "hub status|feed|show|read", "hub"),
         ("the person's remote machine", "gateway maquina lista|captura|saldo", "machines"),
         ("game PC: game, screen, clip; desktop", "gateway lugar correr NAME|estado|pantalla|clip; gateway escritorio abrir|cerrar|subir|bajar", "lugar"),

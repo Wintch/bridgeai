@@ -25,7 +25,11 @@ and a person who uses the web chat (Open WebUI -> Hermes api_server) never types
                         with this hook would silently never run or silence this one: add any new output step HERE, in the fixed order below):
                         0. the stray-fragment scrub (see below), on every platform including cron;
                         1. the reply-language check (see below; observes only, never changes the reply);
-                        2. the cut/failed-job notice in front of the turn's final answer, acknowledged once shown (see below);
+                        2. the cut/failed-job notice in front of the turn's final answer, acknowledged once shown (see below), and
+                           the held notices (avisos.py: outside the person's notice hours, the daily digest, "only with my next
+                           message"): everything waiting in /workdir/.avisos-cola.json goes in front of the answer, ONE block, and
+                           leaves the queue in the same locked step (the person is here: nothing to hold back; the always-on
+                           runner never sends it twice);
                         3. a compaction summary the model replayed as its answer is cut (_summary_guard: the part after Hermes's end
                            marker stays, else one line asks the person to say it again), on every platform;
                         4. the private-link filter (public_links.py: a LAN, loopback or docker-name URL goes through the stack's "public_urls"
@@ -121,6 +125,57 @@ def _ledger():
         mod = None
     _state["mod"] = mod
     return mod
+
+
+def _avisos():
+    """avisos.py as a module (installed as /usr/local/lib/aibridge/avisos.py; the repo's copy when run from a checkout), or None."""
+    if _state.get("avisos") is not None:
+        return _state["avisos"] or None
+    mod = False
+    try:
+        import importlib.machinery
+        import importlib.util
+        here = os.path.dirname(os.path.abspath(__file__))
+        for path in (os.environ.get("AVISOS_MODULE") or "/usr/local/lib/aibridge/avisos.py", os.path.join(here, "..", "..", "avisos.py")):
+            if os.path.isfile(path):
+                loader = importlib.machinery.SourceFileLoader("aibridge_avisos", path)
+                spec = importlib.util.spec_from_loader("aibridge_avisos", loader)
+                mod = importlib.util.module_from_spec(spec)
+                loader.exec_module(mod)
+                break
+    except Exception as exc:
+        logger.warning("aibridge-jobs: avisos is not importable: %r", exc)
+        mod = False
+    _state["avisos"] = mod
+    return mod or None
+
+
+def _held_notice(response_text, platform, now=None):
+    """Step 2b: the notices waiting in the person's queue (avisos.pop_next), as one block, or '' (also for cron and subagents, and on
+    any error: then they stay queued for the runner or the next turn)."""
+    try:
+        if (platform or "") in NO_NOTICE_PLATFORMS:
+            return ""
+        mod = _avisos()
+        if mod is None:
+            return ""
+        wd = os.environ.get("AVISOS_WORKDIR", "/workdir")
+        if not os.path.exists(os.path.join(wd, mod.QUEUE)):
+            return ""
+        led = _ledger()                                   # everything that can fail before the items leave the queue
+        lang = _notice_lang(led, response_text) if led is not None else mod.lang_of(wd)
+        eff = mod.load(wd, None, os.environ.get("HERMES_TZ"))
+        items = mod.pop_next(wd, now)
+        if not items:
+            return ""
+        try:
+            return mod.render(items, lang, now, eff["tz"], mode="next")
+        except Exception as exc:                          # they already left the queue: shown plain rather than lost
+            logger.warning("aibridge-jobs: held notices shown unformatted: %r", exc)
+            return "\n\n".join(str(it.get("text") or "").strip() for it in items if str(it.get("text") or "").strip())
+    except Exception as exc:
+        logger.warning("aibridge-jobs: held notices not shown this turn: %r", exc)
+        return ""
 
 
 def _links():
@@ -677,7 +732,7 @@ def transform_llm_output(response_text=None, session_id=None, platform=None, tur
         text = scrub_text(response_text, session_id, turn_id, model)
         if (platform or "") not in NO_NOTICE_PLATFORMS:
             check_reply_language(text, session_id)              # step 1: counter line and next-turn correction only, the reply is not touched
-        notice = _job_notice(text, platform)
+        notice = "\n\n".join(x for x in (_job_notice(text, platform), _held_notice(text, platform)) if x)
         clean = _summary_guard(text)                        # step 3: a replayed compaction summary never reaches the person
         if clean is not None:
             text = clean

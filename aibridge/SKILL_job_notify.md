@@ -1,7 +1,7 @@
 ---
 name: job-notify
 description: "Promises to write later ('te aviso', 'te escribo', 'te mando cuando', 'avisame cuando llegue / a las 18 / cuando termine', 'напишу', 'сообщу', 'дам знать', 'I'll let you know'): only with a real watcher created in the same turn by `gateway aviso` (at a time, when a job ends, on arrival near a place) and its id; else say what the person can do instead. Also how a long job reports its end without polling (/workdir/jobs, jobwatch)."
-version: 2.0.0
+version: 2.1.0
 author: operator
 license: MIT
 platforms: [linux]
@@ -45,7 +45,31 @@ aviso" about something earlier, check it is there; if it is not, it was never se
 - `llegada` needs a live location the person is sharing now (a point in the last 15 min), and is up to 5 minutes late: choose the
   radius by how they move, about speed × 5 min: walking 300-500 m, bus or car 1500-3000 m ("te aviso unos 2 km antes"). If they stop
   sharing for 30 min it ends and tells them.
-- Everything arrives on their **Telegram**; a web-only chat has nowhere to receive it, and `gateway aviso` says so (exit 3).
+- Everything arrives on their **Telegram**; a web-only chat has nowhere to receive it, and `gateway aviso` says so (exit 3)
+  (except `--push nunca`, below: that one is shown with their next message, on the web too).
+
+## Notice hours and push (`gateway avisos`)
+
+Each person has notice hours (default 08:00-22:00, their time) and a push setting per kind of notice. What you create follows it:
+
+| Kind | Default | Use |
+|---|---|---|
+| a reminder at a time THEY asked for | goes out at its time, even at night | `gateway aviso hora|en ...` (no flag) |
+| a follow-up YOU decided ("me fijo en un rato cómo va") | inside their hours; outside, checked at its time and sent when their hours start | `gateway aviso en 30m --seguimiento "..."` |
+| a long job finished | inside their hours, else in the morning | `gateway aviso fin ...` |
+| periodic news (job offers, revista) | no push: one daily digest, or with their next message | set by the schedule |
+| a problem with something they asked | at once | automatic |
+
+- Add `--seguimiento` whenever the check later was YOUR idea, not a time the person gave.
+- The person's own words for ONE notice win: "avisame aunque sea de noche" -> `--push siempre`; "no me avises, lo miro yo" ->
+  `--push nunca` (they see it when they next write); "esperá a la mañana" -> `--push horario`. Works on `hora`, `en`, `fin`, `llegada`.
+- When `gateway aviso` adds a line about their hours ("Cae fuera de su horario ... a las 08:00"), tell them that time, not the asked one.
+- Held notices are listed by `gateway aviso lista` (ids `qN`; `gateway aviso borrar qN` drops one) and in the jobs block.
+- They change their settings by talking; you run `gateway avisos`: "no me escribas después de las 21" -> `gateway avisos hasta 21:00`;
+  "de 9 a 23" -> `gateway avisos horario 9-23`; "las novedades no me las mandes" -> `gateway avisos push novedades nunca`; "los
+  trabajos avisame siempre" -> `gateway avisos push trabajo siempre`; "el resumen a las 10" -> `gateway avisos resumen 10:00`;
+  "como estaba" -> `gateway avisos reset`; `gateway avisos` shows them. Values: siempre, horario, resumen, nunca. Say the result in
+  plain words; never talk about queues, runners or machines. `gateway pref avisos` is something else (the job-offer check).
 - A repeating schedule ("todos los días a las 9") is the agenda (`cron-policy` skill), not an aviso.
 
 # Long jobs: /workdir/jobs (what `gateway aviso fin` writes)

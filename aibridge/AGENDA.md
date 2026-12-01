@@ -54,7 +54,9 @@ reaches a shell or a model. A new type is a row in `AGENDA_TYPES` (its params), 
 | `tz` | bot | the cron's time zone: the stack's `HERMES_TZ`, else America/Argentina/Buenos_Aires |
 | `via`, `due` | bot (`gateway aviso hora|en` only) | `"aviso"` and the epoch second the one-shot reminder is due: how `gateway aviso lista` and the jobs block show it; the runner ignores both |
 | `last_run` | runner | epoch seconds of the last run's start (`null` = never) |
-| `last_state` | runner | `corriendo`, `listo`, `fallo` or `omitido` (skipped: another run of that type held its lock) |
+| `tipo_aviso` | bot (`gateway aviso hora|en`) | `recordatorio` (a time the person asked for) or `seguimiento` (a follow-up the bot decided, `--seguimiento`): the notice type for the person's notice hours (avisos.py); missing = `recordatorio` |
+| `push` | bot (`--push`) | the person's wish for this one notice: `siempre` (even at night), `horario` (wait for their hours), `nunca` (only with their next message); wins over the type's setting |
+| `last_state` | runner | `corriendo`, `listo`, `fallo` or `omitido` (skipped: another run of that type held its lock); for a reminder held by the notice hours: `esperando_horario`, `resumen` or `proximo_mensaje` (it waits in `/workdir/.avisos-cola.json`; `listo` once sent) |
 | `retry` | runner | a `recordatorio` whose send failed and will be tried again: `{n, at, due, done}` (try number, when, the first due time, hashes of the chats that already got it); gone after the last try |
 
 ## 3. The lock
@@ -121,6 +123,13 @@ Built (2026-11-27):
   11). SKILL_revista.md, SKILL_job_search.md and SKILL_downloads.md say these run from the agenda.
 - **Events** `ev.worker.agenda.{due,started,done,failed,skipped}` (ids, counts, durations, short reasons) and an agenda line per
   person in `worker.py status`.
+
+- **Notice hours and push per type** (2026-12-01, operator: "working hours o activate push, ambas"): before a reminder is sent,
+  avisos.py decides by its type and the person's hours (default 08:00-22:00 in their zone). A reminder the person asked for goes out
+  at its time; a follow-up the bot decided (`tipo_aviso: seguimiento`) outside the hours is checked at its time and waits in the
+  person's notice queue (`/workdir/.avisos-cola.json`, state `esperando_horario`) until the window start, when everything held for
+  that person goes out as ONE message marked `chequeado 03:10 · enviado 08:00`; the entry's own `push` wins. `push: nunca` waits
+  only for the person's next message (the aibridge-jobs plugin puts it in front of the next answer). WORKERS.md section 13.
 
 Open:
 - `gateway pref avisos noche` and start_hermes.sh still resume the stack's `jobnight` cron (unless `.worker-jobs` names it) instead
