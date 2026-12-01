@@ -163,8 +163,9 @@ Maintenance switch: `touch ops/wake/NO_SLEEP` and nothing is ever stopped (wakes
 On-demand sleep: the agent's `dormir` command writes /workdir/.dormir.json in the container; the next tick stops the stack (see sleep_decision).
 Overview (optional, off unless stacks.json has "overview": {"listen": "<this host's LAN address>:<port>", "allow": ["<ip or cidr>", ...]}):
   GET /__wake/all on that address answers, for every stack at once, its state (asleep / awake / starting / queued / updating / stopping), how
-  long it has been idle, whether a turn is running and the short image id, from what the last tick saw: no docker call per request, and it
-  never wakes or changes anything. Only the clients in "allow" get an answer (403 otherwise); a wildcard address or an empty allow list keeps it
+  long it has been idle, whether a turn is running and the short image id with its build (rev, build time, since when the brain runs it;
+  "latest" is the newest deployed image), from what the last tick saw: no docker call per request, and it never wakes or changes anything.
+  "models" passes ops/degraded_level.py's predicted model level per stack (host state file; "stale" past its expires). Only the clients in "allow" get an answer (403 otherwise); a wildcard address or an empty allow list keeps it
   off. It is a separate listener: the per-stack fronts (reachable from the internet through the edge) never serve it. Stack names and numbers
   only, never chat content, chat names, files or URLs. The operator's LAN page (gpu-host/overview/overview.py, OVERVIEW_STACKS_URL) reads it.
 Wake service handoff (optional, "wake_service": "http://<wake service>:<port>" in stacks.json): when the HOST was asleep, the always-on wake
@@ -3769,6 +3770,7 @@ def sleeper_loop():
             continue
         last = time.time()
         update_warm()
+        refresh_images(STACKS.values())
         for s in STACKS.values():
             try:
                 s.tick()
@@ -4087,6 +4089,118 @@ def serve(s):
 # ---- Overview (see "Overview" in the module docstring): one read-only answer for the operator's LAN page ----
 OVERVIEW_PATH = "/__wake/all"
 TURN_REASONS = ("un turno del agente", "un turno reciente")
+# Build age for the overview (operator 2026-12-01): which build each stack runs and since when. Filled by refresh_images() in the main
+# loop (one docker call per image id this process has not seen, one per stack whose recorded image changed, latest at most every
+# LATEST_S), read by stack_overview() with no docker call.
+IMAGE_META = {}         # image id -> {"created": epoch of the build, "build": rev from its build-<rev> tag or None}
+IMAGE_SINCE = {}        # stack name -> (image id, epoch the brain was created on it or None, when to retry a None)
+LATEST = {"at": 0.0}    # aibridge-hermes-agent:latest: {"image", "created", "build", "at"}
+LATEST_S = 300
+IMAGE_RETRY_S = 600     # a failed read (docker busy, container missing) is tried again after this, never cached for the process's life
+LATEST_TAG = "aibridge-hermes-agent:latest"
+BUILD_TAG = re.compile(r"aibridge-hermes-agent:build-([A-Za-z0-9._-]{1,40})$")
+# ops/degraded_level.py's host-only state: each stack's predicted model level, passed to the overview as is (operator only)
+DEGRADED_STATE = os.path.expanduser(os.environ.get("DEGRADED_STATE", "~/.local/state/degraded_levels.json"))
+
+
+def docker_time(v):
+    """Epoch of a docker timestamp (2026-11-29T22:19:07.123456789Z or with an offset), or None."""
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?$", (v or "").strip())
+    if not m or m.group(1).startswith("0001-"):             # docker's zero time: unknown, never "2025 years old"
+        return None
+    try:
+        return datetime.datetime.fromisoformat(m.group(1) + ("+00:00" if m.group(2) in (None, "Z") else m.group(2))).timestamp()
+    except ValueError:
+        return None
+
+
+def build_of(tags):
+    """The rev of the first build-<rev> tag in a list of repo tags, or None."""
+    for t in tags if isinstance(tags, list) else []:
+        m = BUILD_TAG.match(str(t))
+        if m:
+            return m.group(1)
+    return None
+
+
+def image_meta(img):
+    """{"created", "build"} of an image id (one docker call), or None when docker does not know it."""
+    r = docker("image", "inspect", "-f", "{{.Created}}|{{json .RepoTags}}", img, timeout=20)
+    if r.returncode != 0:
+        return None
+    created, _, tags = r.stdout.strip().partition("|")
+    try:
+        tags = json.loads(tags or "[]")
+    except ValueError:
+        tags = []
+    return {"created": docker_time(created), "build": build_of(tags)}
+
+
+def refresh_images(stacks, now=None):
+    """Fill IMAGE_META, IMAGE_SINCE and LATEST (see above). Never raises: a docker hiccup only leaves the overview without a build age."""
+    now = time.time() if now is None else now
+    try:
+        if now - LATEST["at"] >= LATEST_S:
+            LATEST["at"] = now
+            r = docker("image", "inspect", "-f", "{{.Id}}|{{.Created}}|{{json .RepoTags}}", LATEST_TAG, timeout=20)
+            if r.returncode == 0:
+                iid, created, tags = (r.stdout.strip().split("|", 2) + ["", ""])[:3]
+                try:
+                    tags = json.loads(tags or "[]")
+                except ValueError:
+                    tags = []
+                LATEST.update(image=iid, created=docker_time(created), build=build_of(tags))
+                IMAGE_META.setdefault(iid, {"created": docker_time(created), "build": build_of(tags)})
+    except Exception as exc:
+        log(f"build age: latest not read ({type(exc).__name__})")
+    for s in stacks:
+        img = ""
+        try:
+            img = s.load_state().get("image") or ""
+            if not img:
+                continue
+            meta = IMAGE_META.get(img)
+            if meta is None or (meta.get("retry_at") and now >= meta["retry_at"]):
+                IMAGE_META[img] = image_meta(img) or {"created": None, "build": None, "retry_at": now + IMAGE_RETRY_S}
+            known = IMAGE_SINCE.get(s.name)
+            if not known or known[0] != img or (known[1] is None and now >= known[2]):
+                since = None
+                if booted_image_of(s.name) == img:      # recreate_hermes.sh wrote it when the brain booted on this image
+                    since = os.path.getmtime(os.path.join(STATE_DIR, f"{s.name}.booted_image"))
+                else:
+                    r = docker("inspect", "-f", "{{.Image}}|{{.Created}}", s.brain, timeout=20)
+                    cid, _, created = r.stdout.strip().partition("|")
+                    since = docker_time(created) if r.returncode == 0 and cid == img else None
+                IMAGE_SINCE[s.name] = (img, since, now + IMAGE_RETRY_S)
+        except Exception as exc:
+            log(f"[{getattr(s, 'name', '?')}] build age: not read ({type(exc).__name__})")
+            if img:     # a docker that hangs or fails is not asked again every tick (each call may wait its 20 s timeout)
+                if not (IMAGE_META.get(img) or {}).get("created") and not (IMAGE_META.get(img) or {}).get("build"):
+                    IMAGE_META[img] = {"created": None, "build": None, "retry_at": now + IMAGE_RETRY_S}
+                if (IMAGE_SINCE.get(s.name) or (None,))[0] != img:
+                    IMAGE_SINCE[s.name] = (img, None, now + IMAGE_RETRY_S)
+
+
+def degraded_levels(now=None):
+    """The stacks part of ops/degraded_level.py's state as {name: {level, since, expected, reason, if_nvidia_down, ...}}, with "stale"
+    True past its expires; {} when the file is missing or unreadable. Only the fields the overview shows."""
+    now = time.time() if now is None else now
+    try:
+        with open(DEGRADED_STATE) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(d, dict) or not isinstance(d.get("stacks"), dict):
+        return {}
+    stale = not isinstance(d.get("expires"), (int, float)) or now > d["expires"]
+    out = {}
+    for n, r in d["stacks"].items():
+        if isinstance(r, dict):
+            h = r.get("if_nvidia_down") if isinstance(r.get("if_nvidia_down"), dict) else {}
+            out[str(n)[:40]] = {"level": r.get("level"), "since": r.get("since"), "expected": r.get("expected"), "reason": r.get("reason"),
+                                "main": r.get("main"), "explore": r.get("explore") is True, "pending": r.get("pending"),
+                                "if_nvidia_down": {"level": h.get("level"), "expected": h.get("expected")}, "stale": stale}
+    return out
 
 
 def seen_after_stop(s, web_up, brain_up):
@@ -4128,6 +4242,10 @@ def stack_overview(s, now=None):
         human = None
     due = getattr(s, "cron_due", None)
     try:
+        canary = os.path.exists(s.canary_path()) if hasattr(s, "canary_path") else False
+    except Exception:
+        canary = False
+    try:
         pending = os.path.exists(s.pending_path()) if hasattr(s, "pending_path") else False
     except Exception:
         pending = False
@@ -4146,6 +4264,10 @@ def stack_overview(s, now=None):
         "always_suspended": bool(getattr(s, "always_suspended", False)),
         "warm": bool(getattr(s, "warm_kept", False)),
         "image": img.split(":")[-1][:12] if isinstance(img, str) and img else None,
+        "image_created": (IMAGE_META.get(img) or {}).get("created") if img else None,
+        "build": (IMAGE_META.get(img) or {}).get("build") if img else None,
+        "image_since": IMAGE_SINCE.get(s.name, (None, None))[1] if img and IMAGE_SINCE.get(s.name, (None,))[0] == img else None,
+        "canary": canary,       # pinned to a test image on purpose: the overview does not call it behind
         "update_pending": pending,
         "next_cron_s": max(0, int(due - now)) if isinstance(due, (int, float)) and state != "awake" else None,
     }
@@ -4155,8 +4277,10 @@ def overview(stacks, now=None):
     """The whole answer of GET /__wake/all: the host's free memory and every stack, in stacks.json order."""
     now = time.time() if now is None else now
     rows = [stack_overview(s, now) for s in stacks]
+    latest = {"image": LATEST["image"].split(":")[-1][:12], "created": LATEST.get("created"), "build": LATEST.get("build")} if LATEST.get("image") else None
     return {"ts": int(now), "mem_available_mb": mem_available_mb(), "max_awake": CFG.get("max_awake"),
-            "awake": sum(1 for r in rows if r["state"] in ("awake", "starting", "updating", "stopping")), "stacks": rows}
+            "awake": sum(1 for r in rows if r["state"] in ("awake", "starting", "updating", "stopping")), "stacks": rows,
+            "latest": latest, "models": degraded_levels(now)}
 
 
 def wake_service_url():

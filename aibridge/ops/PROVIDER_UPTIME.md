@@ -101,6 +101,23 @@ Steps for the FAILS stacks (each is a command the operator runs; the plan prints
 
 The plan reads the stack's state; the steps themselves are not run by any code here, so the dry-run is the plan plus `gateways_sync.py --check`.
 
+## 4b. After each run: NVIDIA's avoid entry and each stack's predicted model level
+
+`provider-uptime.service` runs two read-only steps after each pass (their failure is ignored and each is cut by `timeout`, 30 s and 90 s, so
+a slow docker cannot push the measuring unit past its TimeoutStartSec; the next pass tries again):
+
+- `ops/provider_status.py --avoid-only` rewrites every stack's `provider-status.json` from the last status-page list plus this
+  script's verdict for the providers that have no status page (NVIDIA). NVIDIA's API host goes into the routers' avoid list only while
+  its state is `down` AND its chat probe failed `UPTIME_CHAT_FAILS` times in a row within the last 30 min AND that probe was not
+  refused (a rejected probe key never sends the fleet to the backups). The entry lasts 30 min unless renewed. The routers try an avoided
+  host last instead of waiting out its timeout first; they never drop it. This needs the operator's `PROBE_KEY_NVIDIA` and
+  `PROBE_CHAT_NVIDIA` in ops.env (with `PROBE_CHAT_MIN_S=300` the outage is seen in about 10 minutes); without them NVIDIA is never
+  avoided on this signal.
+- `ops/degraded_level.py --quiet` writes `~/.local/state/degraded_levels.json` (host only): per stack the model expected to answer
+  now, its absolute level (`ops/model_tiers.json`: N0 normal, N1 suplente, N2 reducido, N3 casa, N4 nothing answers), since when, why,
+  and the same for "if NVIDIA falls". The waker passes it to the operator's overview page (block "Modelos"). Nothing is told to people
+  and nothing is restricted yet (design: local notes, degraded mode, 2026-12-01).
+
 ## 5. Monthly report
 
 `python3 ops/provider_uptime.py report [--month YYYY-MM] [--json] [--send]` (default: last month; the monthly timer sends it to the ops bot). Per

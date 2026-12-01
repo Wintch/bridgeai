@@ -14,21 +14,33 @@ Sources: OpenRouter (Datadog status page config.json), Groq (incident.io RSS), H
 Google (Cloud status incidents.json: Vertex Gemini API, the nearest public signal for the AI Studio API). NVIDIA and
 Token Harbor publish no machine-readable status: the router's own timeouts and cooldowns cover them.
 A status page is what the provider says; ops/provider_uptime.py measures what we see (real calls and probes, Zabbix alert, fallback plan).
+NVIDIA has no status page, so its API host goes into the avoid list from provider_uptime's verdict instead (UPTIME_AVOID): only while
+it says "down" because its CHAT probe failed (inference down), never on the reach probe alone, a 429 or a rejected probe key, and never
+from a stale verdict. Such an entry lasts UPTIME_HOLD unless renewed: provider-uptime.service runs `provider_status.py --avoid-only`
+after each of its runs (every 5 min), which rewrites the avoid files from the last status-page list plus that verdict, with no fetch.
 People are not messaged: when the router can route around a provider they do not notice, and when it cannot the
 operator decides what to tell them.
 
   provider_status.py            check all sources, notify, write the avoid files
   provider_status.py --dry-run  print the events found; no messages, no files
+  provider_status.py --avoid-only   rewrite the avoid files from the saved status-page list and provider_uptime's verdict (no fetch)
 Never sends message text, keys or chat ids; only provider names, titles and times from public status pages.
 """
 import argparse, datetime as dt, email.utils, glob, html, json, os, re, sys, time, urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # provider_uptime (its thresholds)
 STATE = os.path.expanduser(os.environ.get("PROVIDER_STATUS_STATE", "~/.local/state/provider_status.json"))
+UPTIME_STATE = os.path.expanduser(os.environ.get("PROVIDER_UPTIME_STATE", "~/.local/state/provider_uptime.json"))
 GATEWAY_DIRS = os.environ.get("PROVIDER_STATUS_DIRS", "~/aibridge/gateways-hernik:~/aibridge/stacks/*/gateways")
 TZ = dt.timezone(dt.timedelta(hours=float(os.environ.get("AIBRIDGE_TZ_HOURS", "-3"))))
 LEAD = 15 * 60          # avoid a host from this long before a maintenance window that touches its API
 REMIND = 3600           # remind the operator this long before such a window
+# provider_uptime key -> (label, API hosts the routers avoid while its chat probe says inference is down). NVIDIA only: the others have
+# a status page above, and a second source for them would only add false alarms.
+UPTIME_AVOID = {"nvidia": ("NVIDIA", ["integrate.api.nvidia.com"])}
+UPTIME_FRESH = 1800     # a chat probe older than this (its timer stopped, the host slept) is no evidence: nothing is avoided on it
+UPTIME_HOLD = 1800      # an avoid from the chat probe lasts this long unless a later run renews it
 KEEP = 14 * 86400       # forget events older than this
 STALE = 3 * 86400       # an RSS item (no end time) dated longer ago than this is over
 
@@ -190,17 +202,76 @@ def avoid_list(events, now):
     return sorted(out.values(), key=lambda x: x["host"])
 
 
+def chat_fails_needed():
+    """provider_uptime's UPTIME_CHAT_FAILS (ops.env or the environment), default 2: the same streak that makes it say "down"."""
+    try:
+        import provider_uptime
+        return provider_uptime.thresholds(provider_uptime.load_conf())["chat_fails"]
+    except Exception:
+        return 2
+
+
+def uptime_avoid(u, now, chat_fails=2):
+    """Avoid entries from provider_uptime's state (UPTIME_AVOID providers only). A provider is avoided only when all hold: its state is
+    "down", its chat probe failed chat_fails times in a row within UPTIME_FRESH, that probe was not refused (a rejected probe key is the
+    operator's problem, not an outage: it would send every stack to the backups) and the collector's own network was up."""
+    if not isinstance(u, dict) or (u.get("net") or {}).get("down"):
+        return []
+    out = []
+    for p, (label, hosts) in UPTIME_AVOID.items():
+        prov = (u.get("prov") or {}).get(p) or {}
+        chat = ((u.get("probes") or {}).get(p) or {}).get("chat") or {}
+        if prov.get("state") != "down" or chat.get("auth") is False or chat.get("cls") in ("auth", "429", "ok"):
+            continue
+        streak, last = chat.get("streak") or 0, chat.get("last") or 0
+        if streak < chat_fails or now - last > UPTIME_FRESH:
+            continue
+        why = f"{label}: inference down (chat probe failed {streak} times in a row)"
+        out += [{"host": h, "until": int(now + UPTIME_HOLD), "why": why} for h in hosts]
+    return out
+
+
+def merge_avoid(*lists):
+    """One entry per host, the latest until wins."""
+    out = {}
+    for lst in lists:
+        for a in lst:
+            if a["until"] > out.get(a["host"], {}).get("until", 0):
+                out[a["host"]] = a
+    return sorted(out.values(), key=lambda x: x["host"])
+
+
+def load_uptime():
+    try:
+        return json.load(open(UPTIME_STATE))
+    except (OSError, ValueError):
+        return {}
+
+
+def current_avoid(exclude=()):
+    """The avoid entries of the first provider-status.json found (every stack gets the same file), without the hosts in exclude."""
+    for pat in GATEWAY_DIRS.split(":"):
+        for d in sorted(glob.glob(os.path.expanduser(pat))):
+            try:
+                cur = json.load(open(os.path.join(d, "provider-status.json")))
+            except (OSError, ValueError):
+                continue
+            return [x for x in (cur.get("avoid") if isinstance(cur, dict) else None) or [] if isinstance(x, dict) and x.get("host") not in exclude]
+    return []
+
+
 def write_avoid(avoid, now):
     body = json.dumps({"updated": int(now), "avoid": avoid}, ensure_ascii=False, indent=1) + "\n"
     for pat in GATEWAY_DIRS.split(":"):
         for d in glob.glob(os.path.expanduser(pat)):
             p = os.path.join(d, "provider-status.json")
+            tmp = f"{p}.{os.getpid()}.n"      # a full run and an --avoid-only run may write at the same time
             try:
                 if os.path.exists(p) and open(p).read() == body:
                     continue
-                with open(p + ".n", "w") as f:
+                with open(tmp, "w") as f:
                     f.write(body)
-                os.replace(p + ".n", p)
+                os.replace(tmp, p)
             except OSError as e:
                 print(f"no pude escribir {p}: {e}", file=sys.stderr)
 
@@ -249,21 +320,32 @@ def collect():
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--avoid-only", action="store_true")
     a = ap.parse_args(argv)
-    events, failed = collect()
-    now = time.time()
-    if a.dry_run:
-        for e in events:
-            if e["state"] != "done":
-                print(f"[{impact(e)}] {describe(e, impact(e))}\n")
-        print(json.dumps({"avoid": avoid_list(events, now), "failed sources": failed}, ensure_ascii=False, indent=1))
-        return 0
-    import notify
     try:
         state = json.load(open(STATE))
     except (OSError, ValueError):
         state = {}
+    if a.avoid_only:
+        now = time.time()
+        # before the first full run of this version the state has no pages_avoid: keep the status-page entries the file has now (minus
+        # the measured hosts, recomputed below) instead of wiping an ongoing incident's avoid for up to 15 minutes
+        saved = state["pages_avoid"] if "pages_avoid" in state else current_avoid(exclude={h for _, hs in UPTIME_AVOID.values() for h in hs})
+        pages = [x for x in saved or [] if isinstance(x, dict) and x.get("host") and float(x.get("until") or 0) > now]
+        write_avoid(merge_avoid(pages, uptime_avoid(load_uptime(), now, chat_fails_needed())), now)
+        return 0
+    events, failed = collect()
+    now = time.time()
+    measured = uptime_avoid(load_uptime(), now, chat_fails_needed())
+    if a.dry_run:
+        for e in events:
+            if e["state"] != "done":
+                print(f"[{impact(e)}] {describe(e, impact(e))}\n")
+        print(json.dumps({"avoid": merge_avoid(avoid_list(events, now), measured), "failed sources": failed}, ensure_ascii=False, indent=1))
+        return 0
+    import notify
     state = run(events, state, now, notify)              # the first run announces what is scheduled or on, not history
+    state["pages_avoid"] = avoid_list(events, now)       # what --avoid-only reuses between two status-page reads
     for name in [f.split(":")[0] for f in failed]:
         notify.alert(f"provider-page:{name}", f"Could not read the status page of {name} (still trying).",
                      quiet=24 * 3600)
@@ -274,7 +356,7 @@ def main(argv):
     with open(STATE + ".n", "w") as f:
         json.dump(state, f)
     os.replace(STATE + ".n", STATE)
-    write_avoid(avoid_list(events, now), now)
+    write_avoid(merge_avoid(state["pages_avoid"], measured), now)
     return 0
 
 

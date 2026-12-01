@@ -19,6 +19,14 @@ last 2 deploys that ran it). Each check prints ok / FAIL with a short detail. Ag
 the batch probably broke it), STILL (known), or a check is FIXED. A failure that matches a person-facing feature prints the
 feature_status.py line to tell people, for the operator to run (or not). Exit 1 when anything NEW failed.
 
+Build age (operator, 2026-12-01): every pass also reads which build each stack's brain and each desktop place runs and since when
+(docker_host.build.<stack>, gpu.build.<place>), and tells the ops bot (notify on the Docker host, deduplicated, resolved when fine again):
+builds older than BUILD_MAX_AGE_D days (by the rev's commit date; one alert for all such stacks and one for all such places), a unit behind the newest build (BUILD_DIR/out/DEPLOYED, or a place's
+rebuilt tag) for more than BEHIND_H hours, and, for a unit behind for REVIEW_H hours while in use the whole time (the waker's update waits
+for an idle moment that never comes, a desktop that never closes), one review with a proposal: tell the person, a scheduled window, or
+recreate when idle (not for a stack whose update the waker tried and failed: the waker alerted that). A stack on a newer build than
+DEPLOYED (a guest after a failed deploy) is not behind. Nothing is recreated by this script.
+
 Host details stay out of the repo: the environment or the untracked BUILD_DIR/after_batch.env (KEY=VALUE, read, never run):
   AIBRIDGE_HOST     user@host of the Docker host
   GPU_HOST          user@host of the GPU host (ssh, passwordless sudo for reading a place's gate token)
@@ -378,6 +386,40 @@ DOCKER_HOST_SCRIPT += r'''
 python3 -I - ~/.local/state/telemetry.db "$PWD" <<'NHPY'
 ''' + NO_HOST_PY + r'''NHPY
 '''
+# Build age (A1): per stack the image its brain runs, its build tag and times, a pending update and whether it is a canary; judged here by
+# judge_builds(). Docker times are passed as docker prints them; nothing but stack names, short ids and revs.
+DOCKER_HOST_SCRIPT += r'''
+python3 -I - <<'BLDPY'
+import json, os, subprocess, time
+def sh(*a):
+    r = subprocess.run(list(a), capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+def rev_of(tags):
+    try:
+        tags = json.loads(tags or "[]")
+    except ValueError:
+        return None
+    return next((t.split(":build-", 1)[1] for t in tags if isinstance(t, str) and t.startswith("aibridge-hermes-agent:build-")), None)
+lat_id, _, lat_tags = sh("docker", "image", "inspect", "-f", "{{.Id}}|{{json .RepoTags}}", "aibridge-hermes-agent:latest").partition("|")
+print("BUILDLATEST " + json.dumps({"img": lat_id[7:19], "rev": rev_of(lat_tags)}))
+for s in json.load(open("ops/wake/stacks.json"))["stacks"]:
+    n = s["name"]
+    out = sh("docker", "inspect", "-f", "{{.Image}}|{{.Created}}|{{.State.Running}}|{{.State.StartedAt}}", s.get("brain") or f"stack-{n}-hermes")
+    if out.count("|") != 3:
+        continue
+    img, created, running, started = out.split("|")
+    built, _, tags = sh("docker", "image", "inspect", "-f", "{{.Created}}|{{json .RepoTags}}", img).partition("|")
+    pend = f"ops/wake/{n}.update_pending"
+    try:
+        failed = bool(json.load(open(f"ops/wake/{n}.state.json")).get("update_alerted"))   # the waker's update FAILED (it alerted once)
+    except (OSError, ValueError, AttributeError):
+        failed = False
+    print("BUILD " + json.dumps({"kind": "stack", "n": n, "img": img[7:19], "latest": lat_id[7:19], "rev": rev_of(tags), "built": built,
+                                 "since": created, "running": running == "true", "started": started,
+                                 "pending_s": int(time.time() - os.path.getmtime(pend)) if os.path.exists(pend) else None,
+                                 "canary": os.path.exists(f"ops/wake/{n}.canary"), "update_failed": failed}))
+BLDPY
+'''
 # The Docker host's unlocks (gpu-host/unlocks.py docker_host: zram, governor, memory; read-only, no root), expected values in $UNLOCKS_EXPECT
 UNLOCKS_PY = os.path.join(os.path.dirname(os.path.dirname(HERE)), "gpu-host", "unlocks.py")
 try:
@@ -412,6 +454,27 @@ f=$(systemctl --user --failed --plain --no-legend 2>/dev/null | awk '{print $1}'
 u=$(df --output=pcent / | tail -1 | tr -dc 0-9); [ "$u" -lt 80 ] && echo "CHECK root_disk ok ${u}% used" || echo "CHECK root_disk fail ${u}% used (keep under 80)"
 systemctl is-active gpu-host-sleep.timer >/dev/null 2>&1 && echo "CHECK sleep_timer ok active" || echo "CHECK sleep_timer fail not active"
 nvidia-smi --query-gpu=name --format=csv,noheader >/dev/null 2>&1 && echo "CHECK gpu ok $(nvidia-smi --query-gpu=power.draw,temperature.gpu --format=csv,noheader | tr -d ' ')" || echo "CHECK gpu fail nvidia-smi"
+# build age (A1): per desktop place, the image its container runs and whether its tag (rebuilt on this host) still names it
+python3 -I - <<'BLDPY'
+import json, subprocess
+def sh(*a):
+    r = subprocess.run(list(a), capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+# the tag from .Config.Image: `docker ps` prints the bare image id instead once the tag moved to a newer build (the very case looked for)
+for name in sh("docker", "ps", "-a", "--format", "{{.Names}}").splitlines():
+    if not name.endswith("doc"):
+        continue
+    out = sh("docker", "inspect", "-f", "{{.Image}}|{{.Created}}|{{.State.Running}}|{{.State.StartedAt}}|{{.Config.Image}}", name)
+    if out.count("|") != 4:
+        continue
+    img, created, running, started, tag = out.split("|")
+    if not tag.startswith("bridgeai-place"):
+        continue
+    cur, _, tag_built = sh("docker", "image", "inspect", "-f", "{{.Id}}|{{.Created}}", tag).partition("|")
+    print("BUILD " + json.dumps({"kind": "place", "n": name[:-3], "img": img[7:19], "tag": tag, "current": (cur == img) if cur else None,
+                                 "built": sh("docker", "image", "inspect", "-f", "{{.Created}}", img), "since": created,
+                                 "running": running == "true", "started": started, "tag_built": tag_built if cur else ""}))
+BLDPY
 '''
 
 PLACE_SCRIPT = r'''
@@ -480,6 +543,155 @@ for n in awake:
         print(f"CHECK deploy.update.{n} ok " + ("pending (applied when the stack is idle)" if pend else "no update needed"))
 PY
 '''
+
+
+BUILD_MAX_AGE_D = 7     # a running build older than this: alert (operator, 2026-12-01)
+BEHIND_H = 6            # behind the newest build longer than this: alert (the same limit as deploy.update's "still pending")
+REVIEW_H = 24           # behind and in use the whole time this long: one review with a proposal, not more waiting
+AGE_UNIT = {"stack": "stacks", "place": "places"}    # the build-age alert's unit: one per kind (see judge_builds)
+QUIET = {"build-age": 24 * 3600, "build-behind": 6 * 3600, "build-review": 7 * 86400}
+
+
+def docker_time(v):
+    """Epoch of a docker timestamp (2026-11-29T22:19:07.123456789Z or with an offset), or None (also for docker's zero time)."""
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?", (v or "").strip())
+    if not m or m.group(1).startswith("0001-"):
+        return None
+    try:
+        return datetime.datetime.fromisoformat(m.group(1) + ("+00:00" if m.group(2) in (None, "Z") else m.group(2))).timestamp()
+    except ValueError:
+        return None
+
+
+def build_rows(out):
+    """The BUILD lines of a remote pass as dicts (times as epochs), and the BUILDLATEST one as (short id, rev)."""
+    rows, latest = [], (None, None)
+    for line in out.splitlines():
+        tag, _, body = line.partition(" ")
+        if tag not in ("BUILD", "BUILDLATEST"):
+            continue
+        try:
+            d = json.loads(body)
+        except ValueError:
+            continue
+        if tag == "BUILDLATEST":
+            latest = (d.get("img") or None, d.get("rev"))
+            continue
+        for k in ("built", "since", "started", "tag_built"):
+            d[k] = docker_time(d.get(k))
+        rows.append(d)
+    return rows, latest
+
+
+def when(t):
+    return time.strftime("%d/%m %H:%M", time.localtime(t)) if t else "?"
+
+
+def span(s):
+    return f"{s / 86400:.0f} d" if s >= 2 * 86400 else f"{s / 3600:.0f} h"
+
+
+def judge_builds(rows, now, deployed=None, deployed_at=None, commit_time=None):
+    """Build age of every stack and place: ([(check, ok, detail)], [(alert key, text, quiet)]); a place's key is place-<name>. Pure.
+    Age: the commit date of the build's rev when git knows it, else when the image was built. Behind: a stack whose rev differs from the
+    newest deployed build (BUILD_DIR/out/DEPLOYED; by image id against latest when the tag is gone), a place whose tag names a newer image;
+    a canary is pinned on purpose and never behind. A unit behind for REVIEW_H while in use the whole time (a stack whose pending update
+    waits for an idle moment that never comes, a desktop that never closes) gets one review with a proposal instead of the behind alert."""
+    checks, alerts, olds = [], [], {}
+    for r in rows:
+        n, kind = r["n"], r.get("kind", "stack")
+        uid = n if kind == "stack" else f"place-{n}"     # a place may carry its person's stack name (hernik and hernikdoc)
+        t_build = (commit_time(r["rev"]) if commit_time and r.get("rev") else None) or r.get("built")
+        age = now - t_build if t_build else None
+        what = (f"build-{r['rev']}" if r.get("rev") else f"image {r.get('img') or '?'}") + (f" built {when(t_build)} ({span(age)} old)" if age is not None else "")
+        what += f", on it since {when(r.get('since'))}" if r.get("since") else ""
+        if kind == "stack":
+            ahead = bool(commit_time and deployed and r.get("rev") and r["rev"] != deployed and (commit_time(r["rev"]) or 0)
+                         > (commit_time(deployed) or float("inf")))     # a guest left on a newer build by a failed deploy is not behind
+            if r.get("canary") or ahead:
+                behind = False
+            elif deployed and r.get("rev"):
+                behind = r["rev"] != deployed
+            else:
+                behind = bool(r.get("latest") and r.get("img") and r["img"] != r["latest"])
+            t0 = deployed_at or (now - r["pending_s"] if r.get("pending_s") is not None else None)
+            # an update the waker tried and FAILED is not "in use the whole time": the waker alerted that failure itself
+            in_use = bool(r.get("running") and not r.get("update_failed") and r.get("pending_s") is not None and r["pending_s"] >= REVIEW_H * 3600)
+            newest = f"build-{deployed}" if deployed else "the newest image"
+        else:
+            behind = r.get("current") is False
+            t0 = r.get("tag_built")
+            in_use = bool(r.get("running") and r.get("started") and now - r["started"] >= REVIEW_H * 3600)
+            newest = f"a newer {r.get('tag') or 'image'}"
+        behind_s = now - t0 if behind and t0 else None
+        review = bool(behind and in_use and behind_s is not None and behind_s >= REVIEW_H * 3600)
+        old = age is not None and age > BUILD_MAX_AGE_D * 86400
+        late = bool(behind and behind_s is not None and behind_s > BEHIND_H * 3600)
+        label = f"{'stack' if kind == 'stack' else 'desktop place'} {n}"
+        if review:
+            fix = (f"3. recreate it the next time it sleeps (ops/recreate_hermes.sh {n})" if kind == "stack"
+                   else f"3. recreate it once it is closed (on the GPU host: sudo bridgeai-place recreate {n})")
+            alerts.append((f"build-review:{uid}", f"🔁 Review: the {label} runs {what}, {span(behind_s)} behind {newest}, and it has been in use the "
+                           f"whole time, so the update that waits for an idle moment never lands. Proposal, pick one:\n1. tell the person and ask "
+                           f"for a short pause\n2. a scheduled window (tonight)\n{fix}\nNothing is done on its own.", QUIET["build-review"]))
+        elif late:
+            how = "the waker applies it when the stack is idle" if kind == "stack" else f"recreate it while it is closed (sudo bridgeai-place recreate {n})"
+            alerts.append((f"build-behind:{uid}", f"⏳ The {label} runs {what}, {span(behind_s)} behind {newest}; {how}.", QUIET["build-behind"]))
+        if old:
+            olds.setdefault(kind, []).append(f"{n}: {what}")
+        bad = old or review or (late and kind == "place")       # a stack behind is already stack.<n> / deploy.update.<n>
+        why = [x for x, on in (("older than 7 days", old), ("in use the whole time: review", review), ("behind " + newest, behind)) if on]
+        checks.append((("docker_host" if kind == "stack" else "gpu") + f".build.{n}", not bad, what + (" · " + ", ".join(why) if why else "")))
+    # Age: ONE alert per kind, not one per unit. When nothing new was built for a week every unit is old at once (all on the newest build, or
+    # asleep on it): 13 messages a day would say one thing, "rebuild", and that is done once for all of them.
+    for kind, lst in olds.items():
+        what = "stacks" if kind == "stack" else "desktop places"
+        alerts.append((f"build-age:{AGE_UNIT[kind]}", f"🕰️ {len(lst)} {what} run a build older than {BUILD_MAX_AGE_D} days (a new build and deploy "
+                       f"updates them):\n" + "\n".join(lst[:20]), QUIET["build-age"]))
+    return checks, alerts
+
+
+NOTIFY_PY = r"""
+import json, os, sys
+sys.path.insert(0, os.path.expanduser("~/aibridge/ops/lib"))
+import notify
+d = json.load(sys.stdin)
+keep = set()
+for key, text, quiet in d["alerts"]:
+    notify.alert(key, text, quiet=quiet)
+    keep.add(key)
+for k in notify.active("build-"):
+    if k not in keep and k.split(":", 1)[1] in d["checked"]:
+        notify.resolve(k)
+"""
+
+
+def send_build_alerts(conf, alerts, checked, run=None):
+    """The build alerts through the ops bot's notify on the Docker host (its dedupe and quiet times; resolved when a unit checked this pass
+    is fine again). Units not checked (a host asleep) keep their alerts. Returns True when sent."""
+    if not conf.get("AIBRIDGE_HOST") or not checked:
+        return False
+    body = json.dumps({"alerts": alerts, "checked": sorted(checked)})
+    rc, out, err = (run or ssh)(conf["AIBRIDGE_HOST"], "python3 -I -c " + shlex.quote(NOTIFY_PY), timeout=60, stdin=body)
+    return rc == 0
+
+
+def commit_time_of(rev, cache={}):
+    """Commit time of a rev in this repository (git), or None."""
+    if rev not in cache:
+        try:
+            r = subprocess.run(["git", "-C", HERE, "show", "-s", "--format=%ct", rev], capture_output=True, text=True, timeout=10)
+            cache[rev] = int(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip().isdigit() else None
+        except (OSError, subprocess.SubprocessError):
+            cache[rev] = None
+    return cache[rev]
+
+
+def deployed_rev(path=None):
+    try:
+        return open(path or os.path.join(BUILD_DIR, "out", "DEPLOYED")).read().strip() or None
+    except OSError:
+        return None
 
 
 def last_deploy(path=None):
@@ -900,7 +1112,7 @@ def main(argv):
     conf = settings()
     p = Pass()
     t_all = time.time()
-    known = []
+    known, builds = [], []
     dh_asleep = bool(conf.get("AIBRIDGE_HOST")) and docker_host_asleep(conf)
     if dh_asleep:
         # asleep by design (pve4-dormir): its checks are not run and the last pass's results are kept, not counted as failures
@@ -911,6 +1123,8 @@ def main(argv):
                            + DOCKER_HOST_SCRIPT, timeout=120)
         p.add("docker_host.ssh", rc == 0, err.strip()[-120:] if rc else "")
         parse_lines(out, p, "docker_host")
+        rows, _ = build_rows(out)
+        builds += rows
         parse_lines(out, p, "unlock." + machine_name(conf.get("DOCKER_HOST_MACHINE") or os.environ.get("DOCKER_HOST_MACHINE"), "pve4"), "UNLOCK")
         known = [l[6:] for l in out.splitlines() if l.startswith("KNOWN ") and "no known problems" not in l]
         dep = last_deploy()
@@ -951,6 +1165,8 @@ def main(argv):
         if awake:
             rc, out, err = ssh(gh, GPU_SCRIPT, alias)
             parse_lines(out, p, "gpu")
+            rows, _ = build_rows(out)
+            builds += rows
             try:
                 remote, stdin = gpu_unlocks_cmd(conf)
                 rc, out, err = ssh(gh, remote, alias, timeout=60, stdin=stdin)
@@ -972,6 +1188,15 @@ def main(argv):
         else:
             print("      gpu host asleep: not checked (--wake to wake it)")
     check_offered(conf, p, bool(gh) and awake)
+    if builds:
+        dep = last_deploy()
+        checks, alerts = judge_builds(builds, time.time(), deployed_rev(), dep[0] if dep else None, commit_time_of)
+        for name, ok, detail in checks:
+            p.add(name, ok, detail)
+        checked = {r["n"] if r.get("kind", "stack") == "stack" else f"place-{r['n']}" for r in builds}
+        checked |= {AGE_UNIT[r.get("kind", "stack")] for r in builds}      # the per-kind build-age alert
+        sent = send_build_alerts(conf, alerts, checked) if not dh_asleep else False
+        print(f"      build age: {len(builds)} checked, {len(alerts)} alert(s)" + (" sent to the ops bot" if sent else " (not sent)"))
     if a.chat and conf.get("AIBRIDGE_HOST"):
         # The guest may be asleep (the waker manages it): start it under its recreate lock (the waker then leaves it alone), wait for /health;
         # once the lock is let go the waker puts it back to sleep. /health is waited for even when the guest looks running: right after a

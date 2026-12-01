@@ -783,5 +783,32 @@ check("game_crash reaches every notice level", all("game_crash" in v for v in pc
 check("the desktop text exists in every language", all("game_crash" in t for t in pc.DESKTOP_TEXT.values()), True)
 check("titles and bodies take the game's name (no raw {g} on the desktop)", all("{" not in x.format(m=1, g="GTA IV") for t in pc.DESKTOP_TEXT.values() for v in t.values() for x in v), True)
 
+# --- build age: which image each place runs, read by the tick at most every IMAGE_TTL, never by the overview
+P6 = pc.Places(root=root, state_path=os.path.join(tmp, "st10", "places.json"), now=lambda: clock[0], idle_s=1800, warn_s=600, busy_cpu=80, active_s=90)
+OLD, NEW = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+_dk = []
+def _docker(*a, stdin=None, timeout=30):
+    _dk.append(a)
+    if a[0] == "inspect":
+        return (0, f"{OLD}|bridgeai-place-steam:latest|2026-11-20T10:00:00Z|{'true' if a[-1] == 'alphadoc' else 'false'}|2026-11-21T09:00:00.5Z\n")
+    if a[:2] == ("image", "inspect"):
+        return (0, {"bridgeai-place-steam:latest": f"{NEW}|2026-11-29T22:19:07Z", OLD: f"{OLD}|2026-11-19T08:00:00Z"}[a[-1]] + "\n")
+    return (1, "")
+P6.docker = _docker
+P6.refresh_images()
+ep = lambda v: pc.docker_time(v)
+a6 = P6.place_images["alpha"]
+check("build age: image, when built, since when the container is on it, running since; the tag now names a newer build (not current)",
+      (a6["image"], a6["created"], a6["since"], a6["started"], a6["current"], a6["tag"]),
+      ("111111111111", ep("2026-11-19T08:00:00Z"), ep("2026-11-20T10:00:00Z"), ep("2026-11-21T09:00:00Z"), False, "bridgeai-place-steam:latest"))
+check("build age: a stopped place has no running-since; each tag and image asked once for all places", (P6.place_images["beta"]["started"],
+      len([c for c in _dk if c[:2] == ("image", "inspect")])), (None, 2))
+n6 = len(_dk); P6.refresh_images()
+check("build age: not asked again before IMAGE_TTL", len(_dk), n6)
+P6.names = lambda: ["alpha"]; P6.place_spec = lambda n: None; P6.info = lambda n: {"running": True}
+P6.inventory = lambda: {}
+check("the overview carries the place's build from the last read, no docker call", ([p["build"]["current"] for p in P6.overview()["places"]], len(_dk)), ([False], n6))
+check("docker's zero time and a bad time are None", (pc.docker_time("0001-01-01T00:00:00Z"), pc.docker_time("x")), (None, None))
+
 print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
 sys.exit(1 if fails else 0)

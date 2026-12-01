@@ -109,5 +109,56 @@ n4 = FakeNotify()
 ps.run([dict(allev[1], id="OpenRouter:old", state="done")], {}, now, n4)
 check("run: an incident already over when first seen is history, not news", (n4.sent, n4.alerts), ([], {}))
 
+# NVIDIA from provider_uptime's chat probe (it has no status page): avoided only on inference-down evidence
+def up(state="down", streak=2, cls="timeout", auth=None, last=None, net_down=False, chat=True):
+    pr = {"reach": {"streak": 0, "cls": "ok"}}
+    if chat:
+        pr["chat"] = {"streak": streak, "cls": cls, "auth": auth, "last": int(now - 60) if last is None else last}
+    return {"prov": {"nvidia": {"state": state}}, "probes": {"nvidia": pr}, "net": {"down": net_down}}
+ua = ps.uptime_avoid(up(), now)
+check("uptime: chat probe failed twice and the provider is down: NVIDIA's API host is avoided for a while",
+      [(a["host"], a["until"] - int(now) == ps.UPTIME_HOLD, "inference down" in a["why"]) for a in ua], [("integrate.api.nvidia.com", True, True)])
+for name, u in [("only the reach probe failed (no chat probe configured)", up(chat=False)),
+                ("the provider is degraded, not down", up(state="degraded")),
+                ("one chat failure is not a streak", up(streak=1)),
+                ("the probe key was rejected (auth False)", up(cls="auth", auth=False)),
+                ("a 429 on the probe is a live front end", up(cls="429")),
+                ("the chat probe is older than UPTIME_FRESH (a stale verdict)", up(last=int(now - ps.UPTIME_FRESH - 60))),
+                ("the collector's own network was down", up(net_down=True)),
+                ("no uptime state at all", {})]:
+    check("uptime: no avoid when " + name, ps.uptime_avoid(u, now), [])
+check("uptime: the streak needed follows UPTIME_CHAT_FAILS", ps.uptime_avoid(up(streak=2), now, chat_fails=3), [])
+m = ps.merge_avoid([{"host": "a", "until": 5, "why": "x"}, {"host": "b", "until": 9, "why": "y"}], [{"host": "a", "until": 7, "why": "z"}])
+check("merge: one entry per host, the later until wins", [(x["host"], x["until"], x["why"]) for x in m], [("a", 7, "z"), ("b", 9, "y")])
+
+# --avoid-only: the saved status-page list plus the uptime verdict, written to every gateways dir; no fetch
+import tempfile
+tmp = tempfile.mkdtemp()
+gdir = os.path.join(tmp, "stacks", "s1", "gateways"); os.makedirs(gdir)
+ps.GATEWAY_DIRS = os.path.join(tmp, "stacks", "*", "gateways")
+ps.STATE, ps.UPTIME_STATE = os.path.join(tmp, "ps.json"), os.path.join(tmp, "pu.json")
+json.dump({"pages_avoid": [{"host": "openrouter.ai", "until": int(now + 600), "why": "OpenRouter: x"},
+                           {"host": "old.example", "until": int(now - 5), "why": "over"}]}, open(ps.STATE, "w"))
+json.dump(up(), open(ps.UPTIME_STATE, "w"))
+ps.collect = lambda: (_ for _ in ()).throw(AssertionError("--avoid-only fetched a status page"))
+ps.chat_fails_needed = lambda: 2
+check("--avoid-only: exit 0", ps.main(["--avoid-only"]), 0)
+got = json.load(open(os.path.join(gdir, "provider-status.json")))
+check("--avoid-only: page entries still on plus NVIDIA from the chat probe; an expired page entry is gone",
+      [a["host"] for a in got["avoid"]], ["integrate.api.nvidia.com", "openrouter.ai"])
+json.dump(up(state="up", streak=0, cls="ok"), open(ps.UPTIME_STATE, "w"))
+ps.main(["--avoid-only"])
+check("--avoid-only: NVIDIA answers again: its entry goes at the next run", [a["host"] for a in json.load(open(os.path.join(gdir, "provider-status.json")))["avoid"]],
+      ["openrouter.ai"])
+check("--avoid-only: no temporary file left behind", sorted(os.listdir(gdir)), ["provider-status.json"])
+# before the first full run of this version (no pages_avoid in the state) the file's status-page entries are kept, the measured host recomputed
+json.dump({"avoid": [{"host": "openrouter.ai", "until": int(now + 900), "why": "x"},
+                     {"host": "integrate.api.nvidia.com", "until": int(now + 900), "why": "old verdict"}]},
+          open(os.path.join(gdir, "provider-status.json"), "w"))
+json.dump({}, open(ps.STATE, "w"))
+ps.main(["--avoid-only"])
+check("--avoid-only with no saved page list: the file's page entries stay, NVIDIA is recomputed (up now: gone)",
+      [a["host"] for a in json.load(open(os.path.join(gdir, "provider-status.json")))["avoid"]], ["openrouter.ai"])
+
 print("\n".join(fails) or "provider_status_selftest: all ok")
 sys.exit(1 if fails else 0)

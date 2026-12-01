@@ -1,0 +1,26 @@
+{
+  "_comment": "Absolute tier of each chat model (operator decision 2026-12-01: a level is the tier of the model that answers, not its distance from the stack's main). 0 normal (the main-grade model), 1 suplente (another good cloud model: class A/B, measured capacity near the main), 2 reducido (free, slow or class C, or a weaker model of the same provider), 3 casa (the home model). A stack with nothing that can answer is level 4. Keys: the router's display names and the provider model ids; a model not listed takes its provider's tier, then 'default'. A class C provider (ops/lib/providers.py PRIVACY) is never below tier 2. Initial values from the degraded-mode design; measurements (ops/ask_guest.py battery) may lower a tier, never raise one past the class rule. Read by ops/degraded_level.py.",
+  "models": {
+    "NVIDIA nemotron-3.5-super": 0,
+    "nvidia/nemotron-3.5-super-vl-120b-a12b": 0,
+    "NVIDIA nemotron-3-ultra": 2,
+    "nvidia/nemotron-3-ultra-550b-a55b": 2,
+    "NVIDIA gpt-oss-20b": 2,
+    "openai/gpt-oss-20b": 2,
+    "nvidia/nemotron-3.5-lightning-30b-a3b": 2,
+    "Gemini flash-lite": 2,
+    "gemini-3.5-flash-lite": 2,
+    "Cloudflare gpt-oss-120b": 1,
+    "gemma-4-e4b": 3
+  },
+  "providers": {
+    "nvidia": 2,
+    "tokenharbor": 2,
+    "openrouter": 2,
+    "gemini": 2,
+    "huggingface": 2,
+    "cloudflare": 1,
+    "home": 3
+  },
+  "default": 2
+}

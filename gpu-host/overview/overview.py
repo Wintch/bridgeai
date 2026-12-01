@@ -7,7 +7,8 @@ Runs on the always-on machine (the wake service's VM), bound to its LAN address 
   - the power budget on this same machine (aibridge/ops/power, OVERVIEW_POWER_URL, default http://127.0.0.1:8795/power, "" = off): the
     estimated watts of each machine and the total against the budget; skipped quietly when it does not answer;
   - the GPU gate with the host token (file OVERVIEW_GATE_TOKEN_FILE, 0600), all skipped when that machine is asleep: /host/overview (the
-    machine's load and every place: state, watchers, game, countdown, CPU, memory, VRAM, from the gate's last tick), /host/maintenance,
+    machine's load and every place: state, watchers, game, countdown, CPU, memory, VRAM, the image it runs and whether a newer build of it
+    waits for a recreate, from the gate's last tick), /host/maintenance,
     /host/thermal (the gate's heat log, a row a minute while the machine is up and none while it sleeps: its newest gap is the last wake,
     so the page knows when the machine woke without asking it anything new; read at most once a minute) and /state (the card's power
     limit, free VRAM, services and leases, blocked, self-check: today the gate gives it to the stacks' token only, so a refusal is
@@ -15,8 +16,11 @@ Runs on the always-on machine (the wake service's VM), bound to its LAN address 
     machine started, or that nobody asked for it;
   - the bots' waker (aibridge/ops/wake/waker.py, "overview" in its stacks.json) at OVERVIEW_STACKS_URL (http://<bots host>:<port>/__wake/all):
     every Hermes stack's state (asleep, awake, starting...), idle time, a turn running, the person's last turn, the next cron wake and the
-    short image id, from the waker's last tick; skipped while OVERVIEW_STACKS_MACHINE sleeps (never woken to look). Only the client address
-    the waker allows gets an answer;
+    short image id with its build (rev, when it was built, since when the stack runs it, against the newest deployed one: a build older
+    than BUILD_OLD_S or behind the newest is marked), from the waker's last tick; and the "Modelos" block: per bot the model level
+    ops/degraded_level.py predicts (N0 normal .. N4 sin modelo, absolute tiers), since when, the model expected to answer, why, and what
+    it would be if NVIDIA fell (operator only: nobody else is told anything). Skipped while OVERVIEW_STACKS_MACHINE sleeps (never woken
+    to look). Only the client address the waker allows gets an answer;
   - each game server in OVERVIEW_GAME_SERVERS ("name=host:port,..."), Quake III protocol (getstatus): map, players, score, ping (ping 0 is
     one of the server's own bots: counted apart, never as a person).
 A machine named in OVERVIEW_STACKS_MACHINE or OVERVIEW_GATE_MACHINE that the wake service does not list (or a wake service that does not
@@ -107,6 +111,43 @@ def num(v):
 
 
 BOT_STATES = ("awake", "asleep", "starting", "queued", "updating", "stopping", "unknown")
+BUILD_RE = re.compile(r"[A-Za-z0-9._-]{1,40}")
+HEX_RE = re.compile(r"[0-9a-f]{1,64}")
+BUILD_OLD_S = 7 * 86400     # a running build older than this is marked (after_batch alerts on the same age)
+LEVELS = {0: "normal", 1: "suplente", 2: "reducido", 3: "casa", 4: "sin modelo"}
+REASON_ES = {"main": "su modelo principal", "main-down": "el principal está caído", "main-avoided": "el principal está en incidente o mantenimiento",
+             "main-no-key": "sin clave para el principal", "main-key-rejected": "la clave del principal fue rechazada",
+             "main-quota": "el principal sin cuota", "main-home-off": "el modelo de casa está apagado", "main-unknown-provider": "proveedor desconocido",
+             "nothing-left": "nada puede contestar", "no-chain": "sin modelos configurados", "no-config": "no se pudo leer su configuración"}
+
+
+def text_or_none(v, rx, n):
+    return v[:n] if isinstance(v, str) and rx.fullmatch(v[:n]) else None
+
+
+def clean_models(m):
+    """The waker's "models" (ops/degraded_level.py's levels) reduced to what the Modelos block shows."""
+    out = {}
+    for n, r in (m.items() if isinstance(m, dict) else ()):
+        if not isinstance(r, dict):
+            continue
+        h = r.get("if_nvidia_down") if isinstance(r.get("if_nvidia_down"), dict) else {}
+        lvl, hl = num(r.get("level")), num(h.get("level"))
+        out[str(n)[:40]] = {"level": lvl if lvl in LEVELS else None, "since": num(r.get("since")),
+                            "expected": r["expected"][:60] if isinstance(r.get("expected"), str) else None,
+                            "reason": r["reason"] if r.get("reason") in REASON_ES else None, "stale": r.get("stale") is not False,
+                            "explore": r.get("explore") is True, "held": isinstance(r.get("pending"), dict),
+                            "nvidia_level": hl if hl in LEVELS else None,
+                            "nvidia_expected": h["expected"][:60] if isinstance(h.get("expected"), str) else None}
+    return out
+
+
+def clean_build(b):
+    """A place's build from the gate: {image, created, since, started, current}, each of the expected type, or None."""
+    if not isinstance(b, dict):
+        return None
+    return {"image": text_or_none(b.get("image"), HEX_RE, 12), "created": num(b.get("created")), "since": num(b.get("since")),
+            "started": num(b.get("started")), "current": b.get("current") if isinstance(b.get("current"), bool) else None}
 
 
 def clean_bots(d):
@@ -119,10 +160,16 @@ def clean_bots(d):
             continue
         rows.append({"name": s["name"][:40], "state": s.get("state") if s.get("state") in BOT_STATES else "unknown",
                      **{k: num(s.get(k)) for k in ("seen_s", "idle_s", "last_human_s", "next_cron_s")},
-                     **{k: s.get(k) is True for k in ("turn", "web_in_use", "always", "always_suspended", "warm", "update_pending")},
+                     **{k: s.get(k) is True for k in ("turn", "web_in_use", "always", "always_suspended", "warm", "update_pending", "canary")},
                      "busy": [b[:60] for b in s.get("busy") or [] if isinstance(b, str)][:6] if isinstance(s.get("busy"), list) else [],
-                     "image": s["image"][:12] if isinstance(s.get("image"), str) and re.fullmatch(r"[0-9a-f]{1,64}", s["image"]) else None})
-    return {"mem_available_mb": num(d.get("mem_available_mb")), "max_awake": num(d.get("max_awake")), "awake": num(d.get("awake")), "stacks": rows}
+                     "image": s["image"][:12] if isinstance(s.get("image"), str) and re.fullmatch(r"[0-9a-f]{1,64}", s["image"]) else None,
+                     "build": text_or_none(s.get("build"), BUILD_RE, 40), "image_created": num(s.get("image_created")),
+                     "image_since": num(s.get("image_since"))})
+    lt = d.get("latest") if isinstance(d.get("latest"), dict) else None
+    latest = {"image": text_or_none(lt.get("image"), HEX_RE, 12), "build": text_or_none(lt.get("build"), BUILD_RE, 40),
+              "created": num(lt.get("created"))} if lt else None
+    return {"mem_available_mb": num(d.get("mem_available_mb")), "max_awake": num(d.get("max_awake")), "awake": num(d.get("awake")), "stacks": rows,
+            "latest": latest, "models": clean_models(d.get("models"))}
 
 
 def machine_awake(machines, name):
@@ -475,7 +522,26 @@ def machine_look(st, now, gh=None):
     return ("s-busy", "trabajando") if pw == "working" else ("s-on", "despierta")
 
 
-def bot_card(s):
+def build_line(s, latest=None, now=None):
+    """"build <rev> (hecha hace N d) · desde dd/mm", marked when older than BUILD_OLD_S or not the newest deployed image."""
+    e = html.escape
+    now = time.time() if now is None else now
+    what = f"build {e(s['build'])}" if s.get("build") else f"imagen {e(s['image'])}"
+    made = s.get("image_created")
+    if made:
+        age = f"hecha hace {ago(now - made)}"
+        what += f" ({age})" if now - made <= BUILD_OLD_S else f" (<span class=warn>{age}</span>)"
+    if s.get("image_since"):
+        what += f" · desde {at(s['image_since'])}"
+    if s.get("canary"):
+        what += " · canario (imagen de prueba a propósito)"
+    elif latest and latest.get("image") and s.get("image") and s["image"] != latest["image"]:
+        newest = f"build {e(latest['build'])}" if latest.get("build") else f"imagen {e(latest['image'])}"
+        what += f" · <span class=warn>atrasado: la última es {newest}</span>"
+    return what
+
+
+def bot_card(s, latest=None, now=None):
     e = html.escape
     cls, word = bot_look(s)
     head = BOT_STATE_ES[s["state"]] + (" · siempre prendido" if s["always"] and not s["always_suspended"] else "") + (" · tibio" if s["warm"] else "")
@@ -494,10 +560,44 @@ def bot_card(s):
     if s["next_cron_s"] is not None:
         lines.append(f"próximo cron en {ago(s['next_cron_s'])}")
     if s["image"]:
-        lines.append(f"imagen {e(s['image'])}" + (" · <span class=warn>actualización pendiente</span>" if s["update_pending"] else ""))
+        lines.append(build_line(s, latest, now) + (" · <span class=warn>actualización pendiente</span>" if s["update_pending"] else ""))
     if s["seen_s"] is not None and s["seen_s"] > 120:
         lines.append(f"<span class=warn>dato de hace {ago(s['seen_s'])}</span>")
     return f"<div class='card {cls}'><b>{e(s['name'])}</b> <span class=tag>{e(word)}</span>" + "".join(f"<div class=kv>{x}</div>" for x in lines) + "</div>"
+
+
+def models_block(m, now):
+    """The "Modelos" table: per bot its predicted level, since when, the model expected to answer, why, and the NVIDIA case."""
+    if not m:
+        return ""
+    e = html.escape
+    lvl = lambda v: f"N{v} {LEVELS[v]}" if v in LEVELS else "?"
+    rows = ""
+    for n, r in m.items():
+        cls = " class=warn" if r["level"] is not None and r["level"] >= 2 and not r["stale"] else ""
+        held = " · por confirmar" if r["held"] else ""
+        # a stale row is no data: the old level is shown only as "último", never as the level now
+        now_lvl = f"sin datos (último {lvl(r['level'])})" if r["stale"] else lvl(r["level"]) + held
+        rows += (f"<tr><td>{e(n)}</td><td{cls}>{now_lvl}</td><td>{at(r['since']) if r['since'] else ''}</td>"
+                 f"<td>{e(r['expected'] or '—')}{' · rota (explore)' if r['explore'] else ''}</td><td>{e(REASON_ES.get(r['reason'], '?'))}</td>"
+                 f"<td>{lvl(r['nvidia_level'])}{' · ' + e(r['nvidia_expected']) if r['nvidia_expected'] else ''}</td></tr>")
+    stale = any(r["stale"] for r in m.values())
+    note = "<p class=st><span class=warn>Dato vencido: degraded_level.py no corrió en los últimos 15 min (sin datos).</span></p>" if stale else ""
+    return ("<h2>Modelos · nivel previsto por bot (solo para vos: no se avisa ni se restringe nada)</h2>" + note +
+            "<table><tr><th>Bot</th><th>Nivel</th><th>Desde</th><th>Contestaría</th><th>Motivo</th><th>Si cae NVIDIA</th></tr>" + rows + "</table>")
+
+
+def place_build_line(b, now):
+    """A place's image: "imagen <id> (hecha hace N d) · desde dd/mm", marked when a newer build waits or it is older than BUILD_OLD_S."""
+    if not b or not b.get("image"):
+        return ""
+    made = b.get("created")
+    age = f" (hecha hace {ago(now - made)})" if made else ""
+    if made and now - made > BUILD_OLD_S:
+        age = f" (<span class=warn>hecha hace {ago(now - made)}</span>)"
+    since = f" · desde {at(b['since'])}" if b.get("since") else ""
+    newer = " · <span class=warn>hay una imagen más nueva: recrearlo cerrado</span>" if b.get("current") is False else ""
+    return f"<div class=kv>imagen {html.escape(b['image'])}{age}{since}{newer}</div>"
 
 
 def at(t, fmt="%d/%m %H:%M"):
@@ -632,7 +732,8 @@ def page(d):
             mem = f"<p class=kv>Memoria libre en la máquina: {round(b['mem_available_mb'] / 1024, 1)} GB</p>" if b.get("mem_available_mb") is not None else ""
             cap = f" (máximo {b['max_awake']})" if b.get("max_awake") is not None else ""
             body += (f"<h2>Bots{where} · {n} de {len(b['stacks'])} despiertos{cap}, {turns} con un turno en curso</h2>"
-                     f"{legend(BOT_LEGEND)}{mem}<div class=grid>" + "".join(bot_card(s) for s in b["stacks"]) + "</div>")
+                     f"{legend(BOT_LEGEND)}{mem}<div class=grid>" + "".join(bot_card(s, b.get("latest"), d["ts"]) for s in b["stacks"]) + "</div>")
+            body += models_block(b.get("models") or {}, d["ts"])
         elif bm["awake"] is None:
             body += f"<h2>Bots{where}</h2><p class=st>La máquina de los bots: estado desconocido (el servicio que despierta las máquinas no la conoce o no responde; no se la consulta).</p>"
         elif not bm["awake"]:
@@ -653,10 +754,11 @@ def page(d):
                 res = f"CPU {p.get('cpu_pct', '?')}% · {p.get('mem_mb', '?')} MB · VRAM {p.get('vram_mb', '?')} MB"
                 extra = (" · <span class=warn>avisado</span>" if p.get("warned") else "") + (" · retenido" if p.get("held") else "")
                 prep = f"<div class=kv>shaders: {e(str((p.get('prep') or {}).get('name') or ''))} {(p.get('prep') or {}).get('pct', '')}%</div>" if p.get("prep") else ""
-                body += f"<div class='card {cls}'><b>{e(p['place'])}</b><div class=kv>{who}</div><div class=kv>{left}{extra}</div><div class=kv>{res}</div>{prep}</div>"
+                pb = place_build_line(clean_build(p.get("build")), d["ts"])
+                body += f"<div class='card {cls}'><b>{e(p['place'])}</b><div class=kv>{who}</div><div class=kv>{left}{extra}</div><div class=kv>{res}</div>{prep}{pb}</div>"
             else:
                 why = {"idle": "apagado por inactividad", "person": "apagado por la persona"}.get(p.get("closed_reason") or "", "apagado")
-                body += f"<div class='card'><b>{e(p['place'])}</b><div class=kv>{why}</div></div>"
+                body += f"<div class='card'><b>{e(p['place'])}</b><div class=kv>{why}</div>{place_build_line(clean_build(p.get('build')), d['ts'])}</div>"
         body += "</div>"
         pr = g.get("profile") if isinstance(g.get("profile"), dict) else {}
         if pr:

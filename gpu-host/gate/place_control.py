@@ -11,6 +11,7 @@ else, never another person's and never the host's games or power (those use the 
 injected so the selftest needs no docker.
 """
 import csv
+import datetime
 import hashlib
 import hmac
 import http.client
@@ -178,6 +179,20 @@ PREP_COLUMNS = ["ts", "place", "event", "appid", "game", "pct", "game_open", "in
 
 def container(name):
     return f"{name}doc"                          # place.py: the container, its hostname and its network interface
+
+
+IMAGE_TTL = 600         # build age: which image each place runs is read at most this often (by the tick, never by the overview)
+
+
+def docker_time(v):
+    """Epoch of a docker timestamp (2026-11-29T22:19:07.123456789Z or with an offset), or None (also for docker's zero time)."""
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?$", (v or "").strip())
+    if not m or m.group(1).startswith("0001-"):
+        return None
+    try:
+        return datetime.datetime.fromisoformat(m.group(1) + ("+00:00" if m.group(2) in (None, "Z") else m.group(2))).timestamp()
+    except ValueError:
+        return None
 
 
 def gate_module(mod):
@@ -1356,6 +1371,33 @@ print(json.dumps(sorted(out, key=lambda g: g["name"].lower())))
         return [{"id": g["id"], "name": str(g.get("name") or g["id"])[:80], "fits": not (why := missing_needs(prof, g.get("needs"))), "missing": why}
                 for g in self.game_profiles()]
 
+    def refresh_images(self):
+        """Build age for the operator's overview: per place, the image its container runs (short id, when that image was built, since when
+        the container was made on it, since when it runs) and whether its tag (bridgeai-place-*:latest, rebuilt on the host) still names
+        that image ("current" False: a newer build is waiting for a recreate). Read at most every IMAGE_TTL into self.place_images."""
+        now = self.now()
+        if now - self.__dict__.get("_images_at", 0) < IMAGE_TTL:
+            return
+        self._images_at = now
+        out, refs = {}, {}
+        for name in self.names():
+            rc, o = self.docker("inspect", "-f", "{{.Image}}|{{.Config.Image}}|{{.Created}}|{{.State.Running}}|{{.State.StartedAt}}",
+                                container(name), timeout=20)
+            parts = (o or "").strip().split("|")
+            if rc != 0 or len(parts) != 5 or not parts[0].startswith("sha256:"):
+                continue
+            iid, tag, created, running, started = parts
+            for ref in (tag, iid):
+                if ref and ref not in refs:
+                    rc2, o2 = self.docker("image", "inspect", "-f", "{{.Id}}|{{.Created}}", ref, timeout=20)
+                    got = (o2 or "").strip().split("|")
+                    refs[ref] = got if rc2 == 0 and len(got) == 2 else None
+            cur, meta = refs.get(tag), refs.get(iid)
+            out[name] = {"image": iid.split(":")[-1][:12], "tag": tag[:80], "created": docker_time(meta[1]) if meta else None,
+                         "current": (cur[0] == iid) if cur else None, "since": docker_time(created),
+                         "started": docker_time(started) if running == "true" else None}
+        self.place_images = out
+
     def overview(self):
         """For the operator only (the host token): the machine's load and every place's state in one answer, from what the clock saw at its last
         tick (no new probe here, so asking often costs nothing). Place names and numbers only: never a file, a window title or a URL."""
@@ -1372,7 +1414,8 @@ print(json.dumps(sorted(out, key=lambda g: g["name"].lower())))
                 "held": self.held(name), "desktop": i.get("desktop"), "prep": i.get("prep"), "cpu_weight": st.get("cpu"),
                 "cpu_pct": row.get("cpu_pct") if i.get("running") else None, "mem_mb": row.get("mem_mb") if i.get("running") else None,
                 "vram_mb": row.get("place_vram_mb") if i.get("running") else None, "net_kbps": row.get("net_tx_kbps") if i.get("running") else None,
-                "warned": bool(i.get("warned_at")), "closed_reason": i.get("closed_reason"), "closed_at": i.get("closed_at")})
+                "warned": bool(i.get("warned_at")), "closed_reason": i.get("closed_reason"), "closed_at": i.get("closed_at"),
+                "build": (getattr(self, "place_images", {}) or {}).get(name)})
         inv = self.inventory()
         games = {n: [{"store": g.get("store"), "name": g.get("name"), "gb": g.get("gb")} for g in (inv.get("places", {}).get(n) or []) if isinstance(g, dict)]
                  for n in self.names()}
@@ -1653,6 +1696,10 @@ print(json.dumps(sorted(out, key=lambda g: g["name"].lower())))
         now = int(self.now())
         try:
             self.host_profile()                     # refreshed here, at most hourly: the overview only reads it (vulkaninfo takes seconds)
+        except Exception:
+            pass
+        try:
+            self.refresh_images()                   # build age, at most every IMAGE_TTL: the overview only reads it
         except Exception:
             pass
         try:
