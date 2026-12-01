@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""dormir: put this stack to sleep ON DEMAND, for real.
+"""stack-sleep: put this stack to sleep ON DEMAND, for real (the program is dormir.py, installed as /usr/local/bin/dormir; `stack-sleep` is
+its English name, not `sleep`, which is coreutils).
 
-  dormir                  nothing running -> asks the waker to stop this stack within a minute; work running -> lists it, changes nothing
-  dormir --igual          sleep even though work is running (it is cut; say what gets cut and how to resume it)
-  dormir --cuando-termine sleep as soon as the running work is done (no 10-minute idle wait)
-  dormir --estado         only list what is running
-  dormir --cancelar       withdraw a pending request
-  dormir --parar [filtro] stop the running downloads/renders now (subs-fetch, yt-dlp, aria2c, ffmpeg, demucs, whisper); a filter
-                          ("subs", a channel name) limits it. Does NOT sleep. This is what /parar runs.
-  --usuario               plain text for the person instead of notes for the agent (what the Telegram commands print)
+  stack-sleep                  nothing running -> asks the waker to stop this stack within a minute; work running -> lists it, changes nothing
+  stack-sleep --anyway         sleep even though work is running (it is cut; say what gets cut and how to resume it)
+  stack-sleep --when-done      sleep as soon as the running work is done (no 10-minute idle wait)
+  stack-sleep --status         only list what is running
+  stack-sleep --cancel         withdraw a pending request
+  stack-sleep --stop [filter]  stop the running downloads/renders now (subs-fetch, yt-dlp, aria2c, ffmpeg, demucs, whisper); a filter
+                               ("subs", a channel name) limits it. Does NOT sleep. This is what /jobs stop runs.
+  --user                       plain text for the person instead of notes for the agent (what the Telegram commands print)
 
 Why. The person once typed "dormite", "apagate", "shutdown", "poweroff" and the agent answered "Apagado. Hasta la
 próxima." three times without running anything: the stack stayed up with seven downloads going. The agent cannot stop its own
@@ -54,7 +55,7 @@ def procs_table():
 def family_tops():
     """(pid, cmdline) of each long-running command whose parent is not itself one (a subs-fetch, not its yt-dlp children)."""
     procs, ppid = procs_table()
-    long_pids = {p for p, c in procs if LONG.search(c) and "dormir" not in c}
+    long_pids = {p for p, c in procs if LONG.search(c) and "dormir" not in c and "stack-sleep" not in c}
     return [(p, c) for p, c in procs if p in long_pids and ppid.get(p) not in long_pids]
 
 
@@ -158,7 +159,13 @@ def pending_request():
         return None
 
 
+# The English flags (shown); the older Spanish ones stay accepted, hidden (the controls plugin and bots' memories use them).
+FLAG_EN = {"--anyway": "--igual", "--when-done": "--cuando-termine", "--status": "--estado", "--cancel": "--cancelar", "--stop": "--parar",
+           "--user": "--usuario"}
+
+
 def main(argv):
+    argv = [FLAG_EN.get(a, a) for a in argv]
     user = "--usuario" in argv
     argv = [a for a in argv if a != "--usuario"]
     if "--parar" in argv:
@@ -199,10 +206,10 @@ def main(argv):
         else:
             print("WORK IS RUNNING, not shutting down yet:")
             print("\n".join("  " + l for l in work))
-            print("-> Tell the person what would be cut and ask: shall I cut it and shut down (dormir --igual), wait until it ends "
-                  "(dormir --cuando-termine) or carry on? If it is subs-fetch it resumes with: subs-fetch --all /workdir/descargas")
+            print("-> Tell the person what would be cut and ask: shall I cut it and shut down (stack-sleep --anyway), wait until it ends "
+                  "(stack-sleep --when-done) or carry on? If it is subs-fetch it resumes with: subs-fetch --all /workdir/descargas")
         return 3
-    # --igual is the person's explicit "sleep anyway": forced even when this process list shows nothing, because the waker may still see
+    # --igual (--anyway) is the person's explicit "sleep anyway": forced even when this process list shows nothing, because the waker may still see
     # the gateway's counter above 0 (a leaked counter made "/dormir ya" an unforced request that was dropped twice)
     write_request("ahora", bool(work) or "--igual" in argv)
     if user:

@@ -52,7 +52,11 @@ check("the older Spanish verbs are not shown in the index (desktop, place, machi
 
 wr = g.wrappers()
 check(f"the Dockerfile wrappers are found ({len(wr)})", len(wr) >= 15 and "gateway" in wr and "paquetes" in wr)
-miss_w = [w for w in wr if not re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", text)]
+miss_w = [w for w in wr if not re.search(r"(?<![\w-])" + re.escape(g.WRAPPER_EN.get(w, w)) + r"(?![\w-])", text)]
+_df = open(os.path.join(HERE, "Dockerfile.hermes-agent"), encoding="utf-8").read()
+check("each wrapper shown by its English name has that symlink in the Dockerfile, and the index shows no older name of one",
+      all(re.search(r"ln -s " + re.escape(o) + r" /usr/local/bin/" + re.escape(e) + r"\b", _df) for o, e in g.WRAPPER_EN.items())
+      and not any(re.search(r"`" + re.escape(o) + r"[ `]", text) for o in g.WRAPPER_EN))
 check(f"every wrapper is named in the index (missing: {miss_w or 'none'})", not miss_w)
 
 cat = json.loads(read("skill_packs.json"))
@@ -159,7 +163,7 @@ rc, out = for_stack(env)
 check("index-for-stack {jobs}: exit 0, much shorter than the whole index", rc == 0 and 0 < len(out) < len(full) - 2000)
 check("index-for-stack {jobs}: canal, tareas and gateway image rows are left out",
       "gateway channel" not in out and "gateway tasks" not in out and "gateway image" not in out and "| canal" not in out)
-check("index-for-stack {jobs}: the job-search rows stay with their skill", "buscar-empleos \"query\"; browse-page URL` | job-search" in out
+check("index-for-stack {jobs}: the job-search rows stay with their skill", "job-search \"query\"; browse-page URL` | job-search" in out
       and "`gateway links URL...|--file PATH` | job-search" in out)
 check("index-for-stack {jobs}: base rows stay (downloads, reminders, repeating tasks, live data)",
       "| downloads" in out and "| job-notify" in out and "| cron-policy" in out and "| live-data" in out)
@@ -167,13 +171,13 @@ check("index-for-stack {jobs}: base commands of an off pack stay without the ski
       re.search(r"`gateway video [^\n]*`$", out, re.M) and re.search(r"`gateway song [^\n]*`$", out, re.M)
       and re.search(r"`gateway transcode [^\n]*`$", out, re.M) and "| video-understanding" not in out and "| gpu-transcode" not in out)
 check("index-for-stack {jobs}: rows with no skill stay; no Packs section; Not here stays",
-      "gateway claude TASK" in out and "paquetes list|on|off" in out and "### Packs" not in out and "- editing:" not in out and "## Not here" in out)
+      "gateway claude TASK" in out and "packs list|on|off" in out and "### Packs" not in out and "- editing:" not in out and "## Not here" in out)
 check("index-for-stack {jobs}: the title says it is cut and still starts with ## Capabilities index",
       out.startswith(g.FILTERED_TITLE + "\n") and out.startswith("## Capabilities index"))
 json.dump({"packs": []}, open(state, "w"))
 rc, base_out = for_stack(env)
 check("index-for-stack, base only: the job-search rows go, the links row stays without its skill",
-      "buscar-empleos" not in base_out and re.search(r"`gateway links [^\n]*`$", base_out, re.M) is not None)
+      'job-search "' not in base_out and re.search(r"`gateway links [^\n]*`$", base_out, re.M) is not None)
 json.dump({"packs": list(cat["packs"])}, open(state, "w"))
 rc, all_out = for_stack(env)
 n_rows = lambda t: len(re.findall(r"^- .* -> ", t, re.M))

@@ -10,16 +10,29 @@ t("same posting on ZonaJobs and Bumeran (two ids, utm query) has one key; anothe
   assert.notStrictEqual(a, postingKey("https://www.bumeran.com.ar/empleos/backend-software-engineer--java-python-example-co-1118421641.html"));
   assert.notStrictEqual(postingKey("https://ar.linkedin.com/jobs/view/a-1"), postingKey("https://ar.linkedin.com/jobs/view/a-2"));
 });
-t("long dash is an option, unknown -> error that names --excluir", () => {
+t("long dash is an option, unknown -> error that names --exclude", () => {
   const p = parseArgs(["ilustrador", "—3D", "–render"]);
   assert.deepStrictEqual(p.positional, ["ilustrador"]);
   assert.strictEqual(p.errors.length, 2);
-  assert.ok(/--excluir/.test(p.errors[0]));
+  assert.ok(/--exclude/.test(p.errors[0]));
 });
 t("known options with values", () => {
   const p = parseArgs(["--excluir", "ai,3d", "concept", "art", "--n", "4", "--json"]);
   assert.deepStrictEqual(p.positional, ["concept", "art"]);
   assert.deepStrictEqual(p.opts, { excluir: "ai,3d", n: "4", json: true });
+});
+t("the English flags (shown) are read as the older Spanish ones (hidden): same options", () => {
+  const en = parseArgs(["--review", "https://a.example/1", "--exclude", "ai", "--require", "remote", "--max-days", "14", "--json", "--text"]);
+  const es = parseArgs(["--revisar", "https://a.example/1", "--excluir", "ai", "--requerir", "remote", "--max-dias", "14", "--json", "--texto"]);
+  assert.deepStrictEqual(en, es);
+  const en2 = parseArgs(["devops", "--zone", "caba", "--portals", "bumeran", "--no-verify", "--no-cache"]);
+  assert.deepStrictEqual(en2.opts, { zona: "caba", portales: "bumeran", "no-verificar": true, "sin-cache": true });
+  assert.strictEqual(en2.errors.length, 0);
+});
+t("the usage shows the English name and flags only", () => {
+  const usage = /const USAGE = '([^\n]*)';/.exec(require("fs").readFileSync(__dirname + "/buscar-empleos.cjs", "utf8"))[1];
+  assert.ok(/job-search "words" \[--zone/.test(usage) && /--review/.test(usage) && /--max-days/.test(usage));
+  assert.ok(!/buscar-empleos|--zona|--excluir|--revisar|--sin-cache|--no-verificar|--texto|--max-dias/.test(usage));
 });
 t("--texto is a flag next to --json", () => {
   const p = parseArgs(["--revisar", "https://a.example/1", "--json", "--texto"]);

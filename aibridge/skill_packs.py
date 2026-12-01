@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""paquetes: which groups of skills this stack has switched on.
+"""packs: which groups of skills this stack has switched on (the program is installed as /usr/local/bin/paquetes; `packs` is its English name).
 
-  paquetes list                 every pack, on or off, with what it is for (this is what /paquetes prints)
-  paquetes on NAME [NAME...]    switch packs on  (applies from the next conversation: /new)
-  paquetes off NAME [NAME...]   switch packs off
-  paquetes set NAME [NAME...]   exactly these packs (the operator); `paquetes set --none` = only the base
-  paquetes apply [--first-boot] write the result into Hermes's config (skills.disabled); run at every boot
+  packs list                    every pack, on or off, with what it is for (this is what /settings packs prints)
+  packs on NAME [NAME...]       switch packs on  (applies from the next conversation: /new)
+  packs off NAME [NAME...]      switch packs off
+  packs set NAME [NAME...]      exactly these packs (the operator); `packs set --none` = only the base
+  packs apply [--first-boot]    write the result into Hermes's config (skills.disabled); run at every boot
 Each of on/off/set/apply also cuts the capabilities index of SOUL.md to the packs that are on (refresh_soul).
 
 Why: Hermes ships ~80 skills and every one of them puts its name and description into the model's context on every conversation and

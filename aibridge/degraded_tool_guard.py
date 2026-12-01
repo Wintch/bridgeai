@@ -99,7 +99,7 @@ N2_PATTERNS = [
     ("delete", re.compile(_SEP + r"(rm|rmdir|unlink|shred|truncate|srm|wipe)(\s|$)", re.I)),
     ("delete", re.compile(r"\bfind\b[^|;&\n]*\s-(delete|exec(dir)?\s+(rm|unlink|shred|truncate)\b)", re.I)),
     ("delete", re.compile(r"\bgit\s+(rm|clean|reset\s+--hard|branch\s+-D|restore|checkout\s+--\s)", re.I)),
-    ("delete", re.compile(r"--borrar\b|\b(gateway|archivo|trabajos|tareas|paquetes)\b[^|;&\n]*\b(borrar|eliminar|delete|remove|quitar)\b", re.I)),
+    ("delete", re.compile(r"--borrar\b|\b(gateway|archivo|files|trabajos|tareas|paquetes|packs)\b[^|;&\n]*\b(borrar|eliminar|delete|remove|quitar)\b", re.I)),   # files, packs: English names
     ("delete", re.compile(r"\bos\.(remove|unlink|rmdir|removedirs)\b|\bshutil\.rmtree\b|\.unlink\(|\bfs\.(rm|unlink|rmdir)", re.I)),
     ("delete", re.compile(r"\bmv\b[^|;&\n]*\s/dev/null\b", re.I)),
     ("delete", re.compile(r"(^|[;&|(]\s*)(:\s*)?>\s*[^\s>&]|\bcp\s+(-\S+\s+)*/dev/null\b", re.I)),   # `> file`, `cp /dev/null file`: emptied

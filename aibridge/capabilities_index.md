@@ -32,9 +32,9 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 ### Files, jobs, other bots
 - download URLs, torrents, YouTube -> `gateway download ITEM...|status; yt-dlp only for one-offs` | downloads
 - channel subtitles (--all resumes); digest of new ones -> `subs-fetch [--all /workdir/descargas]; subs-digest` | downloads
-- find a sent or downloaded file; delete with record -> `archivo buscar|lista|borrar (else find /workdir -iname)`
+- find a sent or downloaded file; delete with record -> `files search|list|delete (else find /workdir -iname)`
 - background jobs: list, queue, start the next -> `trabajos lista [--todo]|plan LABEL -- gateway ...|siguiente|cancelar`
-- job offers -> `buscar-empleos "query"; browse-page URL` | job-search
+- job offers -> `job-search "query"; browse-page URL` | job-search
 - does a link open (check before showing/saving) -> `gateway links URL...|--file PATH` | job-search
 - the person's Telegram channel posts -> `gateway channel draft|list|show (the owner approves)` | canal
 - hand a task to another of the person's bots -> `gateway tasks list|show|new|comment` | tareas
@@ -50,11 +50,11 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 - what works now and where; their commands -> `gateway estado; gateway ayuda`
 - language, voice, alerts, verbosity -> `gateway pref lang|voice|avisos|verbosidad`
 - optional services and keys (keys only via the /keys/ page) -> `gateway services`
-- skill packs -> `paquetes list|on|off`
+- skill packs -> `packs list|on|off`
 - welcome guide PDF -> `manual --pdf`
 - feedback, what the administrator may see -> `opinion TEXT; opinion data [none|usage|all]`
-- go to sleep -> `dormir`
-### Packs (`paquetes list` says which are on)
+- go to sleep -> `stack-sleep`
+### Packs (`packs list` says which are on)
 - base (always on; its skills are always in the skills list)
 - editing: video-processing, video-understanding, audio-identify, media-bench, gpu-transcode, image-upscale, datamosh, davinci-resolve, effectcraft
 - world: audio-identify

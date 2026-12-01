@@ -67,9 +67,9 @@ ROWS = [
     ("Files, jobs, other bots", [
         ("download URLs, torrents, YouTube", "gateway download ITEM...|status; yt-dlp only for one-offs", "downloads"),
         ("channel subtitles (--all resumes); digest of new ones", "subs-fetch [--all /workdir/descargas]; subs-digest", "downloads"),
-        ("find a sent or downloaded file; delete with record", "archivo buscar|lista|borrar (else find /workdir -iname)", ""),
+        ("find a sent or downloaded file; delete with record", "files search|list|delete (else find /workdir -iname)", ""),
         ("background jobs: list, queue, start the next", "trabajos lista [--todo]|plan LABEL -- gateway ...|siguiente|cancelar", ""),
-        ("job offers", "buscar-empleos \"query\"; browse-page URL", "job-search"),
+        ("job offers", "job-search \"query\"; browse-page URL", "job-search"),
         ("does a link open (check before showing/saving)", "gateway links URL...|--file PATH", "job-search"),
         ("the person's Telegram channel posts", "gateway channel draft|list|show (the owner approves)", "canal"),
         ("hand a task to another of the person's bots", "gateway tasks list|show|new|comment", "tareas"),
@@ -86,10 +86,10 @@ ROWS = [
         ("what works now and where; their commands", "gateway estado; gateway ayuda", ""),
         ("language, voice, alerts, verbosity", "gateway pref lang|voice|avisos|verbosidad", ""),
         ("optional services and keys (keys only via the /keys/ page)", "gateway services", ""),
-        ("skill packs", "paquetes list|on|off", ""),
+        ("skill packs", "packs list|on|off", ""),
         ("welcome guide PDF", "manual --pdf", ""),
         ("feedback, what the administrator may see", "opinion TEXT; opinion data [none|usage|all]", ""),
-        ("go to sleep", "dormir", ""),
+        ("go to sleep", "stack-sleep", ""),
     ]),
 ]
 NOT_HERE = [
@@ -101,10 +101,12 @@ NOT_HERE = [
 ]
 # Rows that stay when their skill's pack is off: the command is part of the base, the pack only adds its skill.
 ALWAYS_ROWS = ("gateway links", "gateway video", "gateway song", "gateway transcode")
-FILTERED_TITLE = "## Capabilities index (generated; the rows for the packs on here: `paquetes list` shows the others)"
+FILTERED_TITLE = "## Capabilities index (generated; the rows for the packs on here: `packs list` shows the others)"
 ROW_RE = re.compile(r"^(- .* -> `.*`) \| ([a-z0-9-]+)$")
 # Wrappers that are not a line of their own: gateway is the verbs above, the rest are named inside a row or an alias.
 WRAPPER_SEEN_IN_ROWS = {"gateway", "zabbix", "ffmpeg", "yt-dlp", "tareas", "canal", "ocio", "electricidad"}   # programs behind gateway tasks|channel|idle|electricity (older verb names)
+# Wrappers with a Spanish file name are shown by their English name, a symlink next to them in the Dockerfile (the older name stays accepted).
+WRAPPER_EN = {"dormir": "stack-sleep", "archivo": "files", "paquetes": "packs", "buscar-empleos": "job-search"}
 
 
 def read(name):
@@ -170,11 +172,12 @@ def build(gateway_src=None, dockerfile=None, catalog=None):
         if not re.search(r"gateway " + re.escape(verb) + r"\b", curated) and verb not in ("estado", "ayuda"):
             extra.append(f"- {first_clause(text)} -> `gateway {verb}` (uncurated: `gateway {verb}` with no arguments prints how)")
     for name in wrappers(dockerfile):
-        if name not in WRAPPER_SEEN_IN_ROWS and not re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", curated):
+        shown = WRAPPER_EN.get(name, name)
+        if name not in WRAPPER_SEEN_IN_ROWS and not re.search(r"(?<![\w-])" + re.escape(shown) + r"(?![\w-])", curated):
             extra.append(f"- (command) -> `{name}` (uncurated)")
     if extra:
         lines += ["### Other"] + extra
-    lines.append("### Packs (`paquetes list` says which are on)")
+    lines.append("### Packs (`packs list` says which are on)")
     lines.append("- base (always on; its skills are always in the skills list)")
     for name, p in cat["packs"].items():
         lines.append(f"- {name}: " + ", ".join(p["skills"]))

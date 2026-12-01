@@ -555,6 +555,9 @@ COPY vehiculos/ /usr/local/share/aibridge/vehiculos/
 COPY manual.py /usr/local/bin/manual
 COPY manual/ /app/manual/
 RUN chmod 755 /usr/local/bin/vehiculos /usr/local/bin/paquetes /usr/local/bin/dormir /usr/local/bin/archivo /usr/local/bin/trabajos /usr/local/bin/opinion /usr/local/bin/sysadmin /usr/local/bin/electricidad /usr/local/bin/electricidad-plan /usr/local/bin/tareas /usr/local/bin/manual /usr/local/bin/subs-digest /usr/local/bin/ocio /root/.hermes/scripts/subs_new.py   # find what was delivered even when gone; delete with a record (SOUL_bridgeai.md)
+# English names of the programs with a Spanish name (the English one is what the docs and skills show; the older name stays, bots' memories
+# and the controls plugin use it). stack-sleep, not sleep: that is coreutils.
+RUN ln -s dormir /usr/local/bin/stack-sleep && ln -s archivo /usr/local/bin/files && ln -s paquetes /usr/local/bin/packs
 COPY jobpush.py /root/.hermes/scripts/jobpush.py
 # the night run of jobpush (mode noche): the summary is kept for the next wake
 COPY jobnight.py /root/.hermes/scripts/jobnight.py
@@ -567,7 +570,8 @@ COPY ops/model_tiers.json /app/model_tiers.json
 COPY browse-page.cjs /usr/local/bin/browse-page
 COPY buscar-empleos.cjs /usr/local/bin/buscar-empleos
 COPY content_guard.py /usr/local/bin/content-guard
-RUN chmod 755 /usr/local/bin/browse-page /usr/local/bin/buscar-empleos /usr/local/bin/content-guard
+RUN chmod 755 /usr/local/bin/browse-page /usr/local/bin/buscar-empleos /usr/local/bin/content-guard \
+ && ln -s buscar-empleos /usr/local/bin/job-search   # its English name (the docs and skills show it; the older name stays)
 RUN chmod +x /app/start_hermes.sh
 CMD ["/app/start_hermes.sh"]
 
