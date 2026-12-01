@@ -1481,6 +1481,9 @@ def build_context(d, now=None, scan=None, etas=None, notices=None):
                     lines.append(lab + "FAILED" + (f": {q(e['reason'], 100)}" if e.get("reason") else ""))
                 elif e.get("stopped"):
                     lines.append(lab + "STOPPED by the person (/jobs stop). Do not relaunch it unless they ask")
+                elif e.get("notified"):
+                    # already told (the router's one notice, or it aged out): saying it again every turn buries the answer
+                    lines.append(lab + "CUT: the process died without finishing; the person was already told. Mention it only if they ask")
                 else:
                     lines.append(lab + "CUT: the process died without finishing. Tell the person in your first sentence and offer to relaunch")
             sections.append(("Finished in the last 6 h:", lines))

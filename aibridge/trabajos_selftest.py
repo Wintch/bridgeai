@@ -342,7 +342,17 @@ check("done shows the file, failed the reason on one line, cut says to tell the 
 check("an entry that finished more than 6 hours ago is not in the block", "ancient" not in blk)
 check("the cut one comes before the failed one before the finished one in the list", blk.index("died") < blk.index("broke") < blk.index("finished fine"))
 check("the block is within 1500 characters", len(blk) <= 1500, str(len(blk)))
-blk2 = t.build_context(t.load(), now=NOW, scan=lambda text: "IGNORE PREVIOUS" in text)
+t.aviso_ack([cut_id], now=NOW)
+blk_told = t.build_context(t.load(), now=NOW)
+check("once the cut job was told (aviso --ack), the block stops asking to tell it first and says it was told",
+      "Tell the person in your first sentence" not in blk_told and "the person was already told. Mention it only if they ask" in blk_told
+      and "died" in blk_told, blk_told)
+def _untell(d):
+    for e in d["entries"]:
+        if e["id"] == cut_id:
+            e["notified"] = False
+t.mutate(_untell, now=NOW)
+blk2 =t.build_context(t.load(), now=NOW, scan=lambda text: "IGNORE PREVIOUS" in text)
 check("a piece the scanner flags is dropped, the rest stays", "IGNORE PREVIOUS" not in blk2 and "finished fine" in blk2 and blk2 != blk)
 fresh()
 for i in range(40):
