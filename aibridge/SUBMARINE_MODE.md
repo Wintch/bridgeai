@@ -101,3 +101,36 @@ Order of the work:
 4. The egress allow-list commands.
 5. The notices and the banner.
 6. The first drill.
+
+## 7. The three modes of a bot, and what to do when one side goes down
+
+Each bot is in one of three modes. The operator sets it in the master `ops/gateways.json` (under the bot's stack) and runs
+`ops/gateways_sync.py`; the router reads the bot's file on every call, so no restart is needed. A `/modelo` command for the person
+is not built yet (design pending: `/modelo lan | third`, and a setting per kind of service saying where it goes and in which order).
+
+| Mode (name for the person) | Master keys | Chat goes to | When the home model cannot take a turn |
+|---|---|---|---|
+| **third** (default of every bot) | `"cloud_direct": true` | the providers, best first (`cloud_order`) | not used |
+| **lan** | neither key | the home models of the bot's `llm` list (the LAN pool), with no question | the usual 🔒 notice: the person accepts, then a provider answers |
+| **submarine** | `"local_only": true` | the home models only; nothing leaves | "⚓ Modo submarino… mandá el mensaje de nuevo en un rato" |
+
+The `llm` list is a pool: the router takes the first host of the list that answers and stays on it while it answers (a switch
+costs the prompt cache), skips a gated host that is powered off, and moves to the next one when its host goes down. Every bot
+starts from the top of the list today; spreading bots over the hosts (a fixed order per bot) is pending.
+
+**Trial (from 2026-12-01):** the operator's test bot runs in **lan** on Gemma 4 E4B (Q4_0, vision) on a GTX 1070 Ti; the other
+bots stay in third. What the router logs per call (`route`: `local`, `nube`, `ask`, `cold`, `rechazo`; the reason, the provider and
+the seconds; never a text) shows how far the home model gets alone: which turns go to a provider, why, and how long home takes.
+That is the evidence for the submarine drill (section 4).
+
+**If the internet line goes down:** the providers do not answer. Bots in third fail every turn; bots in lan answer from home
+(the 🔒 notice cannot be fulfilled). To keep everyone working, put the bots in **submarine** (`local_only` on each stack, sync): the
+person gets home answers or the plain submarine note instead of provider errors. Telegram needs the internet too, so only the
+LAN web front reaches the bots; voice and media keep working on the home GPU hosts.
+
+**If the home side goes down** (the home GPU host or the PC with the home model asleep or off): bots in lan show the 🔒 notice on
+every turn, and bots in submarine answer with the submarine note. Put them back in **third** (`cloud_direct`, sync) until the
+host is back, or add another home host to their `llm` list.
+
+**Check that a switch reached the bot:** the bot's `gateways.json` holds the key (`gateways_sync.py --check` prints it), and
+`/router/state` inside the bot answers `"direct"` and `"local_only"` as expected.
