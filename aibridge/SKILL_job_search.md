@@ -79,7 +79,7 @@ Title-level exclusions also go in `title_filter.negative` of `portals.yml` (`wor
 ## Many offers at once (batches: it is the person's real search)
 
 One night of triage once took 29 minutes and ~140 calls: 57 pages opened one by one and 52 separate edits. In batches:
-- **Check several postings in ONE call**: `buscar-empleos --revisar <url> <url> ...` (up to ~20), or `gateway enlaces URL URL
+- **Check several postings in ONE call**: `buscar-empleos --revisar <url> <url> ...` (up to ~20), or `gateway links URL URL
   ...` for plain links. `browse-page` is for reading ONE posting in full when you evaluate it, never for triage.
 - **Pending items in `data/pipeline.md`**: first the liveness sweep of `modes/pipeline.md` (one `node check-liveness.mjs
   --file <list>`, no tokens) and drop the expired ones. Find items with `grep -n '^- \[ \] ' data/pipeline.md`; never read the
@@ -110,7 +110,7 @@ One night of triage once took 29 minutes and ~140 calls: 57 pages opened one by 
 
 A link that does not exist, shown as "verified", costs the person an afternoon. For every offer, open call, portal, contact
 page or source you show or save:
-- **Check every link in the same turn**: `gateway enlaces URL [URL ...]`: `ok`; `blocked` (exists but refuses robots: "exists,
+- **Check every link in the same turn**: `gateway links URL [URL ...]`: `ok`; `blocked` (exists but refuses robots: "exists,
   open it in a browser", never "verified"); `unclear` ("could not confirm, open it in a browser"); `dead` (no resolve, refused,
   TLS, 404/410, timeout); `invalid` = not a web address, pass the full link. Links from `buscar-empleos --revisar` or
   `scan.mjs --verify` were opened that day; everything else (web_search, memory, an earlier turn, a file) is checked first.
@@ -123,7 +123,7 @@ page or source you show or save:
 - **When they say they applied or sent something, write it to the tracker with a tool, read the line back, then confirm**
   (`data/applications.md`, or the file they use for portfolio or contest submissions, e.g. `data/portfolio-submissions.md`).
   "Updated the list" without a tool call that wrote the file is a false statement.
-- **Re-check a tracker**: `gateway enlaces --file /workdir/jobfinder/data/applications.md`; fix or remove dead rows only with
+- **Re-check a tracker**: `gateway links --file /workdir/jobfinder/data/applications.md`; fix or remove dead rows only with
   their agreement.
 - **Use the format the person already agreed** (columns, order, language, how many per message) when memory or notes have
   one; look for it before the first list.

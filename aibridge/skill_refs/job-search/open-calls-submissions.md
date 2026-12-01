@@ -15,7 +15,7 @@ for each call, from that page only:
 | **Fee** | the amount and currency, or "free"; "not stated" when the page says nothing |
 | **AI policy** | allowed / not allowed / not stated (quote the line when it is a rule) |
 | **Deadline** | the date and its time zone; compare with today's date: a past deadline drops the call |
-| **Direct submission link** | the organiser's own form, email or portal where the work is SENT, checked with `gateway enlaces` |
+| **Direct submission link** | the organiser's own form, email or portal where the work is SENT, checked with `gateway links` |
 | **Fits the person's rules** | their exclusions (e.g. no 3D, no AI, no unpaid work, no fee) against what the call asks for |
 
 ## Never recommend a call when

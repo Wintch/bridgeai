@@ -2,7 +2,7 @@
 """Offline test of gpu-host/gate/gate.py and install_gate.sh: fake `docker`, `nvidia-smi`, `sudo`, `systemctl` and `crontab`
 executables first in PATH (they keep their state in one JSON file and record every call), fake service HTTP servers, a fake
 /proc. Nothing real is touched: no Docker, no GPU, no sudo, no network beyond loopback."""
-import fcntl, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import fcntl, importlib.util, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 import atexit as _st_atexit, shutil as _st_shutil, signal as _st_signal, sys as _st_sys   # all of this test's temp files go into one folder, removed on every exit path
 os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp(prefix="selftest-")
 _st_atexit.register(_st_shutil.rmtree, tempfile.tempdir, True)
@@ -77,6 +77,12 @@ def run(st):
         st["calls"].append("docker " + a[0] + " " + a[1])
         if a[1] not in st["containers"] or (a[0] == "start" and a[1] in st["start_fail"]): return 1
         st["containers"][a[1]] = "running" if a[0] == "start" else "exited"; return 0
+    if a == ["ps", "-aq", "--no-trunc"]:                    # the overview's inventory (inventory.py), from st["inv"]
+        st["calls"].append("docker ps -aq"); print("\\n".join(st.get("inv", {}).get("ids", []))); return 0
+    if a[:2] == ["inspect", "-f"] and a[2].startswith("{{.Name}}\\t"):
+        st["calls"].append("docker inspect inventory"); print(st.get("inv", {}).get("inspect", ""), end=""); return 0
+    if a[:3] == ["image", "inspect", "-f"]:
+        st["calls"].append("docker image inspect"); print(st.get("inv", {}).get("image", ""), end=""); return 0
     if a and a[0] in ("create", "run", "rm", "inspect"):
         name = a[a.index("--name") + 1] if "--name" in a else a[-1]
         st["calls"].append("docker " + a[0] + " " + name)
@@ -190,7 +196,8 @@ class Gate:
         e = {k: v for k, v in os.environ.items() if not k.startswith("GATE_") and k != "GPU_BIND_ADDR"}
         e.update(PATH=env.bin + os.pathsep + os.environ.get("PATH", ""), STUB_STATE=env.sp, HOME=env.d, GATE_ENV_FILE=os.path.join(env.d, "none.env"),
                  GATE_PORT=str(self.port), GATE_BIND="127.0.0.1", GATE_STATE_DIR=env.state_dir, GATE_POWER_PROFILES=env.profiles,
-                 GATE_BENCH_TOKEN=BENCH_TOKEN, GATE_PROC_DIR=env.proc, GATE_TICK_S="0.25", GATE_IDLE_S="1.5", GATE_BATCH_TTL_S="7200", GATE_IDLE_VIDPOST="60")
+                 GATE_BENCH_TOKEN=BENCH_TOKEN, GATE_PROC_DIR=env.proc, GATE_TICK_S="0.25", GATE_IDLE_S="1.5", GATE_BATCH_TTL_S="7200", GATE_IDLE_VIDPOST="60",
+                 GATE_INVENTORY_S="0")                        # the inventory loop is off here; inventory_scenario turns it on
         if token:
             e["GATE_TOKEN"] = token
         for n, p in self.ports.items():
@@ -1658,8 +1665,8 @@ def view_token_scenario():
     check("view: no other GET (games, host state, screenshot, capture, clip, recordings, night prep, power state, odd paths)",
           [g.req(p, token=VIEW_TOKEN) for p in ("/host/games", "/host/state", "/host/screenshot", "/host/capture", "/host/clip?s=5", "/host/rec/file?name=x",
                                                  "/host/nightprep", "/power/state", "/power/maintenance", "/state/x", "/host/overview/x",
-                                                 "/state/", "/host/thermal/", "/host/maintenance/", "//host/games", "//power/state")],
-          [vo] * 16)
+                                                 "/state/", "/host/thermal/", "/host/maintenance/", "//host/games", "//power/state", "/host/inventory/")],
+          [vo] * 17)
     check("view: an allowed path with an odd query reads nothing", g.req("/host/maintenance?x=1", token=VIEW_TOKEN)[0], 404)
     posts = (("/wake", {"port": g.ports["llm"], "stack": "a", "mode": "interactive"}), ("/off", {"stack": "a"}), ("/bench/start", {"stack": "b", "watts": 110}),
              ("/host/power", {"action": "suspend"}), ("/host/launch", {"appid": 1}), ("/host/maintenance", {"on": True, "minutes": 30, "why": "x"}),
@@ -2563,6 +2570,123 @@ def queue_unit():
                                                                  G.validate("/cancel", {"ticket": "00ff"})), ("abcdef0123", None, {"ticket": "00ff"}))
 
 
+def inventory_unit():
+    """inventory.py's pure parts: Docker times, the llm arguments, the folder listing's limits."""
+    spec = importlib.util.spec_from_file_location("inventory_t", os.path.join(HERE, "inventory.py"))
+    I = importlib.util.module_from_spec(spec); spec.loader.exec_module(I)
+    check("inventory unit: Docker times (Z, an offset, nanoseconds) and its zero time",
+          [I.docker_time(x) for x in ("2026-12-01T00:00:00Z", "2026-11-30T21:00:00.123456789-03:00", "0001-01-01T00:00:00Z", "junk", None)],
+          [1796083200, 1796083200, None, None, None])
+    check("inventory unit: llm arguments: base names only; a path with odd characters, a missing value, bad JSON give nothing",
+          [I.llm_files(json.dumps(["-m", "/m/a b.gguf"])), I.llm_files(json.dumps(["-m"])), I.llm_files("not json"),
+           I.llm_files(json.dumps(["--model", "/x/y/Q.gguf", "--mmproj", "../../etc/passwd"]))],
+          [{}, {}, {}, {"model": "Q.gguf", "mmproj": "passwd"}])
+    d = tempfile.mkdtemp(prefix="inv-unit-")
+    os.makedirs(os.path.join(d, "m", "sub", "deeper")); os.makedirs(os.path.join(d, "outside"))
+    open(os.path.join(d, "outside", "secret.gguf"), "w").write("x")
+    os.symlink(os.path.join(d, "outside"), os.path.join(d, "m", "linkdir"))
+    for n in ("ok.gguf", "with space.gguf", "sub/two.safetensors", "sub/deeper/three.gguf", "readme.md"):
+        open(os.path.join(d, "m", n), "w").write("xx")
+    r = I.scan_models([("llm", os.path.realpath(os.path.join(d, "m")))])
+    check("inventory unit: two levels, no link to a folder, no odd names, only model files",
+          ([m["name"] for m in r["models"]], r["skipped"]), (["ok.gguf", "sub/two.safetensors"], 1))
+    I.MAX_FILES = 1
+    check("inventory unit: at most MAX_FILES files, the rest counted as skipped",
+          (len(I.scan_models([("llm", os.path.realpath(os.path.join(d, "m")))])["models"]), I.scan_models([("llm", os.path.realpath(os.path.join(d, "m")))])["skipped"] >= 2), (1, True))
+    roots = I.model_roots(lambda k, dflt="": {"MODELS_DIR": os.path.join(d, "m"), "STT_MODELS_DIR": os.path.join(d, "absent")}.get(k, dflt))
+    check("inventory unit: folders from host.env, a missing one left out, defaults relative to MODELS_DIR", [s for s, _ in roots], ["llm"])
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def inventory_states_unit():
+    """service_states from the gate's memory: stopped, starting, ready, busy, stopping, evicted (fake state, no docker, no HTTP)."""
+    sys.path.insert(0, HERE)
+    import gate as G
+    d = tempfile.mkdtemp(prefix="gate-inv-")
+    g = G.Gate(G.Config({"GATE_TOKEN": TOKEN, "GATE_ENV_FILE": "/nonexistent", "GATE_STATE_DIR": d}))
+    now = time.time()
+    g.running = {"llm", "imggen", "stt", "tts"}
+    g.runs = {"llm": {"start": now - 50, "ready": True}, "imggen": {"start": now - 20, "ready": True}, "stt": {"start": now - 5, "ready": False},
+              "tts": {"start": now - 9, "ready": True}}
+    g.svc_seen = {"imggen": {"busy": True, "asleep": False, "t": now}, "tts": {"busy": False, "t": now}}
+    g.starting = {"vidgen": now}
+    g.stopping = {"tts": threading.Event()}
+    g.last_stop = {"upscaler": {"reason": "evicted", "t": int(now - 30)}, "transcoder": {"reason": "idle", "t": int(now - 60)}}
+    st = g.service_states(now)
+    check("inventory states: ready, busy, starting (no /healthz yet), starting (docker), stopping, evicted, stopped",
+          [st[n]["state"] for n in ("llm", "imggen", "stt", "vidgen", "tts", "upscaler", "transcoder", "mosher")],
+          ["ready", "busy", "starting", "starting", "stopping", "evicted", "stopped", "stopped"])
+    check("inventory states: since = the run's start, or the last stop; ComfyUI loaded only while the wrapper is not asleep",
+          (st["llm"]["since"], st["upscaler"]["since"], st["upscaler"]["last_stop"]["reason"], st["imggen"]["comfy"], st["llm"]["comfy"]),
+          (int(now - 50), int(now - 30), "evicted", True, None))
+    g.start_run("llm"); g.end_run("llm", "something odd")
+    check("inventory states: an unknown stop reason is kept as 'other'", g.last_stop["llm"]["reason"], "other")
+    calls = []
+    real = G.run_cmd
+    G.run_cmd = lambda argv, timeout=60: (calls.append(argv), (1, ""))[1]
+    try:
+        g.bench = {"id": "b1", "watts": 200, "t0": now, "stack": "x"}
+        g.inventory_refresh(now)
+        check("inventory: nothing runs on top of a power bench (no docker, no disk scan; the last read stays)",
+              (calls, g.inv["at"], g.inv["models_at"]), ([], None, None))
+        g.bench = None
+        g.inventory_refresh(now)
+        check("inventory: without a bench the loop reads again", bool(calls), True)
+    finally:
+        G.run_cmd = real
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def inventory_scenario():
+    """GET /host/inventory with the view token: the background loop's read of the containers and the model folders, served from memory."""
+    env = Env()
+    md = os.path.join(env.d, "models")
+    for rel, size in (("llm/main.gguf", 300), ("llm/vision-mmproj.gguf", 40), ("llm/notes.txt", 5), ("llm/.hidden.gguf", 9),
+                      ("video/vae/v.safetensors", 70), ("stt/hub/models--org--whisper-turbo/blobs/abc", 120)):
+        os.makedirs(os.path.dirname(os.path.join(md, rel)), exist_ok=True)
+        open(os.path.join(md, rel), "wb").write(b"x" * size)
+    envf = os.path.join(env.d, "host.env")
+    open(envf, "w").write(f"MODELS_DIR={md}/llm\nVIDGEN_MODELS={md}/video\nVIDPOST_MODELS={md}/video\nSTT_MODELS_DIR={md}/stt\n"
+                          f"IMGGEN_CKPT_BASE={md}/absent\nGATE_TOKEN=not-from-here\n")
+    ids = ["a" * 64, "b" * 64, "c" * 64]
+    llm_args = json.dumps(["--host", "0.0.0.0", "-m", "/m/main.gguf", "--mmproj", "/m/vision-mmproj.gguf", "--alias", "x"])
+    env.mod(inv={"ids": ids, "inspect": "\n".join([
+        "/llm\tsha256:" + "1" * 64 + "\tllm:cuda\trunning\t2026-12-01T05:34:49.07Z\t0001-01-01T00:00:00Z\t0\tfalse\t" + llm_args,
+        "/demogamesdoc\tsha256:" + "2" * 64 + "\tbridgeai-place-steam:latest\tpaused\t2026-12-01T05:00:00Z\t0001-01-01T00:00:00Z\t0\tfalse\t\tdemo",
+        "/<b>bad</b>\tsha256:" + "3" * 64 + "\tx\trunning\t\t\t0\tfalse\t"]) + "\n",
+        "image": "sha256:" + "1" * 64 + "\t2026-11-19T15:21:41.13-03:00\t[\"llm:cuda\"]\n"
+                 "sha256:" + "2" * 64 + "\t2026-11-29T22:19:07Z\t[]\n" "sha256:" + "4" * 64 + "\t2026-11-30T10:00:00Z\t[\"bridgeai-place-steam:latest\"]\n"})
+    env.mod_container("llm", "running")
+    g = Gate(env, extra={"GATE_HOST_TOKEN": HOST_TOKEN, "GATE_VIEW_TOKEN": VIEW_TOKEN, "GATE_INVENTORY_S": "3600", "GATE_ENV_FILE": envf,
+                         "HOST_THERMAL_S": "3600"})
+    wait_until(lambda: (g.j("/host/inventory", token=VIEW_TOKEN)[1] or {}).get("at") is not None)
+    code, inv = g.j("/host/inventory", token=VIEW_TOKEN)
+    check("inventory: the view token reads it, the host token too, the stacks' token not",
+          (code, g.req("/host/inventory", token=HOST_TOKEN)[0], g.req("/host/inventory", token=TOKEN)[0]), (200, 200, 401))
+    cs = {c["name"]: c for c in inv.get("containers", [])}
+    check("inventory: every container with a safe name (a name with markup is left out)", sorted(cs), ["demogamesdoc", "llm"])
+    check("inventory: the llm container, its image, build time, the tag still names it, the files it loads (base names only)",
+          (cs["llm"]["kind"], cs["llm"]["state"], cs["llm"]["image"], cs["llm"]["created"] is not None, cs["llm"]["current"], cs["llm"]["llm"]),
+          ("service", "running", "1" * 12, True, True, {"model": "main.gguf", "mmproj": "vision-mmproj.gguf"}))
+    p = cs["demogamesdoc"]
+    check("inventory: a place: paused (frozen), its account from its label (never guessed from the name), its type from the tag, a newer build waits (current false)",
+          (p["kind"], p["state"], p["place"], p["account"], p["type"], p["current"]), ("place", "paused", "demogames", "demo", "steam", False))
+    ms = {m["name"]: m for m in inv.get("models", [])}
+    check("inventory: models by name and size only, hidden and non-model files left out, a shared folder lists both services",
+          (sorted(ms), ms["main.gguf"]["bytes"], ms["vae/v.safetensors"]["services"], ms["org/whisper-turbo"]["bytes"]),
+          (["main.gguf", "org/whisper-turbo", "vae/v.safetensors", "vision-mmproj.gguf"], 300, ["vidgen", "vidpost"], 120))
+    check("inventory: the llm model it loads is in VRAM (llm adopted as running), the video model on disk only",
+          (ms["main.gguf"]["loaded"], ms["main.gguf"]["llm_pick"], ms["vae/v.safetensors"]["loaded"], inv["services"]["llm"]["state"]),
+          (True, True, False, "ready"))
+    check("inventory: no folder path in the answer", md in json.dumps(inv), False)
+    n = len(env.calls("docker ps -aq"))
+    for _ in range(5):
+        g.req("/host/inventory", token=VIEW_TOKEN)
+    check("inventory: a request never runs docker (served from the loop's memory)", len(env.calls("docker ps -aq")), n)
+    check("inventory: no unexpected calls", env.calls("UNEXPECTED"), [])
+    g.stop()
+
+
 def queue_scenario():
     """The shared line over HTTP on a real gate process: a slow docker start of the head never stalls the polls of the others; /cancel and the
     new fields are checked at the door."""
@@ -2597,7 +2721,7 @@ def queue_scenario():
 
 
 if __name__ == "__main__":
-    for fn in (unlock_drift_unit, view_token_unit, view_token_scenario, ready_s_scenario, queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
+    for fn in (unlock_drift_unit, view_token_unit, view_token_scenario, inventory_unit, inventory_states_unit, inventory_scenario, ready_s_scenario, queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
                busy_stop_scenario, evict_scenario, power_retry_scenario, block_match_scenario, socket_scenario, install_scenario,
                run_services_scenario):
         try:

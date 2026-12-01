@@ -8,7 +8,7 @@ for their own; a module is switched on when the person asks for it.
 ## The four rules
 
 1. **A key is personal.** The person loads it, only their Hermes uses it, it never leaves their stack, and no other agent or person sees it (the
-   operator does not either: it lives in the stack's `.env`, loaded through the keys page or `gateway servicios guardar`). The repo never carries a key.
+   operator does not either: it lives in the stack's `.env`, loaded through the keys page or `gateway services guardar`). The repo never carries a key.
    The operator's own key works on the operator's own stack only. No loan to anybody else, not even a temporary one: until a person loads theirs, the
    module runs on what needs no key and says what is missing.
 2. **A module is a pack plus what it needs.** A pack in `skill_packs.json` may list `needs`: `[{"service": "abusech", "env": "ABUSECH_AUTH_KEY", "optional": true}]`.
@@ -71,9 +71,9 @@ documents: a hash tells a third party the file exists), backs off on any limit a
    Not verified: whether there is a sign-up with only an email.
 3. Under "Optional", the profile has an **Auth Key** field: copy it. Not verified: the exact click that generates or reveals it was not visible in the page we
    were given; the first person who does it should correct this line.
-4. Paste it in the keys page of their Hermes, or give it to the agent only if the person decides to (`gateway servicios guardar abusech`, which checks it with
+4. Paste it in the keys page of their Hermes, or give it to the agent only if the person decides to (`gateway services guardar abusech`, which checks it with
    a real call before storing it).
-5. To remove it: `gateway servicios quitar abusech`, and delete or regenerate it in the abuse.ch profile. Removing it never breaks anything else.
+5. To remove it: `gateway services quitar abusech`, and delete or regenerate it in the abuse.ch profile. Removing it never breaks anything else.
 
 API facts (https://bazaar.abuse.ch/api/): header `Auth-Key`, POST form `query=get_info&hash=<sha256|md5|sha1>` to `https://mb-api.abuse.ch/api/v1/`;
 `query_status` is `ok` (with `data`: a list of one record) or `hash_not_found` when unknown (also `illegal_hash`, `no_hash_provided`, `http_post_expected`).

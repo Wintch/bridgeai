@@ -36,7 +36,7 @@ While it is working, you can keep writing; nothing gets lost. If something does,
 - `sitio`: edit and publish your website, only where it is set up.
 - `sysadmin`: look after your own sites and servers: what anyone sees of your site, key expiry reminders, advice citing the security guide. Network and Proxmox where set up. (Formerly `servidores`.)
 - `maquinas`: a remote machine with credit: see its state and its screen. You turn it on, enter and let it go yourself with `/machine on`, `/machine enter` and `/machine off`. Only where the administrator gave you an account.
-- `equipo`: tasks between your bots on a Gitea board. Only text travels; the administrator can read it. Only where set up.
+- `team`: tasks between your bots on a Gitea board. Only text travels; the administrator can read it. Only where set up.
 - `ocio`: sketches and tests queued for idle time, never interrupting anyone. Only if the administrator turned it on.
 - `difusion`: your Telegram channel. The bot drafts the posts and you approve each one from your chat with `/publicar NUMBER CODE` (the code reaches only you); only then does it go out. Only where the administrator set up the channel.
 
@@ -101,7 +101,7 @@ It is the same Hermes on both sides, with your memories and your files. Some thi
 | Rating answers 👍/👎 | react to the answer | thumbs under the answer |
 | `/` commands | all of them | only `/feedback data`; for the rest, ask in words or use the page's buttons |
 | Approving `/produccion` or `/publicar` | yes | no: Telegram only |
-| Desktops and games (`/lugar`, `/machine`) | where they are set up | they open from their own page, which has its own "Guide" |
+| Desktops and games (`/place`, `/machine`) | where they are set up | they open from their own page, which has its own "Guide" |
 | Waking it up | your first message | opening the page or sending a message; the page tells you how long |
 
 - On both sides the answer arrives whole, at the end. To watch what it does while it works, ask it for the "detailed" level; it applies the next time it wakes up.

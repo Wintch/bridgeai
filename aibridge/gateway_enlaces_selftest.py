@@ -2,7 +2,7 @@
 """Offline checks for `gateway enlaces` against local servers: ok, 404, redirects, 403, a site that refuses HEAD, a robot-check page,
 a timeout, a refused port, a bad certificate, a name that does not exist, the private-address guard, --file extraction and the limit.
 Run: python3 -I gateway_enlaces_selftest.py"""
-import contextlib, importlib.util, io, json, os, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
+import contextlib, importlib.util, io, json, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time
 import atexit as _st_atexit, shutil as _st_shutil, signal as _st_signal, sys as _st_sys   # all of this test's temp files go into one folder, removed on every exit path
 os.environ["TMPDIR"] = tempfile.tempdir = tempfile.mkdtemp(prefix="selftest-")
 _st_atexit.register(_st_shutil.rmtree, tempfile.tempdir, True)
@@ -191,13 +191,37 @@ check("control characters of a link never start a line of their own in the outpu
 # 9. aliases and help
 os.environ["GATEWAY_LOG"] = f"{tmp}/log"
 src = open(f"{HERE}/gateway.py", encoding="utf-8").read()
-check("links and ссылки are registered next to enlaces", '"enlaces": cmd_enlaces, "links": cmd_enlaces, "ссылки": cmd_enlaces' in src)
+check("links (English) and ссылки are registered for enlaces (the older name)", '"enlaces": cmd_enlaces' in src
+      and '"links": "enlaces", "ссылки": "enlaces"' in src)
 b = io.StringIO()
 with contextlib.redirect_stdout(b):
     rc1 = gw.cmd_help(["enlaces"]); a = b.getvalue()
     b.seek(0); b.truncate()
     rc2 = gw.cmd_help(["ссылки"]); c = b.getvalue()
-check("gateway help enlaces and its alias print the usage entry", rc1 == 0 and rc2 == 0 and a == c and a.startswith("gateway enlaces URL"))
+    b.seek(0); b.truncate()
+    rc3 = gw.cmd_help(["links"]); d = b.getvalue()
+check("gateway help links, enlaces and ссылки print the same entry, under the English name", rc1 == 0 and rc2 == 0 and rc3 == 0 and a == c == d
+      and a.startswith("gateway links URL") and "enlaces" not in a)
+
+# every English top-level verb: dispatched to the same function as its older (Spanish) name, and `gateway help` knows both
+_cmds = re.search(r"cmds = \{(.*?)\}", src, re.S).group(1)
+check("each English verb of VERB_EN points at a command of the dispatch table (its older name)",
+      all(f'"{old}": cmd_' in _cmds for old in gw.VERB_EN.values()))
+_bad = []
+for _en, _old in gw.VERB_EN.items():
+    b = io.StringIO()
+    with contextlib.redirect_stdout(b):
+        r1 = gw.cmd_help([_en]); t1 = b.getvalue(); b.seek(0); b.truncate()
+        r2 = gw.cmd_help([_old]); t2 = b.getvalue()
+    if not (r1 == r2 == 0 and t1 == t2):
+        _bad.append(_en)
+check(f"gateway help ENGLISH and gateway help OLDER print the same entry for every verb (bad: {_bad})", not _bad)
+_areas = gw.usage_areas()
+check("the help areas show the English verbs (desktop, place, machine, notice(s), map, data, services, download, links, idle, channel, electricity, vehicles, models)",
+      all(v in _areas for v in ("desktop", "place", "machine", "notice", "notices", "map", "data", "services", "download", "links", "idle", "channel",
+                                "electricity", "vehicles", "models"))
+      and not any(v in _areas for v in ("escritorio", "lugar", "maquina", "aviso", "avisos", "mapa", "dato", "servicios", "bajar", "enlaces", "ocio",
+                                        "canal", "electricidad", "vehiculos", "modelos")))
 
 # 10. the log keeps counts only
 log = open(f"{tmp}/log").read()

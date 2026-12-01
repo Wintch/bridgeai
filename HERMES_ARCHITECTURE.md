@@ -160,7 +160,7 @@ Per-stack configuration and operator scripts:
 
 - Master config is `ops/gateways.json` (untracked; format in `gateways.json.example`). `ops/gateways_sync.py` writes each stack's own entry to its `gateways.json`, mounted read-only at
   `/etc/aibridge`. A stack dropped from the master loses its file.
-- Per-stack keys include `llm`, `gpu`, `stt`, `voice`, `cpu`, `lang`, `tts_voice`, `tts_voices`, `cloud_direct`, `cloud_mode`, `cloud_order`, `aux_order`, `reasoning_budget`, `subagent_spread`, `subagent_pool`, `job_decide`, `tareas`, `web`.
+- Per-stack keys include `llm`, `gpu`, `stt`, `voice`, `cpu`, `lang`, `tts_voice`, `tts_voices`, `cloud_direct`, `cloud_mode`, `cloud_order`, `aux_order`, `reasoning_budget`, `subagent_spread`, `subagent_pool`, `job_decide`, `tasks`, `web`.
 
 Skill packs:
 
@@ -568,7 +568,7 @@ Keys page and optional service keys:
   really changed and `gateway_state.json` shows no active turn; otherwise it says the change applies at the next restart.
 - `SERVICES` in `gateway.py` is the single list of optional per-person service keys (env var, link, what the key adds, what works without it, how to get it), read by the bot, `/estado` and
   the keys page.
-  - `gateway servicios guardar SVC` reads the key on stdin, verifies with one real call, rewrites only that line of the person's `.env` (0600). `quitar` removes it. Output shows the last 4
+  - `gateway services guardar SVC` reads the key on stdin, verifies with one real call, rewrites only that line of the person's `.env` (0600). `quitar` removes it. Output shows the last 4
     characters only.
   - `want_key()` prints at most one suggestion per service per week and never after `servicios no SVC`. The agent passes a suggestion on once and never asks for a key in chat.
   - `.env` writers (gateway, keys page) share an flock, keep comments and never rewrite a file they could not read. A pool key saved on the page reaches the router through `router.key()`.
@@ -860,13 +860,13 @@ Memory and conversations:
   - Order: (a) the per-installation map in the stack's `gateways.json`, `"public_urls": {"http://host:port": "https://public"}` (also at the top level of the master for the whole
     installation; `ops/gateways_sync.py` copies it, a stack's own entry wins per key). The key is a URL prefix (scheme, host, port, optional path), the longest prefix wins, the match ends on
     a path boundary, the rest of the URL is kept, a value that is itself private is ignored. (b) No entry: the URL becomes a short note in the person's language (their `/settings` language,
-    else the script of the answer): "internal link, it cannot be opened from outside". For the task board (the `tareas` block) the note gives the issue or pull number and the command, `gateway
-    tareas ver N` (the repo page: `gateway tareas listar`). A repeated note in one answer is shortened. (c) Not touched: fenced code, inline code (unless the span is exactly one URL, a link in
+    else the script of the answer): "internal link, it cannot be opened from outside". For the task board (the `tasks` block) the note gives the issue or pull number and the command, `gateway
+    tasks show N` (the repo page: `gateway tasks list`). A repeated note in one answer is shortened. (c) Not touched: fenced code, inline code (unless the span is exactly one URL, a link in
     backticks), `MEDIA:` lines, file paths and `file:` URLs, public URLs, bare IP addresses with no scheme (network diagnostics talk about those). Markdown links and `<url>` are one unit and keep
     their text.
   - Counter: one line per changed answer in `/workdir/.gateway-log.jsonl`, `{"cmd": "links", "sub": "filter", "platform", "mapped", "noted", "classes": {"loopback"|"lan"|"name"|"board": n}}`;
     never a URL, host or port. `grep '"cmd": "links"'` shows how often it happens. A high count means the model keeps learning an internal address: map it, or find where it reads it.
-  - At the source: `gateway tareas` prints a task's link only when the map covers the board (or the board's server is public); otherwise it prints "no public link, say task #N" and no
+  - At the source: `gateway tasks` prints a task's link only when the map covers the board (or the board's server is public); otherwise it prints "no public link, say task #N" and no
     address. The SOUL has one line against writing private URLs. Without the module in the image the command prints no address (fails closed) and the hook returns the answer unchanged.
   - Selftests: `public_links_selftest.py` (IPv4/IPv6, ports, markdown, angle brackets, fences, precedence, es/ru/en, hostile inputs, the jobs notice first), `gateway_tareas_selftest.py`.
 - Delivered files: `archivo` (`/usr/local/bin/archivo`) answers `buscar WORDS` from the disk and every `MEDIA:` path in the history: EXISTE, PERDIDO (sent once, gone), BORRADO (deleted on
@@ -900,25 +900,25 @@ on a stack with a monitoring token. An `/idioma` sent during a running turn can 
   lists them, every game server (map, players), and ⚠️ lines (a place at 80 %+ CPU with nobody watching, a place warned as idle, a server down).
   Read-only; names are cut and stripped of control characters. On a stack with `OVERVIEW_URL`, `/estado` (`gateway estado`) ends with the short form.
 - `pref [lang|voice|avisos [VALUE]]` stores `/workdir/.prefs.json`. `pref avisos` pauses or resumes the job check. `ayuda [--menu|--lang]` lists commands.
-- `servicios`: optional service keys (see Keys). `--json` feeds the keys page.
-- `bajar ITEM...`: URLs (yt-dlp), plain file links, magnets or `.torrent` (aria2c, no seeding) or `buscar:TEXT`; 4 at a time (`--paralelo` up to 8) into `/workdir/descargas`. Refused under
+- `services`: optional service keys (see Keys). `--json` feeds the keys page.
+- `download ITEM...`: URLs (yt-dlp), plain file links, magnets or `.torrent` (aria2c, no seeding) or `buscar:TEXT`; 4 at a time (`--parallel` up to 8) into `/workdir/descargas`. Refused under
   10 GB free, cut under 5 GB. Plain links are size-checked and resumable. Empty, unfinished or unreadable results are reported `dañada`, never deleted. Runs in the background with a
   completion notice.
-- `mapa buscar|puntos|ruta|donde|cerca`: search (Geoapify, Photon, Nominatim), routes (Geoapify, public OSRM; transit goes to a Google Maps link), pictures (Geoapify, else Pillow over OSM tiles, max 30). Nearby places by kind use Geoapify Places or OpenStreetMap Overpass and mark open or closed only for common `opening_hours` forms. Never name a street or town from coordinates; a place not found is reported, not guessed; `SKILL_maps.md` forbids hand-drawn maps. `AIBRIDGE_MAP_HOME="lat,lon"` sets a per-stack bias. The CARTO basemap needs the person's own `CARTO_API_KEY` (its terms forbid sharing it), with no tile caching or proxying; a revoked key returns a watermark tile that `static_map` detects. A pasted map link is a PLACE (`map_link`, 2026-11): the coordinates written in it are read (Google's own pin `!3d!4d` before the map centre, `q=`/`ll=`, OpenStreetMap, Apple, Waze); a short link (`maps.app.goo.gl`) is followed for at most 5 redirects, only through hosts of a map service (`MAP_LINK_HOST`), the page it ends on is never read and a refused redirect target is ignored; a link with only a place name searches that name and says so (`src` `link-name`). `donde` prints the distance from the person's last pin.
-- `dato clima|dolar|economia|feriados|wiki|aviones|noticias|pelis`: one named keyless source each, printing its source. A source that is down is reported as down, not replaced. Weather shows
+- `map buscar|puntos|ruta|donde|cerca`: search (Geoapify, Photon, Nominatim), routes (Geoapify, public OSRM; transit goes to a Google Maps link), pictures (Geoapify, else Pillow over OSM tiles, max 30). Nearby places by kind use Geoapify Places or OpenStreetMap Overpass and mark open or closed only for common `opening_hours` forms. Never name a street or town from coordinates; a place not found is reported, not guessed; `SKILL_maps.md` forbids hand-drawn maps. `AIBRIDGE_MAP_HOME="lat,lon"` sets a per-stack bias. The CARTO basemap needs the person's own `CARTO_API_KEY` (its terms forbid sharing it), with no tile caching or proxying; a revoked key returns a watermark tile that `static_map` detects. A pasted map link is a PLACE (`map_link`, 2026-11): the coordinates written in it are read (Google's own pin `!3d!4d` before the map centre, `q=`/`ll=`, OpenStreetMap, Apple, Waze); a short link (`maps.app.goo.gl`) is followed for at most 5 redirects, only through hosts of a map service (`MAP_LINK_HOST`), the page it ends on is never read and a refused redirect target is ignored; a link with only a place name searches that name and says so (`src` `link-name`). `donde` prints the distance from the person's last pin.
+- `data clima|dolar|economia|feriados|wiki|aviones|noticias|pelis`: one named keyless source each, printing its source. A source that is down is reported as down, not replaced. Weather shows
   two models side by side.
 - `web estado|publicar|verificar|deshacer|descartar|avif` (config `"web"` in `gateways.json`, private): the agent clones a repo with a deploy key, commits and pushes; the operator's existing webhook publishes. No shell and no hosting token in the container. `publicar` refuses deleted files without `--borrar`, temp files, files over 25 MiB, a changed `.css` or `.js` with an unchanged `?v=`, and conflict markers; it then waits up to 4 min until the live site serves the change ("UNVERIFIED", never "verified", for files it cannot poll). `deshacer` reverts only Hermes's own last publish. Setup: `ops/install_git_key.sh`; details in `aibridge/SKILL_website.md`. `reemplazar OLD PHOTO [--nombre NEW] [--probar]` changes one work's picture in one step on the working copy (nothing is published): new AVIF pair under a new name, every page or script that named the old file renamed, the numeric `?v=` of a changed script raised in the pages that load it, the old pair deleted when nothing names it; a failure restores every text file. `avif` and `reemplazar` print an `aviso:` line when the photo's long side is under 70 % of the site's own large images (never enlarged), and `--probar` prints both sizes so the bot can compare with what the person named.
 - `qr FILE|LINK` and `qr crear TEXT`: several readers plus a grid reader for curved or faded codes, with libraries in `/opt/qrlibs` (pinned by hash, so the agent's own pip cannot break them). A vision model cannot decode a code: only `gateway qr` output counts.
 - `proxmox` (operator's stack only): read-only, a token-only user with `PVEAuditor`, GET only on a path allowlist, TLS pinned to the host certificate before the token is sent, several hosts, a failing host named while the rest answer.
-- `claude` (stdin to the person's Claude machine, restricted key), `zabbix` (see Ops), `tareas` (task board), `canal` (channel posts: `aibridge/CANAL.md`), `maquina` (machine power and
+- `claude` (stdin to the person's Claude machine, restricted key), `zabbix` (see Ops), `tasks` (task board), `canal` (channel posts: `aibridge/CANAL.md`), `maquina` (machine power and
   sessions: `aibridge/MACHINES.md`).
-- `electricidad current|drop|size|coordinate|demand|building|earth|tables|rule|search` (pack `electricidad`, `aibridge/electricidad.py`): offline electrical sums for Argentina, each finding
-  with the AEA clause it applies; `electricidad plan new|validate|draw|single-line|sheets|dxf|status|summary|symbols` (`aibridge/electricidad_plan.py`, installed as
+- `electricity current|drop|size|coordinate|demand|building|earth|tables|rule|search` (pack `electricidad`, `aibridge/electricidad.py`): offline electrical sums for Argentina, each finding
+  with the AEA clause it applies; `electricity plan new|validate|draw|single-line|sheets|dxf|status|summary|symbols` (`aibridge/electricidad_plan.py`, installed as
   `electricidad-plan`): a job's survey in `/workdir/electricidad/<job>/survey.json` (filled by the agent from a sketch or a panel photo) drawn as plan, single-line diagram, one
   sheet per circuit or technician (SVG, PNG/PDF via typst, DXF R12; labels in es/ru/en with `--lang`), with progress per circuit. The knowledge they cite is the guide
   `aibridge/electricidad/` (English, 504 rules, `RULES.md` index, Spanish-English `GLOSSARY.md`, checked by `electricidad_guide_selftest.py`), read by `SKILL_electricidad.md`.
   Logs only the subcommand and exit code.
-- `vehiculos rule|search|fine|trip` (pack `vehiculos`, `aibridge/vehiculos.py`): the vehicles guide `aibridge/vehiculos/` (English, `VEH-XXX-n` rules, `RULES.md` index,
+- `vehicles rule|search|fine|trip` (pack `vehiculos`, `aibridge/vehiculos.py`): the vehicles guide `aibridge/vehiculos/` (English, `VEH-XXX-n` rules, `RULES.md` index,
   Spanish-English `GLOSSARY.md`, checked by `vehiculos_guide_selftest.py`; traffic law, signs, fines, tolls, insurance, paperwork, trips, maintenance, VW Gol 1994), one rule
   by ID or a word search, a fine in fixed units (UF) with the dispute break-even, and fuel and range for a trip. Read by `SKILL_vehiculos.md`. Offline; logs only the subcommand
   and exit code. The traffic-fines and car-ownership pages of the budget library moved here (2026-11-15).
@@ -999,7 +999,7 @@ Images and video:
   is sent as a looping animation. Analyse a video only when the person asks about it. Measured results and tool evaluations: `aibridge/VIDEO_BENCH_RESULTS.md`,
   `aibridge/VIDEO_TOOLS_EVAL.md`, `aibridge/VIDEO_TOOLS.md`.
 - Media delivery: `HERMES_MEDIA_ALLOW_DIRS=/workdir/descargas:/workdir/mapas:/workdir/codigos:/workdir/electricidad` (Hermes only delivers `MEDIA:` files from caches or under 10 minutes old). A channel-post
-  preview is `gateway canal borrador "TEXT" --video FILE` (file and caption as one message, approval under it). Hand video work to the designer stack, not marketing.
+  preview is `gateway channel borrador "TEXT" --video FILE` (file and caption as one message, approval under it). Hand video work to the designer stack, not marketing.
 
 Transcoding:
 
@@ -1018,8 +1018,8 @@ Video editors:
   (`aibridge/VIDEO_TOOLS.md`). It has no pages, and a render needs an existing target folder under a Media Storage volume. ffmpeg NVENC stays the fallback. Resolve and the
   GPU services do not fit together on the card: the GPU gate refuses GPU services while Resolve runs, and the skill does not start Resolve while a service holds the card (ffmpeg instead). Compare Resolve benchmarks only on fresh instances; a long-lived
   one can be 40 % slower. Skills: `aibridge/SKILL_davinci_resolve.md`, `aibridge/SKILL_effectcraft.md`.
-- Machines other than GPU hosts (power on, sessions, screenshots) go through `gateway maquina`: `aibridge/MACHINES.md`.
-- A person's own game PC (run a game by name, shader-compilation phase, freeze, switch off) goes through `gateway lugar` and the gate's `/host/*` with its own token: `aibridge/LUGAR.md`.
+- Machines other than GPU hosts (power on, sessions, screenshots) go through `gateway machine`: `aibridge/MACHINES.md`.
+- A person's own game PC (run a game by name, shader-compilation phase, freeze, switch off) goes through `gateway place` and the gate's `/host/*` with its own token: `aibridge/LUGAR.md`.
 
 ### Decision records: voice and external askers
 
@@ -1378,7 +1378,7 @@ A task class for work that is never urgent (sketches in quantity, tests, variant
 never wakes anything, never cuts anything, and a person always goes first. Off for every stack until `"ocio": true` is set for it in `ops/wake/stacks.json`
 and the pack `ocio` is switched on for it (the pack carries the skill).
 
-- **Queue:** `gateway ocio agregar|listar|siguiente|hecho|bloquear|devolver|nuevos` (`ocio.py`) keeps `/workdir/ocio/queue.json` (one lock, atomic writes) and
+- **Queue:** `gateway idle agregar|listar|siguiente|hecho|bloquear|devolver|nuevos` (`ocio.py`) keeps `/workdir/ocio/queue.json` (one lock, atomic writes) and
   the results under `/workdir/ocio/resultados/<n>/`. A unit is small enough to finish in a few minutes: that is the smallest resumable piece. A unit claimed
   and never finished goes back after 30 minutes and is blocked after three tries. Only counts and numbers reach the log, never a title or a result.
 - **When (waker):** at the exact moment the idle rule would stop the brain (nothing busy, nothing in the way) `ocio_before_sleep()` starts ONE unit through the
@@ -1391,7 +1391,7 @@ and the pack `ocio` is switched on for it (the pack carries the skill).
   never makes the router ask the person about the cloud (a 503 instead), and the cloud tokens it uses in a day are capped (`ocio_daily_tokens` in
   gateways.json, default 1.5 M, 0 = off): only a daily total is kept.
 - **Never in a unit:** publishing (no `gateway web produccion`), messages to third parties, spending, deleting. The skill says so and the prompt repeats it.
-- **The person hears about it once:** the skill has the bot mention finished units in one line at the next conversation (`gateway ocio nuevos --visto`).
+- **The person hears about it once:** the skill has the bot mention finished units in one line at the next conversation (`gateway idle nuevos --visto`).
 - **Not built yet:** a priority class for the GPU gate (a unit that needs the home GPU waits for a free gate like any lease; it does not queue behind or ahead
   of anyone by itself), and waking a host just for idle-time work (decided: never; the gateway's GPU wake skips it while a unit is running,
   GPU_MEDIA_TOOLS.md "A GPU host that sleeps").

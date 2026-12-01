@@ -1791,8 +1791,10 @@ def run_entry(cfg, stack, started_entry, lang):
 
 
 def record_ledger(cfg, stack, e, label, state, reason, started, ended):
-    """`trabajos registrar --origen programado ...` in the person's ledger (/workdir/.trabajos), as a one-shot of the image (root, no
-    network, the workdir mounted), or with the trabajos.py installed next to this file for `apply: direct`. -> its exit code."""
+    """`trabajos record --origin scheduled ...` in the person's ledger (/workdir/.trabajos), as a one-shot of the image (root, no
+    network, the workdir mounted), or with the trabajos.py installed next to this file for `apply: direct`. -> its exit code.
+    It still sends the older Spanish spelling (registrar --origen programado --etiqueta --estado ...), which every trabajos.py accepts;
+    the English flags (AGENDA.md) only once every stack's image has a trabajos.py that knows them."""
     lwd = cfg["people"][stack]["local_workdir"].rstrip("/")
     args = ["registrar", "--origen", "programado", "--agenda", str(e["id"]), "--etiqueta", label, "--estado", state,
             "--inicio", str(started), "--fin", str(ended), "--tipo", LEDGER_KIND.get(e["type"], "other")]
@@ -1880,6 +1882,17 @@ def agenda_cache(cfg, stack, data=None):
     except OSError:
         pass
     return data
+
+
+def agenda_counts(entries, now):
+    """Counts only, for the operator's overview (status_push.py reads them from the cache): entries, paused, reminders still to send
+    (active recordatorio entries with a next due time), reminders waiting for a retry, entries running now. Never a label or a text."""
+    es = [e for e in entries if isinstance(e, dict)]
+    act = [e for e in es if not e.get("paused") and agenda_file.valid(e)]
+    return {"entries": len(es), "paused": sum(1 for e in es if e.get("paused")),
+            "reminders": sum(1 for e in act if e.get("type") == "recordatorio" and agenda_file.due_at(e, now) is not None),
+            "retrying": sum(1 for e in es if isinstance(e.get("retry"), dict)),
+            "running": sum(1 for e in es if e.get("last_state") == "corriendo")}
 
 
 def agenda_unchanged(c, sig, send, now):
@@ -2012,7 +2025,7 @@ def cmd_agenda_tick(cfg, only=None, spawn=True, now=None):
         entries = (snap.get("agenda") or {}).get("entries") or []
         dues = [d for d in (agenda_file.due_at(e, t0) for e in entries if isinstance(e, dict)) if d is not None]
         # one due now keeps the next tick reading (its start may fail and leave the file as it was)
-        agenda_cache(cfg, s, {"sig": sig, "next": min(dues) if dues else None, "read": t0, "send": send})
+        agenda_cache(cfg, s, {"sig": sig, "next": min(dues) if dues else None, "read": t0, "send": send, "counts": agenda_counts(entries, t0)})
         for e in entries:
             if e.get("paused"):
                 continue
@@ -2173,6 +2186,8 @@ def main(argv):
     sub.add_parser("status")
     g = sub.add_parser("agenda-tick"); g.add_argument("--stack")
     sub.add_parser("agenda-run")     # internal: the detached run of one started entry (stdin), from agenda-tick
+    # `digest` is the English name of the `revista` type; the config key, the cron lines and every person's agenda keep `revista`
+    argv = ["revista" if x == "digest" and i > 0 and argv[i - 1] in ("run", "schedule", "--type") else x for i, x in enumerate(argv)]
     a = ap.parse_args(argv)
     try:
         cfg = load_config()

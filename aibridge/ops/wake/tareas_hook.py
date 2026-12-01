@@ -9,28 +9,29 @@ What it does with one delivery, in this order (the first failing check ends it, 
   2. X-Gitea-Signature must be the hex HMAC-SHA256 of the RAW body with the secret, compared in constant time, BEFORE anything is parsed.
      No signature, an empty one or a wrong one is 401 and nothing else happens; a receiver with no secret does not start;
   3. only X-Gitea-Event "issues" (action opened, assigned, reopened) and "issue_comment" (action created), only for an open issue (not a
-     pull request) of a repo some stack has in its gateways.json "tareas" block;
+     pull request) of a repo some stack has in its gateways.json "tasks" block (older name "tareas");
   4. each assignee is mapped to a stack by that block's "me" (ops/gateways.json, the private master, read fresh). Humans and unknown
      accounts are ignored; so is an action done by the bot itself (a bot's own comment or assignment never wakes it);
-  5. the chain rule (MULTI_BOT_TASKS.md section 10.3, the same one `gateway tareas` applies): a task wakes its assignee only when that bot may
+  5. the chain rule (MULTI_BOT_TASKS.md section 10.3, the same one `gateway tasks` applies): a task wakes its assignee only when that bot may
      act on it. The actor (who assigned or commented) and the issue's author must each be the bot itself, a human or an account of the
-     assignee's `accept_from` (the "tareas" block of that stack, default `peers`); the header's depth must be readable and not above the
-     owner's `max_cadena` (default 3, 1..5); and the assignee must not already be EARLIER in the header's `cadena` (no cycles). Anything
-     else is not woken for (outcomes `not-accepted`, `chain-ignored`) and stays on the board, where the bot finds it with its next
-     `gateway tareas listar` (the gateway hides what is outside `accept_from` as well). A header that cannot be read does not wake: the
+     assignee's `accept_from` (the "tasks" block of that stack, default `peers`); the header's depth must be readable and not above the
+     owner's `max_chain` (older name `max_cadena`; default 3, 1..5); and the assignee must not already be EARLIER in the header's `chain`
+     (no cycles). Anything else is not woken for (outcomes `not-accepted`, `chain-ignored`) and stays on the board, where the bot finds it
+     with its next `gateway tasks list` (the gateway hides what is outside `accept_from` as well). A header that cannot be read does not wake: the
      gateway would count it as the maximum depth, here a bot that cannot start anything further is not woken either (fail closed). The
      header is parsed by a COPY of tareas.py's parse_body / chain_info (this host does not get tareas.py); the selftest compares the
-     source text and the results of both on the same fixtures. The receiver cannot tell a task a bot filed on its own from one a person
+     source text and the results of both on the same fixtures. Both read the headers already on the boards (marker tareas:v1, Spanish
+     keys) and the ones written now (marker tasks:v2, English keys). The receiver cannot tell a task a bot filed on its own from one a person
      asked for: depth is whatever the header says, and the header is the gateway's discipline, not a wall (the token can edit an issue);
   6. replay protection, two keys, both kept 24 h (and across restarts): the delivery id (X-Gitea-Delivery) and the SHA-256 of the raw body.
      The delivery id is NOT covered by the HMAC, so the body hash is the real guard: a captured signed body re-sent with another or no id
      is still a duplicate. A payload whose own timestamp (comment.created_at, else issue.updated_at) is older than 24 h is refused as
      stale, so a replay cannot outlive the memory either;
   6b. the result goes back: "issues" action "closed", and a label change ("issue_label" or "issues", action
-     "label_updated") that leaves the task with estado/bloqueado, wake the bot that FILED the task, so it reads the result and goes on with
+     "label_updated") that leaves the task with state/blocked (or the older estado/bloqueado), wake the bot that FILED the task, so it reads the result and goes on with
      its part. Only when the one who closed or blocked it is an assignee of the task and someone the author filed for or reads from (its
      peers, accept_from or humans), and never the author's own action. A comment or another state wakes nobody that way, so two bots cannot
-     wake each other back and forth; and one issue tells its author at most once per kind (closed, bloqueado) per 24 h. The request file
+     wake each other back and forth; and one issue tells its author at most once per kind (closed, blocked) per 24 h. The request file
      carries it under "done" ({"n", "by", "kind"}: the number, the closer's login, the kind; never a text): tareas_run.py gives that run its
      own fixed prompt, and the waker sends the person one fixed line through the author's bot;
   7. rate limit and coalescing: a stack gets at most one kick per 2 minutes. The kick is the file <stack>.task.json in the waker's state
@@ -96,16 +97,19 @@ MIN_SECRET = 32
 RATE_S = 120
 STALE_S = 6 * 3600          # the waker drops a request older than this (waker.py CFG task.max_age_seconds)
 MAX_ISSUES = 20            # issue numbers kept in one request file
-MARK = "<!-- tareas:v1 -->"
-HEADER_KEYS = ("pedido-por", "para", "salto", "cadena", "desde", "fecha", "reasignada-por")
-DEFAULT_MAX_CADENA, MAX_CADENA_CLAMP = 3, 5
+MARK = "<!-- tasks:v2 -->"
+MARK_V1 = "<!-- tareas:v1 -->"
+HEADER_KEYS = ("requested-by", "to", "hop", "chain", "parent", "date", "reassigned-by", "origin")
+KEY_ALIASES = {"pedido-por": "requested-by", "para": "to", "salto": "hop", "cadena": "chain", "desde": "parent", "fecha": "date",
+               "reasignada-por": "reassigned-by", "origen": "origin"}     # the Spanish keys of headers written before 2026-12, read as the English
+DEFAULT_MAX_CHAIN, MAX_CHAIN_CLAMP = 3, 5
 USER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,38}$")
 NUM_RE = re.compile(r"^#?([0-9]{1,9})$")
 ISSUE_ACTIONS = {"opened", "assigned", "reopened"}
 ISSUE_EVENTS = {"issues", "issue_assign"}
 LABEL_EVENTS = {"issue_label", "issues"}
-BLOCKED_LABEL = "estado/bloqueado"
-DONE_KINDS = ("closed", "bloqueado")
+BLOCKED_LABELS = {"state/blocked", "estado/bloqueado"}     # the English label, and the one of boards set up before it
+DONE_KINDS = ("closed", "blocked")
 MAX_DONE = 20
 STACK_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 ORG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,38}$")
@@ -159,7 +163,7 @@ def load_repos(path=GATEWAYS):
         return {}
     out = {}
     for stack, conf in (master.get("stacks") or {}).items():
-        t = conf.get("tareas") if isinstance(conf, dict) else None
+        t = board_block(conf)
         if isinstance(t, dict) and STACK_RE.match(str(stack)):
             repo, url = str(t.get("repo") or "").lower(), str(t.get("url") or "").rstrip("/")
             if REPO_RE.match(repo) and re.match(r"^https?://[^/\s@]+$", url):
@@ -168,14 +172,14 @@ def load_repos(path=GATEWAYS):
 
 
 def load_index(path=GATEWAYS):
-    """{repo (lower case): {bot login (lower case): stack}} from the "tareas" block of each stack in the private master. {} when unreadable."""
+    """{repo (lower case): {bot login (lower case): stack}} from the "tasks" (or "tareas") block of each stack in the private master. {} when unreadable."""
     try:
         master = json.load(open(path))
     except (OSError, ValueError):
         return {}
     index = {}
     for stack, conf in (master.get("stacks") or {}).items():
-        t = conf.get("tareas") if isinstance(conf, dict) else None
+        t = board_block(conf)
         if not (isinstance(t, dict) and STACK_RE.match(str(stack))):
             continue
         repo, me = str(t.get("repo") or "").lower(), str(t.get("me") or "").lower()
@@ -184,84 +188,104 @@ def load_index(path=GATEWAYS):
     return index
 
 
-# names, clamp_cadena, parse_body and chain_info are COPIES of the functions of the same name in aibridge/tareas.py (see the docstring, rule 5).
+# names, board_block, chain_setting, clamp_chain, parse_body and chain_info are COPIES of the functions of the same name in aibridge/tareas.py (see the docstring, rule 5).
 # ops/wake/tareas_hook_selftest.py compares their source text with tareas.py's. Change both together.
 def names(v):
     return [x for x in v if isinstance(x, str) and USER_RE.match(x)] if isinstance(v, list) else []
 
 
-def clamp_cadena(v):
-    """The operator's max_cadena: an integer 1..5 (above 5 is 5); anything else (0, negative, a string, a float, a bool, missing) is the default."""
+def board_block(conf):
+    """This stack's board block of a gateways.json: "tasks", else the older name "tareas"; None when neither is a dict."""
+    if not isinstance(conf, dict):
+        return None
+    for key in ("tasks", "tareas"):
+        if isinstance(conf.get(key), dict):
+            return conf[key]
+    return None
+
+
+
+def chain_setting(t):
+    """The operator's chain depth as written: "max_chain", else the older name "max_cadena" (clamp_chain judges the value)."""
+    return t.get("max_chain") if "max_chain" in t else t.get("max_cadena")
+
+
+
+def clamp_chain(v):
+    """The operator's max_chain: an integer 1..5 (above 5 is 5); anything else (0, negative, a string, a float, a bool, missing) is the default."""
     if isinstance(v, bool) or not isinstance(v, int) or v < 1:
-        return DEFAULT_MAX_CADENA
-    return min(v, MAX_CADENA_CLAMP)
+        return DEFAULT_MAX_CHAIN
+    return min(v, MAX_CHAIN_CLAMP)
 
 
 def parse_body(body):
     """(header fields, free text). A body with no sign of our header (an issue a person typed in the web page) has no fields.
     A header that was ATTEMPTED but cannot be read (the marker with no separator, leading blanks or a BOM before it, the marker later on its
     first line, a block with no known key such as wrong-case or misspelled keys) returns {"_bad": "1"}, which chain_info reads as unreadable,
-    never as "no header". Only the FIRST block counts, so text further down cannot forge a header. A field written twice has the value None."""
+    never as "no header". Only the FIRST block counts, so text further down cannot forge a header. A field written twice has the value None.
+    Either marker (MARK, or the older MARK_V1) and either key set (English, or the Spanish KEY_ALIASES): the fields come back with the English
+    keys, and a key written once in each language counts as written twice."""
     body = (body or "").replace("\r\n", "\n")
-    if not body.startswith(MARK):
+    mark = next((m for m in (MARK, MARK_V1) if body.startswith(m)), None)
+    if mark is None:
         probe = re.sub(r"^[\s\ufeff\u200b]+", "", body)
-        if probe.startswith(MARK) or MARK in probe.split("\n", 1)[0]:
+        if any(probe.startswith(m) or m in probe.split("\n", 1)[0] for m in (MARK, MARK_V1)):
             return {"_bad": "1"}, body.strip()
         return {}, body.strip()
-    head, sep, rest = body[len(MARK):].partition("\n---\n")
+    head, sep, rest = body[len(mark):].partition("\n---\n")
     if not sep:
         return {"_bad": "1"}, body.strip()
     f = {}
     for line in head.strip().split("\n"):
         k, _, v = line.partition(":")
-        k = k.strip()
+        k = KEY_ALIASES.get(k.strip(), k.strip())
         if k in HEADER_KEYS:
             f[k] = None if k in f else v.strip()
     return (f or {"_bad": "1"}), rest.strip()
 
 
 def chain_info(f, maxc):
-    """What a header says about depth, read fail-closed. `f` is parse_body's fields, `maxc` the owner's max_cadena.
-    {"present": a header exists, "bad": it is unreadable or inconsistent, "over": depth above the maximum, "salto": depth to use (an unreadable
-    or too-deep header counts as maxc), "cadena": list of bot names or None when the chain is unknown, "desde": parent number or None}."""
-    info = {"present": bool(f), "bad": False, "over": False, "salto": 0, "cadena": None, "desde": None}
+    """What a header says about depth, read fail-closed. `f` is parse_body's fields, `maxc` the owner's max_chain.
+    {"present": a header exists, "bad": it is unreadable or inconsistent, "over": depth above the maximum, "hop": depth to use (an unreadable
+    or too-deep header counts as maxc), "chain": list of bot names or None when the chain is unknown, "parent": parent number or None}."""
+    info = {"present": bool(f), "bad": False, "over": False, "hop": 0, "chain": None, "parent": None}
     if not f:
         return info
-    salto = f.get("salto")
-    salto = int(salto) if isinstance(salto, str) and re.fullmatch(r"[0-9]{1,3}", salto) else None
+    hop = f.get("hop")
+    hop = int(hop) if isinstance(hop, str) and re.fullmatch(r"[0-9]{1,3}", hop) else None
     chain = None
-    if "cadena" in f:
-        raw = f["cadena"]
+    if "chain" in f:
+        raw = f["chain"]
         parts = [x.strip() for x in raw.split(">")] if isinstance(raw, str) else []
         if parts and all(USER_RE.match(x) for x in parts) and len({x.lower() for x in parts}) == len(parts):
             chain = parts
         else:
             info["bad"] = True
-    if "desde" in f:
-        m = NUM_RE.match(f["desde"] or "")
+    if "parent" in f:
+        m = NUM_RE.match(f["parent"] or "")
         if m:
-            info["desde"] = int(m.group(1))
+            info["parent"] = int(m.group(1))
         else:
             info["bad"] = True
-    if salto is None or (chain is not None and salto != len(chain) - 1):
+    if hop is None or (chain is not None and hop != len(chain) - 1):
         info["bad"] = True
-    elif salto > maxc or (chain is not None and len(chain) - 1 > maxc):
+    elif hop > maxc or (chain is not None and len(chain) - 1 > maxc):
         info["over"] = True
-    info["cadena"] = None if info["bad"] else chain
-    info["salto"] = maxc if info["bad"] or info["over"] else salto
+    info["chain"] = None if info["bad"] else chain
+    info["hop"] = maxc if info["bad"] or info["over"] else hop
     return info
 
 
 def load_rules(path=GATEWAYS):
     """{repo (lower case): {bot login (lower case): {"accept": {lower-case names the bot acts on: its accept_from (default peers) and its humans},
-    "max": max_cadena}}} from the "tareas" block of each stack, read the way tareas.load_conf reads it. {} when unreadable."""
+    "max": max_chain}}} from the "tasks" (or "tareas") block of each stack, read the way tareas.load_conf reads it. {} when unreadable."""
     try:
         master = json.load(open(path))
     except (OSError, ValueError):
         return {}
     out = {}
     for stack, conf in (master.get("stacks") or {}).items():
-        t = conf.get("tareas") if isinstance(conf, dict) else None
+        t = board_block(conf)
         if not (isinstance(t, dict) and STACK_RE.match(str(stack))):
             continue
         repo, me = str(t.get("repo") or "").lower(), str(t.get("me") or "").lower()
@@ -269,7 +293,7 @@ def load_rules(path=GATEWAYS):
             continue
         peers = [p for p in names(t.get("peers")) if p.lower() != me]
         accept = [a for a in names(t.get("accept_from")) if a.lower() != me] if "accept_from" in t else peers
-        out.setdefault(repo, {})[me] = {"accept": {x.lower() for x in accept + names(t.get("humans"))}, "max": clamp_cadena(t.get("max_cadena")),
+        out.setdefault(repo, {})[me] = {"accept": {x.lower() for x in accept + names(t.get("humans"))}, "max": clamp_chain(chain_setting(t)),
                                     "humans": {x.lower() for x in names(t.get("humans"))}, "peers": {x.lower() for x in peers}}
     return out
 
@@ -284,7 +308,7 @@ def may_act(rule, assignee, actor, author, body):
     info = chain_info(f, rule["max"])
     if info["bad"] or info["over"]:
         return False, "chain-ignored"
-    if info["cadena"] and assignee in [c.lower() for c in info["cadena"][:-1]]:
+    if info["chain"] and assignee in [c.lower() for c in info["chain"][:-1]]:
         return False, "chain-ignored"
     return True, ""
 
@@ -447,8 +471,8 @@ class Receiver:
             return self.handle_done(p, issue, number, delivery, digest, event, "closed", done)
         if event in LABEL_EVENTS and action == "label_updated":
             labels = issue.get("labels") if isinstance(issue.get("labels"), list) else []
-            if any(isinstance(lb, dict) and str(lb.get("name", "")).lower() == BLOCKED_LABEL for lb in labels):
-                return self.handle_done(p, issue, number, delivery, digest, event, "bloqueado", done)
+            if any(isinstance(lb, dict) and str(lb.get("name", "")).lower() in BLOCKED_LABELS for lb in labels):
+                return self.handle_done(p, issue, number, delivery, digest, event, "blocked", done)
             return done("ignored-event")
         if event in ISSUE_EVENTS and action in ISSUE_ACTIONS:
             actor = login(p.get("sender"))
@@ -481,7 +505,7 @@ class Receiver:
                 if bot == actor:   # the bot's own action never wakes it
                     log(stack=stack, issue=number, action=shown, outcome="ignored-self", via=via)
                     continue
-                may, why = may_act(rules.get(bot) or {"accept": set(), "max": DEFAULT_MAX_CADENA}, bot, actor, author, issue.get("body"))
+                may, why = may_act(rules.get(bot) or {"accept": set(), "max": DEFAULT_MAX_CHAIN}, bot, actor, author, issue.get("body"))
                 if not may:
                     log(stack=stack, issue=number, action=shown, outcome=why, via=via)
                     outcome = why
@@ -496,7 +520,7 @@ class Receiver:
         return 200, outcome
 
     def handle_done(self, p, issue, number, delivery, digest, event, kind, done):
-        """A task came back (closed, or left bloqueado): wake the bot that filed it (section 6b of the docstring)."""
+        """A task came back (closed, or left blocked): wake the bot that filed it (section 6b of the docstring)."""
         repo = str((p.get("repository") or {}).get("full_name") or "").lower() if isinstance(p.get("repository"), dict) else ""
         bots = self.index().get(repo)
         if not bots:

@@ -619,10 +619,10 @@ code, out, err = image()
 check("silent before and after the start: the lease is given back, exit 3, 'not reachable from this bot' with the hand-off offer, a note",
       (code, len(posts(gate, "/wake")), plain(posts(gate, "/done")), "not reachable from this bot" in out, "ask the operator" in out, "cannot be reached" in err),
       (3, 1, [{"lease": f"L{sport}"}], True, True, True))
-check("no task board in the config: the hand-off through gateway tareas is not offered", "gateway tareas" in out, False)
-setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk", "tareas": {"url": "http://x", "repo": "o/t", "me": "b"}})
+check("no task board in the config: the hand-off through gateway tasks is not offered", "gateway tasks" in out, False)
+setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk", "tasks": {"url": "http://x", "repo": "o/t", "me": "b"}})
 code, out, _ = image()
-check("with a task board the hand-off is offered", "gateway tareas" in out, True)
+check("with a task board the hand-off is offered", "gateway tasks" in out, True)
 setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk"})
 # a host firewall that drops while the service is stopped: silent before the wake, open after it -> the job runs
 seen = []
@@ -682,14 +682,14 @@ check("an open port wakes through the gate as before", (code, len(posts(gate, "/
 # 22. no image machine set up for this bot at all: says so and offers the hand-off, not "switched off"
 setconf({"video": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk", "tareas": {"url": "http://x", "repo": "o/t", "me": "b"}})
 code, out, _ = image()
-check("no image host for this bot: exit 3, 'not on this bot' with the hand-off offer", (code, "not on this bot" in out, "gateway tareas" in out, "switched off" in out), (3, True, True, False))
+check("no image host for this bot: exit 3, 'not on this bot' with the hand-off offer", (code, "not on this bot" in out, "gateway tasks" in out, "switched off" in out), (3, True, True, False))
 code, out, _ = run(["gpu", "status"])
 check("gpu status names the commands this bot can use and what is not set up", ("this bot can use: makevideo" in out, "NOT set up for this bot: image, enhance, mosh, upscale" in out, "vidpost" in out), (True, True, False))
 check("gpu status: transcode is not listed as missing (small clips run on the CPU)", ("transcode (a small clip runs on this server's CPU" in out, "NOT set up for this bot: image, enhance, mosh, upscale, transcode" in out), (True, False))
-check("gpu status: the hand-off is offered with a task board", "gateway tareas" in out, True)
+check("gpu status: the hand-off is offered with a task board (the older block name \"tareas\")", "gateway tasks" in out, True)
 setconf({"video": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk"})
 code, out, _ = run(["gpu", "status"])
-check("gpu status without a task board offers only the operator", ("gateway tareas" in out, "no task board" in out), (False, True))
+check("gpu status without a task board offers only the operator", ("gateway tasks" in out, "no task board" in out), (False, True))
 setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk"})
 
 # 23. a missing output folder inside the work dir is created; outside it, through a symlink or with '..' it is not

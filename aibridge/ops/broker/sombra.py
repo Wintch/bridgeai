@@ -8,7 +8,7 @@ gap while this process restarts loses nothing that a later comparison cannot rea
 keeping 3 old files (20 MB at most). Reconnects with a growing pause (1 s ... 30 s); answers the server's PING.
 
 Credentials: JSON {"url", "user", "pass"} at $BUS_CONFIG (systemd LoadCredential). Standard library only.
-Run: python3 -I sombra.py   (systemd unit broker-sombra.service on the always-on host)
+Run: python3 -I sombra.py   (systemd unit broker-shadow.service on the always-on host; StateDirectory stays broker-sombra)
 """
 import json
 import os

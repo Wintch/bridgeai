@@ -8,7 +8,7 @@ vocabulary. Built pieces are marked; the rest is the design in `PLACES.md` ("Whe
 ```mermaid
 stateDiagram-v2
     [*] --> Asleep
-    Asleep --> Waking: someone asks (door Encender, a bot, a schedule)
+    Asleep --> Waking: someone asks (the door's Switch on, a bot, a schedule)
     Waking --> Awake: up and answering (about 12 s)
     Awake --> Asleep: nothing open, nothing working (suspend to RAM)
     Awake --> Maintenance: the operator
@@ -33,7 +33,7 @@ The host sleeps when every place is off or frozen and nothing else runs (`gpu-ho
 ```mermaid
 stateDiagram-v2
     [*] --> Off
-    Off --> Starting: Encender (door), escritorio abrir (bot)
+    Off --> Starting: Switch on (door), escritorio abrir (bot)
     Starting --> InUse: somebody watching and touching, playing or with sound
     InUse --> Unwatched: nobody watching, or watching without touching
     Unwatched --> InUse: back
@@ -43,9 +43,9 @@ stateDiagram-v2
     Warned --> KeepWorking: the person chose it at the first notice
     Warned --> Frozen: the person chose it, memory allowing
     KeepWorking --> Off: the task ends or 3 hours pass
-    Frozen --> InUse: Encender (instant)
+    Frozen --> InUse: Switch on (instant)
     Frozen --> Off: memory needed by others, power cut (the person is told the state was lost)
-    InUse --> Off: Apagar
+    InUse --> Off: Switch off
     Off --> Restoring: a snapshot is restored (the operator, later the person)
     Restoring --> Off
 ```

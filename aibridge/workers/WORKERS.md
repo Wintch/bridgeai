@@ -2,7 +2,7 @@
 title: Always-on workers - scheduled jobs away from the sleeping Docker host
 scope: the worker runner (workers/worker.py), the host-side apply step (workers/apply.py), the job types (subs, jobnight, revista), who owns which file, the pull/push rules, local data (local_workdir), the events, installing it on an always-on host, moving a job off a stack, and the agenda runner (agenda-tick, recordatorio, moving a fixed timer into the person's agenda), the send-only route (bot_token_file, workers/bot_token_file.py), notice hours and push per type (avisos.py, the held notices' queue)
 when_to_use: a scheduled or always-running job wakes a person's stack; adding a job type to the worker; a file the worker pushed looks wrong; moving a cron off a stack or back; planning the broker's WORK_<type> queues
-related: [workers/worker.py, workers/revista_job.py, workers/agenda_file.py, workers/bot_token_file.py, avisos.py, avisos_selftest.py, worker_avisos_selftest.py, worker_agenda_selftest.py, worker_botfile_selftest.py, AGENDA.md, trabajos.py (registrar), workers/apply.py, workers/install.sh, workers/workers.json.example, workers_selftest.py, worker_revista_selftest.py, subs_new.py, subs_fetch.py, jobnight.py, jobpush.py, ops/wake/on_wake.d/50-job-summary, ops/job_summary.py, ops/project_publish.py (host_awake), ops/project_sync.py, ops/lib/bus.py, start_hermes.sh (jobnight), hub/hub_client.py (hub revista), SKILL_revista.md, gateway.py (avisos_cron), NOTICES.md, hub/HUB.md, worker_s7_selftest.py, ops/stack_nonroot.sh]
+related: [workers/worker.py, workers/revista_job.py, workers/agenda_file.py, workers/bot_token_file.py, avisos.py, avisos_selftest.py, worker_avisos_selftest.py, worker_agenda_selftest.py, worker_botfile_selftest.py, AGENDA.md, trabajos.py (registrar), workers/apply.py, workers/install.sh, workers/workers.json.example, workers_selftest.py, worker_revista_selftest.py, subs_new.py, subs_fetch.py, jobnight.py, jobpush.py, ops/wake/on_wake.d/50-job-summary, ops/job_summary.py, ops/project_publish.py (host_awake), ops/project_sync.py, ops/lib/bus.py, start_hermes.sh (jobnight), hub/hub_client.py (hub digest), SKILL_revista.md, gateway.py (avisos_cron), NOTICES.md, hub/HUB.md, worker_s7_selftest.py, ops/stack_nonroot.sh]
 ---
 # Always-on workers
 
@@ -14,7 +14,7 @@ itself when idle; until now two Hermes crons woke it (and a stack) on their own:
 |---|---|---|---|---|
 | `subs` | `subs-nuevos`, every 3 h, `--no-agent --script subs_new.py --deliver telegram` | `/root/.hermes/scripts/subs_new.py` (calls `/usr/local/bin/subs-fetch`) | `*-*-* 00/3:00:00` | new subtitle files, the scan state, notice files |
 | `jobnight` | `jobnight`, 04:30, `--no-agent --script jobnight.py --deliver local` | `/root/.hermes/scripts/jobnight.py` (= `jobpush.py --night`) | `*-*-* 04:30:00 <person's zone>` | the night summary (merged), early-alert lines |
-| `revista` | `revista`, 07:30, an AGENT job (`hub revista` + the model), `--deliver telegram` | `/usr/local/bin/hub revista`, then one model call made by the worker itself (section 10; local data only) | `*-*-* 07:30:00 <person's zone>` | the magazine on Telegram (the stack's own bot, through the always-on Bot API server), `revista/<date>.md` |
+| `revista` | `revista`, 07:30, an AGENT job (`hub digest` + the model), `--deliver telegram` | `/usr/local/bin/hub revista` (the older name of `hub digest`, which every image knows), then one model call made by the worker itself (section 10; local data only) | `*-*-* 07:30:00 <person's zone>` | the magazine on Telegram (the stack's own bot, through the always-on Bot API server), `revista/<date>.md` |
 
 A **worker** is one run of one job type for one person: a one-shot container of the stacks' own image on the always-on machine, fed
 with a local copy of exactly the files the script reads, and whose results go back to the person's workdir on the Docker host by fixed
@@ -145,7 +145,7 @@ root revista leaves root:<group> 0644 magazines). So the worker reads the space'
 | Writer | Root stack (as before) | S7 space |
 |---|---|---|
 | subs, jobnight (local data) | root + the stacks' capabilities | `--user 10001:<gid>`, `umask 007`, no capabilities |
-| `hub revista` (writes `.revista.json`, `.hub-read.json`) | root + CHOWN/DAC_OVERRIDE/FOWNER | the same as subs |
+| `hub digest` (writes `.revista.json`, `.hub-read.json`) | root + CHOWN/DAC_OVERRIDE/FOWNER | the same as subs |
 | agenda one-shots (`agenda_file.py`: the lock, the heartbeat, the replaced agenda) and the work ledger (`trabajos`) | root + the same three | the same as subs |
 | apply.py (notices, early-alert lines, the magazine, the merged night summary) | root one-shot, files 0644, folders 0755 | still a root one-shot (it serves root stacks and the remote mode too): in a folder that is the agent's, setgid, what it creates is 0660 / 2770 and given to `10001:<the folder's group>`; with `apply: direct` (no root) setgid gives the group and the mode gives it rw |
 | the space reader of the revista (persist, read-only) | root + DAC_OVERRIDE | unchanged: it writes nothing |
@@ -261,7 +261,7 @@ and a local process both honour. A new shared file needs the same: lockf, opened
 ## 10. The revista type (2026-11-27)
 
 The stack `novedades` (and anyone with the hub's morning magazine) has a Hermes cron `revista` (`30 7 * * *`, `--deliver telegram`), an
-AGENT job: one turn of the stack's own model that runs `hub revista` and writes the magazine from its output. It woke the Docker host
+AGENT job: one turn of the stack's own model that runs `hub digest` and writes the magazine from its output. It woke the Docker host
 every morning. The `revista` type does the same turn on the always-on machine, without a Hermes, so the Docker host stays asleep. **Local
 data only** (section 2b): the person's space (workdir, persist) and their hub folder live on this machine. The pieces are in
 `workers/revista_job.py`; `RevistaJob` in worker.py runs them in this order, under the run's hard deadline (`types.revista.timeout_s`):
@@ -283,14 +283,14 @@ data only** (section 2b): the person's space (workdir, persist) and their hub fo
    in the stack: its own cron would send one too), `local_only`. Failed (`failed`, `reason`): `local_missing`, `persist_missing`,
    `hub_missing`, `read_<code>`, `no_prompt`, `no_bot` (no `bot_api` in workers.json, no token, or no allowed user: nothing is sent and
    the model is not called), `no_key` (no key for any CLOUD provider).
-3. **`hub revista`** in a one-shot container of the stacks' image: `--network none`, no `-e`, no keys, the caps and limits of
+3. **`hub digest`** (run as `hub revista`, its older name, so an older image works too) in a one-shot container of the stacks' image: `--network none`, no `-e`, no keys, the caps and limits of
    `types.revista`, the person's hub folder (`local_hub` = `<hubdata>/people/<stack>`, what the stack sees at `/hub`) read-only at
    `/hub` and the workdir at `/workdir` (the hub client keeps its window there: `.revista.json`, `.hub-read.json`, exactly as in the
    stack). A non-zero exit with its own plain message ("not attached", "no feed yet") is passed on to the model, so the person is told;
    a docker error, an empty output or a hang (`docker kill`) fails the run (`hub_docker`, `hub_empty`, `hub_timeout`).
 4. **The model.** One OpenAI-compatible chat request (not streamed): system = a short note that this is the scheduled magazine run, made
-   without tools; user = the job's prompt with the sentence that says to run `hub revista` replaced by a pointer, then "Here is the
-   output of `hub revista`:" and the output. **NOTHING NEW still goes to the model**: the job's own prompt says what to answer then (one
+   without tools; user = the job's prompt with the sentence that says to run `hub digest` replaced by a pointer, then "Here is the
+   output of `hub digest`:" and the output. **NOTHING NEW still goes to the model**: the job's own prompt says what to answer then (one
    short line), and a person who edited the prompt gets their own rule. Providers in router.py's CLOUD order (the copy in
    revista_job.py is checked against router.py by the selftest), the stack's `cloud_order` names first (`cloud_order` in workers.json,
    else gateways.json's); the first with a key, the next on an HTTP error, an empty answer or a timeout (`model_timeout_s` per call,
@@ -312,7 +312,7 @@ answer. There is no `last-run.log` for this type.
 **Ownership.** The revista run only CREATES `<workdir>/revista/<date>.md` (apply.py, as root through the one-shot container; in an S7
 space the new file is the agent's, 0660, section 4b). It reads
 `persist/.env`, `persist/auth.json` and `persist/cron/jobs.json` read-only and never writes anything in persist: not `state.db`, not
-`jobs.json` (the job's `last_run_at` stays as the pause left it), not the memories. `hub revista` updates `/workdir/.revista.json` and
+`jobs.json` (the job's `last_run_at` stays as the pause left it), not the memories. `hub digest` updates `/workdir/.revista.json` and
 `/workdir/.hub-read.json` as it does in the stack. **Never start a second Hermes (or any other SQLite writer) on the same `state.db`
 over NFS**: the stack's Hermes owns it, SQLite locking over NFS is not reliable, and two writers corrupt it. This is why the revista is a
 one-shot with its own model call and not "a Hermes on the always-on machine".
@@ -372,9 +372,10 @@ window start, grouped. At the end, under the lock: `last_state` (only for the ru
 operator told through ops/lib/notify.py, installed beside bus.py). A reminder sent 5 min or more late carries both times in its header,
 one more than 24 h late is not sent (`omitido too_late`, a FAILED ledger line for the bot). Every 30 min (5 min after a failed check)
 the runner checks it can deliver through each stack with `bot_api` (persist read + `getMe`; `no_route` only after two failed
-checks in a row) and writes `.agenda-send` in the workdir for `gateway aviso`. A given-up reminder is one `notify.send` message,
-never an open alert. A `listo` or `fallo` run (the last try of a reminder) is recorded in the person's ledger, `trabajos registrar --origen
-programado --agenda ID --etiqueta LABEL --estado listo|fallo --inicio START --fin END --tipo subs|other [--motivo REASON]`, as a
+checks in a row) and writes `.agenda-send` in the workdir for `gateway notice`. A given-up reminder is one `notify.send` message,
+never an open alert. A `listo` or `fallo` run (the last try of a reminder) is recorded in the person's ledger, `trabajos record --origin
+scheduled --agenda ID --label LABEL --state done|failed --start START --end END --kind subs|other [--reason REASON]` (the runner
+still sends the older Spanish spelling, which every image accepts; AGENDA.md section 4), as a
 one-shot of `host_image` (root, `--network none`, the workdir at `/workdir`, the caps of apply.py; in an S7 space as the agent, section
 4b); with `apply: direct`, the
 `trabajos.py` install.sh puts next to worker.py, with `TRABAJOS_DIR=<local_workdir>/.trabajos`. An `omitido` run did nothing and is not
@@ -407,12 +408,12 @@ paused) of that type: event `ev.worker.<type>.skipped reason=agenda`. One of the
 
 **Enable it (operator, on the always-on machine).**
 1. `aibridge/workers/install.sh --dry-run`, then `aibridge/workers/install.sh`: it installs agenda_file.py and trabajos.py and the
-   `aibridge-worker-agenda` timer. The image with `gateway agenda` and `trabajos registrar` must be the one here (`IMAGE_TAR=...`).
+   `aibridge-worker-agenda` timer. The image with `gateway agenda` and `trabajos record` must be the one here (`IMAGE_TAR=...`).
 2. For reminders: `bot_api` under each person (or already in `jobs.revista`), then `python3 ~/.local/lib/aibridge-workers/worker.py check`.
 3. Watch: `python3 ~/.local/lib/aibridge-workers/worker.py status`, `tail ~/.local/share/aibridge-workers/events.jsonl`.
 
 **Moving subs, jobnight or revista from the fixed timer into the agenda** (per person, the stack awake, `C` its Hermes container):
-1. Create the entry as the bot would: `docker exec $C gateway agenda add subs "every 3h"` (or `jobnight "30 4 * * *"`, `revista
+1. Create the entry as the bot would: `docker exec $C gateway agenda add subs "every 3h"` (or `jobnight "30 4 * * *"`, `digest
    "30 7 * * *"`; the zone is the stack's `HERMES_TZ`).
 2. Nothing else: from its next run the type's fixed timer skips that person (`skipped reason=agenda`) and the agenda runs the type.
    The stack's own Hermes cron stays paused as section 7 left it (else `job_active`); the revista still reads its prompt from the
@@ -428,7 +429,7 @@ allowed users from the stack's persist (READER `nokeys`, a root one-shot contain
 
 - `people.<stack>.bot_token_file`: a file on this machine with two lines, `TELEGRAM_BOT_TOKEN=` and `TELEGRAM_ALLOWED_USERS=` (the
   same names as the stack's `.env`). The runner reads only this file for that stack's reminders and its delivery check: no persist
-  read, no container. A file it cannot trust is never replaced by the persist read: the stack is `no_bot` and `gateway aviso`
+  read, no container. A file it cannot trust is never replaced by the persist read: the stack is `no_bot` and `gateway notice`
   refuses at once.
 - The runner uses the file only when it is a regular file (not a link) owned by the worker user, with no group or other bits (600),
   at most 4 KB, in a folder only its owner or root can write, with a token of a bot token's shape and at least one numeric user
@@ -471,7 +472,7 @@ The tool is not installed by install.sh on purpose: a script root runs must not 
 
 **Remove or revoke.** `... remove --to FILE` (it removes only a file that holds a bot token), or drop both `bot_token_file` and
 `bot_api` from the stack in workers.json (dropping only `bot_token_file` sends the stack back to the persist read, not to `no_bot`):
-the next reminder fails `no_bot` and, at its next delivery check, `gateway aviso` refuses. Closing the network route to the stack's Bot API server stops the sends too. If the file
+the next reminder fails `no_bot` and, at its next delivery check, `gateway notice` refuses. Closing the network route to the stack's Bot API server stops the sends too. If the file
 may have been read by someone else, the token itself must change: BotFather `/revoke` for that bot, the new token in the stack's
 `.env` (the stack restarted as usual), then `create` again. Removing the file never revokes a token that already leaked.
 
@@ -488,25 +489,28 @@ are the operator's (private notes).
 **Why.** Operator: "working hours o activate push, ambas, y push para algunas tareas y no para otras". A person's bot must not write
 at 03:00 about something that can wait, and a reminder the person asked for must still arrive at its time. The rules are in ONE
 module, `aibridge/avisos.py` (its docstring has the table), used by this runner (installed beside worker.py), by the image
-(`/usr/local/lib/aibridge/avisos.py`: `gateway avisos`, `gateway aviso`, jobwatch, the aibridge-jobs plugin).
+(`/usr/local/lib/aibridge/avisos.py`: `gateway notices`, `gateway notice`, jobwatch, the aibridge-jobs plugin).
 
-| Notice type | Default push | Outside the hours |
+| Notice type (stored as) | Default push | Outside the hours |
 |---|---|---|
-| `recordatorio`: a time the person asked for (`gateway aviso hora|en`) | `siempre` | goes out anyway |
-| `seguimiento`: a follow-up the bot decided (`--seguimiento`) | `horario` | checked at its time, sent at the window start |
-| `trabajo`: a long job finished (jobwatch) | `horario` | sent at the window start |
-| `novedades`: periodic news (the revista; jobs found) | `resumen` | no push: one daily digest inside the window, or the person's next message, whichever first |
-| `problema`: a failed send or job the person asked for | `siempre` | goes out anyway |
+| `reminder` (`recordatorio`): a time the person asked for (`gateway notice at|in`) | `always` | goes out anyway |
+| `follow-up` (`seguimiento`): a follow-up the bot decided (`--follow-up`) | `hours` | checked at its time, sent at the window start |
+| `job` (`trabajo`): a long job finished (jobwatch) | `hours` | sent at the window start |
+| `news` (`novedades`): periodic news (the revista; jobs found) | `digest` | no push: one daily digest inside the window, or the person's next message, whichever first |
+| `problem` (`problema`): a failed send or job the person asked for | `always` | goes out anyway |
 
-Values: `siempre`, `horario`, `resumen`, `nunca` (only with the next message). A task may carry its own `push` (`siempre`, `horario`,
-`nunca`; the agenda entry's `push`, a jobwatch file's `push`); it wins over the type's value, except on a `problema`: there only
-`siempre` counts (a task's "horario"/"nunca" is about its result, not its failure; the person's own setting for problems still applies).
+Values: `always`, `hours`, `digest`, `never` (only with the next message). A task may carry its own `push` (`always`, `hours`,
+`never`; the agenda entry's `push`, a jobwatch file's `push`); it wins over the type's value, except on a `problem`: there only
+`always` counts (a task's "hours"/"never" is about its result, not its failure; the person's own setting for problems still applies).
+`gateway notices` shows and takes the English names; the files (`.avisos.json`, the queue, agenda entries, jobwatch files) and the
+operator's `people.<stack>.avisos` in workers.json keep the stored Spanish ones: `siempre`, `horario`, `resumen`, `nunca` and the
+kinds in parentheses above (avisos.py maps the words, so both are accepted).
 
 **Where the settings live.** Defaults in avisos.py (08:00-22:00); the operator's default per stack in workers.json,
 `people.<stack>.avisos` (`desde`, `hasta`, `resumen`, `push: {type: value}`) and `people.<stack>.timezone` (else the zone of the
-person's jobnight or revista job); the person's own in `/workdir/.avisos.json`, written only by `gateway avisos` (the bot runs it when
+person's jobnight or revista job); the person's own in `/workdir/.avisos.json`, written only by `gateway notices` (the bot runs it when
 the person says "no me escribas después de las 21"). The person's wins. The runner writes its base to `/workdir/.avisos-base.json`
-with its heartbeat, so the stack side (jobwatch, `gateway aviso`'s note) decides the same. The window is wall clock in the person's
+with its heartbeat, so the stack side (jobwatch, `gateway notice`'s note) decides the same. The window is wall clock in the person's
 zone: a DST change moves nothing (a start inside a skipped hour is the first moment after the jump).
 
 **What the runner does.** A reminder due now: `avisos.decide` by its `tipo_aviso` and `push`. Send = as before. Else the text goes to
@@ -528,7 +532,7 @@ counted as the day's magazine.
 
 **Next message.** Everything in the queue (held, digest, `nunca`), except what a tick is sending right now, goes in front of the
 person's next answer through the aibridge-jobs plugin's output step, and leaves the queue in the same locked step: they are here,
-nothing to hold back. This works on the web chat too, so `gateway aviso ... --push nunca` is accepted on a web-only stack.
+nothing to hold back. This works on the web chat too, so `gateway notice ... --push never` is accepted on a web-only stack.
 
 **Not changed (yet).** The jobnight summary is still delivered by the waker hook and the router on the person's next message (that
 already matches "no push"); the subs notices (`.worker-notices/`) still go at the next cold Telegram wake. Both could move into
@@ -537,4 +541,13 @@ this queue later.
 **Enable it (operator, on the always-on machine).** `aibridge/workers/install.sh` (it now installs avisos.py beside worker.py), then
 optionally `timezone` and `avisos` per person in workers.json and `worker.py check`. For a stack whose product IS the news (the
 revista bot), keep the old push with `"avisos": {"push": {"novedades": "siempre"}}` (or `"horario"`, to wait for 08:00). The stack
-side needs the image with avisos.py (`gateway avisos`, the plugin step, jobwatch).
+side needs the image with avisos.py (`gateway notices`, the plugin step, jobwatch).
+
+## 14. Status push to the operator's overview (2026-12-01)
+
+`status_push.py` (same folder, installed by `install.sh` step 8 when `~/.config/aibridge-status/status.json` exists) sends this
+machine's state to the overview page once a minute (`aibridge-status.timer`): the watched systemd units, NFS counts and, with
+`"workers": true`, per type and stack the last run (`meta.json`), per person the agenda counts the agenda tick keeps in its cache
+(`agenda_counts`: entries, paused, reminders still to send, retrying, running), the delivery state, the notices waiting in
+`.worker-notices/` and the job ledger's counts. Names, fixed words, times and counts only. The files it reads in a person's workdir (which the bot can write) are opened without following a final link and without blocking, and only a regular file of at most 2 MB is read: a FIFO or a link to a device is "unreadable", never a hung or swollen push; a notices folder is counted up to 5000 entries. Step 8 needs the drop token file (`token_file`, made 600) and writes `WORKERS_CONFIG`/`STATUS_CONFIG` into the unit. Why a push and how it is installed:
+`gpu-host/overview/README.md`, "How the always-on machines' state reaches the page". Test: `python3 -I aibridge/worker_status_selftest.py`.

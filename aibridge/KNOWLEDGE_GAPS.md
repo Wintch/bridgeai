@@ -18,7 +18,7 @@ enough.
   "parking fine"). `off_packs_for(text)` returns at most two packs whose hints match the person's message and that are off for
   them.
   - Never on a legacy stack: with no choice file, every pack is on.
-  - Never a pack that needs the operator's set-up (`gateway_config`: lugar, maquinas, equipo...).
+  - Never a pack that needs the operator's set-up (`gateway_config`: lugar, maquinas, team...).
 - **The note for the model.** A message that matches gets a short note after it, on the outgoing copy only (Hermes's history
   never stores it): the pack covers this and is off; say so in one line and offer it; after a yes run `paquetes on NAME` and ask
   for /new; if they already said no, answer without it.

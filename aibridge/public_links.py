@@ -20,7 +20,7 @@ What happens to a private URL, in this order:
      an entry whose value is private is ignored. The rest of the URL (path, query, fragment) is kept. A map entry also applies to a URL
      whose host looks public (an internal domain that only resolves inside).
   2. No map entry: the URL is replaced by a short note in the person's language saying that the link is internal, plus the useful
-     alternative where there is one. For the task board (the "tareas" block of the same file): `tarea #N del tablero ... gateway tareas ver N`.
+     alternative where there is one. For the task board (the "tasks" block of the same file, older name "tareas"): `tarea #N del tablero ... gateway tasks show N`.
   3. Never touched: fenced code blocks, inline code (unless the span is exactly one URL: that is a link written in backticks), MEDIA: lines,
      file paths (/workdir/..., never a URL), and public URLs. Markdown links [text](url) and <url> are handled as one unit (the text is kept).
 
@@ -61,18 +61,18 @@ EMBED_V4 = re.compile(r"(?:^|[.-])(\d{1,3})[.-](\d{1,3})[.-](\d{1,3})[.-](\d{1,3
 NOTES = {
     "es": {"internal": "enlace interno: no se puede abrir desde fuera de la red local",
            "short": "enlace interno",
-           "task": "tarea #{n} del tablero interno: no se abre desde afuera, pedime que te la lea con `gateway tareas ver {n}`",
-           "board": "tablero interno de tareas: no se abre desde afuera, pedime que te lo lea con `gateway tareas listar`",
+           "task": "tarea #{n} del tablero interno: no se abre desde afuera, pedime que te la lea con `gateway tasks show {n}`",
+           "board": "tablero interno de tareas: no se abre desde afuera, pedime que te lo lea con `gateway tasks list`",
            "gitea": "enlace interno del tablero: no se puede abrir desde fuera de la red local"},
     "ru": {"internal": "внутренняя ссылка: снаружи локальной сети не откроется",
            "short": "внутренняя ссылка",
-           "task": "задача #{n} на внутренней доске: снаружи не откроется, попросите меня прочитать её через `gateway tareas ver {n}`",
-           "board": "внутренняя доска задач: снаружи не откроется, попросите меня прочитать список через `gateway tareas listar`",
+           "task": "задача #{n} на внутренней доске: снаружи не откроется, попросите меня прочитать её через `gateway tasks show {n}`",
+           "board": "внутренняя доска задач: снаружи не откроется, попросите меня прочитать список через `gateway tasks list`",
            "gitea": "внутренняя ссылка доски: снаружи локальной сети не откроется"},
     "en": {"internal": "internal link: it cannot be opened from outside the local network",
            "short": "internal link",
-           "task": "task #{n} on the internal board: it does not open from outside, ask me to read it to you with `gateway tareas ver {n}`",
-           "board": "internal task board: it does not open from outside, ask me to read the list to you with `gateway tareas listar`",
+           "task": "task #{n} on the internal board: it does not open from outside, ask me to read it to you with `gateway tasks show {n}`",
+           "board": "internal task board: it does not open from outside, ask me to read the list to you with `gateway tasks list`",
            "gitea": "internal board link: it cannot be opened from outside the local network"},
 }
 
@@ -176,7 +176,7 @@ def build_rules(conf):
             path = re.split(r"[?#]", k[3])[0].rstrip("/")
             rules["map"].append((k[0], k[1], k[2], path, val.strip().rstrip("/")))
     rules["map"].sort(key=lambda r: -len(r[3]))
-    t = conf.get("tareas")
+    t = next((conf[k] for k in ("tasks", "tareas") if isinstance(conf.get(k), dict)), None)
     if isinstance(t, dict) and isinstance(t.get("url"), str) and isinstance(t.get("repo"), str):
         sp = split_url(t["url"].strip())
         if sp and sp[2] is not None:

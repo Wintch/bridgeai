@@ -10,7 +10,7 @@ never asked to judge details they cannot judge, and every decision they take com
 | **Operator** | purpose and priorities, money, people's data, what is exposed to the internet, new people / machines / accounts, policies (retention, inactivity, keys) | implementation details |
 | **bridgeai agent** (the coding agent on the build machine) | code, tests, images, deploys inside the pipeline's checks, hosts-only changes, docs, measurements; brings the operator's decisions as proposals | network, router, the operator's keys, spending |
 | **back** (the infrastructure agent) | router, DHCP and address blocks, forwards, the door, the wake service, the Proxmox hosts and disks | the bots' code |
-| **tecnico bot** (to come) | post-deploy validation on test machines, self-heal proposals | choosing or rating models (the central side does that) |
+| **admin bot** (to come) | post-deploy validation on test machines, self-heal proposals | choosing or rating models (the central side does that) |
 | **Finance** (to come: a finance bot built on budgetai) | every spend (development time, rented compute, keys, hardware): a line with amount, purpose and owner, approved by everyone it concerns before it is spent | technical choices |
 | **People and testers** | their own data and settings; their consent for what touches them | the installation |
 
@@ -47,6 +47,6 @@ A proposal without a test period or an undo is not ready to be decided.
 | People's data (archive, slim, delete) | operator, with the person | operator (L2) | `ops/ARCHIVE_INACTIVE.md` |
 | Keys and secrets | operator | operator | their key manager |
 | Spending | finance | everyone it concerns | the finance ledger (to come) |
-| Validation after deploys | tecnico (to come) | the central side judges for now | `ops/FEATURE_MAP.md` |
+| Validation after deploys | the admin bot (to come) | the central side judges for now | `ops/FEATURE_MAP.md` |
 | Design (pages and the bots' design rules) | bridgeai agent; the sites guide is the `sitios` account's | operator for a new look of a person-facing page (L2 when it changes how people log in) | GUIA_SITIOS.md §0 (the mark), `SKILL_design_guide.md`, `after_batch` design_guide |
 | Energy | bridgeai agent measures and reports | operator decides the trade-offs | `OBSERVABILITY.md` 7.2 |

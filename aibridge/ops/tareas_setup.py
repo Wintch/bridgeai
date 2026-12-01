@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Set up the Gitea side of `gateway tareas` (aibridge/tareas.py, MULTI_BOT_TASKS.md) for one person: the private organisation, the private
-repo "tareas" with issues on, the estado/* labels, one bot user per stack, a token for each bot, one team that reaches that repo
+"""Set up the Gitea side of `gateway tasks` (aibridge/tareas.py, MULTI_BOT_TASKS.md) for one person: the private organisation, the private
+repo "tareas" with issues on, the state/* labels, one bot user per stack, a token for each bot, one team that reaches that repo
 only, and the token written into each stack's Hermes .env. Run it on the Docker host from ~/aibridge (or anywhere that can reach Gitea and,
 for the .env step, the stack folders), by the operator:
 
@@ -18,7 +18,8 @@ What it does, in order (each step first checks whether it is already done, so a 
      leave a token and a bot in Gitea and nothing in the stack);
   1. checks the token belongs to an administrator (GET /user);
   2. the organisation (POST /orgs, visibility private) and the repo (POST /orgs/{org}/repos, private, auto_init, issues on);
-  3. the labels estado/pendiente, en-curso, hecho, bloqueado (POST /repos/{o}/{r}/labels, exclusive = scoped);
+  3. the labels state/pending, in-progress, done, blocked (POST /repos/{o}/{r}/labels, exclusive = scoped); a board made before the
+     English names keeps its estado/* labels (gateway tasks reads them as the same states) and gets the state/* ones added;
   4. the team "bots-tareas" (POST /orgs/{org}/teams): includes_all_repositories false, units_map repo.code read and repo.issues
      write, and ONLY the tareas repo added (PUT /teams/{id}/repos/{org}/{repo}). The bots are assignable because of this membership:
      Gitea tokens are scoped by category, not by repo, so the team is what limits a bot to this one repo. A team of that name that
@@ -34,7 +35,7 @@ What it does, in order (each step first checks whether it is already done, so a 
      its live /root/.hermes/.env too (start_hermes.sh flushes the live file over the persisted one at the next stop, so writing only
      the persisted one would be undone). The persisted file is root-owned on some hosts: then the write goes through
      `docker run` with the stack's own image, like ops/proxmox_add.sh does;
-  7. prints usernames and the last 4 characters of each token, the gateways.json "tareas" entry for the private master
+  7. prints usernames and the last 4 characters of each token, the gateways.json "tasks" entry for the private master
      (no token in it), and the firewall note.
 
 --vigia: also make the account <prefix>vigia, member of the same team, with ONE token named "tareas-vigia" whose scopes are
@@ -51,7 +52,7 @@ import argparse, base64, getpass, json, os, re, secrets, subprocess, sys, urllib
 VAR = "GITEA_TAREAS_TOKEN"
 TOKEN_NAME = "tareas"
 SCOPES = ["write:issue", "read:repository"]
-ESTADOS = {"pendiente": "#fbca04", "en-curso": "#1d76db", "hecho": "#0e8a16", "bloqueado": "#d93f0b"}
+STATES = {"pending": "#fbca04", "in-progress": "#1d76db", "done": "#0e8a16", "blocked": "#d93f0b"}   # labels state/<state> (tareas.py STATE_COLOR)
 USER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,38}$")
 STACK_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 IMAGE = "aibridge-hermes-agent:latest"
@@ -251,7 +252,7 @@ def rand_password():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Gitea side of gateway tareas (see the docstring of this file)")
+    ap = argparse.ArgumentParser(description="Gitea side of gateway tasks (see the docstring of this file)")
     ap.add_argument("--url", required=True)
     ap.add_argument("--org", required=True)
     ap.add_argument("--repo", default="tareas")
@@ -321,13 +322,13 @@ def main(argv=None):
 
         # 3. labels
         have = {l["name"] for l in g.pages(f"/repos/{full}/labels")} if repo_exists else set()
-        for e, color in ESTADOS.items():
-            name = "estado/" + e
+        for e, color in STATES.items():
+            name = "state/" + e
             if name in have:
                 continue
             print(f"{tag}create label {name}")
             if not dry:
-                g.need("POST", f"/repos/{full}/labels", (200, 201), {"name": name, "color": color, "exclusive": True, "description": "tareas entre bots"})
+                g.need("POST", f"/repos/{full}/labels", (200, 201), {"name": name, "color": color, "exclusive": True, "description": "tasks between bots"})
 
         # 4. team with access to this repo only
         team = None
@@ -455,11 +456,11 @@ def main(argv=None):
     print("Add to ops/gateways.json (private master) under each stack, then run: python3 ops/gateways_sync.py")
     for s, bot, _t in report:
         entry = {"url": a.url.rstrip("/"), "repo": full, "me": bot, "peers": [b for t, b in bots.items() if t != s], "humans": a.human}
-        print(f'  "{s}": {{ ... "tareas": {json.dumps(entry)} }}')
+        print(f'  "{s}": {{ ... "tasks": {json.dumps(entry)} }}')
     print()
     print("Firewall: a guest stack cannot reach the LAN. For each stack that is a guest, add one line to GUEST_PINHOLES in /etc/default/aibridge-fw (sudo, operator):")
     print("  \"<that stack's subnet> <gitea-host-ip> <gitea-port>\"   then: sudo systemctl restart docker-user-fw   (see aibridge/docker-user-fw.sh)")
-    print("Then, for the pack to appear: nothing to do, it exists on a stack once its gateways.json has the \"tareas\" block; the person or operator switches it on with /paquete equipo si.")
+    print("Then, for the pack to appear: nothing to do, it exists on a stack once its gateways.json has the \"tasks\" block (a stack whose image predates the English names needs it as \"tareas\"); the person or operator switches it on with /paquete team si.")
     print("The humans listed must be members of the organisation (they open the board in the Gitea web page).")
     if dry:
         print("[dry-run] nothing was changed.")

@@ -1,5 +1,5 @@
 {
-  "stacks": ["novedades", "tecnico"],
+  "stacks": ["news", "admin"],
   "log_dir": "~/aibridge/analyst",
   "lang": "es",
   "min_new_messages": 4,

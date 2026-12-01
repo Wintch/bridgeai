@@ -97,17 +97,19 @@ os.symlink(outside, os.path.join(work, "descargas", "out.mp4"))
 # --- subir
 rc, out = run("subir", clip)
 check("subir sends the file (streamed) to /place/input with a clean name and starts the conversion", rc == 0 and UPLOADS.get("mi clip (1).mp4") == b"v" * 4000 and ("POST", "/place/convert") in [(c[0], c[1]) for c in CALLS], (rc, out, list(UPLOADS)))
-check("subir says where the converted file will be and that archivos lists it", "input/resolve/mi clip (1).mov" in out and "archivos" in out, out)
+check("subir says where the converted file will be and that `gateway desktop files` lists it", "input/resolve/mi clip (1).mov" in out and "gateway desktop files" in out, out)
 conv = [c for c in CALLS if c[1] == "/place/convert"][-1]
 check("subir asks for the default tier hq and the uploaded name", json.loads(conv[3]) == {"name": "mi clip (1).mp4", "quality": "hq"}, conv)
 CALLS.clear(); rc, out = run("subir", clip, "lb")
 check("subir with a tier passes it", json.loads([c for c in CALLS if c[1] == "/place/convert"][-1][3])["quality"] == "lb", CALLS)
 CALLS.clear(); rc, out = run("subir", clip, "crudo")
 check("subir crudo does not convert", not [c for c in CALLS if c[1] == "/place/convert"] and "carpeta de entrada" in out, out)
+CALLS.clear(); rc, out = run("upload", clip, "raw")
+check("upload raw (the English names) does not convert either", rc == 0 and not [c for c in CALLS if c[1] == "/place/convert"] and "carpeta de entrada" in out, out)
 CALLS.clear(); rc, out = run("subir", mk("descargas/notas.txt", b"abc"))
 check("subir of a non-video file does not convert", not [c for c in CALLS if c[1] == "/place/convert"] and rc == 0, out)
 SW["convert"] = 409; rc, out = run("subir", clip)
-check("subir with the desktop closed keeps the file and says to open and convert", rc == 0 and "escritorio abrir" in out and "escritorio convertir" in out, out); SW["convert"] = 200
+check("subir with the desktop closed keeps the file and says to open and convert", rc == 0 and "gateway desktop open" in out and "gateway desktop convert" in out, out); SW["convert"] = 200
 check("subir refuses a file outside the work dir, a hidden folder, a link out and a missing file", [run("subir", p)[0] for p in (outside, os.path.join(work, ".ssh", "id"), os.path.join(work, "descargas", "tricky.mp4"), os.path.join(work, "descargas", "out.mp4"), os.path.join(work, "nope.mp4"))] == [2] * 5, "")
 check("nothing of the refused files reached the gate", all(n in ("mi clip (1).mp4", "notas.txt") for n in UPLOADS), list(UPLOADS))
 SW["put"] = 507; rc, out = run("subir", clip)
@@ -124,7 +126,7 @@ check("archivos lists both folders with sizes and the work in progress", rc == 0
 CALLS.clear(); rc, out = run("bajar", "cut.mp4")
 dest = os.path.join(tmp, "shots", "es-cut.mp4")
 check("bajar of an mp4 downloads it and gives a MEDIA line", rc == 0 and f"MEDIA:{dest}" in out and open(dest, "rb").read() == b"c" * 3000, out)
-check("bajar says the original stays and how to delete after the person confirms", "borrar cut.mp4" in out and "confirme" in out, out)
+check("bajar says the original stays and how to delete after the person confirms (English verb)", "gateway desktop delete cut.mp4" in out and "confirme" in out, out)
 CALLS.clear(); rc, out = run("bajar", "final.mov")
 check("bajar of a .mov export starts the Telegram version and sends nothing", rc == 3 and [c[1] for c in CALLS if c[1] != "/place/files"] == ["/place/shrink"] and "MEDIA:" not in out and "mp4" in out, (rc, out, CALLS))
 check("the shrink request carries the 1900 MB ceiling", json.loads([c for c in CALLS if c[1] == "/place/shrink"][0][3]) == {"name": "final.mov", "max_mb": 1900}, CALLS)
@@ -136,7 +138,7 @@ check("bajar without a name takes the newest export that is not already a Telegr
 CALLS.clear(); rc, out = run("bajar", "final.mov", "crudo")
 check("bajar crudo sends the .mov as it is when it fits", rc == 0 and "MEDIA:" in out and not [c for c in CALLS if c[1] == "/place/shrink"], (out, CALLS))
 SW["shrink"] = 409; FILES["output"].pop(); CALLS.clear(); rc, out = run("bajar", "final.mov")
-check("bajar with the desktop closed says to open it", rc == 1 and "escritorio abrir" in out, out); SW["shrink"] = 200
+check("bajar with the desktop closed says to open it", rc == 1 and "gateway desktop open" in out, out); SW["shrink"] = 200
 FILES["output"] = [{"name": "huge.mov", "size": 3_000_000_000, "mtime": 1}, {"name": "huge.zip", "size": 3_000_000_000, "mtime": 0}]
 CALLS.clear(); rc, out = run("bajar", "huge.mov", "crudo")
 check("a video over the limit is shrunk even with crudo", rc == 3 and [c[1] for c in CALLS if c[1] == "/place/shrink"] == ["/place/shrink"], (rc, out))
@@ -159,7 +161,7 @@ check("pin sends the 4 digits to the gate and says which device was confirmed", 
 check("pin refuses anything but 4 digits without calling the gate", all(run("pin", x)[0] == 2 for x in ("12", "12345", "12ab", "1234; ls", "")) and not [c for c in CALLS if c[1].endswith("/pin")][1:], CALLS)
 ML["pin_code"], ML["pin"] = 409, {"why": "nothing_waiting"}; rc, out = run("pin", "1234")
 check("pin with no pairing waiting says to start it in Moonlight first", rc == 1 and "agregá el escritorio primero" in out, out)
-ML["pin_code"], ML["pin"] = 409, {"why": "not_running"}; check("pin with the desktop closed says to open it", "escritorio abrir" in run("pin", "1234")[1], "")
+ML["pin_code"], ML["pin"] = 409, {"why": "not_running"}; check("pin with the desktop closed says to open it", "gateway desktop open" in run("pin", "1234")[1], "")
 ML["pin_code"], ML["pin"] = 200, {"accepted": False, "device": "phone"}; rc, out = run("pin", "1234")
 check("a PIN Sunshine does not confirm is not reported as done", rc == 1 and "no confirmó" in out, out)
 ML["pin_code"], ML["pin"] = 404, {"why": "no_moonlight"}; check("a place without Moonlight says so", "no tiene Moonlight" in run("pin", "1234")[1], "")
@@ -168,7 +170,7 @@ rc, out = run("dispositivos")
 check("dispositivos lists the paired devices by name and short id, never more", rc == 0 and "phone  (id aaaabbbb)" in out and "revocar" in out, out)
 ML["list"] = {"devices": [], "waiting": 1}; rc, out = run("dispositivos")
 check("dispositivos with none paired says so and mentions a waiting PIN", "Ningún dispositivo" in out and "escritorio pin" in out, out)
-ML["list_code"], ML["list"] = 409, {"why": "not_running"}; check("dispositivos with the desktop closed says to open it", "escritorio abrir" in run("dispositivos")[1], "")
+ML["list_code"], ML["list"] = 409, {"why": "not_running"}; check("dispositivos with the desktop closed says to open it", "gateway desktop open" in run("dispositivos")[1], "")
 ML["list_code"], ML["list"] = 200, {"devices": [{"name": "phone", "id": "aaaabbbb"}], "waiting": 0}
 CALLS.clear(); rc, out = run("revocar", "phone")
 check("revocar sends the name and says the device can no longer enter", rc == 0 and "Saqué «phone»" in out and json.loads(CALLS[-1][3]) == {"device": "phone"}, (out, CALLS))
@@ -182,7 +184,7 @@ check("the verbs have aliases", [gw.ES_ALIASES[x] for x in ("devices", "revoke",
 # --- convertir, aliases, unreachable
 CALLS.clear(); rc, out = run("convertir", "mi clip.mp4", "sq")
 check("convertir starts it with the tier", rc == 0 and json.loads(CALLS[0][3]) == {"name": "mi clip.mp4", "quality": "sq"}, (out, CALLS))
-SW["convert"] = 409; check("convertir with the desktop closed says to open it", "escritorio abrir" in run("convertir", "x.mp4")[1], ""); SW["convert"] = 200
+SW["convert"] = 409; check("convertir with the desktop closed says to open it", "gateway desktop open" in run("convertir", "x.mp4")[1], ""); SW["convert"] = 200
 check("verbs have Spanish and English aliases", [gw.ES_ALIASES[x] for x in ("subir", "upload", "bajar", "download", "borrar", "delete", "archivos", "files", "convertir", "convert")] == ["subir", "subir", "bajar", "bajar", "borrar", "borrar", "archivos", "archivos", "convertir", "convertir"], "")
 json.dump({"escritorio": {"url": "http://127.0.0.1:9", "token": TOKEN}}, open(f"{tmp}/gw.json", "w"))
 rc, out = run("subir", clip)

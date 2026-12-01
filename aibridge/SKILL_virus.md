@@ -36,10 +36,10 @@ ClamAV scan of the file's contents on this machine (the file never leaves it); i
 
 ## The person's own key (optional)
 Without a key only the CIRCL list is asked and the output says MalwareBazaar was not consulted. If the person wants the second list:
-1. Run `gateway servicios` and explain `abusech` in their language: what it gives, what works without it, the steps, and the note (personal use, not for AI training,
-   possible limits). It is free, personal, used only by their Hermes, shared with nobody, never lent by the operator, and removable any time (`gateway servicios quitar abusech`).
+1. Run `gateway services` and explain `abusech` in their language: what it gives, what works without it, the steps, and the note (personal use, not for AI training,
+   possible limits). It is free, personal, used only by their Hermes, shared with nobody, never lent by the operator, and removable any time (`gateway services quitar abusech`).
 2. They sign in at auth.abuse.ch, choose a RANDOM username they use nowhere else (offer one: `python3 -c "import secrets; print('hermes-' + secrets.token_hex(3))"`), a
    generic display name, switch on Hide Profile and copy the Auth Key from the profile.
-3. They paste it in the keys page of their Hermes (`/keys/`). Do not ask them to paste it in the chat. If they insist on handing it to you, `gateway servicios guardar abusech`
+3. They paste it in the keys page of their Hermes (`/keys/`). Do not ask them to paste it in the chat. If they insist on handing it to you, `gateway services guardar abusech`
    reads it from stdin and checks it with a real call first, and tell them to delete that chat message.
 4. Never use any key that is not the person's own, and never keep one in a file of yours.

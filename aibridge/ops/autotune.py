@@ -210,6 +210,12 @@ def load_catalog(root):
     return cat, skill_pack, base
 
 
+# English is the canonical gateway verb; the older names stay accepted (gateway.py VERB_EN, the same pairs)
+OLDER_VERBS = {"desktop": "escritorio", "place": "lugar", "machine": "maquina", "notice": "aviso", "notices": "avisos", "tasks": "tareas",
+               "map": "mapa", "data": "dato", "services": "servicios", "download": "bajar", "links": "enlaces", "idle": "ocio",
+               "channel": "canal", "electricity": "electricidad", "vehicles": "vehiculos", "models": "modelos"}
+
+
 def load_command_map(root):
     """command -> skill from capabilities_index.md lines `- intent -> `cmd ...; cmd2` | skill`. Commands are `gateway X` or a bare tool word."""
     out = {}
@@ -225,6 +231,9 @@ def load_command_map(root):
                 out.setdefault(f"gateway {g.group(1)}", m.group(2))
             elif w and w.group(1) not in ("gateway", "never", "only", "else", "same", "find"):
                 out.setdefault(w.group(1), m.group(2))
+    for en, old in OLDER_VERBS.items():          # a bot's history still has the older (Spanish) verb names: the same skill
+        if f"gateway {en}" in out:
+            out.setdefault(f"gateway {old}", out[f"gateway {en}"])
     return out
 
 
@@ -500,7 +509,8 @@ def analyse_stack(s, root, days, now, cat, skill_pack, base_skills, cmd_map, tel
     ren = cat.get("renamed") or {}
     chosen = {ren.get(p, p) for p in chosen} if chosen is not None else None
     for pname, p in (cat.get("packs") or {}).items():
-        if p.get("gateway_config") and not isinstance(gws.get(p["gateway_config"]), dict):
+        gk = p.get("gateway_config")
+        if gk and not any(isinstance(gws.get(k), dict) for k in (gk if isinstance(gk, list) else [gk])):
             continue
         on = chosen is None or pname in chosen
         if not on:
@@ -624,7 +634,7 @@ def analyse_stack(s, root, days, now, cat, skill_pack, base_skills, cmd_map, tel
         rec = "ADVISE" if per_day < 1 else "KEEP"
         items.append(row("warm", "flag", turns, f"~{s.get('est_brain_mb', '?')} MB kept ready", rec, f"{per_day:.1f} person turns/day"))
     if s.get("ocio"):
-        n = st["commands"].get("gateway ocio", 0) + (tel["gw"].get(name, {}).get("ocio", 0))
+        n = st["commands"].get("gateway ocio", 0) + st["commands"].get("gateway idle", 0) + (tel["gw"].get(name, {}).get("ocio", 0))
         items.append(row("ocio (idle-time work)", "flag", n, "idle-time slots", "KEEP" if n else "ADVISE",
                          f"{n} idle-time calls" if n else "turned on, no idle-time work queued in the window"))
     voice = [c for c in s.get("web") or [] if "voice" in c]
@@ -635,7 +645,7 @@ def analyse_stack(s, root, days, now, cat, skill_pack, base_skills, cmd_map, tel
                          "KEEP" if tts else "INFO", f"{tts} spoken replies" if tts else "no spoken reply in the window (realtime calls not measured)"))
     places = [e.get("name") for e in gws.get("escritorios") or [] if isinstance(e, dict)] + list((gws.get("lugares") or {}).keys())
     if places or isinstance(gws.get("escritorio"), dict):
-        n = sum(st["commands"].get(c, 0) for c in ("gateway escritorio", "gateway lugar", "gateway maquina"))
+        n = sum(st["commands"].get(c, 0) for c in ("gateway escritorio", "gateway lugar", "gateway maquina", "gateway desktop", "gateway place", "gateway machine"))
         items.append(row("desktop/place " + (", ".join(p for p in places if p) or "escritorio"), "flag", n, "a GPU-host place kept assigned",
                          "KEEP" if n else "ADVISE", f"{n} desktop/place commands" if n else "assigned, never opened in the window"))
 

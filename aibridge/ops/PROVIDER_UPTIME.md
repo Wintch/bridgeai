@@ -114,8 +114,10 @@ a slow docker cannot push the measuring unit past its TimeoutStartSec; the next 
   `PROBE_CHAT_NVIDIA` in ops.env (with `PROBE_CHAT_MIN_S=300` the outage is seen in about 10 minutes); without them NVIDIA is never
   avoided on this signal.
 - `ops/degraded_level.py --quiet` writes `~/.local/state/degraded_levels.json` (host only): per stack the model expected to answer
-  now, its absolute level (`ops/model_tiers.json`: N0 normal, N1 suplente, N2 reducido, N3 casa, N4 nothing answers), since when, why,
-  and the same for "if NVIDIA falls". The waker passes it to the operator's overview page (block "Modelos"). Nothing is told to people
+  now and who serves it (`provider_label`: NVIDIA, Token Harbor, OpenRouter, Gemini, Groq, Cloudflare, Hugging Face, or
+  `Casa (<host>)` for the home model by its gateways.json host, `Casa (PC)` for a host named `pc`), its absolute level
+  (`ops/model_tiers.json`: N0 normal, N1 suplente (stand-in), N2 reducido (reduced), N3 casa (home), N4 nothing answers), since when, why, and the same for
+  "if NVIDIA falls". The waker passes it to the operator's overview page (block "Modelos", column "Proveedor"). Nothing is told to people
   and nothing is restricted yet (design: local notes, degraded mode, 2026-12-01).
 
 ## 5. Monthly report
