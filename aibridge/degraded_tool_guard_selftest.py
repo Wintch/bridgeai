@@ -320,6 +320,16 @@ os.environ["AIBRIDGE_DEGRADED_MCP_ALLOW"] = "mcp:*,resolve,mcp:resolve:render:x,
 check("N2: malformed allowlist entries are ignored (mcp:*, no prefix, extra parts, spaces): still refused",
       refused(TH_FREE, "mcp__resolve__render", {}, "MCP") and refused(TH_FREE, "mcp__hostcare__status", {}, "MCP"))
 check("N2: a well-formed entry next to malformed ones still works", runs(TH_FREE, "mcp__files__read_file", {}))
+# the server comes from Hermes's registry (toolset mcp-<server>) when it knows the tool: mcp__a__b__c is server "a__b", not "a"
+_REG = {"mcp__a__b__c": "mcp-a__b", "mcp__my_srv__get": "mcp-my.srv"}
+stub("tools.registry", registry=types.SimpleNamespace(get_toolset_for_tool=_REG.get))
+os.environ["AIBRIDGE_DEGRADED_MCP_ALLOW"] = "mcp:a,mcp:my_srv:get"
+check("N2: an allowlisted server does not cover another server whose name starts with it plus __ (registry decides)",
+      refused(TH_FREE, "mcp__a__b__c", {}, "MCP"), call(TH_FREE, "mcp__a__b__c", {})[1])
+check("N2: a server whose registered name has a dot matches its sanitised allowlist entry", runs(TH_FREE, "mcp__my_srv__get", {}))
+os.environ["AIBRIDGE_DEGRADED_MCP_ALLOW"] = "mcp:a__b"
+check("N2: the real server (from the registry) allowlisted runs", runs(TH_FREE, "mcp__a__b__c", {}), call(TH_FREE, "mcp__a__b__c", {})[1])
+sys.modules.pop("tools.registry")
 os.environ["AIBRIDGE_DEGRADED_MCP_ALLOW"] = "mcp:resolve"
 check("N3 (home): the N2 MCP allowlist does not apply, MCP refused", refused(HOME, "mcp__resolve__render", {}))
 os.environ.pop("AIBRIDGE_DEGRADED_MCP_ALLOW")
@@ -405,6 +415,23 @@ for c in (f"echo x > {SK}/SKILL.md", f"cp notes.md {SK}/SKILL.md", f"sed -i s/a/
 for c in (f"cat {SK}/SKILL.md", f"grep -rn notas {HH}/skills", f"find {HH}/skills -name '*.md'", f"cd {SK} && ls && cat SKILL.md",
           "ls ~/.hermes/skills", f"head -5 {SK}/SKILL.md | wc -l"):
     check(f"N2: reading skills in the terminal runs: {c!r}", runs(TH_FREE, "terminal", T(c)), call(TH_FREE, "terminal", T(c))[1])
+os.symlink(os.path.join(HH, "skills"), os.path.join(WD, "sk-link"))
+os.environ["SKILLS_HOME_VAR"] = HH
+for c in (f"cd {HH}/ && cp notes.md skills/notas/SKILL.md", f"cd {HH}; echo hola > skills/nueva/SKILL.md",
+          f"cp notes.md {HH}/ski''lls/notas/SKILL.md", f"cp notes.md {HH}/skil?s/notas/SKILL.md",
+          "cp notes.md $SKILLS_HOME_VAR/skills/notas/SKILL.md", "cp notes.md ${SKILLS_HOME_VAR}/skills/notas/SKILL.md",
+          f"D={HH}; cp notes.md $D/skills/notas/SKILL.md", "cp notes.md sk-link/notas/SKILL.md",
+          f"cp -r /tmp/skills {HH}/", f"tar -xf /tmp/a.tar -C {HH}", f"cd {HH} && unzip /tmp/a.zip",
+          f"gateway transcribe a.mp3 --out {HH}/skills/x/SKILL.md"):
+    check(f"N2: terminal write into skills refused (relative after cd, quotes, glob, $VAR, symlink, parent dest, --out): {c!r}",
+          refused(TH_FREE, "terminal", T(c), "habilidades"), call(TH_FREE, "terminal", T(c))[1])
+check("N2: a relative skills write with the call's workdir at the Hermes home refused",
+      refused(TH_FREE, "terminal", {"command": "cp notes.md skills/notas/SKILL.md", "workdir": HH}, "habilidades"))
+for c in (f"ls {HH}/skills 2>/dev/null", f"grep -rn notas {HH}/skills 2>&1 | head", f"cat {SK}/SKILL.md 2>/dev/null || echo none",
+          f"find {HH}/skills -name SKILL.md 2>/dev/null | wc -l"):
+    check(f"N2: reading skills with stderr silenced runs: {c!r}", runs(TH_FREE, "terminal", T(c)), call(TH_FREE, "terminal", T(c))[1])
+check("N2: a normal copy into a folder above no skills folder runs", runs(TH_FREE, "terminal", T("mkdir -p out && cp -r notes.md out/")))
+os.environ.pop("SKILLS_HOME_VAR")
 check("N2: read_file of a skill runs", runs(TH_FREE, "read_file", {"path": os.path.join(SK, "SKILL.md")}))
 check("N2: a normal write_file outside skills still runs", runs(TH_FREE, "write_file", {"path": "out/skills-notes.md", "content": "x"}))
 check("N0: skill_manage and a skills write run (primary answering)",

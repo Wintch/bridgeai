@@ -40,8 +40,9 @@ N3 and strict refuse every MCP tool; the N2 allowlist does not apply there.
 Honest limits: the terminal rules of N2 are patterns over the command text plus the structural checks above (an old script, a build
 tool such as make/npm run, `mv` or sed's `e` command can still hide an action); N3 and strict are a
 positive list over a shell parse (what is not understood is refused), which is much stronger but still a parse of shell; a skills folder
-is recognised in the terminal by its path in the text or the shell's directory, so a path built at run time or an old script can still
-reach one. execute_code, delegate_task, skill_manage, write_file, memory and MCP refusals are structural (the call never runs). A refusal returns {"error": text}: the model reads
+is recognised in the terminal by its path as the shell would read it (quotes removed, $VAR from the environment or the same line, globs,
+relative to every folder the shell may be in, symlinks followed), by the shell's directory, and by copies or extractions into a folder
+above one, so a path built at run time by a program ($(...), printf -v, read), or an old script, can still reach one. execute_code, delegate_task, skill_manage, write_file, memory and MCP refusals are structural (the call never runs). A refusal returns {"error": text}: the model reads
 in its own language what is paused until the usual model is back, and one metadata line (tool name, category, level; never the arguments)
 goes to the gateway log (GATEWAY_LOG, the same telemetry file as content_guard and gateway.py).
 
@@ -706,15 +707,115 @@ def in_skills(path, roots=None):
     return any(r == d or r.startswith(d + os.sep) for d in roots) or bool(PROJECT_SKILLS.search(r))
 
 
+_GLOB = re.compile(r"[*?\[]")
+_VAR = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+_QUIET = re.compile(r"(?<![<>&\w])(?:\d*|&)>>?\s*/dev/null(?![\w/.-])|(?<![<>&\w])\d*>&\d(?!\w)")   # 2>/dev/null, 2>&1: no file written
+SKILL_READS = SAFE_READ | {"find", "git", "cd"}   # the read exemption: no `gateway` (transcribe/image --out PATH write a file)
+WRITE_INTO = {"cp", "mv", "ln", "install", "rsync"}
+EXTRACT = {"tar", "bsdtar", "unzip", "7z", "7za", "cpio"}
+
+
+def _glob_in_skills(p, roots):
+    """True when a path with glob characters may name a skills folder (`/root/.hermes/skil?s`, `/root/*/skills`)."""
+    import fnmatch
+    comps = [c for c in os.path.normpath(p).split(os.sep) if c]
+    for r in roots:
+        rc = [c for c in r.split(os.sep) if c]
+        if len(comps) >= len(rc) and all(fnmatch.fnmatchcase(a, b) for a, b in zip(rc, comps)):
+            return True
+    return any((a, b) != ("*", "*") and fnmatch.fnmatchcase("skills", b) and (fnmatch.fnmatchcase(".hermes", a) or fnmatch.fnmatchcase(".agents", a))
+               for a, b in zip(comps, comps[1:]))
+
+
+def _words_dequoted(command):
+    """Every word of a terminal text as the shell sees it (quotes removed: `.her''mes/skills` is .hermes/skills), redirection targets
+    and words inside $(...) included, $VAR and ${VAR} expanded from the environment and from VAR=value words earlier in the text."""
+    env, out = dict(os.environ), []
+    lines, i = command.replace("\r", "\n").split("\n"), 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        for tag in re.findall(r"(?<!<)<<-?(?!<)\s*['\"]?([A-Za-z_][\w.-]*)", line):   # a heredoc body is data, not paths
+            while i < len(lines) and lines[i].strip() != tag:
+                i += 1
+            i += 1
+        text = re.sub(r"\$\(|`|<\(|>\(", " ; ", line)
+        try:
+            lex = shlex.shlex(text, posix=True, punctuation_chars=True)
+            lex.whitespace_split = True
+            lex.commenters = ""
+            toks = list(lex)
+        except ValueError:
+            toks = text.split()
+        for t in toks:
+            if not t or set(t) <= set("();<>|&"):
+                continue
+            t = _VAR.sub(lambda m: env.get(m.group(1) or m.group(2), m.group(0)), t)
+            m = re.fullmatch(r"(?:export\s+)?([A-Za-z_]\w*)=(.*)", t, re.S)
+            if m:
+                env[m.group(1)] = m.group(2)
+            out.append(t)
+    return out
+
+
+def _dest_into_parent(words, bases, roots):
+    """True when a copy, move, link or archive extraction puts something into a folder ABOVE a skills folder in a way that can land in
+    it: `cp -r /tmp/skills ~/.hermes/`, `cp -r src/. ~/.hermes`, `tar -xf a.tar -C ~/.hermes` (the archive's contents are unknown)."""
+    if not words:
+        return False
+    head = os.path.basename(words[0])
+    if head not in WRITE_INTO | EXTRACT:
+        return False
+    rest, dests, srcs, i = words[1:], [], [], 0
+    while i < len(rest):
+        w = rest[i]
+        if w in ("-t", "--target-directory", "-C", "--directory", "-d") and i + 1 < len(rest):
+            dests.append(rest[i + 1])
+            i += 2
+            continue
+        if w.startswith(("--target-directory=", "--directory=")):
+            dests.append(w.split("=", 1)[1])
+        elif not w.startswith("-"):
+            srcs.append(w)
+        i += 1
+    if head in WRITE_INTO and not dests and len(srcs) >= 2:
+        dests = [srcs.pop()]
+    if head in EXTRACT and not dests:
+        dests = list(bases)                 # extracted into the shell's folder
+    def real(p):
+        p = os.path.expanduser(p)
+        return [os.path.realpath(p)] if os.path.isabs(p) else [os.path.realpath(os.path.join(b, p)) for b in bases]
+    for d in (x for p in dests for x in real(p)):
+        below = [r[len(d.rstrip(os.sep)) + 1:].split(os.sep)[0] for r in roots if r.startswith(d.rstrip(os.sep) + os.sep)]
+        if not below:
+            continue
+        if head in EXTRACT:
+            return True
+        import fnmatch
+        for s in (x for p in srcs for x in real(p)):
+            names = [os.path.basename(s)]
+            if os.path.isdir(s):
+                try:
+                    names += os.listdir(s)
+                except OSError:
+                    pass
+            if any(fnmatch.fnmatchcase(n, pat) or fnmatch.fnmatchcase(pat, n) for n in names for pat in below):
+                return True
+        if any(_GLOB.search(p) for p in srcs):
+            return True
+    return False
+
+
 def terminal_skill_write(command, args, since):
-    """True when a terminal text may write into a skills folder: it names one (or runs with the shell inside one) and is not made only
-    of read commands (cat, grep, find without -delete/-exec, git log...: the N3 list without scripts)."""
-    segs = segments(command)
+    """True when a terminal text may write into a skills folder: it names one (also through quotes, $VAR, a glob, a relative path
+    after a `cd`, the call's workdir or a symlink), runs with the shell inside one, or copies/extracts into a folder above one; unless
+    it is made only of read commands (cat, grep, find without -delete/-exec, git log...; 2>/dev/null and 2>&1 allowed)."""
+    segs = segments(_QUIET.sub(" ", command))
     bases = base_dirs(args)
     if segs:
         reads = True
         for w in segs:
-            if script_word(w) is not None or not n3_command_ok(w, args, since, bases):
+            if os.path.basename(w[0]) not in SKILL_READS or script_word(w) is not None or not n3_command_ok(w, args, since, bases):
                 reads = False
                 break
             bases = follow_cd(w, bases)
@@ -724,9 +825,25 @@ def terminal_skill_write(command, args, since):
     if SKILLS_TEXT.search(command) or any(r in command for r in roots):
         return True
     bases = base_dirs(args)
-    for words, _ in loose_segments(command):
+    loose = loose_segments(command)
+    for words, _ in loose:
         bases = follow_cd(words, bases)
-    return any(in_skills(b, roots) for b in bases)
+    if any(in_skills(b, roots) for b in bases):
+        return True
+    for t in _words_dequoted(command):
+        for p in [t] + ([t.split("=", 1)[1]] if "=" in t else []):
+            if not p:
+                continue
+            p = os.path.expanduser(p)
+            cands = [p] if os.path.isabs(p) else [os.path.join(b, p) for b in bases]
+            if any(_glob_in_skills(c, roots) if _GLOB.search(c) else in_skills(c, roots) for c in cands):
+                return True
+    b2 = base_dirs(args)
+    for words, _ in loose:
+        if _dest_into_parent(words, b2, roots):
+            return True
+        b2 = follow_cd(words, b2)
+    return False
 
 
 def path_verdict(path, args):
@@ -783,29 +900,36 @@ def _is_mcp(name):
 
 
 def _mcp_server(name):
-    m = re.match(r"mcp__(.+?)__", name)
-    if m:
-        return m.group(1)
+    """The server of an MCP tool: Hermes's registry first (toolset "mcp-<server>", the name it registered it under), then the
+    mcp__SERVER__TOOL shape, which is ambiguous when a server name holds "__" (mcp__a__b__c: server a or a__b)."""
     try:
         from tools.registry import registry
         ts = registry.get_toolset_for_tool(name) or ""
-        return ts[4:] if ts.startswith("mcp-") else ""
+        if isinstance(ts, str) and ts.startswith("mcp-") and ts[4:]:
+            return ts[4:]
     except Exception:
-        return ""
+        pass
+    m = re.match(r"mcp__(.+?)__", name)
+    return m.group(1) if m else ""
 
 
-def _mcp_tool(name):
+def _mcp_tool(name, srv=None):
+    srv = _mcp_server(name) if srv is None else srv
+    pre = "mcp__" + re.sub(r"[^A-Za-z0-9_]", "_", srv) + "__"
+    if srv and name.startswith(pre) and len(name) > len(pre):
+        return name[len(pre):]
     m = re.match(r"mcp__.+?__(.+)$", name)
     return m.group(1) if m else name
 
 
 def _norm(x):
-    return str(x or "").replace("-", "_").lower()
+    return re.sub(r"[^a-z0-9_]", "_", str(x or "").lower())     # Hermes's own sanitising of MCP names (hyphens and dots become _)
 
 
 def mcp_allowed(name, allow):
     """"tool" when the allowlist names this MCP tool exactly (mcp:SERVER:TOOL), "server" when it allows its whole server, else None."""
-    srv, tool = _norm(_mcp_server(name)), _norm(_mcp_tool(name))
+    raw = _mcp_server(name)
+    srv, tool = _norm(raw), _norm(_mcp_tool(name, raw))
     if not srv:
         return None
     found = None
@@ -911,7 +1035,7 @@ def verdict(name, args, level, since, is_strict=False, hi=(), allow=()):
         if how is None:
             return "mcp", None
         if how == "server":
-            tool = _mcp_tool(name)
+            tool = _mcp_tool(name, _mcp_server(name))
             for cat, rx in MCP_RISKY:
                 if rx.search(tool):
                     return cat, None
