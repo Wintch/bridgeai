@@ -6,7 +6,7 @@ upstream source, so treat them as leads to confirm on the target tag.
 
 ## What can break
 
-- **Patches.** `aibridge/patches/` holds 44 build-time patches, each anchored on exact upstream text. A patch aborts the build when its anchor does
+- **Patches.** `aibridge/patches/` holds 48 build-time patches, each anchored on exact upstream text. A patch aborts the build when its anchor does
   not match exactly once, so a failed build names the broken patch. A passing build proves only that the anchor matched, not that the behaviour survived;
   only some patches have a selftest.
 - **Plugins.** `aibridge-controls`, `aibridge-feedback` and `aibridge-handoff` use the plugin API. Check that the hook names they use
@@ -47,6 +47,7 @@ KEEP means no upstream equivalent was seen. PARTIAL means upstream covers part. 
 | busy_steer_only | PARTIAL | Upstream has `display.busy_input_mode` with `steer`; forcing it and refusing the other modes is ours. |
 | cron_min_interval | KEEP | No minimum interval upstream. |
 | help_menu | PARTIAL | `platforms.telegram.extra.command_menu` may cover the menu half; the `/help` body stays ours. |
+| skills_index_lean, skill_manage_deferred | KEEP | Prefix shrink (2026-12-01). Anchor risk: `_render_skills_index` in the prompt builder, the review whitelist line of `agent/background_review.py`, the memory-guidance call of `agent/system_prompt.py`. On a bump, check that tool_search still reroutes a deferred tool called by its name. |
 | home_row_custom, media_missing_notice, media_caption, orphan_voice_tag_notice, quick_command_args, repetition_loop_notice, reply_language, runaway_text_cap, steer_answers_both, video_hint, vision_native_first, memory_batch_ops_shape, text_tool_call_retry | KEEP | No upstream equivalent seen; several have anchor risk (`gateway/run_inbound.py`, `gateway/platforms/base.py`, `agent/image_routing.py`, prompt builder). `reply_language` could become a plugin hook. |
 | telegram_large_files | PARTIAL | Upstream documents the local Bot API server; the disk-based send path is ours. |
 | telegram_live_location, telegram_long_reply_file, telegram_replied_audio, telegram_loop_animation, telegram_image_preview | KEEP | Upstream equivalents are open PRs or absent. |

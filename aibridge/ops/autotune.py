@@ -47,6 +47,7 @@ REPLACED_BY = {"subs_new.py": "the subtitle worker (moved off the stacks 2026-11
 PLUGIN_TOOL_PREFIX = {"homeassistant": "ha_"}
 LOG_TS = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
 SKILL_LINE = re.compile(r"^\s*- ([A-Za-z0-9_.:-]+):")
+NAMES_ONLY_LINE = re.compile(r"\[names only\]:\s*(.+)$")
 
 
 # ---------------------------------------------------------------- small readers
@@ -297,7 +298,8 @@ def read_state(path, since, commands):
 
 
 def skills_index(prompt):
-    """skill name -> characters of its line in the <available_skills> block (what it costs in every turn)."""
+    """skill name -> characters of its line in the <available_skills> block (what it costs in every turn). A "[names only]: a, b" line
+    (patches/skills_index_lean.py, Hermes's focus mode) costs each name its own length plus the ", " after it."""
     a, b = prompt.find("<available_skills>"), prompt.find("</available_skills>")
     if a < 0 or b < a:
         return {}
@@ -306,6 +308,11 @@ def skills_index(prompt):
         m = SKILL_LINE.match(line)
         if m:
             out[m.group(1)] = len(line) + 1
+            continue
+        n = NAMES_ONLY_LINE.search(line)
+        if n:
+            for name in filter(None, (x.strip() for x in n.group(1).split(","))):
+                out.setdefault(name, len(name) + 2)
     return out
 
 

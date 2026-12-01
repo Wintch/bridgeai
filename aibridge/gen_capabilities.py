@@ -3,6 +3,7 @@
 
   python3 gen_capabilities.py index [--out capabilities_index.md]   the index (deterministic; committed as capabilities_index.md)
   python3 gen_capabilities.py facts                                  3-4 lines about THIS stack, read live (start_hermes.sh, every boot)
+  python3 gen_capabilities.py index-for-stack                        the index cut to THIS stack's packs (start_hermes.sh, paquetes)
 
 Why: a small model with a long free-text tools section still improvised: it installed a GPU library in a container with no GPU, called
 the wrong helper for a song question, and tried a provider before asking which keys are set. One line per intent ("intent -> command |
@@ -16,6 +17,11 @@ The index is built from the repo, not typed twice:
 The committed capabilities_index.md is checked against a fresh run by the selftest; the Dockerfile copies it to /app. The index lists what
 the image CAN do: whether this stack has a GPU host, a pack or a key is the facts block, which never blocks a boot (any error: no output).
 Facts print names only: no host names, addresses or key values.
+
+index-for-stack (2026-12-01, prefix shrink): the SOUL carries only the rows this stack can use. A row whose skill belongs to no pack that is
+on is left out, except the rows of ALWAYS_ROWS (base commands a pack only documents): those stay without the skill. The "### Packs" section
+is left out: the facts block says which packs are on and off, the router adds a hint when an off pack matches a message, and `paquetes list`
+says what each pack is. No choice yet (legacy, every pack on): every row stays. Any error prints the whole file, as before.
 """
 import ast, importlib.machinery, importlib.util, json, os, re, sys
 
@@ -92,6 +98,10 @@ NOT_HERE = [
     "- Shazam wrappers: not used; the local recognizer knows only its own index.",
     "- Ghostscript: none; PDF page to image: `pdftoppm -png`.",
 ]
+# Rows that stay when their skill's pack is off: the command is part of the base, the pack only adds its skill.
+ALWAYS_ROWS = ("gateway enlaces", "gateway video", "gateway song", "gateway transcode")
+FILTERED_TITLE = "## Capabilities index (generated; the rows for the packs on here: `paquetes list` shows the others)"
+ROW_RE = re.compile(r"^(- .* -> `.*`) \| ([a-z0-9-]+)$")
 # Wrappers that are not a line of their own: gateway is the verbs above, the rest are named inside a row or an alias.
 WRAPPER_SEEN_IN_ROWS = {"gateway", "zabbix", "ffmpeg", "yt-dlp"}
 
@@ -184,6 +194,49 @@ def find(*paths):
     return next((p for p in paths if p and os.path.isfile(p)), None)
 
 
+def index_for_stack(text, cat, on):
+    """The index cut to the packs in `on` (a set of pack names), or with every row when `on` is None (legacy). The Packs section goes."""
+    keep = None
+    if on is not None:
+        keep = set(cat["base"]["skills"])
+        for name in on:
+            keep |= set(cat["packs"].get(name, {}).get("skills", []))
+    out, in_packs = [], False
+    for line in text.splitlines():
+        if line.startswith("### Packs"):
+            in_packs = True
+            continue
+        if in_packs:
+            if not line.startswith("## "):
+                continue
+            in_packs = False
+        if keep is not None and line == HEADER[0]:
+            line = FILTERED_TITLE
+        m = ROW_RE.match(line)
+        if m and keep is not None and m.group(2) not in keep:
+            if not m.group(1).split("-> `", 1)[1].startswith(ALWAYS_ROWS):
+                continue
+            line = m.group(1)
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def load_packs():
+    """(paquetes module, catalog, packs on or None for legacy), read the same way as `paquetes`."""
+    pq = load_module(find(os.environ.get("CAP_PAQUETES"), "/usr/local/bin/paquetes", os.path.join(HERE, "skill_packs.py")), "cap_paquetes")
+    cat = pq.load_catalog()
+    state = pq.load_state()
+    return pq, cat, (None if state is None else pq.enabled_packs(cat, state))
+
+
+def packs_line(pq, cat, state):
+    """The "- Packs on: ...; off: ..." line of the facts block (`paquetes` rewrites it too when packs change)."""
+    on = pq.enabled_packs(cat, state)
+    names = [n for n in cat["packs"] if pq.available(cat["packs"][n])]
+    return ("- Packs on: base" + "".join(", " + n for n in names if n in on) + ("" if state is not None else " (nothing chosen yet: all on)")
+            + "; off: " + (", ".join(n for n in names if n not in on) or "none"))
+
+
 def facts():
     """3-4 lines about this stack, names only. Reads the same sources as the commands: gateways.json (gateway conf), the packs state
     (paquetes), the service table (gateway servicios)."""
@@ -197,15 +250,12 @@ def facts():
     gpu = [f"{cmd} {'yes' if has(kind) else 'no'}" for kind, cmd in list(gw.KIND_CMD.items()) + [("stt", "stt")]]
     cat = pq.load_catalog()
     state = pq.load_state()
-    on = pq.enabled_packs(cat, state)
-    names = [n for n in cat["packs"] if pq.available(cat["packs"][n])]
     keys = sorted(gw.SERVICES)
     have, miss = [k for k in keys if gw.svc_has(k)], [k for k in keys if not gw.svc_has(k)]
     return [
         "## This bot now (read at boot; a GPU host listed here can still be switched off: `gateway gpu status`)",
         "- GPU hosts configured: " + (", ".join(gpu) if any(has(k) for k, _ in list(gw.KIND_CMD.items()) + [("stt", "stt")]) else "none"),
-        "- Packs on: base" + "".join(", " + n for n in names if n in on) + ("" if state is not None else " (nothing chosen yet: all on)")
-        + "; off: " + (", ".join(n for n in names if n not in on) or "none"),
+        packs_line(pq, cat, state),
         "- Service keys set: " + (", ".join(have) or "none") + "; missing: " + (", ".join(miss) or "none"),
     ]
 
@@ -217,6 +267,19 @@ def main(argv):
         except BaseException:          # never block a boot: no block at all is better than a wrong one
             return 0
         print("\n".join(lines))
+        return 0
+    if argv and argv[0] == "index-for-stack":
+        path = os.environ.get("CAP_INDEX") or os.path.join(HERE, "capabilities_index.md")
+        try:
+            text = open(path, encoding="utf-8").read()
+        except OSError:
+            return 0
+        try:
+            _, cat, on = load_packs()
+            out = index_for_stack(text, cat, on)
+        except BaseException:          # never block a boot: the whole index is what every stack had before
+            out = text
+        sys.stdout.write(out)
         return 0
     if argv and argv[0] == "index":
         text = build()

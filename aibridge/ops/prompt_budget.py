@@ -5,6 +5,9 @@
                                                   of the fixed prompt as a share of its window
   python3 ops/prompt_budget.py --live [--hours N] on the Docker host from ~/aibridge: the same per model from what the router measured
                                                   in real calls (every stack's .model-eval.jsonl, last N hours, default 168)
+  python3 ops/prompt_budget.py --packs SPEC     offline, the fixed prompt of one stack: SPEC is legacy (no choice, every pack on; the
+                                                  default), base (no pack), all (every pack chosen) or a comma list of packs
+  python3 ops/prompt_budget.py --sets           offline, the same for a few typical stacks (base, posting, job search, design, all)
   add --json for one JSON object instead of the table
 
 Never fails a build: it prints WARN lines (and exits 0). soul_size_selftest.py and prompt_budget_selftest.py print the same WARN
@@ -30,6 +33,13 @@ The offline estimate (characters, then CHARS_PER_TOKEN, the same 4 the synthetic
     with more tools (MCP servers, packs) sends more: --live has the real figure per model;
   - the skills list: every skill of every pack (all packs on = the worst case), SKILL_LINE chars each (Hermes cuts a description at 60);
   - memory: the two pins of start_hermes.sh (memory_char_limit, user_char_limit) full, plus their headers.
+Prefix shrink (2026-12-01): the estimate follows what the image now sends.
+  - tools: TOOLS less DEFER_SAVED for each tool of start_hermes.sh's tools.tool_search.defer list that was still eager when TOOLS was
+    measured (each figure: the tools array Hermes a428f53 assembles with and without that tool deferred);
+  - Hermes's text: HERMES_TEXT less the old ## Skills header (SKILLS_HEADER_OLD), plus the one of patches/skills_index_lean.py;
+  - skills list: a skill with a row in the capabilities index costs only its name ("[names only]: a, b", same patch);
+  - SOUL: the capabilities index cut to the stack's packs (gen_capabilities.py index-for-stack). The SOUL margin above still uses the
+    whole index file: it is what a boot falls back to.
 Windows (WINDOWS): the home model's from router.py (LOCAL_WINDOW); for the cloud models, the largest prompt each one answered in real use
 (router.py N14 note, 2026-11), which is a lower bound of its real window; gpt-oss-20b's from its model card. A model with no known
 window is listed as unknown and never warns. The usable window is the smaller of the model's and the one the router announces to Hermes
@@ -58,6 +68,15 @@ HERMES_TEXT = 10100   # Hermes's own system text (not SOUL, not skills list), me
 TOOLS = 41316         # tool schemas of that request (23 tools)
 SKILL_LINE = 85       # "    - name: description cut at 60..." in the skills list
 MEMORY_HEADERS = 400  # the two "MEMORY" / "USER PROFILE" banners and their usage lines
+# Tools still eager when TOOLS was measured, and what deferring each one takes off the tools array (chars; Hermes a428f53, telegram
+# toolset, measured 2026-12-01: schema out, one listing line in tool_search's description in).
+DEFER_SAVED = {"delegate_task": 4429, "skill_manage": 3529, "browser_vault": 1580}
+SKILLS_HEADER_OLD = 1168  # Hermes's ## Skills header and closing line before patches/skills_index_lean.py (1067 + 101)
+NAMES_ONLY_LINE = 18      # "  [names only]: " and its newline
+# Typical stacks for --sets (packs on besides the base).
+SETS = [("base only", []), ("posting (marketing)", ["equipo", "difusion"]), ("job search", ["empleo"]),
+        ("design + jobs (hereug)", ["creativo", "empleo", "oficina", "sitio"]), ("media (hermic)", ["edicion", "creativo", "sitio", "ocio"]),
+        ("all packs chosen", "all"), ("legacy (no choice)", None)]
 
 SHARE_WARN = 1 / 3    # the fixed prompt over a third of the usable window
 ROOM_MIN = 32000      # fewer tokens than this left for the conversation
@@ -135,14 +154,72 @@ def skills_count():
     return len(every - set(cat.get("retired") or []))
 
 
-def fixed_estimate():
-    """The offline worst-case fixed prompt: {part: chars}, plus the total in chars and tokens."""
-    _, _, soul = soul_worst()
+def load_root_module(name, rel):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, rel))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def defer_list():
+    """The tools start_hermes.sh defers behind tool_search."""
+    m = re.search(r"^cfg_set tools\.tool_search\.defer '(.*)'$", read("start_hermes.sh"), re.M)
+    return json.loads(m.group(1)) if m else []
+
+
+def tools_chars():
+    return TOOLS - sum(v for k, v in DEFER_SAVED.items() if k in defer_list())
+
+
+def hermes_text_chars():
+    lean = load_root_module("skills_index_lean", "patches/skills_index_lean.py")
+    return HERMES_TEXT - SKILLS_HEADER_OLD + len(lean.HEADER) + len(lean.NOTE)
+
+
+def pack_choice(spec):
+    """None (legacy: no choice, every pack on), or the set of packs on, from legacy | base | all | a comma list."""
+    cat = json.loads(read("skill_packs.json"))
+    if spec in (None, "legacy"):
+        return None
+    if spec in ("base", "", []):
+        return set()
+    if spec == "all":
+        return set(cat["packs"])
+    names = set(spec.split(",") if isinstance(spec, str) else spec)
+    unknown = names - set(cat["packs"])
+    if unknown:
+        raise SystemExit(f"prompt_budget: unknown pack(s): {', '.join(sorted(unknown))}")
+    return names
+
+
+def stack_parts(on):
+    """(SOUL index chars, skills list chars) for packs `on` (None = legacy, every pack)."""
+    cat = json.loads(read("skill_packs.json"))
+    gc = load_root_module("gen_capabilities", "gen_capabilities.py")
+    index = gc.index_for_stack(read("capabilities_index.md"), cat, on).rstrip("\n")
+    packs = cat["packs"] if on is None else {n: cat["packs"][n] for n in on}
+    skills = (set(cat["base"]["skills"]) | {s for p in packs.values() for s in p["skills"]}) - set(cat.get("retired") or [])
+    named = set(re.findall(r"^- .* -> `.*` \| ([a-z0-9-]+)$", read("capabilities_index.md"), re.M))
+    lean = sorted(s for s in skills if s in named)
+    listing = (len(skills) - len(lean)) * SKILL_LINE + (sum(len(s) + 2 for s in lean) + NAMES_ONLY_LINE if lean else 0)
+    return len(index), listing
+
+
+def fixed_estimate(packs=None):
+    """The offline fixed prompt for packs `packs` (see pack_choice; default legacy = the worst case): {part: chars}, the total in chars
+    and tokens. The SOUL counts the full per-bot extra and a full facts block."""
+    rules, _, _ = soul_worst()
+    index, listing = stack_parts(pack_choice(packs))
     mem, user = memory_caps()
-    parts = {"soul": soul + EXTRA, "hermes_text": HERMES_TEXT, "skills_list": skills_count() * SKILL_LINE,
-             "memory": mem + user + MEMORY_HEADERS, "tools": TOOLS}
+    parts = {"soul": rules + 2 + index + 1 + TAIL + EXTRA, "hermes_text": hermes_text_chars(), "skills_list": listing,
+             "memory": mem + user + MEMORY_HEADERS, "tools": tools_chars()}
     chars = sum(parts.values())
     return {"parts": parts, "chars": chars, "tokens": round(chars / CHARS_PER_TOKEN)}
+
+
+def sets_table():
+    return [{"set": name, "packs": "legacy" if spec is None else spec if isinstance(spec, str) else (",".join(spec) or "base"),
+             **fixed_estimate(spec if spec is not None else "legacy")} for name, spec in SETS]
 
 
 def judge(fixed_tokens, window):
@@ -253,7 +330,19 @@ def main(argv):
     ap.add_argument("--hours", type=float, default=168)
     ap.add_argument("--root", default=os.environ.get("AIBRIDGE_ROOT", os.getcwd()))
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--packs", default=None)
+    ap.add_argument("--sets", action="store_true")
     a = ap.parse_args(argv)
+    if a.sets or a.packs is not None:
+        rows = sets_table() if a.sets else [{"set": a.packs, "packs": a.packs, **fixed_estimate(a.packs)}]
+        if a.json:
+            print(json.dumps(rows, indent=1))
+            return 0
+        print(f"fixed prompt per stack (offline estimate, memory full, full per-bot extra; chars / {CHARS_PER_TOKEN:g})")
+        print(f"{'stack':26s} {'tokens':>6s} {'chars':>6s}  " + "  ".join(f"{k:>11s}" for k in rows[0]["parts"]))
+        for r in rows:
+            print(f"{r['set'][:26]:26s} {r['tokens']:6d} {r['chars']:6d}  " + "  ".join(f"{v:11d}" for v in r["parts"].values()))
+        return 0
     if a.live:
         rows = live_table(load_rows(a.root, a.hours))
         if a.json:

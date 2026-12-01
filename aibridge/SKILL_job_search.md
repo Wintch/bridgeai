@@ -86,7 +86,7 @@ One night of triage once took 29 minutes and ~140 calls: 57 pages opened one by 
   whole file.
 - **Write a batch in ONE edit**: one `patch` for all the lines, or the jobfinder's scripts (`node set-status.mjs`,
   `node inbox-skip.mjs`, `node reconcile-pipeline.mjs`). Never one `patch` per offer.
-- **More than ~5 offers to evaluate**: split them into several tasks of ONE `delegate_task` call (they run in parallel; pass
+- **More than ~5 offers to evaluate**: split them into several tasks of ONE `delegate_task` call (through `tool_call`, skill long-tasks; they run in parallel; pass
   the links, the person's language, the rules files, the folder and the files to update). Tell the person the plan first.
 - At the end: how many you checked and evaluated, the best first (company, role, link, one line why), where the reports are,
   how many were dropped and why (one line).

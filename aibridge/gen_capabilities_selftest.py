@@ -118,9 +118,14 @@ if m:
         r = subprocess.run(["bash", "-uc", extra + body], env=e, capture_output=True, text=True, timeout=120)
         return r.returncode, open(os.path.join(hh, "SOUL.md")).read()
     open(os.path.join(hh, "SOUL.md"), "w").write("person's own lines\n")
+    json.dump({"packs": ["edicion"]}, open(state, "w"))
     rc, soul = boot()
     check("boot: the SOUL has the index and the facts after the operator rules", rc == 0 and "## Capabilities index" in soul and "## This bot now" in soul
           and soul.index("bridgeai: operator rules") < soul.index("## Capabilities index") < soul.index("## This bot now") and soul.startswith("person's own lines"))
+    check("boot: the index is cut to the packs on ({edicion}: no canal row, the edicion rows keep their skill, no Packs section)",
+          "gateway canal" not in soul and "| video-understanding" in soul and "### Packs" not in soul)
+    rc5, soul5 = boot(extra="timeout() { return 1; }; ")
+    check("boot: when index-for-stack fails the whole index goes in (as before)", rc5 == 0 and "### Packs" in soul5 and "gateway canal" in soul5)
     check("boot: the GPU-gated blocks of the SOUL still go through the filter (no video host: the video block is replaced)",
           "Videos from a description are not made by this bot" in soul)
     rc2, soul2 = boot()
@@ -130,6 +135,55 @@ if m:
     os.unlink(os.path.join(app, "capabilities_index.md"))
     rc4, soul4 = boot()
     check("boot: without the index file the SOUL is as before", rc4 == 0 and "## Capabilities index" not in soul4 and "How you work here" in soul4)
+
+# ---- index-for-stack: the index cut to this stack's packs (prefix shrink, 2026-12-01)
+full = read("capabilities_index.md")
+
+
+def for_stack(e):
+    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "gen_capabilities.py"), "index-for-stack"], env=e, capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stdout
+
+
+json.dump({"packs": ["empleo"]}, open(state, "w"))
+rc, out = for_stack(env)
+check("index-for-stack {empleo}: exit 0, much shorter than the whole index", rc == 0 and 0 < len(out) < len(full) - 2000)
+check("index-for-stack {empleo}: canal, tareas and gateway image rows are left out",
+      "gateway canal" not in out and "gateway tareas" not in out and "gateway image" not in out and "| canal" not in out)
+check("index-for-stack {empleo}: the job-search rows stay with their skill", "buscar-empleos \"query\"; browse-page URL` | job-search" in out
+      and "`gateway enlaces URL...|--file PATH (= gateway links)` | job-search" in out)
+check("index-for-stack {empleo}: base rows stay (downloads, reminders, repeating tasks, live data)",
+      "| downloads" in out and "| job-notify" in out and "| cron-policy" in out and "| live-data" in out)
+check("index-for-stack {empleo}: base commands of an off pack stay without the skill (video, song, transcode)",
+      re.search(r"`gateway video [^\n]*`$", out, re.M) and re.search(r"`gateway song [^\n]*`$", out, re.M)
+      and re.search(r"`gateway transcode [^\n]*`$", out, re.M) and "| video-understanding" not in out and "| gpu-transcode" not in out)
+check("index-for-stack {empleo}: rows with no skill stay; no Packs section; Not here stays",
+      "gateway claude TASK" in out and "paquetes list|on|off" in out and "### Packs" not in out and "- edicion:" not in out and "## Not here" in out)
+check("index-for-stack {empleo}: the title says it is cut and still starts with ## Capabilities index",
+      out.startswith(g.FILTERED_TITLE + "\n") and out.startswith("## Capabilities index"))
+json.dump({"packs": []}, open(state, "w"))
+rc, base_out = for_stack(env)
+check("index-for-stack, base only: the job-search rows go, the enlaces row stays without its skill",
+      "buscar-empleos" not in base_out and re.search(r"`gateway enlaces [^\n]*`$", base_out, re.M) is not None)
+json.dump({"packs": list(cat["packs"])}, open(state, "w"))
+rc, all_out = for_stack(env)
+n_rows = lambda t: len(re.findall(r"^- .* -> ", t, re.M))
+gated = {sk for p in cat["packs"].values() if p.get("gateway_config") for sk in p["skills"]}   # packs that need a gateways.json block (none here)
+check("index-for-stack, every pack chosen: every row stays but those of a pack this stack cannot have; the Packs section goes",
+      n_rows(all_out) == n_rows(full) - sum(1 for sk in gated if f"| {sk}\n" in full) and "### Packs" not in all_out and gated
+      and all(f"| {sk}\n" not in all_out for sk in gated))
+open(state, "w").write("{}")
+rc, leg = for_stack(env)
+check("index-for-stack, legacy (no choice): every row with its skill, the image title, no Packs section",
+      rc == 0 and leg == full.split("### Packs")[0] + "## Not here" + full.split("## Not here")[1])
+rc, bad = for_stack({**env, "PAQUETES_CATALOG": os.path.join(tmp, "missing.json")})
+check("index-for-stack: an unreadable catalog prints the whole file (as before)", rc == 0 and bad == full)
+open(state, "w").write("not json")
+rc, bad2 = for_stack(env)
+check("index-for-stack: a broken choice file counts as no choice (as paquetes reads it): every row", rc == 0 and "| canal" in bad2)
+rc, none = for_stack({**env, "CAP_INDEX": os.path.join(tmp, "nope.md")})
+check("index-for-stack: no index file prints nothing and exits 0", rc == 0 and none == "")
+check("index_for_stack: a pack name unknown to the catalog is ignored", "| canal" not in g.index_for_stack(full, cat, {"gone"}))
 
 dock = read("Dockerfile.hermes-agent")
 check("Dockerfile copies the index and the generator to /app", re.search(r"^COPY capabilities_index\.md gen_capabilities\.py /app/$", dock, re.M) is not None)

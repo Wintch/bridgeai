@@ -6,6 +6,7 @@
   paquetes off NAME [NAME...]   switch packs off
   paquetes set NAME [NAME...]   exactly these packs (the operator); `paquetes set --none` = only the base
   paquetes apply [--first-boot] write the result into Hermes's config (skills.disabled); run at every boot
+Each of on/off/set/apply also cuts the capabilities index of SOUL.md to the packs that are on (refresh_soul).
 
 Why: Hermes ships ~80 skills and every one of them puts its name and description into the model's context on every conversation and
 widens what a prompt injection can reach. A person starts with the base pack (browsing, YouTube,
@@ -22,6 +23,9 @@ HERMES = os.environ.get("PAQUETES_HERMES", "hermes")
 ESSENTIAL = {"hermes-agent"}          # Hermes refuses to switch it off from any surface
 ENVFILE = os.environ.get("PAQUETES_ENV", os.path.join(os.environ.get("HERMES_HOME", "/root/.hermes"), ".env"))
 GATEWAYS = os.environ.get("GATEWAYS_CONFIG", "/etc/aibridge/gateways.json")
+SOUL = os.environ.get("PAQUETES_SOUL", os.path.join(os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes"), "SOUL.md"))   # as start_hermes.sh: $HOME/.hermes
+GENCAP = os.environ.get("PAQUETES_GENCAP", "/app/gen_capabilities.py")
+SOUL_MARK = "bridgeai: operator rules"
 
 
 def load_catalog():
@@ -102,6 +106,44 @@ def apply(cat, state):
     return True, want
 
 
+def refresh_soul(cat, state):
+    """Rewrite the capabilities index (cut to these packs) and the "Packs on" line of the operator section of SOUL.md, so a pack switched
+    on or off is seen from the next conversation (/new), not only after a reboot; start_hermes.sh builds the same text at boot. Only the
+    part after the operator marker is touched. Best effort: any problem leaves the file as it is. Returns True when the file changed."""
+    try:
+        import importlib.machinery, importlib.util
+        loader = importlib.machinery.SourceFileLoader("paquetes_gencap", GENCAP)
+        spec = importlib.util.spec_from_loader("paquetes_gencap", loader)
+        gc = importlib.util.module_from_spec(spec)
+        loader.exec_module(gc)
+        full = open(os.environ.get("CAP_INDEX") or os.path.join(os.path.dirname(GENCAP), "capabilities_index.md"), encoding="utf-8").read()
+        src = open(SOUL, encoding="utf-8").read()
+        mark = src.find(SOUL_MARK)
+        a = src.find("## Capabilities index", mark) if mark >= 0 else -1
+        if a < 0:
+            return False
+        ends = [i for i in (src.find("\n## This bot now", a), src.find("\n\n## Rules for this bot", a)) if i >= 0]
+        b = min(ends) if ends else len(src.rstrip("\n"))
+        index = gc.index_for_stack(full, cat, None if state is None else enabled_packs(cat, state)).rstrip("\n")
+        new = src[:a] + index + src[b:]
+        line = gc.packs_line(sys.modules[__name__], cat, state)
+        new = new[:a] + re.sub(r"^- Packs on: .*$", lambda _: line, new[a:], count=1, flags=re.M)
+        if new == src:
+            return False
+        tmp = SOUL + ".paquetes-tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(new)
+            os.chmod(tmp, os.stat(SOUL).st_mode & 0o7777)
+            os.replace(tmp, SOUL)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        return True
+    except Exception:
+        return False
+
+
 def env_has(name):
     """True when the person's own key `name` is set: in the process environment or in the stack's .env (read, never printed)."""
     if os.environ.get(name):
@@ -153,6 +195,7 @@ def main(argv):
             save_state(state)
             print("paquetes: new stack, only the base pack")
         changed, want = apply(cat, state)
+        refresh_soul(cat, state)
         print(f"paquetes: {'wrote' if changed else 'unchanged:'} {len(want)} skill(s) disabled")
         return 0
     if cmd in ("on", "off", "set"):
@@ -174,6 +217,7 @@ def main(argv):
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             print(f"Guardé la elección pero no pude aplicarla ahora ({exc}); se aplica en el próximo arranque.")
             return 1
+        refresh_soul(cat, new)          # after apply: the SOUL never names packs the skills config does not have yet (the next boot does both)
         hint = " Cuando ya no lo uses, /settings packs off NOMBRE lo quita: menos texto en cada conversación y menos que el modelo pueda tocar." if cmd == "on" else ""
         need = [n for name in names for n in missing_keys(cat["packs"][name])] if cmd == "on" else []
         key = (" Falta tu clave de " + ", ".join(sorted({n["service"] for n in need})) + (" (opcional: sin ella sigue andando lo que no la necesita)" if all(n.get("optional") for n in need) else "")

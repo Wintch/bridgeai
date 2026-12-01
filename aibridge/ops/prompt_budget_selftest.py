@@ -102,6 +102,37 @@ check("offline --json has the SOUL margin and the models", rc == 0 and j["soul"]
 lines = pb.summary_lines()
 check("the after_batch summary ends with the info line", lines[-1].startswith("prompt budget: worst-case SOUL"), f"{lines}")
 
+# --- the prefix-shrink layout (2026-12-01): deferred tools, short skills header, names-only skills, the index cut to the packs ---
+dl = pb.defer_list()
+check("the defer list of start_hermes.sh is read", "delegate_task" in dl and "cronjob_manage" in dl, f"{dl}")
+check("tools: TOOLS less what each newly deferred tool saved", pb.tools_chars() == pb.TOOLS - sum(v for k, v in pb.DEFER_SAVED.items() if k in dl)
+      and pb.tools_chars() < pb.TOOLS, f"{pb.tools_chars()}")
+check("Hermes's text: the old skills header out, the short one in", pb.HERMES_TEXT - pb.SKILLS_HEADER_OLD < pb.hermes_text_chars() < pb.HERMES_TEXT - 700,
+      f"{pb.hermes_text_chars()}")
+fb, fe, fa, fl = (pb.fixed_estimate(x) for x in ("base", "empleo", "all", None))
+check("per stack: base < job search < every pack; legacy is the default and the worst case",
+      fb["tokens"] < fe["tokens"] < fa["tokens"] and fl == pb.fixed_estimate() == pb.fixed_estimate("legacy") and fl["chars"] >= fb["chars"],
+      f"{fb['tokens']} {fe['tokens']} {fa['tokens']} {fl['tokens']}")
+check("per stack: only the SOUL index and the skills list change with the packs",
+      all(fb["parts"][k] == fa["parts"][k] for k in ("hermes_text", "memory", "tools")) and fb["parts"]["soul"] < fa["parts"]["soul"]
+      and fb["parts"]["skills_list"] < fa["parts"]["skills_list"])
+check("per stack: an indexed skill costs less than a described one", pb.stack_parts({"difusion"})[1] - pb.stack_parts(set())[1] < pb.SKILL_LINE)
+try:
+    pb.pack_choice("nope,empleo")
+    check("an unknown pack name stops with a message", False)
+except SystemExit as e:
+    check("an unknown pack name stops with a message", "nope" in str(e))
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rc = pb.main(["--sets", "--json"])
+rows = json.loads(out.getvalue())
+check("--sets --json: one row per typical stack, legacy last", rc == 0 and len(rows) == len(pb.SETS) and rows[-1]["packs"] == "legacy"
+      and rows[-1]["tokens"] == fl["tokens"], f"{rows[-1]}")
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rc = pb.main(["--packs", "empleo"])
+check("--packs empleo prints its row", rc == 0 and f" {fe['tokens']} " in out.getvalue(), out.getvalue())
+
 # --- today's numbers: the table, and any early warning (a WARN line, not a failure) ---
 for r in t["models"]:
     if r.get("share") is not None:
