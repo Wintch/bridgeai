@@ -7546,7 +7546,24 @@ def es_lines(st):
     out.append(f"Sin uso hace {st.get('idle_min', 0)} min; se cierra solo a los {lim} min sin tocarlo, y te aviso {warn} min antes. Un render largo cuenta como uso.")
     if st.get("others_running"):
         out.append("Ojo: hay otro escritorio abierto en la misma máquina y la placa de video se comparte; si algo va lento puede ser eso.")
+    sh = es_shader_line(st.get("shaders"))
+    if sh:
+        out.append(sh)
     return out
+
+
+def es_shader_line(sh):
+    """The door's line while Steam compiles a game's shaders in the place (the gate's `shaders`, shader_stats.py): "CoD: World at War actualizó:
+    compilando shaders, ~2 min". "" when nothing compiles."""
+    if not isinstance(sh, dict) or not sh.get("app"):
+        return ""
+    g = str(sh.get("game") or "").strip()[:80] or "El juego"
+    head = {"update": f"{g} actualizó: compilando shaders", "driver": f"{g}: compilando shaders (cambió el driver de video)",
+            "steam": f"{g}: compilando shaders (Steam se actualizó)"}.get(sh.get("why"), f"{g}: compilando shaders")
+    eta = sh.get("eta_s")
+    tail = "en pausa" if sh.get("paused") else (f"~{max(1, round(eta / 60))} min" if isinstance(eta, (int, float)) and not isinstance(eta, bool) and eta >= 0
+                                                else "sin estimación todavía")
+    return f"{head}, {tail}."
 
 
 def es_mb(n):

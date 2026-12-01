@@ -19,6 +19,8 @@
                                                            their Wine servers, the Quake engine); Steam and the desktop stay
   place.py notices NAME critical|normal|detailed          which events reach the person's bot (ready only / + closes soon / all): match their verbosity
   place.py steam NAME auto|no                             whether the desktop opens Steam by itself (minimized) when it starts; at the next recreate
+  place.py night-prep NAME on|off                          whether the gate may open this games place at night, nobody in it, so Steam downloads
+                                                           game updates and compiles their shaders before the person plays (gate/night_prep.py)
   place.py mem NAME 12g [--swap 4g]                       the place's own RAM limit and swap on top (zswap-compressed); applied at once if it runs
   place.py mute NAME HOURS                                the gate sends no notice to the person's bot for HOURS (diagnostics; ends by itself; 0 = now)
   place.py hold NAME on|off                                the gate's idle clock never closes a held place (for a person who cannot reopen it yet,
@@ -228,6 +230,27 @@ def limits(env=None, settings=None):
     # core=0: a crashing program leaves no memory dump in the person's home (one of 39 MB sat in a games place, 2026-11-28: it can hold
     # what was on screen or typed). Last on purpose: the live `place.py mem` reads the memory values by position.
     return ["--memory", mem, "--memory-swap", total, "--cpus", cpus, "--pids-limit", pids, "--ulimit", "core=0"]
+
+
+NV_SHADER_CACHE_BYTES = 16 * 1024 ** 3     # the NVIDIA shader disk cache a GPU place may keep (it lives in the place's hostcache, outside its snapshots)
+WEB_STREAM_KBPS = 20000                      # the web stream's starting bitrate on a GPU place (the person can change it in the sidebar)
+
+
+def web_stream_env(games):
+    """The web stream (Selkies) of a GPU place, tuned for play over the internet where the worst moments matter most (the stalls, not the
+    average; measured 2026-11-28, GTA IV in a games place):
+    - Encoders: only the ones NVENC serves on this GPU (H.264 first, H.265 for clients that decode it). The image's default list also offers
+      VP8/VP9/AV1/JPEG, which run on the CPU here (no VP8/VP9 engine on NVIDIA, AV1 encode only from Ada on).
+    - Rate control CBR first: the image starts on CRF (constant quality, free bitrate: fast scenes spike it), and Selkies' congestion
+      control only acts under CBR. With CBR it lowers the bitrate when the path does not keep up instead of the client falling behind (the
+      stalls of 13-62 frames seen in its log, half with the path holding: picture and sound froze together).
+    - Games places: every frame encoded (no damage tracking), the mode Selkies documents for games and full-motion video; and a fixed
+      1920x1080 screen (the browser scales it): sized by the client, the screen jumped between 1920x992 and 1920x1080 each time the
+      browser entered or left fullscreen, and the game's resolution changed from run to run."""
+    env = [("SELKIES_ENCODER", "h264enc,h265enc"), ("SELKIES_RATE_CONTROL_MODE", "cbr,crf"), ("SELKIES_VIDEO_BITRATE", str(WEB_STREAM_KBPS))]
+    if games:
+        env += [("SELKIES_VIDEO_STREAMING_MODE", "true"), ("SELKIES_MANUAL_WIDTH", "1920"), ("SELKIES_MANUAL_HEIGHT", "1080")]
+    return env
 
 
 STEAM_CHOICES = ("auto", "no")
@@ -1161,6 +1184,11 @@ def run_args(name, image, bind, ports, gpu=False, env=None, udp=None, sunshine=N
         args += ["--mount", f"type=bind,source={src},target={dst}"]
     if sunshine:
         args += ["--env-file", os.path.join(d, ".sunshine.env"), "-e", f"SUNSHINE_PORT={int(sunshine)}", "-e", f"SUNSHINE_NAME={container(name)}"]
+    if gpu:                                      # NVIDIA's shader disk cache: 1 GB by default and pruned even when Steam asks it not to (users' reports), and a
+        # game's prepared shaders alone can pass 4 GB (GTA IV, 2026-11-28): a pruned cache means preparing or compiling again. Set for the whole session,
+        # not per game (per-game launch options were reported not to work).
+        args += ["-e", f"__GL_SHADER_DISK_CACHE_SIZE={NV_SHADER_CACHE_BYTES}", "-e", "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1"]
+        args += [x for k, v in web_stream_env(games) for x in ("-e", f"{k}={v}")]
     if gpu and games:                            # the games device: same driver, plus its 32-bit libraries and without the /proc file bubblewrap trips on
         args += ["--device", GAMES_CDI_DEVICE, "-e", "NVIDIA_VISIBLE_DEVICES=all", "-e", "NVIDIA_DRIVER_CAPABILITIES=all"]
     elif gpu:
@@ -1571,6 +1599,22 @@ def steam_setting(name, choice):
     print(f"{name}: Steam at desktop start = {choice} (takes effect at the next recreate)")
 
 
+def night_prep_setting(name, how):
+    """Whether the GPU gate may open this games place at night, with nobody in it, to let Steam download game updates and compile their shaders
+    before the person plays (gate/night_prep.py). Off by default; saved in .settings.json ("night_prep"), read by the gate at its next run."""
+    if how not in ("on", "off"):
+        die("usage: place.py night-prep NAME on|off", 2)
+    if not os.path.isdir(pdir(name)):
+        die(f"{name} has no place", 3)
+    st = load_settings(name)
+    if how == "on" and not st.get("games"):
+        die(f"{name} is not a games place (create|recreate with --games first)", 3)
+    st["night_prep"] = how == "on"
+    with open(os.path.join(pdir(name), ".settings.json"), "w") as f:
+        json.dump(st, f)
+    print(f"{name}: night prep {how}" + (" (Steam updates and shaders while nobody uses the host; the gate hands the place over if the person arrives)" if how == "on" else ""))
+
+
 def mem_setting(name, mem, swap=None):
     """The place's own RAM limit ("mem", like 12g) and the swap it may use on top ("swap", like 4g; 0m = none). Saved in .settings.json for every later
     create/recreate; a running place gets it at once with docker update (no restart)."""
@@ -1914,7 +1958,7 @@ def prune(days=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["create", "start", "stop", "status", "creds", "rm", "recreate", "gate-token", "pair", "notify", "hold", "mute", "notices", "steam", "mem", "kill-game",
+    ap.add_argument("cmd", choices=["create", "start", "stop", "status", "creds", "rm", "recreate", "gate-token", "pair", "notify", "hold", "mute", "notices", "steam", "night-prep", "mem", "kill-game",
                                     "snapshot", "snapshots", "restore", "prune", "hostcache", "set-uid", "dedupe", "inventory"])
     ap.add_argument("name", nargs="?")
     ap.add_argument("pin", nargs="?", help="pair: the PIN; notify: the title; restore: the snapshot")
@@ -1983,6 +2027,8 @@ def main(argv=None):
         notices(a.name, a.pin or "")
     elif a.cmd == "steam":
         steam_setting(a.name, a.pin or "")
+    elif a.cmd == "night-prep":
+        night_prep_setting(a.name, a.pin or "")
     elif a.cmd == "mem":
         mem_setting(a.name, a.pin or "", a.swap)
     elif a.cmd == "notify":

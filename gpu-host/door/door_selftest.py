@@ -65,7 +65,8 @@ def fake_gate(method, url, token=None, timeout=8, body=None):
         return 401, {"why": "token"}
     if url.endswith("/place/state"):
         return 200, {"running": G["running"][who], "closes_in_min": 30, "maintenance": G.get("maint"), "host": {"ts": 1, "cpu_pct": 91, "cores": 12, "mem_used_gb": 9.5, "mem_total_gb": 31.2,
-                     "gpu_pct": 14.0, "vram_used_mb": 1500.0, "vram_total_mb": 8192.0, "places_running": 2}}
+                     "gpu_pct": 14.0, "vram_used_mb": 1500.0, "vram_total_mb": 8192.0, "places_running": 2},
+                     **({"shaders": G["shaders"][who]} if G.get("shaders", {}).get(who) and G["running"][who] else {})}
     if url.endswith("/place/start"):
         G["running"][who] = True; return 200, {"running": True}
     if url.endswith("/place/stop"):
@@ -131,6 +132,20 @@ st, h, body = req("GET", "/_door/auth", cookie=ck)
 check("auth then answers 200 with the place's address and its basic auth for nginx only", st == 200 and h.get("X-Door-Upstream") == "10.9.8.177:3041" and h.get("X-Door-Auth") == "Basic aGVyamF2OnNlY3JldA==", (st, h))
 st, h, body = req("GET", "/_door/", cookie=ck)
 check("open: the page offers Entrar, Mantener abierto and Cerrar", "Entrar al escritorio" in body and "Mantener" in body and "Apagar el escritorio" in body)
+check("open: no shader line while Steam compiles nothing", "compilando shaders" not in body)
+G["shaders"] = {"herjav": {"app": "10090", "pct": 40, "eta_s": 130, "game": "Call of Duty: World at War", "why": "update"}}
+st, h, body = req("GET", "/_door/", cookie=ck)
+check("open while Steam compiles a game's shaders: one line with the game, that it updated, and the estimate",
+      "Call of Duty: World at War actualizó: compilando shaders, ~2 min" in body, body[:1500])
+check("the shader line comes in each language, a game without a name is 'the game', a driver change and no estimate are said",
+      (door.shader_line("ru", {"app": "1", "eta_s": 30, "why": "driver"}), door.shader_line("en", {"app": "1", "game": "<b>X</b>", "why": "steam"}),
+       door.shader_line("es", {"app": "1", "paused": True, "eta_s": 99}), door.shader_line("es", None), door.shader_line("es", {"pct": 3})) ==
+      ("Игра: компилируются шейдеры (сменился видеодрайвер), ~1 мин", "<b>X</b>: compiling shaders (Steam updated), no estimate yet",
+       "El juego: compilando shaders, en pausa", "", ""))
+G["shaders"] = {"herjav": {"app": "1", "game": "<script>x</script>", "eta_s": 60}}
+st, h, body = req("GET", "/_door/", cookie=ck)
+check("a game's name is escaped on the page", "<script>x</script>" not in body and "&lt;script&gt;x&lt;/script&gt;: compilando shaders, ~1 min" in body)
+G["shaders"] = {}
 check("open: the guide and logout sit at the top, the state is the amber node, the page has back-to-top and the design mark",
       body.index("/_door/guide") < body.index("Entrar al escritorio") and body.index("/_door/logout") < body.index("Entrar al escritorio")
       and "state s-open" in body and "class=totop" in body and 'name="design-guide"' in body and "noindex" in body, body[:600])

@@ -48,6 +48,8 @@ elif a[0] == "exec" and "x11grab" in a:
     if rd(n + ".screen") == "ok": sys.stdout.buffer.write(b"\\xff\\xd8\\xff\\xe0" + b"0" * 64)
 elif a[0] == "exec" and "-c" in a and "python3" in a and any("legendaryConfig" in x for x in a):
     n = cname([x for x in a if x.endswith("doc")][0]); print(rd(n + ".games", "[]"))
+elif a[0] == "exec" and "-c" in a and "python3" in a and any("selkies-stats" in x for x in a):
+    n = cname([x for x in a if x.endswith("doc")][0]); print(rd(n + ".stream", "{{}}"))
 elif a[0] == "exec" and "-c" in a and "python3" in a:
     n = cname([x for x in a if x.endswith("doc")][0]); print(rd(n + ".prep"))
 elif a[0] == "exec" and "pgrep" in a:
@@ -672,12 +674,34 @@ os.remove(os.path.join(fakes, "alpha.game")); P.stop("alpha"); os.environ.pop("P
 pfile = os.path.join(tmp, "st", "prep.csv"); os.environ["PLACE_PREP_FILE"] = pfile
 fake("beta", "running", idle="1000", cpu="1.0"); P.start("beta")
 open(os.path.join(fakes, "beta.prep"), "w").write("12210|49|Grand Theft Auto IV")
+# Steam's own log in the place's home (shader_stats.py); the history goes next to the gate's state (places-history.jsonl)
+_lg = os.path.join(root, "beta", "desktop", ".steam", "debian-installation", "logs"); os.makedirs(_lg, exist_ok=True)
+_ts = lambda t: time.strftime("[%Y-%m-%d %H:%M:%S]", time.gmtime(t))
+open(os.path.join(_lg, "shader_log.txt"), "w").write(f"{_ts(clock[0] - 60)} Starting replay of FOZ databases for AppID 12210 with /x in:\n"
+                                                     f"{_ts(clock[0] - 1)} Still replaying 12210 (49%, 4900/10000).\n")
 ev1 = [e for e in P.tick() if e[0] == "beta"]
+sh = P.info("beta").get("shaders") or {}
+check("the place's state carries the shader pre-compile: game, progress, ETA and its basis (no history yet: this run's pace)",
+      (sh.get("app"), sh.get("pct"), sh.get("done"), sh.get("basis"), sh.get("eta_s"), sh.get("game")), ("12210", 49, 4900, "this-run", round(5100 / (4900 / 60)), "Grand Theft Auto IV"))
+check("... and so does the diagnostic", (P.diag_report("beta")[1].get("shaders") or {}).get("app"), "12210")
+_m = int(clock[0] - clock[0] % 60)
+open(os.path.join(fakes, "beta.stream"), "w").write(json.dumps({"stream": _m - 600, "minutes": [{"min": _m - 60, "n": 60, "fps_min": 41, "fps_med": 57, "low_s": 12}]}))
+P.tick()
+_hs = [json.loads(l) for l in open(os.path.join(tmp, "st", "places-history.jsonl")) if '"stream"' in l]
+check("the browser stream's finished minutes (stream_stats.py) go into the same history and show in the state and the diagnostic, a stutter in the clock's log",
+      ([(r["place"], r["low_s"]) for r in _hs], (P.info("beta").get("stream") or {}).get("low_s"), (P.diag_report("beta")[1].get("stream") or {}).get("fps_med"),
+       [e for e in P.cpu_events if "stream stutter" in e[1]] != []), ([("beta", 12)], 12, 57, True))
 check("a shader preparation is seen with its game and progress", (ev1, (P.info("beta").get("prep") or {}).get("name"), (P.info("beta").get("prep") or {}).get("pct")),
       ([("beta", "prep_start")], "Grand Theft Auto IV", 49))
 clock[0] += 60; ev2 = [e for e in P.tick() if e[0] == "beta"]
 open(os.path.join(fakes, "beta.prep"), "w").write("")
+open(os.path.join(_lg, "shader_log.txt"), "a").write(f"{_ts(clock[0] + 30)} Done with replay, merging x\n{_ts(clock[0] + 31)} [ App ID 12210 ] fossilize_replay completed, remove from build queue.\n")
 clock[0] += 60; ev3 = [e for e in P.tick() if e[0] == "beta"]
+_h = [r for r in map(json.loads, open(os.path.join(tmp, "st", "places-history.jsonl"))) if r["t"] == "run"]
+check("when it ends the run goes into the host's shader history with what was around it, the clock logs it, the state drops it",
+      ([(r["place"], r["appid"], r["pipelines"], r["dur"], r["outcome"], r["ctx"]["observed"]) for r in _h], [e for e in P.cpu_events if "shaders" in e[1]],
+       "shaders" in P.info("beta")),
+      ([("beta", "12210", 10000, 150, "completed", True)], [("beta", "shaders 12210 completed 10000 in 150s cause first")], False))
 rows = list(_csv.DictReader(open(pfile)))
 check("its start and end are logged once each, with the game, whether a game was open and how long it took", ([e for e in ev2 if "prep" in e[1]], ev3, [(r["event"], r["appid"], r["duration_s"]) for r in rows]),
       ([], [("beta", "prep_end")], [("prep_start", "12210", ""), ("prep_end", "12210", "120")]))
@@ -724,6 +748,26 @@ check("the overview carries the profile, the games installed per place and which
 open(os.path.join(root, ".inventory.json"), "w").write("not json")
 check("a broken inventory file is nothing, not an error", Q.overview()["installed"].get("alpha"), [])
 os.remove(os.path.join(root, ".inventory.json"))
+
+# ---- the memory guardian's incidents: the person is told (desktop + bot) once per kill, logged, and an old or broken file is skipped
+spool = os.path.join(tmp, "incidents"); os.makedirs(spool)
+P5 = pc.Places(root=root, state_path=os.path.join(tmp, "st9", "places.json"), now=lambda: 5000.0, idle_s=1800, warn_s=600, busy_cpu=80, active_s=90)
+told = []
+P5.notify = lambda name, event, minutes=None, urgency="critical", show_s=0, bot=True, extra="": told.append((name, event, extra, bot))
+places_here = sorted(n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n)) and not n.startswith("."))
+pl = places_here[0]
+json.dump({"ts": 4990, "event": "memguard_kill", "place": pl, "program": "metro", "game": "", "rss_mb": 15000, "reason": "over_place_limit",
+           "host_available_mb": 9000, "place_limit_mb": 12288, "killed": True}, open(os.path.join(spool, f"4990000-{pl}.json"), "w"))
+json.dump({"ts": 100, "place": pl}, open(os.path.join(spool, f"100000-{pl}.json"), "w"))
+open(os.path.join(spool, "broken.json"), "w").write("{nope")
+ev = P5.watch_incidents(spool=spool)
+check("an incident tells the person once: desktop and bot, with the program's name", (ev, told), ([(pl, "game_crash")], [(pl, "game_crash", "metro", True)]))
+check("the incident is logged in places-incidents.csv", "over_place_limit" in open(os.path.join(tmp, "st9", "places-incidents.csv")).read(), True)
+told.clear()
+check("a second look tells nothing new", (P5.watch_incidents(spool=spool), told), ([], []))
+check("game_crash reaches every notice level", all("game_crash" in v for v in pc.NOTICE_EVENTS.values() if v is not None), True)
+check("the desktop text exists in every language", all("game_crash" in t for t in pc.DESKTOP_TEXT.values()), True)
+check("titles and bodies take the game's name (no raw {g} on the desktop)", all("{" not in x.format(m=1, g="GTA IV") for t in pc.DESKTOP_TEXT.values() for v in t.values() for x in v), True)
 
 print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
 sys.exit(1 if fails else 0)
