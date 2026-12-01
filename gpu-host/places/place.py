@@ -785,10 +785,11 @@ DEDUPE_CHUNK_BYTES = int(float(os.environ.get("PLACE_DEDUPE_CHUNK_GB", "8")) * 1
 # swap on a 32 GB host, which then answered neither ssh nor the gate. 8 GB parts keep a run near 2 GB; below DEDUPE_MIN_AVAIL_MB of
 # available memory the part in progress is stopped anyway (it is redone later).
 # Measured 2026-12-01 (duperemove 0.15.2, no partial, synthetic places library on btrfs zstd:1): a run's memory no longer grows with the part
-# (~100 MB for 1 to 16 GB parts; it follows --io-threads instead), and the run is bound by reading the disk (the scan is ~85 % of it). The
-# part size now matters for the page cache: the kernel compares both copies of every share, and when a part's data no longer fits in the
-# cache it reads them again a page at a time, ~10x slower. 8 GB parts (the largest real one ~14 GB) stay well inside a 32 GB host; bigger
-# parts saved ~0.1 s per part, threads, priority and the hash file's place changed nothing measurable.
+# (~100 MB for 1 to 16 GB parts, ~3,600 files in all; it follows --io-threads instead), and the run is bound by reading the disk (the scan
+# is ~85 % of it). Bigger parts saved ~0.1 s per part; threads, priority and the hash file's place changed nothing measurable. The cliff is
+# short memory, not the part size: the kernel compares both copies of every share, and with the run capped at 5 GB of memory every part
+# size (2, 8 and 16 GB) ran ~10x slower (115-141 s instead of ~13 s). Parts stay at 8 GB (the largest real one ~14 GB): nothing measured
+# favours another size.
 DEDUPE_MIN_AVAIL_MB = int(os.environ.get("PLACE_DEDUPE_MIN_AVAIL_MB", "4096"))
 
 
