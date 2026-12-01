@@ -374,6 +374,26 @@ check("no token: the gate is not asked, the page says so, the start comes from t
       (True, True, "wol"))
 ov.TOKEN_FILE = tok
 
+# ---- the view token (GATE_VIEW_TOKEN: reads only) is preferred; the host token stays the fallback
+vtok = os.path.join(tokdir, "view-token"); open(vtok, "w").write("view-token\n")
+ov.VIEW_TOKEN_FILE = vtok
+ROUTES["/g/state"] = (200, GSTATE)
+fresh(); AUTH.clear(); d = ov.collect()
+check("view token: every gate ask carries it, never the host token", {h for _, h in AUTH if _.startswith("/g/")}, {"Bearer view-token"})
+check("view token: the gate reads /state with it (the card's limit), the kind is noted", (d["gpu_host"]["kind"], (d["gpu_host"]["state"] or {}).get("limit_w")), ("view", 130))
+ROUTES["/g/host/overview"] = (401, {"why": "token"})
+fresh(); d = ov.collect()
+check("view token refused: the page names the view token, not the host token", ("rechaza el token de lectura" in ov.page(d), "GATE_HOST_TOKEN" in ov.page(d)), (True, False))
+ROUTES["/g/host/overview"] = (200, {"places": [], "host": {"vram_used_mb": 1024, "vram_total_mb": 8192}, "running": 0, "watched": 0})
+open(vtok, "w").write("  \n")
+fresh(); AUTH.clear(); d = ov.collect()
+check("an empty view token file: back to the host token", ({h for _, h in AUTH if _.startswith("/g/")}, d["gpu_host"]["kind"]), ({"Bearer host-token"}, "host"))
+ov.VIEW_TOKEN_FILE = os.path.join(tokdir, "missing-view")
+fresh(); AUTH.clear(); d = ov.collect()
+check("a missing view token file (credential not loaded): the host token", d["gpu_host"]["kind"], "host")
+ov.VIEW_TOKEN_FILE = ""
+ROUTES["/g/state"] = (401, {"why": "token"})
+
 # ---- aishur asleep: the gate is never asked; the card: last request, last WOL, last seen, its watts asleep
 WAKE2["aishur"].update(despierta=False, visto=NOW - 900)
 POWER["machines"]["aishur"] = {"state": "asleep", "est_w": 3, "source": "table"}

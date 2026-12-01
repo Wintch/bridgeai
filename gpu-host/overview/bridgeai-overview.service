@@ -6,11 +6,16 @@ Wants=network-online.target
 [Service]
 # OVERVIEW_LISTEN (the LAN address of this machine and a port the router never forwards), OVERVIEW_WAKE_URL, OVERVIEW_GATE_URL,
 # OVERVIEW_GATE_MACHINE, OVERVIEW_STACKS_URL (the bots' waker: http://<bots host>:<port>/__wake/all, which must list this machine's address in
-# its stacks.json "overview" allow), OVERVIEW_STACKS_MACHINE and OVERVIEW_GAME_SERVERS come from /etc/bridgeai-overview/overview.env. The gate's host token is a credential,
-# never in the environment: /etc/bridgeai-overview/gate.token (root 0600), read through $CREDENTIALS_DIRECTORY.
+# its stacks.json "overview" allow), OVERVIEW_STACKS_MACHINE and OVERVIEW_GAME_SERVERS come from /etc/bridgeai-overview/overview.env. The gate's tokens are credentials,
+# never in the environment, read through $CREDENTIALS_DIRECTORY: the view token (GATE_VIEW_TOKEN: reads only) in
+# /etc/bridgeai-overview/gate-view.token (root 0600) is used when present, else the host token in /etc/bridgeai-overview/gate.token.
+# Uncomment the gate-view.token line once that file exists (a LoadCredential whose file is missing stops the unit); once the page works
+# with it, the gate.token line and its file can go (gpu-host/gate/README.md, "View token").
 EnvironmentFile=/etc/bridgeai-overview/overview.env
 LoadCredential=gate.token:/etc/bridgeai-overview/gate.token
+#LoadCredential=gate-view.token:/etc/bridgeai-overview/gate-view.token
 Environment=OVERVIEW_GATE_TOKEN_FILE=%d/gate.token
+Environment=OVERVIEW_GATE_VIEW_TOKEN_FILE=%d/gate-view.token
 ExecStart=/usr/bin/python3 -I /usr/local/lib/bridgeai-overview/overview.py
 DynamicUser=yes
 NoNewPrivileges=yes

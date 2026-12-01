@@ -369,8 +369,8 @@ def main_scenario():
     check("state bench none", s["bench"], None)
     check("sleep_ok: nothing up, no lease, no bench: the host may suspend", (s["sleep_ok"], s["sleep_why"]), (True, []))
     check("state external service shape", s["services"]["resolve"],
-          {"port": P["resolve"], "running": False, "leases": 0, "mode": None, "idle_left_s": None, "close": None})
-    check("state service shape", s["services"]["llm"], {"port": P["llm"], "running": False, "leases": 0, "mode": None, "idle_left_s": None})
+          {"port": P["resolve"], "running": False, "leases": 0, "mode": None, "idle_left_s": None, "last_ready_s": None, "close": None})
+    check("state service shape", s["services"]["llm"], {"port": P["llm"], "running": False, "leases": 0, "mode": None, "idle_left_s": None, "last_ready_s": None})
     check("wake unknown port", g.j("/wake", {"port": 9, "stack": "a"}), (404, {"why": "unknown"}))
     check("wake container missing", g.wake("mosher"), (503, {"why": "not_installed"}))
     check("wake bad json", g.req("/wake", raw=b"{nope")[0], 400)
@@ -469,7 +469,8 @@ def main_scenario():
     check("ledger llm reason and stacks", (by["llm"]["stop_reason"], by["llm"]["stacks"]["stackA"], sorted(by["llm"]["stacks"])),
           ("off", {"jobs": 1, "mode": "interactive", "batches": []}, ["stackA", "stackB"]))
     check("ledger transcoder", (by["transcoder"]["stop_reason"], by["transcoder"]["stacks"]["stackA"]["jobs"]), ("idle", 1))
-    check("ledger fields", sorted(by["llm"]), ["end", "limit_w", "seconds", "service", "stacks", "start", "stop_reason", "wh"])
+    check("ledger fields", sorted(set(by["llm"]) - {"ready_s"}), ["end", "limit_w", "seconds", "service", "stacks", "start", "stop_reason", "wh"])
+    check("ledger: the llm start was timed (its fake /healthz answers at once)", isinstance(by["llm"].get("ready_s"), (int, float)), True)
     check("ledger energy counted", by["transcoder"]["wh"] > 0, True)
     check("ledger has no tokens", TOKEN in open(os.path.join(env.state_dir, "usage.jsonl")).read(), False)
 
@@ -612,8 +613,8 @@ def watch_state_scenario():
          "advice": ["sudo apt install /secret/path"], "installed": "595.71.05"}))
     st = g.state()
     sc, dw = st["selfcheck"], st["driver_watch"]
-    check("watch: selfcheck shows only verdict, known reasons, age, driver, cost", (sorted(sc), sc["verdict"], sc["reasons"], sc["driver"], sc["extra_cost_pct"], 118 <= sc["age_s"] <= 130),
-          (["age_s", "driver", "extra_cost_pct", "reasons", "verdict"], "degraded", ["ratio_low", "no_reference", "cap_mismatch", "no_gate_token", "no_bench_token", "bench_ttl_short"], "595.71.05", 35, True))
+    check("watch: selfcheck shows only verdict, known reasons, age, driver, cost, unlock drift", (sorted(sc), sc["verdict"], sc["reasons"], sc["driver"], sc["extra_cost_pct"], 118 <= sc["age_s"] <= 130),
+          (["age_s", "driver", "extra_cost_pct", "reasons", "unlock_drift", "verdict"], "degraded", ["ratio_low", "no_reference", "cap_mismatch", "no_gate_token", "no_bench_token", "bench_ttl_short"], "595.71.05", 35, True))
     check("watch: driver_watch shows fixed words, booleans only where true", (sorted(dw), dw["updates"], dw["newest"], dw["kernel_pending"], dw["boot_low"], dw["dkms_gap"], 3590 <= dw["age_s"] <= 3640),
           (["age_s", "apt_stale", "boot_low", "dkms_gap", "kernel_pending", "newest", "security", "security_fix", "unlock_mismatch", "unlock_upstream", "update_class", "updates"],
            "same_branch", "595.80.01", True, False, False, True))
@@ -634,7 +635,7 @@ def watch_state_scenario():
     st = g.state()
     check("watch: an unknown verdict or an unreadable file is null, the gate keeps answering", (st["selfcheck"], st["driver_watch"], st["gpu"]["name"] is not None), (None, None, True))
     open(os.path.join(env.state_dir, "selfcheck.json"), "w").write(json.dumps({"verdict": "ok", "driver": "../../etc", "extra_cost_pct": "9", "reasons": "x"}))
-    check("watch: a bad driver string, text cost and a missing time are dropped", (g.state()["selfcheck"]), {"verdict": "ok", "reasons": [], "age_s": None, "driver": None, "extra_cost_pct": None})
+    check("watch: a bad driver string, text cost and a missing time are dropped", (g.state()["selfcheck"]), {"verdict": "ok", "reasons": [], "age_s": None, "driver": None, "extra_cost_pct": None, "unlock_drift": None})
     g.stop()
 
 
@@ -1015,7 +1016,7 @@ def ext_scenario():
     check("ext: run ends when the process is gone", wait_until(lambda: [r for r in env.ledger() if r["service"] == "resolve"]), True)
     r = [x for x in env.ledger() if x["service"] == "resolve"][0]
     check("ext: ledger reason idle", (r["stop_reason"], "bench" in r, sorted(r["stacks"])), ("idle", False, ["stackA", "stackB"]))
-    check("ext: state after the close", g.state()["services"]["resolve"], {"port": P["resolve"], "running": False, "leases": 0, "mode": None, "idle_left_s": None, "close": None})
+    check("ext: state after the close (an external service is never timed)", g.state()["services"]["resolve"], {"port": P["resolve"], "running": False, "leases": 0, "mode": None, "idle_left_s": None, "last_ready_s": None, "close": None})
     check("ext: limit restored after the close", wait_until(lambda: env.st()["limit"] == 200), True)
     check("ext: lease gone after the close", g.j("/beat", {"lease": la}), (404, {"why": "unknown_lease"}))
     check("ext: grant after a close works again", g.wake("resolve")[1].get("go"), True)
@@ -1595,6 +1596,148 @@ def bench_token_scenario():
     check("bench ttl default is 3600 s", G.Config(base).bench_ttl_s, 3600.0)
     check("bench ttl: GATE_BENCH_TTL_S overrides it", G.Config(dict(base, GATE_BENCH_TTL_S="7200")).bench_ttl_s, 7200.0)
     check("bench token: read from the environment, empty by default", (G.Config(base).bench_token, G.Config(dict(base, GATE_BENCH_TOKEN="y")).bench_token), ("", "y"))
+
+
+def unlock_drift_unit():
+    """selfcheck.unlock_drift in /state: the names of gpu-host/unlocks.py items in drift, from a fixed list, never their detail."""
+    sys.path.insert(0, HERE)
+    import gate as G
+    d = tempfile.mkdtemp()
+    def sc(unlocks):
+        rec = {"at": time.time(), "verdict": "ok", "reasons": []}
+        if unlocks is not ...:
+            rec["unlocks"] = unlocks
+        open(os.path.join(d, "selfcheck.json"), "w").write(json.dumps(rec))
+        return G.load_watch(d)[0]["unlock_drift"]
+    check("unlocks: no section (an older selfcheck) -> null", sc(...), None)
+    check("unlocks: a section that failed (error text) -> null", sc({"error": "OSError: /home/x"}), None)
+    check("unlocks: nothing in drift -> []", sc({"items": [{"item": "epp", "state": "ok", "detail": "EPP performance"}], "drift": []}), [])
+    got = sc({"items": [{"item": "rest_cap", "state": "drift", "detail": "power limit at rest (W) 240, expected 200 /home/x"}],
+              "drift": ["epp", "evil /home/x", 7, "rest_cap", "unlock_dkms", "pcie"], "facts": {"kernel": "secret"}})
+    check("unlocks: known names only, in the fixed order", got, ["unlock_dkms", "rest_cap", "epp"])
+    check("unlocks: the fixed list is the TODO's (unlocks.py gpu_host items)", len(G.UNLOCK_ITEMS), 16)
+    check("unlocks: a drift that is not a list -> null", sc({"drift": "epp"}), None)
+    shutil.rmtree(d, ignore_errors=True)
+
+
+VIEW_TOKEN = "v1ew-token-for-tests-0123456789"                # the overview page's read-only token (place tokens are 20-200 chars)
+
+
+def view_token_unit():
+    """GATE_VIEW_TOKEN is off while unset or equal to any other token."""
+    sys.path.insert(0, HERE)
+    import gate as G
+    base = {"GATE_TOKEN": TOKEN, "GATE_ENV_FILE": "/nonexistent", "GATE_HOST_TOKEN": HOST_TOKEN, "GATE_BENCH_TOKEN": BENCH_TOKEN, "GATE_POWER_TOKEN": "powertok-" + "p" * 20}
+    c = G.Config(dict(base, GATE_VIEW_TOKEN=VIEW_TOKEN))
+    check("view token: read from the environment", (c.view_token, c.view_clash), (VIEW_TOKEN, False))
+    check("view token: empty by default", (G.Config(base).view_token, G.Config(base).view_clash), ("", False))
+    for k in ("GATE_TOKEN", "GATE_HOST_TOKEN", "GATE_BENCH_TOKEN", "GATE_POWER_TOKEN"):
+        c = G.Config(dict(base, GATE_VIEW_TOKEN=base[k]))
+        check(f"view token equal to {k}: off", (c.view_token, c.view_clash), ("", True))
+    c = G.Config(dict(base, GATE_HOST_TOKEN=TOKEN, GATE_VIEW_TOKEN=TOKEN))
+    check("view token equal to a host token that is itself off (= GATE_TOKEN): off too", c.view_token, "")
+    check("ready poll: 0 or a negative value is raised to 0.1 s (no spin, no dead timing thread)",
+          [G.Config(dict(base, GATE_READY_POLL_S=v)).ready_poll_s for v in ("0", "-1", "2")], [0.1, 0.1, 2.0])
+
+
+def view_token_scenario():
+    """The view token reads GET /state, /host/overview, /host/thermal and /host/maintenance and nothing else; it never writes."""
+    env = Env()
+    root = os.path.join(env.d, "places"); os.makedirs(root)
+    PT = "powertok-" + "p" * 20
+    extra = {"GATE_HOST_TOKEN": HOST_TOKEN, "GATE_POWER_TOKEN": PT, "GATE_VIEW_TOKEN": VIEW_TOKEN, "PLACES_ROOT": root,
+             "PLACE_TICK_S": "3600", "PLACE_INCIDENT_S": "3600", "HOST_THERMAL_S": "3600"}
+    g = Gate(env, extra=extra)
+    code, st = g.j("/state", token=VIEW_TOKEN)
+    check("view: reads /state", (code, "services" in st, "llm" in st.get("services", {})), (200, True, True))
+    check("view: reads /host/overview like the host token", (g.req("/host/overview", token=VIEW_TOKEN)[0], g.req("/host/overview", token=HOST_TOKEN)[0]), (200, 200))
+    code, th = g.j("/host/thermal?minutes=5", token=VIEW_TOKEN)
+    check("view: reads /host/thermal (with its query)", (code, "rows" in th), (200, True))
+    check("view: reads /host/maintenance", g.j("/host/maintenance", token=VIEW_TOKEN), (200, {"maintenance": None}))
+    vo = (403, '{"why": "view_only"}')
+    check("view: no other GET (games, host state, screenshot, capture, clip, recordings, night prep, power state, odd paths)",
+          [g.req(p, token=VIEW_TOKEN) for p in ("/host/games", "/host/state", "/host/screenshot", "/host/capture", "/host/clip?s=5", "/host/rec/file?name=x",
+                                                 "/host/nightprep", "/power/state", "/power/maintenance", "/state/x", "/host/overview/x",
+                                                 "/state/", "/host/thermal/", "/host/maintenance/", "//host/games", "//power/state")],
+          [vo] * 16)
+    check("view: an allowed path with an odd query reads nothing", g.req("/host/maintenance?x=1", token=VIEW_TOKEN)[0], 404)
+    posts = (("/wake", {"port": g.ports["llm"], "stack": "a", "mode": "interactive"}), ("/off", {"stack": "a"}), ("/bench/start", {"stack": "b", "watts": 110}),
+             ("/host/power", {"action": "suspend"}), ("/host/launch", {"appid": 1}), ("/host/maintenance", {"on": True, "minutes": 30, "why": "x"}),
+             ("/host/rec", {"action": "start"}), ("/host/nightprep", {}), ("/power/maintenance", {"on": True, "minutes": 5}), ("/release", {"lease": "x", "close": True}))
+    check("view: every POST is refused (wake, off, bench, power, launch, maintenance, recording, night prep, power budget, release)",
+          [g.req(p, b, token=VIEW_TOKEN) for p, b in posts], [vo] * len(posts))
+    st = g.state()
+    check("view: nothing changed (no service, no maintenance, no bench, no suspend, no docker start)",
+          (any(v["running"] for v in st["services"].values()), st["maintenance"], st["bench"], env.calls("sudo -n systemctl"), env.calls("docker start")),
+          (False, None, None, [], []))
+    check("view: it is no place token", g.req("/place/state", token=VIEW_TOKEN)[0], 401)
+    check("view: the other tokens keep their own doors", (g.req("/state", token=TOKEN)[0], g.req("/host/maintenance", token=HOST_TOKEN)[0],
+                                                          g.req("/host/overview", token=TOKEN)[0], g.req("/state", token=HOST_TOKEN)[0]), (200, 200, 401, 401))
+    check("view: a wrong token is still 401", g.req("/host/overview", token="v1ew-token-for-tests-wrong-xxxx")[0], 401)
+    check("view: the log names no token", VIEW_TOKEN in g.logtext(), False)
+    g.stop()
+    # equal to the stacks' token: off; that token keeps exactly its old doors
+    env = Env()
+    g = Gate(env, extra=dict(extra, GATE_VIEW_TOKEN=TOKEN, PLACES_ROOT=os.path.join(env.d, "absent")))
+    check("view token = GATE_TOKEN: off, the stacks' token reads /state but not /host/*", (g.req("/state")[0], g.req("/host/overview", token=TOKEN)[0]), (200, 401))
+    check("view token = GATE_TOKEN: logged", "GATE_VIEW_TOKEN equals another token" in g.logtext(), True)
+    g.stop()
+    # equal to a place token: off
+    env = Env()
+    root = os.path.join(env.d, "places"); os.makedirs(os.path.join(root, "p1"))
+    import hashlib
+    open(os.path.join(root, "p1", ".gate.hash"), "w").write(hashlib.sha256(VIEW_TOKEN.encode()).hexdigest())
+    g = Gate(env, extra=dict(extra, PLACES_ROOT=root))
+    check("view token = a place token: off", (g.req("/state", token=VIEW_TOKEN)[0], g.req("/host/overview", token=VIEW_TOKEN)[0]), (401, 401))
+    check("view token = a place token: logged", "GATE_VIEW_TOKEN equals a place token" in g.logtext(), True)
+    g.stop()
+    # unset: the host's doors are as before
+    env = Env()
+    g = Gate(env, extra=dict(extra, GATE_VIEW_TOKEN=""))
+    check("view token unset: that value opens nothing", (g.req("/state", token=VIEW_TOKEN)[0], g.req("/host/overview", token=VIEW_TOKEN)[0]), (401, 401))
+    g.stop()
+
+
+def ready_s_scenario():
+    """ready_s: seconds from the gate's start of a service to its first /healthz 200, in usage.jsonl and /state last_ready_s."""
+    env = Env()
+    env.mod_container("upscaler", "running")                 # already up when the gate starts: adopted, no start to time
+    g = Gate(env, extra={"GATE_READY_POLL_S": "0.1"})
+    fk = FakeService(g.ports["llm"]); fk.healthy = False
+    check("ready_s: nothing timed yet -> null", g.state()["services"]["llm"]["last_ready_s"], None)
+    code, w = g.wake("llm")
+    check("ready_s: started, 202", code, 202)
+    time.sleep(0.6)
+    check("ready_s: not ready yet -> still null", g.state()["services"]["llm"]["last_ready_s"], None)
+    fk.healthy = True
+    check("ready_s: timed by the gate's own probe, no second wake needed", wait_until(lambda: g.state()["services"]["llm"]["last_ready_s"] is not None, 5), True)
+    r = g.state()["services"]["llm"]["last_ready_s"]
+    check("ready_s: about the time it took (0.6 s here)", 0.4 <= r <= 3.0, True)
+    check("ready_s: the log says it", "llm ready after" in g.logtext(), True)
+    check("ready_s: an adopted service has none", (g.wake("upscaler")[0], g.state()["services"]["upscaler"]["last_ready_s"]), (200, None))
+    g.j("/done", {"lease": w["lease"]})
+    g.advance(5)
+    check("ready_s: the run idles out", wait_until(lambda: any(x["service"] == "llm" for x in env.ledger()), 8), True)
+    rec = [x for x in env.ledger() if x["service"] == "llm"][-1]
+    check("ready_s: written to the ledger, equal to /state", (rec.get("ready_s"), "ready_miss" in rec), (r, False))
+    g.stop()
+    up = [x for x in env.ledger() if x["service"] == "upscaler"]
+    check("ready_s: the adopted run's line has none", [("ready_s" in x, "ready_miss" in x) for x in up], [(False, False)])
+    # a fresh gate on the same state dir shows the last ready_s of the ledger
+    g = Gate(env, extra={"GATE_READY_POLL_S": "0.1"})
+    st = g.state()["services"]
+    check("ready_s: a new gate seeds last_ready_s from the ledger", (st["llm"]["last_ready_s"], st["tts"]["last_ready_s"]), (r, None))
+    # a service whose /healthz never answers: ready_miss after 3x its budget, no ready_s
+    code, w = g.wake("tts", mode="batch", batch="b1", jobs=5)
+    check("ready_s: a batch start, 202", code, 202)
+    g.advance(3 * 20 + 5)
+    time.sleep(0.5)
+    check("ready_s: release closes the run", g.j("/release", {"lease": w["lease"], "close": True})[0], 200)
+    check("ready_s: its line is written", wait_until(lambda: any(x["service"] == "tts" for x in env.ledger()), 8), True)
+    rec = [x for x in env.ledger() if x["service"] == "tts"][-1]
+    check("ready_s: never ready -> ready_miss, no ready_s, /state stays null", ("ready_s" in rec, rec.get("ready_miss"), g.state()["services"]["tts"]["last_ready_s"]), (False, True, None))
+    check("ready_s: no unexpected calls", env.calls("UNEXPECTED"), [])
+    fk.srv.shutdown(); g.stop()
 
 
 class FakeTime:
@@ -2454,7 +2597,7 @@ def queue_scenario():
 
 
 if __name__ == "__main__":
-    for fn in (queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
+    for fn in (unlock_drift_unit, view_token_unit, view_token_scenario, ready_s_scenario, queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
                busy_stop_scenario, evict_scenario, power_retry_scenario, block_match_scenario, socket_scenario, install_scenario,
                run_services_scenario):
         try:
