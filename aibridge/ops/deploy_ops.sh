@@ -87,6 +87,8 @@ ssh "$HOST" "export XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}; sy
     systemctl --user is-enabled \$t >/dev/null 2>&1 || { systemctl --user enable --now \$t && echo \"  enabled \$t\"; }; done;
   systemctl --user list-timers --no-pager | head -20; systemctl --user --failed --no-pager | head -5" || { echo "systemctl step failed" >&2; exit 1; }
 printf '%s\n' "${UNIT_CHANGED[@]}" | grep -q aibridge-waker && echo "note: aibridge-waker.service changed: restart it when no stack is waking"
+printf '%s\n' "${CHANGED[@]}" | grep -qE '^ops/(wake|lib)/[^/]+\.py$' \
+  && echo "note: the waker's code changed (ops/wake or ops/lib): it runs the old code until restarted; restart it when no stack is waking (systemctl --user restart aibridge-waker); after_batch checks waker_code"
 printf '%s\n' "${CHANGED[@]}" "${UNIT_CHANGED[@]}" | grep -qxF -e ops/scan/scanner.py -e ops/scan/aibridge-scan.service \
   && echo "note: ops/scan/scanner.py or aibridge-scan.service changed: restart it when no scan is running (systemctl --user restart aibridge-scan)"
 echo "done"
