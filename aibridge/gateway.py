@@ -561,7 +561,7 @@ GATE_WAIT_NOTE = "waiting in the GPU machine's shared line"    # trabajos counts
 # "woke": gate URLs this command already tried to wake (N7: once per command); "asleep": hosts that stayed asleep after that try
 # "job": this command's job id in a gate's shared line, "units" its size (a chained video), "ticket": {"gate", "ticket"} while it waits in a line
 GATE = {"leases": [], "refused": [], "error": None, "alive": set(), "dead": set(), "term": False, "filtered": [], "woke": set(), "asleep": set(),
-        "job": None, "units": 1, "ticket": None}
+        "job": None, "units": 1, "ticket": None, "started": set()}   # started: hosts whose gate answered 202 for this command (job_cold)
 GATE_REACH_TIMEOUT = float(os.environ.get("GATEWAY_GATE_REACH_TIMEOUT", "3"))   # TCP check of a service port before a wake
 # What a bot says when it cannot do a GPU job at all (nothing set up for it, or its network cannot reach the machine): no promise,
 # no retry, and the two ways forward the operator chose: another bot that can (task board) or a machine connected for this bot.
@@ -975,6 +975,8 @@ def gate_ready(h, kind=None, budget=None, queue_wait=None):
         if gate_call(g, "POST", "/off", {"stack": stack_name(), "port": None, "keep_queue": True}, timeout=to)[0] == 200:
             code, d = wake()
     lease = _lease(d.get("lease")) if code in (200, 202) else None
+    if code == 202 and lease is not None:
+        GATE["started"].add(h["name"])           # the gate is starting the service for this job: a cold run (telemetry B1)
     if lease is not None:
         gate_term_handler()
         same = [x for x in GATE["leases"] if x["host"] == h["name"] and x["lease"] == lease]
@@ -1149,7 +1151,7 @@ def gate_finish():
     Never raises: it runs in main()'s finally and must not change the command's own exit code."""
     gate_cancel()                     # still waiting in a shared line (cut, or out of its budget): leave it
     leases, GATE["leases"], GATE["refused"], GATE["error"], GATE["filtered"] = GATE["leases"], [], [], None, []
-    GATE["alive"], GATE["dead"], GATE["woke"], GATE["asleep"] = set(), set(), set(), set()
+    GATE["alive"], GATE["dead"], GATE["woke"], GATE["asleep"], GATE["started"] = set(), set(), set(), set(), set()
     job, GATE["job"], GATE["units"] = GATE.get("job"), None, 1
     for k in ("maint_until", "maint_owner", "queue_span"):
         GATE.pop(k, None)
