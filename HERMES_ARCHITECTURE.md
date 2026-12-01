@@ -160,7 +160,7 @@ Per-stack configuration and operator scripts:
 
 - Master config is `ops/gateways.json` (untracked; format in `gateways.json.example`). `ops/gateways_sync.py` writes each stack's own entry to its `gateways.json`, mounted read-only at
   `/etc/aibridge`. A stack dropped from the master loses its file.
-- Per-stack keys include `llm`, `gpu`, `stt`, `voice`, `cpu`, `lang`, `tts_voice`, `tts_voices`, `cloud_direct`, `cloud_mode`, `cloud_order`, `aux_order`, `subagent_spread`, `subagent_pool`, `job_decide`, `tareas`, `web`.
+- Per-stack keys include `llm`, `gpu`, `stt`, `voice`, `cpu`, `lang`, `tts_voice`, `tts_voices`, `cloud_direct`, `cloud_mode`, `cloud_order`, `aux_order`, `reasoning_budget`, `subagent_spread`, `subagent_pool`, `job_decide`, `tareas`, `web`.
 
 Skill packs:
 
@@ -441,6 +441,10 @@ Cloud model choice:
 - Hermes's own calls with no tools (compaction summaries, titles, memory reviews) put `AUX_FIRST` (nemotron-3-ultra) in front of that
   order: for compactions it measured median 5.5 s / p90 22 s against super's 11.8 s / 90 s. A stack's `aux_order` replaces it; `[]` keeps the
   conversation order.
+- A turn (not an aux call) to nemotron-3.5-super goes with thinking on and `reasoning_budget` 512 (router.py `MODEL_EXTRA`; a stack's
+  `reasoning_budget` 64..4096 overrides it, 0 sends nothing). Measured 2026-12-01: the best main model that way (thinking off failed logic and
+  tool use). If NVIDIA refuses the fields (HTTP 400/422) the same model is asked again without them, and they stay off for an hour. The
+  eval log rows carry `rb` (and `rtok` when the provider reports reasoning tokens).
 - The router tells Hermes a context window of 81,920 tokens (the home model's), or 106,496 (`ROUTER_CLOUD_WINDOW`) on a `cloud_direct` stack.
   Hermes floors its compaction trigger at 75% of a window under 512k and at 64,000 tokens, so with 81,920 the trigger was 64k whatever
   `HERMES_COMPRESSION_THRESHOLD` said; a compacted conversation keeps ~41-53k, so it compacted every few minutes. 106,496 gives ~79.9k.
