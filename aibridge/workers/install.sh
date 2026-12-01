@@ -37,6 +37,7 @@ put "$SRC/agenda_file.py" "$DEST/agenda_file.py" 0644   # the agenda runner's fi
 put "$SRC/../trabajos.py" "$DEST/trabajos.py" 0644      # the ledger, for `apply: direct` (with docker the image's own is used)
 put "$SRC/../ops/lib/bus.py" "$DEST/lib/bus.py" 0644
 put "$SRC/../ops/lib/notify.py" "$DEST/lib/notify.py" 0644   # the agenda tells the operator (ops bot) about a reminder it gave up
+put "$SRC/status_push.py" "$DEST/status_push.py" 0644     # the overview's status push (step 8; off without its own config)
 
 say "3. config $CONF"
 if [ ! -f "$CONF" ]; then
@@ -126,6 +127,21 @@ done
 say "7. timers run without a login session"
 if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ]; then echo "   ok linger is on"
 else echo "   linger is OFF: the timers stop when you log out. Run once: sudo loginctl enable-linger $(id -un)"; fi
+
+say "8. status push to the overview (WORKERS.md section 13)"
+SCONF="${STATUS_CONFIG:-$HOME/.config/aibridge-status/status.json}"
+if [ -f "$SCONF" ]; then
+  CHANGED=
+  [ "$(stat -c %a "$SCONF")" = 600 ] || run chmod 600 "$SCONF"
+  STATUS_CONFIG="$SCONF" python3 "$SRC/status_push.py" snapshot >/dev/null || die "status_push.py snapshot failed with $SCONF (above)"
+  for f in aibridge-status.service aibridge-status.timer; do
+    unit "$f" "$(cat "$SRC/status_units/$f")"
+  done
+  [ -n "$CHANGED" ] && run systemctl --user daemon-reload
+  systemctl --user is-active --quiet aibridge-status.timer && echo "   on aibridge-status.timer" || run systemctl --user enable --now aibridge-status.timer
+else
+  echo "   off: no $SCONF (copy status.json.example there, mode 600, with the drop token file, then run this again)"
+fi
 
 say "done"
 echo "   status:  python3 $DEST/worker.py status      events: ~/.local/share/aibridge-workers/events.jsonl (or state_dir)"

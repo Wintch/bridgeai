@@ -948,5 +948,180 @@ check("unit: commented LoadCredential for zabbix.token and OVERVIEW_ZABBIX_TOKEN
 check("no token anywhere in what the selftest printed or served", ZTOKEN in LOGS.getvalue(), False)
 ov.ZBX_URL = ""
 
+# ==== the GPU machine's containers and models (/host/inventory): read only while awake, the last one shown while asleep ====
+ov.ZBX_URL, ov.POWER, ov.STACKS, ov.SERVERS, ov.MAPA_MAP = "", "", "", [], ""
+ov.CACHE.update(inv=None, inv_at=0, thermal=None, thermal_at=0, run=None, state_refused_at=0)
+WAKE4 = {"gpuA": {"despierta": True, "visto": NOW, "motivos": []}}
+ROUTES["/estado4"] = (200, WAKE4)
+tok4 = os.path.join(tempfile.mkdtemp(prefix="overview-inv-"), "view.token"); open(tok4, "w").write("view-token-4")
+ov.WAKE, ov.GATE, ov.GATE_MACHINE, ov.TOKEN_FILE, ov.VIEW_TOKEN_FILE = f"http://127.0.0.1:{P}/estado4", f"http://127.0.0.1:{P}/g4", "gpuA", "", tok4
+SVC4 = {n: {"state": st, "since": NOW - 300, "leases": 1 if st == "busy" else 0, "last_stop": None, "comfy": None}
+        for n, st in (("llm", "ready"), ("imggen", "busy"), ("stt", "starting"), ("tts", "stopping"), ("vidgen", "stopped"))}
+SVC4["imggen"]["comfy"] = True
+SVC4["upscaler"] = {"state": "evicted", "since": NOW - 90, "leases": 0, "last_stop": {"reason": "evicted", "t": NOW - 90}, "comfy": None}
+SVC4["mosher"] = {"state": "stopped", "since": None, "leases": 0, "last_stop": None, "comfy": None}
+SVC4["<b>x</b>"] = {"state": "ready"}
+img = lambda k: str(k) * 12
+CONT4 = [{"name": n, "kind": "service", "state": "running" if SVC4[n]["state"] in ("ready", "busy", "starting", "stopping") else "exited",
+          "image": img(i), "tag": f"{n}:latest", "created": NOW - 3 * 86400, "current": True, "started": NOW - 300, "finished": None}
+         for i, n in enumerate(("llm", "imggen", "stt", "tts", "vidgen", "upscaler"), 1)]
+CONT4[0]["llm"] = {"model": "main.gguf", "mmproj": "../../etc/passwd"}
+CONT4 += [{"name": "anadoc", "kind": "place", "state": "running", "image": "a" * 12, "tag": "bridgeai-place-resolve:latest", "created": NOW - 9 * 86400,
+           "current": True, "started": NOW - 600, "place": "ana", "person": "ana", "type": "resolve"},
+          {"name": "bobgamesdoc", "kind": "place", "state": "paused", "image": "b" * 12, "tag": "bridgeai-place-steam:latest", "created": NOW - 86400,
+           "current": False, "started": NOW - 7200, "place": "bobgames", "person": "bob", "type": "steam"},
+          {"name": "caldoc", "kind": "place", "state": "running", "image": "c" * 12, "tag": "bridgeai-place:latest", "created": NOW - 86400,
+           "current": True, "started": NOW - 60, "place": "cal", "person": "cal", "type": "desktop"},
+          {"name": "dandoc", "kind": "place", "state": "exited", "image": "d" * 12, "tag": "bridgeai-place-quake:latest", "created": NOW - 86400,
+           "current": None, "finished": NOW - 4000, "place": "dan", "person": "dan", "type": "quake"},
+          {"name": "<script>x</script>doc", "kind": "place", "state": "running"},
+          {"name": "helper", "kind": "other", "state": "running", "image": "e" * 12, "tag": "<i>tag</i>"}]
+MODELS4 = [{"name": "main.gguf", "bytes": 5_154_941_280, "services": ["llm"], "loaded": True, "llm_pick": True},
+           {"name": "other-4b.gguf", "bytes": 2_740_937_888, "services": ["llm"], "loaded": False, "llm_pick": False},
+           {"name": "diffusion_models/flux.safetensors", "bytes": 7_751_105_712, "services": ["imggen"], "loaded": None},
+           {"name": "mobiuslabs/whisper", "bytes": 1_621_667_654, "services": ["stt"], "loaded": False},
+           {"name": "../../etc/shadow", "bytes": 1}, {"name": "<img src=x>.gguf", "bytes": 1}]
+INV4 = {"at": NOW - 20, "ok": True, "containers": CONT4, "services": SVC4, "models": MODELS4, "models_at": NOW - 300, "skipped": 2, "truncated": False}
+ROUTES["/g4/host/inventory"] = (200, INV4)
+ROUTES["/g4/host/overview"] = (200, {"places": [{"place": "ana", "running": True, "viewers": 1}, {"place": "cal", "running": True, "viewers": 0}],
+                                     "host": {}, "running": 2, "watched": 1})
+d = ov.collect(); h = ov.page(d)
+inv = d["inventory"]["data"]
+check("inventory: read while the GPU machine is awake, cleaned (bad names and paths dropped, llm's odd mmproj dropped)",
+      (d["inventory"]["live"], sorted(c["name"] for c in inv["containers"]), "<b>x</b>" in inv["services"],
+       [m["name"] for m in inv["models"]], [c.get("llm") for c in inv["containers"] if c["name"] == "llm"]),
+      (True, ["anadoc", "bobgamesdoc", "caldoc", "dandoc", "helper", "imggen", "llm", "stt", "tts", "upscaler", "vidgen"], False,
+       ["main.gguf", "other-4b.gguf", "diffusion_models/flux.safetensors", "mobiuslabs/whisper"], [{"model": "main.gguf", "mmproj": None}]))
+blk = h[h.index("<h2>Contenedores y modelos"):h.index("<h2>Servidores de juego")]
+for svc, cls, word in (("llm", "s-on", "listo"), ("imggen", "s-busy", "trabajando"), ("stt", "s-wake", "arrancando"), ("tts", "s-wake", "apagándose"),
+                       ("vidgen", "s-sleep", "parado"), ("upscaler", "s-hold", "desalojado")):
+    check(f"inventory: service {svc} is '{word}' with its colour", f"<tr><td>{svc}</td><td><span class='chip {cls}'>{word}</span>" in blk)
+check("inventory: a gate service with no container and no history is not listed (not installed on this host)", "<td>mosher</td>" in blk, False)
+check("inventory: ComfyUI loaded, the eviction with its time, one request", ("ComfyUI cargado" in blk, "desalojado para dar lugar a otro · " in blk,
+                                                                           "1 pedido</span>" in blk), (True, True, True))
+for place, cls, word in (("anadoc", "s-busy", "en uso"), ("bobgamesdoc", "s-hold", "congelado"), ("caldoc", "s-on", "abierto"), ("dandoc", "s-sleep", "cerrado")):
+    check(f"inventory: place {place} is '{word}'", f"<span class='chip {cls}'>{word}</span>" in blk.split(f"<td>{place}</td>")[1].split("</tr>")[0])
+check("inventory: person and type of each place", ("<td>bob</td><td>juegos (Steam)</td>" in blk, "<td>ana</td><td>edición (Resolve)</td>" in blk,
+                                                  "<td>dan</td><td>servidor Quake</td>" in blk), (True, True, True))
+check("inventory: build colours (red: older than 7 days, yellow: a newer build waits, green: the tag's image)",
+      ("class='b b-old'" in blk.split("<td>anadoc</td>")[1].split("</tr>")[0], "class='b b-behind'" in blk.split("<td>bobgamesdoc</td>")[1].split("</tr>")[0],
+       "class='b b-ok'" in blk.split("<td>llm</td>")[1].split("</tr>")[0]), (True, True, True))
+check("inventory: models in VRAM, on disk, and loaded per request; the llm's pick named; sizes",
+      ("<div class='m vram'><span class=node></span><span class=mn>main.gguf</span><span class=ms>5.2 GB</span>" in blk, "el que carga llm" in blk,
+       "<div class='m disk'><span class=node></span><span class=mn>other-4b.gguf</span>" in blk, "<div class='m maybe'>" in blk,
+       "Modelos · 4 en disco, 1 en VRAM ahora" in blk, "2 archivos sin listar" in blk), (True,) * 6)
+check("inventory: no markup from the gate reaches the page (names and tags outside their patterns are dropped)",
+      ("<script>x" in h, "<i>tag" in h, "<img src=x>" in h, "&lt;i&gt;tag" in blk), (False, False, False, False))
+check("inventory: a legend for the states and one for the builds", ("<span class='lg s-hold'>desalojado o congelado</span>" in blk, "class='legend blg'" in blk), (True, True))
+n_inv = HITS.get("/g4/host/inventory", 0)
+WAKE4["gpuA"]["despierta"] = False
+d = ov.collect(); h = ov.page(d)
+check("inventory: a sleeping machine is never asked", HITS.get("/g4/host/inventory", 0), n_inv)
+check("inventory: asleep, the last read is shown with its age and why", ("Lectura de hace" in h and "la máquina duerme (no se la despierta para mirar)" in h,
+                                                                        "main.gguf" in h), (True, True))
+ov.CACHE.update(inv=None, inv_at=0)
+check("inventory: asleep and never read: one line", "Sin inventario: la máquina duerme" in ov.page(ov.collect()))
+WAKE4["gpuA"]["despierta"] = True
+ROUTES["/g4/host/inventory"] = (403, {"why": "view_only"})
+check("inventory: a gate without /host/inventory yet: said so", "el gate todavía no da el inventario" in ov.page(ov.collect()))
+ROUTES["/g4/host/inventory"] = (200, INV4)
+
+# ==== Permanente and Tareas: the always-on machines' pushes (drop listener) ====
+ddir = tempfile.mkdtemp(prefix="overview-drop-")
+DTOK = {"waker": "drop-waker-token-0123456789", "data": "drop-data-token-0123456789"}
+for lab, t in DTOK.items():
+    open(os.path.join(ddir, lab), "w").write(t + "\n")
+    os.environ[ov.DROP_LABELS[lab]] = os.path.join(ddir, lab)
+ov.DROP_LISTEN = "127.0.0.1:0"
+dsrv = ThreadingHTTPServer(("127.0.0.1", 0), ov.DropHandler); dsrv.daemon_threads = True
+threading.Thread(target=dsrv.serve_forever, daemon=True).start()
+DP = dsrv.server_address[1]
+
+
+def drop_post(path, body, token=None, method="POST", raw=None):
+    c = http.client.HTTPConnection("127.0.0.1", DP, timeout=10)
+    b = raw if raw is not None else json.dumps(body).encode()
+    c.request(method, path, body=b if method == "POST" else None, headers={"Authorization": "Bearer " + token} if token else {})
+    r = c.getresponse(); out = r.read(); c.close()
+    return r.status, out
+
+
+SECRET4 = "PERSON-TEXT-never-on-the-page"
+U = lambda name, **kw: dict({"name": name, "scope": "system", "load": "loaded", "active": "active", "sub": "running", "since": NOW - 7200,
+                             "result": "success", "status": 0, "restarts": 0, "last_error": None}, **kw)
+PUSH_VM = {"v": 1, "label": "waker", "at": NOW - 5, "up_s": 86400 * 3, "units": [
+    U("waker.service"), U("bridgeai-power.service", restarts=2),
+    U("bridgeai-door.service", active="failed", sub="failed", result="exit-code", status=1, last_error={"t": NOW - 120, "result": "exit-code", "status": 1}),
+    U("broker-sombra.service", load="not-found", active="inactive"),
+    U("tgapi-limpieza.timer", sub="waiting", last_trigger=NOW - 1800, next=NOW + 1800),
+    U("tgapi-limpieza.service", active="inactive", sub="dead", since=NOW - 1790),
+    U("<script>.service"), U("x.service", description=SECRET4)], "nfs": {"active": True, "exports": 2, "clients": 1}}
+PUSH_ES = {"v": 1, "label": "data", "at": NOW - 10, "up_s": 3600, "units": [
+    U("nfs-server.service"), U("aibridge-worker-agenda.timer", scope="user", last_trigger=NOW - 20, next=NOW + 40),
+    U("aibridge-worker-agenda.service", scope="user", active="activating", sub="start"),
+    U("aibridge-worker-subs.timer", scope="user", last_trigger=NOW - 3600, next=NOW + 7200),
+    U("aibridge-worker-subs.service", scope="user", active="inactive", sub="dead", result="exit-code", status=3,
+      last_error={"t": NOW - 3500, "result": "exit-code", "status": 3})],
+    "nfs": {"active": True, "exports": 44, "clients": 1},
+    "workers": {"runs": [{"type": "subs", "stack": "ana", "last_run": NOW - 3600, "result": "ok", "rc": 0, "secs": 3300, "waiting": 0},
+                         {"type": "jobnight", "stack": "bob", "last_run": NOW - 9000, "result": "send", "rc": 1, "secs": 60, "waiting": 2},
+                         {"type": "revista", "stack": "cal", "last_run": None, "result": None},
+                         {"type": "evil", "stack": "ana"}, {"type": "subs", "stack": "<b>x</b>"}],
+                "agenda": [{"stack": "ana", "entries": 4, "paused": 1, "reminders": 2, "retrying": 1, "running": 0, "next": NOW + 600, "read": NOW - 30,
+                            "send": "ok", "problem": None, "notices": 3, "label": SECRET4},
+                           {"stack": "bob", "entries": None, "problem": "agenda_unreadable", "notices": None},
+                           {"stack": "cal", "entries": 1, "reminders": 1, "send": "no_route", "notices": 0}],
+                "jobs": [{"stack": "ana", "running": 1, "queued": 2, "cut_24h": 1, "failed_24h": 0, "labels": [SECRET4]},
+                         {"stack": "bob", "unreadable": True}]}}
+check("drop: no token 401, the other label's token 401, a wrong path 404, GET 405",
+      (drop_post("/drop/waker", PUSH_VM)[0], drop_post("/drop/waker", PUSH_VM, DTOK["data"])[0], drop_post("/drop/other", PUSH_VM, DTOK["waker"])[0],
+       drop_post("/drop/waker", None, DTOK["waker"], "GET")[0]), (401, 401, 404, 405))
+check("drop: not JSON 400, a payload of another label 400, over 64 KB 413, a query string refused",
+      (drop_post("/drop/waker", None, DTOK["waker"], raw=b"{nope")[0], drop_post("/drop/waker", PUSH_ES, DTOK["waker"])[0],
+       drop_post("/drop/waker", None, DTOK["waker"], raw=b"x" * 70000)[0], drop_post("/drop/waker?a=1", PUSH_VM, DTOK["waker"])[0]), (400, 400, 413, 404))
+check("drop: nothing taken from the refused pushes", ov.DROP, {})
+check("drop: the right token and payload are taken (200)", (drop_post("/drop/waker", PUSH_VM, DTOK["waker"]), drop_post("/drop/data", PUSH_ES, DTOK["data"])[0]),
+      ((200, b'{"ok": true}'), 200))
+d = ov.collect(); h = ov.page(d)
+perm = h[h.index("<h2>Permanente"):]
+vm = perm[:perm.index("máquina de los datos")]
+check("permanente: the wake service machine's card: a failed unit makes it 'con problemas', its error and code shown", ("<span class=tag>1 con problemas</span>" in vm,
+      "<li class='s-alert'><b>bridgeai-door</b> <span class='chip s-alert'>falló</span>" in vm, "último error" in vm and "exit-code, código 1" in vm),
+      (True, True, True))
+check("permanente: an active service with its start and restarts; a missing one 'no instalada'; a timer with last and next run, its service inside",
+      ("<b>waker</b> <span class='chip s-on'>activo</span>" in vm, "2 reinicios" in vm, "<b>broker-sombra</b> <span class='chip s-sleep'>no instalada</span>" in vm,
+       "<b>tgapi-limpieza</b> <span class='chip s-on'>esperando su hora</span>" in vm and "próxima" in vm, vm.count("<b>tgapi-limpieza</b>")), (True, True, True, True, 1))
+check("permanente: what this page sees itself (wake service, itself) and the NFS counts", ("<b>despertador</b> <span class='chip s-on'>contesta /estado</span>" in vm,
+      "<b>esta página</b>" in vm, "2 exportaciones a 1 cliente" in vm), (True, True, True))
+es = perm[perm.index("máquina de los datos"):]
+check("permanente: the data machine: the agenda tick running now, the subs timer with its last run's failure",
+      ("<b>aibridge-worker-agenda</b> <span class=sub>(usuario)</span> <span class='chip s-busy'>corriendo ahora</span>" in es,
+       "<b>aibridge-worker-subs</b> <span class=sub>(usuario)</span> <span class='chip s-alert'>la última corrida falló</span>" in es), (True, True))
+tk = h[h.index("<h2>Tareas"):]
+check("tareas: last run, result, next run per worker and bot; a bad type or stack dropped",
+      ("<tr><td>subs</td><td>ana</td>" in tk and "<span class='chip s-on'>bien</span>" in tk.split("<td>ana</td>")[1].split("</tr>")[0],
+       "<span class='chip s-alert'>no se pudo enviar</span><span class=sub>código 1</span>" in tk, "<span class='chip s-sleep'>nunca corrió</span>" in tk,
+       "evil" in tk, "&lt;b&gt;" in tk or "<b>x</b>" in tk), (True, True, True, False, False))
+check("tareas: the agenda's counts, the notices held, a problem, a bot that cannot be reached with reminders pending",
+      ("<tr><td>ana</td><td><span class='chip s-on'>bien</span></td><td>4 <span class=sub>1 en pausa</span></td><td>2</td><td>1</td><td>3</td>" in tk,
+       "<span class='chip s-alert'>agenda ilegible</span>" in tk, "<span class='chip s-alert'>sin ruta al bot</span>" in tk), (True, True, True))
+check("tareas: the job ledger counts (cut in warn colour) and an unreadable one said", ("<td>1</td><td>2</td><td><span class=warn>1</span></td><td>0</td>" in tk,
+      "no legible para el usuario del worker" in tk), (True, True))
+dj = json.dumps(d)
+check("drop: no label, text, description or token of a push reaches the page or the JSON",
+      (SECRET4 in h, SECRET4 in dj, any(t in h or t in dj for t in DTOK.values()), "<script>" in perm), (False, False, False, False))
+ov.DROP["data"]["received"] = NOW - 900
+h = ov.page(ov.collect())
+check("drop: a push older than 3 min: the card says so, Tareas says the data is old", ("último dato hace 15 min" in h, "el envío no llega" in h), (True, True))
+ov.DROP.clear(); os.environ.pop(ov.DROP_LABELS["data"])
+h = ov.page(ov.collect())
+check("drop: nothing pushed yet: the wake service machine still shows what the page sees itself, the data machine 'envío sin configurar' without its token",
+      ("<b>esta página</b>" in h, "envío sin configurar" in h, "Sin datos: la máquina de los datos no envió su estado todavía" in h), (True, True, True))
+unit = open(os.path.join(HERE, "bridgeai-overview.service")).read()
+check("unit: commented LoadCredential lines for the two drop tokens and their files", all(x in unit for x in (
+    "#LoadCredential=drop-waker.token:/etc/bridgeai-overview/drop-waker.token", "#LoadCredential=drop-data.token:/etc/bridgeai-overview/drop-data.token",
+    "Environment=OVERVIEW_DROP_TOKEN_FILE_WAKER=%d/drop-waker.token", "Environment=OVERVIEW_DROP_TOKEN_FILE_DATA=%d/drop-data.token")))
+dsrv.shutdown()
+
 print("ALL OK" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)

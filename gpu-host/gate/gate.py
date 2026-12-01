@@ -48,9 +48,15 @@ containers of the table below and one fixed `sudo -n /usr/bin/nvidia-smi -pl W`;
                     and its tickets in the shared line (their next poll: 409 queue_off) unless keep_queue
   POST /bench/start {"stack", "watts"}  200 {"bench": id} | 409 {"why": "busy_jobs"|"bench"|"vr"|"busy"} | 503 power_failed
   POST /bench/watts {"bench", "watts"}  change the cap of the running bench; /bench/end {"bench"} restores the old limit
+  GET  /host/inventory  (view or host token) {"at", "ok", "containers": [{name, kind service|place|other, state, image, tag, created,
+                    current, started, finished, exit_code, oom, place/person/type for a place, llm: {model, mmproj} for llm}],
+                    "services": {name: {state stopped|starting|ready|busy|stopping|evicted, since, leases, last_stop: {reason, t}, comfy}},
+                    "models": [{name, bytes, services, loaded true|false|null, llm_pick}], "models_at", "skipped", "truncated"}
+                    from the gate's own background reads (inventory.py: every GATE_INVENTORY_S, models every GATE_MODELS_SCAN_S) and
+                    its memory: a request never runs docker or reads a disk. {"at": null} until the first read.
   Bearer GATE_TOKEN on everything but /healthz and /bench/*. /bench/* takes ONLY Bearer GATE_BENCH_TOKEN (a different value; never the
   stacks' token): 403 {"why": "bench_disabled"} while GATE_BENCH_TOKEN is unset or equals GATE_TOKEN. GATE_VIEW_TOKEN (the operator's
-  overview page) reads GET /state, /host/overview, /host/thermal and /host/maintenance and nothing else: 403 {"why": "view_only"} on any
+  overview page) reads GET /state, /host/overview, /host/thermal, /host/maintenance and /host/inventory and nothing else: 403 {"why": "view_only"} on any
   other path or any POST; off while unset or equal to any other token (the stacks', host, bench, power or a place token). 400 bad body, 401 bad token, 413 body over 4 KB. Answers carry fixed
   words only: no process names, no paths.
 
@@ -89,7 +95,8 @@ flight, then every /wake without the bench id gets 409 "bench", the cap is the b
 /bench/end (or GATE_BENCH_TTL_S, default 3600 s, or a person's session starting) restores the limit found before.
 
 Config: gpu-host/host.env (KEY=VALUE lines, never sourced here) and the environment (wins). Keys: GATE_TOKEN (required), GATE_BENCH_TOKEN (for /bench/*; unset = bench mode off),
-GATE_VIEW_TOKEN (read-only overview; unset = off), GATE_READY_POLL_S 1 (how often a fresh start's /healthz is asked to time ready_s),
+GATE_VIEW_TOKEN (read-only overview; unset = off), GATE_INVENTORY_S 60 (the overview's container read, 0 = off; it runs only with a
+host or view token), GATE_MODELS_SCAN_S 600 (the model folders' listing), GATE_READY_POLL_S 1 (how often a fresh start's /healthz is asked to time ready_s),
 GATE_PORT 8700, GATE_BIND (default GPU_BIND_ADDR or 0.0.0.0), GATE_IDLE_S 600, GATE_IDLE_<SERVICE> (e.g. GATE_IDLE_VIDGEN),
 GATE_BATCH_TTL_S 7200, GATE_EXT_CLOSE_WAIT_S 60, GATE_BENCH_TTL_S 3600, GATE_IDLE_RESOLVE 300, GATE_BLOCK_PROCS (comma-separated regexes; each is matched against the program path, argv[0], and
 a "cmd:" prefix matches the whole command line instead), GATE_SOCKET_TIMEOUT_S 10, GATE_MAX_CONNS 64, GATE_STOP_WAIT_S 3, GATE_STATE_DIR
@@ -188,6 +195,7 @@ UNLOCK_UPSTREAM = ("none", "stable_newer", "beta_only", "unknown")
 UNLOCK_ITEMS = ("unlock_param", "unlock_dkms", "unlock_effect", "persistence", "rest_cap", "profile_cap", "driver_compat", "cpu_driver", "epp",
                 "governor", "boost", "llm_flags", "imggen_flags", "vidgen_flags", "comfy_version", "ram")
 VERSION_RE = re.compile(r"^[0-9][0-9.]{0,15}$")
+STOP_REASONS = ("idle", "evicted", "off", "released", "batch_done", "gate_stop")   # last_stop words (others: "other")
 INFLIGHT_MAX_S = 1800                                        # a wake with no done older than this no longer counts as a running job
 # The shared line (opt-in by "queue" in the /wake body): services that run one job at a time and that the bots share. A job of these waits
 # for a slot in arrival order instead of colliding inside the service (its own lock answers 429 to a second job). GATE_SLOTS_<SVC> overrides.
@@ -196,7 +204,7 @@ EST_DEFAULT = {"imggen": 30, "vidgen": 420, "vidpost": 300}  # seconds of one jo
 COLD_COST = {"imggen": 40, "vidgen": 120, "vidpost": 60}     # a stopped service loads its model before its first job
 LEDGER_SEED_BYTES = 65536                                    # the tail of usage.jsonl read at start for the last job_s of each service
 # GET paths the view token (GATE_VIEW_TOKEN) may read; a query string is allowed (/host/thermal?minutes=N)
-VIEW_PATHS = ("/state", "/host/overview", "/host/thermal", "/host/maintenance")
+VIEW_PATHS = ("/state", "/host/overview", "/host/thermal", "/host/maintenance", "/host/inventory")
 READY_WATCH_X = 3                                            # a start is timed until /healthz answers or 3x its ready budget passed
 
 
@@ -260,6 +268,9 @@ class Config:
         # how often a fresh start's /healthz is asked, to time ready_s; at least 0.1 s (0 would spin on a refused port, a negative
         # value would end the timing thread in time.sleep)
         self.ready_poll_s = max(0.1, float(self.get("GATE_READY_POLL_S", "1")))
+        # the overview's inventory (inventory.py): containers every inventory_s (0 = off), the model folders every models_scan_s
+        self.inventory_s = max(0.0, float(self.get("GATE_INVENTORY_S", "60") or 0))
+        self.models_scan_s = max(30.0, float(self.get("GATE_MODELS_SCAN_S", "600") or 600))
         self.port = int(self.get("GATE_PORT", "8700"))
         self.bind = self.get("GATE_BIND", "") or self.get("GPU_BIND_ADDR", "") or "0.0.0.0"
         self.idle_s = float(self.get("GATE_IDLE_S", "600"))
@@ -511,6 +522,8 @@ class Gate:
         self.last_ready = {}                                 # service -> seconds from its last start to its first /healthz 200 (ready_s)
         self.est_seed = self._ledger_seed()                  # service -> the last job_s of the ledger (and last_ready from its ready_s)
         self.blocked_cache = (-1e18, None)                   # (time, value) of the last blocked(), for the polls of waiting tickets
+        self.last_stop = {}                                  # service -> {"reason", "t"} of its last stop (the overview's "evicted")
+        self.inv = {"at": None, "ok": False, "containers": [], "models": [], "models_at": None, "skipped": 0, "truncated": False}
 
     # ---- docker ----
     def docker_ps(self):
@@ -809,6 +822,7 @@ class Gate:
         if not run:
             return
         end = time.time()
+        self.last_stop[svc] = {"reason": reason if reason in STOP_REASONS else "other", "t": int(end)}
         rec = {"service": svc, "start": int(run["start"]), "end": int(end), "seconds": int(round(end - run["start"])),
                "wh": round(run["wh"], 3), "limit_w": run["limit_w"], "stacks": run["stacks"], "stop_reason": reason}
         bench = run.get("bench") or (self.bench["id"] if self.bench else None)
@@ -1748,6 +1762,63 @@ class Gate:
             self.stop_service(s, "idle", lambda x: self.idle_expired(x, time.time()))
         self.power_sync()
 
+    # ---- the overview's inventory (inventory.py): read by its own loop, served from memory ----
+    def inventory_refresh(self, now=None):
+        """One read of the containers (docker) and, every models_scan_s, of the model folders. Call without the lock; never raises."""
+        inv = _inventory()
+        now = time.time() if now is None else now
+        try:
+            conts = inv.containers(run_cmd, set(SERVICES))
+        except Exception as e:                           # a docker oddity must not end the loop
+            log(f"inventory: containers failed ({type(e).__name__})")
+            conts = None
+        with self.lock:
+            cur = dict(self.inv)
+        scan = None
+        if cur["models_at"] is None or now - cur["models_at"] >= self.cfg.models_scan_s:
+            try:
+                scan = inv.scan_models(inv.model_roots(self.cfg.get))
+            except Exception as e:
+                log(f"inventory: model scan failed ({type(e).__name__})")
+        with self.lock:
+            if conts is not None:
+                self.inv.update(at=int(now), ok=True, containers=conts)
+            else:
+                self.inv["ok"] = False                       # the last good list stays, with its time
+            if scan is not None:
+                self.inv.update(models=scan["models"], models_at=int(now), skipped=scan["skipped"], truncated=scan["truncated"])
+
+    def service_states(self, now=None):
+        """{service: {state, since, leases, last_stop, comfy}} from the gate's memory only (lock held inside, no docker, no HTTP)."""
+        now = time.time() if now is None else now
+        out = {}
+        with self.lock:
+            for n in SERVICES:
+                run, seen, last = self.runs.get(n) or {}, self.svc_seen.get(n) or {}, self.last_stop.get(n)
+                if n in self.stopping:
+                    st = "stopping"
+                elif n in self.starting:
+                    st = "starting"
+                elif n in self.running:
+                    ready = run.get("ready") or "ready_s" in run or run.get("adopted")
+                    st = "busy" if (self.inflight(n, now) or seen.get("busy") is True) else "ready" if ready else "starting"
+                else:
+                    st = "evicted" if last and last["reason"] == "evicted" else "stopped"
+                comfy = None
+                if n in QUEUED and n in self.running and seen:
+                    comfy = not seen.get("asleep")           # the wrapper is up; ComfyUI (and a model) only while not "asleep"
+                out[n] = {"state": st, "since": int(run["start"]) if run.get("start") and n in self.running else (last or {}).get("t"),
+                          "leases": len(self.holders(n)), "last_stop": dict(last) if last else None, "comfy": comfy}
+        return out
+
+    def inventory(self):
+        """GET /host/inventory: the last background read and the services' states, with each model marked loaded or not."""
+        states = self.service_states()
+        with self.lock:
+            inv = json.loads(json.dumps(self.inv))           # a copy: the loop may replace it meanwhile
+        inv["models"] = _inventory().loaded(inv["models"], inv["containers"], states)
+        return dict(inv, services=states)
+
     # ---- the gate's own tasks (the places' night prep): GPU work with no service container ----
     def task_busy(self):
         """None when the card is free for a task of the gate's own, else why not: "vr" / "busy" (a person or the operator's switch), "bench",
@@ -2023,6 +2094,8 @@ def make_handler(gate):
                 return self._send(200, hc.state())
             if method == "GET" and self.path == "/host/overview":          # the operator's one view: the machine and every place, no new probes
                 return self._send(200, _places(cfg.state_dir).overview())
+            if method == "GET" and self.path == "/host/inventory":         # containers and models, from the inventory loop's memory
+                return self._send(200, gate.inventory())
             if method == "GET" and self.path == "/host/screenshot":
                 code, out = hc.screenshot()
                 if code != 200:
@@ -2325,6 +2398,17 @@ def _host_control():
     return mod
 
 
+def _inventory():
+    """inventory.py next to this file, loaded on first use like host_control."""
+    mod = sys.modules.get("inventory")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("inventory", os.path.join(os.path.dirname(os.path.abspath(__file__)), "inventory.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["inventory"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
 def _maintenance():
     """maintenance.py next to this file (B29), loaded on first use like place_control."""
     mod = sys.modules.get("maintenance")
@@ -2412,6 +2496,15 @@ def main():
                 log(f"tick error: {type(e).__name__}")
 
     threading.Thread(target=loop, daemon=True).start()
+    if (cfg.host_token or cfg.view_token) and cfg.inventory_s > 0:   # the overview's inventory: its own loop, never in a request
+        def inv_loop():
+            while True:
+                try:
+                    gate.inventory_refresh()
+                except Exception as e:
+                    log(f"inventory error: {type(e).__name__}")
+                time.sleep(cfg.inventory_s)
+        threading.Thread(target=inv_loop, daemon=True).start()
     test_parent = os.environ.get("GATE_TEST_PARENT", "")
     if test_parent.isdigit():                                # selftests only, never set in production (B36, 2026-12-01)
         def orphan_exit(pid=int(test_parent)):

@@ -13,8 +13,12 @@ Runs on the always-on machine (the wake service's VM), bound to its LAN address 
     /host/thermal (the gate's heat log, a row a minute while the machine is up and none while it sleeps: its newest gap is the last wake,
     so the page knows when the machine woke without asking it anything new; read at most once a minute) and /state (the card's power
     limit, free VRAM, services and leases, blocked, self-check: the view token reads it, the host token does not, so a refusal is
-    remembered and /state is asked again only every 10 min). The view token reads only those four: the page can drop the host token. A start is matched with the wake requests and the last WOL to say why the
-    machine started, or that nobody asked for it;
+    remembered and /state is asked again only every 10 min), and /host/inventory (every container of the machine: the gate's services with
+    their state stopped/starting/ready/busy/stopping/evicted, the places closed/open/in use/frozen with person and type, the others; each
+    with its image and build; and the model files on disk by name and size, marked in VRAM now / on disk / loaded per request: all from
+    the gate's own background read, never a probe of the request). The view token reads only those five: the page can drop the host token.
+    The last inventory read is kept in memory and shown, with its age, while the machine sleeps. A start is matched with the wake requests
+    and the last WOL to say why the machine started, or that nobody asked for it;
   - the bots' waker (aibridge/ops/wake/waker.py, "overview" in its stacks.json) at OVERVIEW_STACKS_URL (http://<bots host>:<port>/__wake/all):
     every Hermes stack's state (asleep, awake, starting...), idle time, a turn running, the person's last turn, the next cron wake and the
     short image id with its build (rev, when it was built, since when the stack runs it, against the newest deployed one: a build older
@@ -38,6 +42,12 @@ NOC (phase 1), none of it ever asks a machine anything:
     Zabbix problems (warn/down by severity);
   - /mapa/: a pinned nodomapo build and the real preset.json served from OVERVIEW_MAPA_DIR: files under that directory only (no "..", no
     hidden files, no symlink out of it), html/js/css/json/svg/png only, no directory listing, GET only.
+Permanente and Tareas: the always-on machines push their own state (aibridge/workers/status_push.py, once a minute) to a second listener
+of this page, OVERVIEW_DROP_LISTEN ("" = off): POST /drop/waker and /drop/data only, each with its own token (credentials
+drop-waker.token, drop-data.token), at most 64 KB, every field checked again here and kept in memory only (names, fixed words, times
+and counts: systemd units with their state, since when, last error, timers' last and next run; NFS counts; per worker type and bot the
+last run and its result; per bot the agenda's counts, the notices held for the person's next wake and the job ledger's counts). This
+page never connects to those machines. A push older than 3 min is shown as such.
 A machine named in OVERVIEW_STACKS_MACHINE or OVERVIEW_GATE_MACHINE that the wake service does not list (or a wake service that does not
 answer) is in an unknown state: its service is not asked either. The wake service, the power budget and the game servers are asked at the
 same time, then the waker and the gate at the same time, each with a short timeout, so a page never takes more than about 4 s even with
@@ -49,7 +59,7 @@ Each machine and bot card's colour says its state (asleep, on its way, awake, wo
 name and a legend under each heading. The page refreshes itself every 15 s; /overview.json gives the same data. Place and stack names and numbers only: never chat content, names of
 people's chats, files, windows or URLs.
 """
-import datetime, html, json, math, os, re, socket, ssl, stat, threading, time, urllib.error, urllib.parse, urllib.request
+import datetime, hmac, html, json, math, os, re, socket, ssl, stat, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -311,7 +321,8 @@ def clean_thermal(d):
 
 
 LOCK = threading.Lock()
-CACHE = {"thermal": None, "thermal_at": 0, "run": None, "state_refused_at": 0}
+CACHE = {"thermal": None, "thermal_at": 0, "run": None, "state_refused_at": 0, "inv": None, "inv_at": 0}
+STARTED = int(time.time())     # this page's own start (the Permanente section's row for it)
 
 
 def awake_run(th, now):
@@ -372,15 +383,21 @@ def gate_host():
     if not token:
         return {"token": False}
     base = GATE.rstrip("/")
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         ov = pool.submit(fetch, base + "/host/overview", token)
         mt = pool.submit(get_json, base + "/host/maintenance", token)
         th = pool.submit(gate_thermal, token)
         st = pool.submit(gate_state, token)
+        iv = pool.submit(fetch, base + "/host/inventory", token)
         code, overview = ov.result()
         state, maint, thermal = st.result(), mt.result(), th.result()
+        icode, inv = iv.result()
     last = thermal["rows"][-1] if thermal and thermal["rows"] else None
-    return {"token": True, "kind": kind, "code": code, "overview": overview, "state": state,
+    inv = clean_inventory(inv) if icode == 200 else None
+    if inv is not None:
+        with LOCK:
+            CACHE["inv"], CACHE["inv_at"] = inv, time.time()
+    return {"token": True, "kind": kind, "code": code, "overview": overview, "state": state, "inv_code": icode,
             "maintenance": state["maintenance"] if state else clean_maint(maint.get("maintenance")) if isinstance(maint, dict) else None,
             "heat": last if last and time.time() - last["t"] <= 180 else None, "run": awake_run(thermal, time.time())}
 
@@ -851,13 +868,198 @@ def mapa_file(rel):
             os.close(fd)
 
 
+# ==== the GPU machine's containers and models (the gate's /host/inventory, read only while it is awake) ====
+
+DOCKER_STATES = ("created", "running", "paused", "restarting", "removing", "exited", "dead", "unknown")
+SVC_STATES = ("stopped", "starting", "ready", "busy", "stopping", "evicted")
+PLACE_TYPES = ("steam", "resolve", "quake", "desktop", "other")
+STOP_WORDS = ("idle", "evicted", "off", "released", "batch_done", "gate_stop", "other")
+CNAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+TAG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]{0,120}")
+MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,150}(/[A-Za-z0-9][A-Za-z0-9._+-]{0,150}){0,2}")
+FILE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,150}")
+
+
+def tri(v):
+    return v if isinstance(v, bool) else None
+
+
+def clean_inventory(d):
+    """The gate's /host/inventory reduced to the fields the page shows, each of the expected type (anything else is dropped)."""
+    if not isinstance(d, dict) or not isinstance(d.get("containers"), list):
+        return None
+    conts = []
+    for c in d["containers"][:200]:
+        if not isinstance(c, dict) or not isinstance(c.get("name"), str) or not CNAME_RE.fullmatch(c["name"]):
+            continue
+        kind = c.get("kind") if c.get("kind") in ("service", "place", "other") else "other"
+        row = {"name": c["name"], "kind": kind, "state": c.get("state") if c.get("state") in DOCKER_STATES else "unknown",
+               "image": text_or_none(c.get("image"), HEX_RE, 12), "tag": text_or_none(c.get("tag"), TAG_RE, 120),
+               **{k: num(c.get(k)) for k in ("created", "started", "finished", "exit_code")}, "current": tri(c.get("current")), "oom": c.get("oom") is True}
+        if kind == "place":
+            row.update(place=text_or_none(c.get("place"), CNAME_RE, 64), person=text_or_none(c.get("person"), CNAME_RE, 64),
+                       type=c.get("type") if c.get("type") in PLACE_TYPES else "other")
+        if c["name"] == "llm" and isinstance(c.get("llm"), dict):
+            row["llm"] = {k: text_or_none(c["llm"].get(k), FILE_RE, 151) for k in ("model", "mmproj")}
+        conts.append(row)
+    svcs = {}
+    for n, v in (d.get("services").items() if isinstance(d.get("services"), dict) else ()):
+        if isinstance(n, str) and SERVICE_RE.fullmatch(n) and isinstance(v, dict):
+            ls = v.get("last_stop") if isinstance(v.get("last_stop"), dict) else None
+            svcs[n] = {"state": v.get("state") if v.get("state") in SVC_STATES else "stopped", "since": num(v.get("since")), "leases": num(v.get("leases")) or 0,
+                       "last_stop": {"reason": ls.get("reason") if ls.get("reason") in STOP_WORDS else "other", "t": num(ls.get("t"))} if ls else None,
+                       "comfy": tri(v.get("comfy"))}
+    models = []
+    for m in (d.get("models") if isinstance(d.get("models"), list) else [])[:400]:
+        if not isinstance(m, dict) or not isinstance(m.get("name"), str) or not MODEL_RE.fullmatch(m["name"]) or ".." in m["name"]:
+            continue
+        models.append({"name": m["name"], "bytes": num(m.get("bytes")), "loaded": tri(m.get("loaded")), "llm_pick": m.get("llm_pick") is True,
+                       "services": [x for x in (m.get("services") or []) if isinstance(x, str) and SERVICE_RE.fullmatch(x)][:6]
+                       if isinstance(m.get("services"), list) else []})
+    return {"at": num(d.get("at")), "ok": d.get("ok") is True, "containers": conts, "services": dict(sorted(svcs.items())), "models": models,
+            "models_at": num(d.get("models_at")), "skipped": num(d.get("skipped")) or 0, "truncated": d.get("truncated") is True}
+
+
+# ==== the always-on machines' status, pushed to the drop listener (aibridge/workers/status_push.py) ====
+
+DROP_LISTEN = os.environ.get("OVERVIEW_DROP_LISTEN", "")            # e.g. <this machine's LAN address>:8098 ("" = off)
+DROP_LABELS = {"waker": "OVERVIEW_DROP_TOKEN_FILE_WAKER", "data": "OVERVIEW_DROP_TOKEN_FILE_DATA"}
+DROP_NAMES = {"waker": os.environ.get("OVERVIEW_DROP_NAME_WAKER", "máquina del despertador"),
+              "data": os.environ.get("OVERVIEW_DROP_NAME_DATA", "máquina de los datos (espacios y tareas de los bots)")}
+DROP_MAX = 65536        # bytes of one push at most
+DROP_STALE_S = 180      # a push older than this: the machine (or its push) is not answering
+DROP = {}               # label -> {"data": cleaned payload, "received": time}
+DROP_LOCK = threading.Lock()
+DROP_SLOTS = threading.BoundedSemaphore(4)
+UNIT_RE = re.compile(r"[A-Za-z0-9@._:-]{1,100}\.(service|timer|socket|mount|path|target)")
+WORD_RE = re.compile(r"[a-z][a-z0-9_-]{0,23}")
+STACK_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
+JOB_TYPES = ("subs", "jobnight", "revista")
+
+
+def word_or_none(v):
+    return v if isinstance(v, str) and WORD_RE.fullmatch(v) else None
+
+
+def clean_status(d, label):
+    """A push from status_push.py, checked field by field (the sender is trusted with nothing): names, fixed words, times, counts."""
+    if not isinstance(d, dict) or d.get("v") != 1 or d.get("label") != label or not num(d.get("at")):
+        return None
+    units = []
+    for u in (d.get("units") if isinstance(d.get("units"), list) else [])[:80]:
+        if not isinstance(u, dict) or not isinstance(u.get("name"), str) or not UNIT_RE.fullmatch(u["name"]):
+            continue
+        le = u.get("last_error") if isinstance(u.get("last_error"), dict) else None
+        units.append({"name": u["name"], "scope": "user" if u.get("scope") == "user" else "system",
+                      **{k: word_or_none(u.get(k)) for k in ("load", "active", "sub", "result")},
+                      **{k: num(u.get(k)) for k in ("since", "status", "restarts", "last_trigger", "next")},
+                      "last_error": {"t": num(le.get("t")), "result": word_or_none(le.get("result")), "status": num(le.get("status"))}
+                      if le and num(le.get("t")) else None})
+    out = {"at": num(d["at"]), "up_s": num(d.get("up_s")), "units": units, "nfs": None, "workers": None}
+    n = d.get("nfs")
+    if isinstance(n, dict):
+        out["nfs"] = {"active": tri(n.get("active")), "exports": num(n.get("exports")), "clients": num(n.get("clients"))}
+    w = d.get("workers")
+    if isinstance(w, dict):
+        lst = lambda k: [x for x in (w.get(k) if isinstance(w.get(k), list) else [])[:100] if isinstance(x, dict)
+                         and isinstance(x.get("stack"), str) and STACK_RE.fullmatch(x["stack"])]
+        out["workers"] = {
+            "error": word_or_none((w.get("error") or "").lower()[:24]) if w.get("error") else None,
+            "runs": [{"type": r["type"], "stack": r["stack"], "last_run": num(r.get("last_run")), "result": word_or_none(r.get("result")),
+                      "rc": num(r.get("rc")), "secs": num(r.get("secs")), "waiting": num(r.get("waiting"))}
+                     for r in lst("runs") if r.get("type") in JOB_TYPES],
+            "agenda": [{"stack": a["stack"], **{k: num(a.get(k)) for k in ("entries", "paused", "reminders", "retrying", "running", "next", "read", "notices")},
+                        "send": a.get("send") if a.get("send") in ("ok", "no_bot", "no_route") else None, "problem": word_or_none(a.get("problem"))}
+                       for a in lst("agenda")],
+            "jobs": [{"stack": j["stack"], "unreadable": True} if j.get("unreadable") is True else
+                     {"stack": j["stack"], **{k: num(j.get(k)) for k in ("running", "queued", "cut_24h", "failed_24h")}} for j in lst("jobs")]}
+    return out
+
+
+def drop_take(label, auth, body, now=None):
+    """(HTTP code, word) for one push: the label's own token (a token opens only its label), at most DROP_MAX bytes, a clean payload."""
+    if label not in DROP_LABELS:
+        return 404, "not_found"
+    tok = read_token(os.environ.get(DROP_LABELS[label], ""))
+    if not tok or not hmac.compare_digest((auth or "").encode(), ("Bearer " + tok).encode()):
+        return 401, "token"
+    if body is None or len(body) > DROP_MAX:
+        return 413, "too_big"
+    try:
+        d = clean_status(json.loads(body), label)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        d = None
+    if d is None:
+        return 400, "refused"
+    with DROP_LOCK:
+        DROP[label] = {"data": d, "received": int(now or time.time())}
+    return 200, "ok"
+
+
+def drop_view(now):
+    """{label: {"name", "data", "received", "age_s", "stale", "configured"}}: what the page reads (memory only, never a request)."""
+    out = {}
+    with DROP_LOCK:
+        got = {k: dict(v) for k, v in DROP.items()}
+    for label in DROP_LABELS:
+        g = got.get(label)
+        age = int(now - g["received"]) if g else None
+        out[label] = {"name": DROP_NAMES[label], "data": g["data"] if g else None, "received": g["received"] if g else None, "age_s": age,
+                      "stale": age is None or age > DROP_STALE_S, "configured": bool(DROP_LISTEN and read_token(os.environ.get(DROP_LABELS[label], "")))}
+    return out
+
+
+class DropHandler(BaseHTTPRequestHandler):
+    """The drop listener: POST /drop/<label> and nothing else (no page, no JSON of the page: a pushing machine reads nothing here)."""
+    timeout = 10                # a half-sent push is dropped, never held
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        if not DROP_SLOTS.acquire(blocking=False):
+            return self._reply(503, "busy")
+        try:
+            path = self.path.split("?", 1)[0]
+            label = path[len("/drop/"):] if path.startswith("/drop/") and "?" not in self.path else ""
+            try:
+                n = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                n = -1
+            body = self.rfile.read(n) if 0 < n <= DROP_MAX else None
+            if body is not None and len(body) != n:
+                body = None
+            code, why = drop_take(label, self.headers.get("Authorization"), body)
+            if code == 413 and label in DROP_LABELS and n > DROP_MAX:
+                self.close_connection = True
+            self._reply(code, why)
+        finally:
+            DROP_SLOTS.release()
+
+    def do_GET(self):
+        self._reply(405, "post_only")
+
+    do_PUT = do_DELETE = do_HEAD = do_GET
+
+    def _reply(self, code, why):
+        b = json.dumps({"ok": code == 200} if code == 200 else {"why": why}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(b)
+
+
 def collect():
     out = {"ts": int(time.time()), "machines": {}, "gpu": None, "gpu_machine": GATE_MACHINE, "gpu_host": None, "bots": None, "servers": [], "power": None}
     asks = {}
     with ThreadPoolExecutor(max_workers=min(24, 4 + len(SERVERS))) as pool:
         games = [(name, addr, pool.submit(q3_status, addr)) for name, addr in SERVERS]   # all along, they never depend on a machine's state
         power = pool.submit(get_json, POWER, None, POWER_S) if POWER else None          # this machine's own service: never wakes anything
-        wake = pool.submit(get_json, WAKE, None, WAKE_S).result() or {}
+        wake_raw = pool.submit(get_json, WAKE, None, WAKE_S).result()
+        wake = wake_raw or {}
         for m, st in (wake.items() if isinstance(wake, dict) else ()):
             if isinstance(st, dict):
                 last = st.get("ultimo_despertar") if isinstance(st.get("ultimo_despertar"), dict) else {}
@@ -882,9 +1084,20 @@ def collect():
             out["gpu"] = installed_counts(ovw) if isinstance(ovw, dict) else None
             out["gpu_host"] = gh
         out["power"] = clean_power(power.result()) if power else None
+        out["probes"] = {"wake": isinstance(wake_raw, dict), "power": (out["power"] is not None) if power else None}
         for name, addr, f in games:
             st = f.result()
             out["servers"].append({"label": name, "addr": addr, "up": st is not None, **(st or {})})
+    if GATE:      # the last inventory the gate gave while the machine was awake (asleep: the cached one, with its age; never a request)
+        with LOCK:
+            inv, inv_at = CACHE["inv"], CACHE["inv_at"]
+        gh = out["gpu_host"] or {}
+        out["inventory"] = {"data": inv, "at": int(inv_at) if inv_at else None, "live": bool(gh.get("inv_code") == 200),
+                            "code": gh.get("inv_code"), "machine_awake": out.get("gpu_machine_awake")}
+    else:
+        out["inventory"] = None
+    out["drop"] = drop_view(out["ts"])  # what the always-on machines pushed (memory only)
+    out["started"] = STARTED
     zv = zbx_view(out["ts"])          # the cache only: a page view never calls Zabbix
     by_machine = {}
     if zv:
@@ -1347,6 +1560,356 @@ def machine_card(m, st, now, gh=None):
     return f"<div class='card {cls}'><b>{e(m)}</b> <span class=tag>{e(word)}</span>" + "".join(f"<div class=kv>{x}</div>" for x in lines) + "</div>"
 
 
+# ---- the GPU machine's containers and models; the always-on machines (Permanente); the scheduled work (Tareas)
+# Every state word sits next to its colour (a chip: a dot in the state's colour, the word in the text colour), so colour is never the only
+# signal and every word keeps the page's text contrast. The models shelf: a bar per file, its length the file's size against the largest,
+# filled when the file is in the card's memory now, an outline when it is on disk only (the door's mark: filled = on, ring = off).
+CSS += """
+.chip{white-space:nowrap}.chip::before{content:"";display:inline-block;width:.6rem;height:.6rem;border-radius:50%;background:var(--c,var(--line));
+margin-right:.35rem;vertical-align:.02rem}.s-sleep.chip::before{background:transparent;box-shadow:inset 0 0 0 2px var(--sleep)}
+.sub{color:var(--muted);font-size:.85rem}td .sub{display:block}
+h3{font-size:.95rem;font-weight:500;margin:1rem 0 .3rem;color:var(--text)}
+.shelf{display:grid;gap:.15rem}.m{display:grid;grid-template-columns:1rem minmax(0,1fr) 5.5rem;column-gap:.5rem;align-items:center;padding:.2rem 0;
+border-bottom:1px solid var(--line)}.m .node{width:.7rem;height:.7rem;border-radius:50%;box-shadow:inset 0 0 0 2px var(--muted)}
+.m.vram .node{background:var(--amber);box-shadow:none}.m.maybe .node{background:linear-gradient(90deg,var(--wake) 50%,transparent 50%);box-shadow:inset 0 0 0 2px var(--wake)}
+.m .mn{overflow-wrap:anywhere}.m .ms{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.m .bar{grid-column:2/4;height:.3rem;border-radius:2px;background:transparent}.m .bar i{display:block;height:100%;border-radius:2px;box-shadow:inset 0 0 0 1px var(--muted)}
+.m.vram .bar i{background:var(--amber);box-shadow:none}.m.maybe .bar i{box-shadow:inset 0 0 0 1px var(--wake)}
+.m .mw{grid-column:2/4;color:var(--muted);font-size:.85rem}
+.units{list-style:none;margin:.4rem 0 0;padding:0}.units li{border-left:3px solid var(--c,var(--line));padding:.15rem 0 .15rem .5rem;margin:.25rem 0;
+font-size:.9rem}.units li b{font-weight:500}.units .s-sleep{border-left-style:dashed}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(19rem,1fr));gap:.8rem}
+@media (max-width:30rem){body{padding:1rem}td,th{padding-right:.4rem}}"""
+
+SVC_LOOK = {"stopped": ("s-sleep", "parado"), "starting": ("s-wake", "arrancando"), "ready": ("s-on", "listo"), "busy": ("s-busy", "trabajando"),
+            "stopping": ("s-wake", "apagándose"), "evicted": ("s-hold", "desalojado")}
+STOP_ES = {"idle": "por inactividad", "evicted": "desalojado para dar lugar a otro", "off": "apagado por un bot", "released": "liberado",
+           "batch_done": "terminó su tanda", "gate_stop": "parado fuera del gate", "other": "otro motivo"}
+PLACE_TYPE_ES = {"steam": "juegos (Steam)", "resolve": "edición (Resolve)", "quake": "servidor Quake", "desktop": "escritorio", "other": "otro"}
+INV_LEGEND = (("s-sleep", "parado o cerrado"), ("s-wake", "arrancando"), ("s-on", "listo o abierto"), ("s-busy", "trabajando o en uso"),
+              ("s-hold", "desalojado o congelado"), ("s-alert", "caído o sin contenedor"))
+PERM_LEGEND = (("s-on", "activo o esperando su hora"), ("s-busy", "corriendo ahora"), ("s-wake", "arrancando o parando"),
+               ("s-sleep", "no instalado"), ("s-alert", "falló, parado o sin datos"))
+TASK_LEGEND = (("s-on", "bien"), ("s-busy", "corriendo"), ("s-sleep", "todavía no corrió"), ("s-alert", "falló o no puede enviar"))
+RESULT_ES = {"ok": "bien", "send": "no se pudo enviar", "model": "falló el modelo", "fail": "falló", "timeout": "se pasó de tiempo",
+             "skipped": "salteada", "nothing": "nada para hacer"}
+SEND_ES = {"ok": "puede enviar", "no_bot": "sin bot", "no_route": "sin ruta al bot"}
+
+
+def chip(cls, word):
+    return f"<span class='chip {cls}'>{html.escape(word)}</span>"
+
+
+def size_text(b):
+    if b is None:
+        return "?"
+    return f"{b / 1e9:.1f} GB" if b >= 1e9 else f"{max(1, round(b / 1e6))} MB"
+
+
+def when(t, now):
+    """"dd/mm HH:MM (hace N)" for a past time, "HH:MM (en N)" for a future one."""
+    if not t:
+        return "—"
+    return f"{at(t)} (hace {ago(now - t)})" if t <= now else f"{at(t, '%d/%m %H:%M')} (en {ago(t - now)})"
+
+
+def image_cell(c, now):
+    if not c.get("image"):
+        return "—"
+    made = c.get("created")
+    look = place_build_look({"created": made, "current": c.get("current")}, now)
+    age = f" <span class=sub>hecha hace {ago(now - made)}" + (" · hay una más nueva: recrearlo" if c.get("current") is False else "") + "</span>" if made else ""
+    tag = f" <span class=sub>{html.escape(c['tag'])}</span>" if c.get("tag") else ""
+    return build_ident("imagen " + html.escape(c["image"]), look) + tag + age
+
+
+def place_look(c, live):
+    st = c["state"]
+    if st == "paused":
+        return "s-hold", "congelado"
+    if st == "running":
+        return ("s-busy", "en uso") if live and ((live.get("viewers") or 0) > 0 or live.get("game_open")) else ("s-on", "abierto")
+    if st == "restarting":
+        return "s-wake", "reiniciando"
+    if st == "dead" or c.get("oom"):
+        return "s-alert", "caído" + (" (sin memoria)" if c.get("oom") else "")
+    return "s-sleep", "cerrado"
+
+
+def models_shelf(models, now):
+    if not models:
+        return "<p class=st>Sin archivos de modelos en las carpetas del gate.</p>"
+    e = html.escape
+    big = max((m["bytes"] or 0) for m in models) or 1
+    order = sorted(models, key=lambda m: ({True: 0, None: 1, False: 2}[m["loaded"]], (m["services"] or ["~"])[0], m["name"]))
+    rows = ""
+    for m in order:
+        cls, where = {True: ("vram", "en VRAM ahora"), None: ("maybe", "su servicio está arriba: carga el modelo que pida cada trabajo"),
+                      False: ("disk", "en disco")}[m["loaded"]]
+        if m["llm_pick"]:
+            where += " · el que carga llm"
+        width = max(1.5, round(100 * (m["bytes"] or 0) / big, 1))
+        rows += (f"<div class='m {cls}'><span class=node></span><span class=mn>{e(m['name'])}</span><span class=ms>{size_text(m['bytes'])}</span>"
+                 f"<span class=bar><i style='width:{width}%'></i></span><span class=mw>{e(', '.join(m['services']) or '?')} · {where}</span></div>")
+    return f"<div class=shelf>{rows}</div>"
+
+
+def inventory_block(d):
+    """The GPU machine's containers (services and places) and models, from the gate's /host/inventory: read only while the machine is
+    awake; asleep, the last one read is shown with its age."""
+    inv = d.get("inventory")
+    if not inv:
+        return ""
+    e, now = html.escape, d["ts"]
+    head = f"<h2>Contenedores y modelos · {e(d.get('gpu_machine') or 'máquina GPU')}</h2>"
+    data = inv.get("data")
+    if not inv["live"]:
+        if inv.get("machine_awake") is False:
+            why = "la máquina duerme (no se la despierta para mirar)"
+        elif inv.get("machine_awake") is None:
+            why = "estado de la máquina desconocido (no se la consulta)"
+        elif inv.get("code") in (403, 404):
+            why = "el gate todavía no da el inventario (/host/inventory llega con la próxima instalación del gate)"
+        else:
+            why = "el gate no respondió el inventario"
+        if not data:
+            return head + f"<p class=st>Sin inventario: {why}.</p>"
+        head += f"<p class=st><span class=warn>Lectura de hace {ago(now - inv['at'])}</span>: {why}. Lo de abajo es de entonces.</p>"
+    if data.get("ok") is False and data.get("at"):
+        head += f"<p class=st><span class=warn>Docker no respondió al gate en su última vuelta: la lista es de hace {ago(now - data['at'])}.</span></p>"
+    live_places = {p.get("place"): p for p in ((d.get("gpu") or {}).get("places") or []) if isinstance(p, dict)} if inv["live"] else {}
+    conts = data["containers"]
+    by_name = {c["name"]: c for c in conts}
+    rows = ""
+    for n, sv in data["services"].items():
+        c = by_name.get(n)
+        if not c and sv["state"] == "stopped" and not sv.get("last_stop"):
+            continue                               # a service of the gate's table that this host never created (not installed here)
+        cls, word = SVC_LOOK[sv["state"]] if c else ("s-alert", "sin contenedor")
+        if c and c.get("oom") and c["state"] != "running":
+            cls, word = "s-alert", "lo mató la falta de memoria"
+        since = when(sv["since"], now) if sv["state"] not in ("stopped", "evicted") else "—"
+        ls = sv.get("last_stop")
+        stop = f"{STOP_ES.get(ls['reason'], 'otro motivo')} · {when(ls['t'], now)}" if ls and ls.get("t") else "—"
+        extra = f"<span class=sub>{sv['leases']} pedido{'' if sv['leases'] == 1 else 's'}</span>" if sv["leases"] else ""
+        comfy = {True: "<span class=sub>ComfyUI cargado</span>", False: "<span class=sub>sin modelo cargado</span>"}.get(sv.get("comfy"), "")
+        rows += f"<tr><td>{e(n)}</td><td>{chip(cls, word)}{extra}{comfy}</td><td>{since}</td><td>{image_cell(c, now) if c else '—'}</td><td>{stop}</td></tr>"
+    body = (f"<p class=sub>Lectura del gate hace {ago(now - data['at'])} (la hace él solo cada minuto; esta página no le hace trabajar).</p>"
+            if inv["live"] and data.get("at") else "") + legend(INV_LEGEND) + build_legend()
+    if rows:
+        body += ("<h3>Servicios</h3><div class=scroll><table><tr><th>Servicio</th><th>Estado</th><th>Desde</th><th>Imagen</th><th>Último paro</th></tr>"
+                 + rows + "</table></div>")
+    places = [c for c in conts if c["kind"] == "place"]
+    if places:
+        prow = ""
+        for c in places:
+            cls, word = place_look(c, live_places.get(c.get("place")))
+            since = when(c["started"], now) if c["state"] in ("running", "paused") else (f"cerrado {when(c['finished'], now)}" if c.get("finished") else "nunca abierto")
+            prow += (f"<tr><td>{e(c['name'])}</td><td>{e(c.get('person') or '?')}</td><td>{e(PLACE_TYPE_ES.get(c.get('type'), 'otro'))}</td>"
+                     f"<td>{chip(cls, word)}</td><td>{since}</td><td>{image_cell(c, now)}</td></tr>")
+        body += ("<h3>Escritorios (contenedores)</h3><div class=scroll><table><tr><th>Contenedor</th><th>Persona</th><th>Tipo</th><th>Estado</th><th>Desde</th><th>Imagen</th></tr>"
+                 + prow + "</table></div>")
+    other = [c for c in conts if c["kind"] == "other"]
+    if other:
+        orow = "".join(f"<tr><td>{e(c['name'])}</td><td>{chip(*(('s-on', 'corriendo') if c['state'] == 'running' else ('s-sleep', c['state'])))}</td>"
+                       f"<td>{image_cell(c, now)}</td></tr>" for c in other)
+        body += "<h3>Otros contenedores</h3><div class=scroll><table><tr><th>Contenedor</th><th>Estado</th><th>Imagen</th></tr>" + orow + "</table></div>"
+    ms = data["models"]
+    inram = sum(1 for m in ms if m["loaded"])
+    scan = f" · carpetas leídas hace {ago(now - data['models_at'])}" if data.get("models_at") else ""
+    more = f" · {data['skipped']} archivo{'' if data['skipped'] == 1 else 's'} sin listar (nombre raro o más de la cuenta)" if data.get("skipped") else ""
+    body += (f"<h3>Modelos · {len(ms)} en disco, {inram} en VRAM ahora</h3><p class=sub>Nombre y tamaño solamente{scan}{more}. "
+             "Relleno: en la memoria de la placa; contorno: solo en disco.</p>" + models_shelf(ms, now))
+    return head + body
+
+
+def unit_look(u, svc=None):
+    """(class, word) of a unit; a timer is judged with its service (running now, the last run's result)."""
+    if u.get("load") == "not-found":
+        return "s-sleep", "no instalada"
+    if u["name"].endswith(".timer"):
+        if svc and svc.get("active") in ("activating", "active", "reloading"):
+            return "s-busy", "corriendo ahora"
+        if u.get("active") != "active":
+            return "s-alert", "timer parado"
+        if svc and svc.get("result") not in (None, "success"):
+            return "s-alert", "la última corrida falló"
+        return "s-on", "esperando su hora"
+    a = u.get("active")
+    if a == "active":
+        return "s-on", "activo"
+    if a in ("activating", "reloading"):
+        return "s-wake", "arrancando"
+    if a == "deactivating":
+        return "s-wake", "parando"
+    if a == "failed" or u.get("result") not in (None, "success"):
+        return "s-alert", "falló"
+    return "s-alert", "parado"
+
+
+def unit_line(u, svc, now):
+    e = html.escape
+    cls, word = unit_look(u, svc)
+    name = u["name"][:-6] if u["name"].endswith(".timer") else u["name"][:-8] if u["name"].endswith(".service") else u["name"]
+    bits = []
+    if u["name"].endswith(".timer"):
+        if u.get("last_trigger"):
+            res = (svc or {}).get("result")
+            bits.append(f"última {when(u['last_trigger'], now)}" + ("" if res in (None, "success") else f" <span class=warn>({e(res)})</span>"))
+        if u.get("next"):
+            bits.append(f"próxima {when(u['next'], now)}")
+    elif u.get("since") and u.get("load") != "not-found":
+        bits.append(("activo desde " if u.get("active") == "active" else "desde ") + when(u["since"], now))
+    if u.get("restarts"):
+        bits.append(f"{u['restarts']} reinicio{'' if u['restarts'] == 1 else 's'}")
+    le = (svc or {}).get("last_error") or u.get("last_error")
+    if le and le.get("t") and now - le["t"] < 7 * 86400:
+        txt = f"último error {when(le['t'], now)}: {e(le.get('result') or '?')}" + (f", código {le['status']}" if le.get("status") else "")
+        bits.append(f"<span class=warn>{txt}</span>" if now - le["t"] < 86400 else txt)
+    scope = " <span class=sub>(usuario)</span>" if u.get("scope") == "user" else ""
+    return f"<li class='{cls}'><b>{e(name)}</b>{scope} {chip(cls, word)}" + (f"<div class=sub>{' · '.join(bits)}</div>" if bits else "") + "</li>"
+
+
+def perm_card(label, v, d):
+    """One always-on machine: what its push said (units, NFS) and, for the overview's own machine, what this page sees itself."""
+    e, now = html.escape, d["ts"]
+    data = v.get("data")
+    items, bad = [], 0
+    if label == "waker":       # what this page knows without any push: its own answers from the wake service and the power budget
+        pr = d.get("probes") or {}
+        items.append(f"<li class='{'s-on' if pr.get('wake') else 's-alert'}'><b>despertador</b> {chip(*(('s-on', 'contesta /estado') if pr.get('wake') else ('s-alert', 'no contesta /estado')))}</li>")
+        if pr.get("power") is not None:
+            items.append(f"<li class='{'s-on' if pr['power'] else 's-alert'}'><b>presupuesto de consumo</b> "
+                         f"{chip(*(('s-on', 'contesta /power') if pr['power'] else ('s-alert', 'no contesta /power')))}</li>")
+        zs = (d.get("zabbix") or {}).get("status")
+        zw = f" · Zabbix: {e(ZBX_STATUS_ES.get(zs, {'ok': 'leído', 'error': 'con error', 'off': 'apagado'}.get(zs, zs or 'apagado')))}" if d.get("zabbix") else ""
+        items.append(f"<li class=s-on><b>esta página</b> {chip('s-on', 'activa')}<div class=sub>desde {when(d.get('started'), now)}{zw}</div></li>")
+        bad += sum(1 for x in items if "s-alert" in x[:20])
+    if data:
+        units = {u["name"]: u for u in data["units"]}
+        for u in data["units"]:
+            if u["name"].endswith(".service") and u["name"][:-8] + ".timer" in units:
+                continue                           # shown inside its timer's line
+            svc = units.get(u["name"][:-6] + ".service") if u["name"].endswith(".timer") else None
+            line = unit_line(u, svc, now)
+            bad += line.startswith("<li class='s-alert'")
+            items.append(line)
+        nf = data.get("nfs")
+        if nf:
+            act = nf.get("active")
+            cls = "s-on" if act else "s-alert" if act is False else "s-sleep"
+            cnt = f"{nf['exports']} exportacion{'' if nf['exports'] == 1 else 'es'} a {nf['clients']} cliente{'' if nf['clients'] == 1 else 's'}" if nf.get("exports") is not None else "exportaciones sin leer"
+            items.append(f"<li class='{cls}'><b>NFS</b> {chip(cls, 'activo' if act else 'parado' if act is False else 'sin dato')}<div class=sub>{cnt}</div></li>")
+            bad += act is False
+    if v["stale"]:
+        cls, word = ("s-alert", "sin datos recientes") if v.get("received") else (("s-alert", "el envío no llegó todavía") if v["configured"] else ("s-sleep", "envío sin configurar"))
+    else:
+        cls, word = ("s-alert", f"{bad} con problemas") if bad else ("s-on", "todo en marcha")
+    meta = []
+    if v.get("received"):
+        meta.append(("dato de hace " if not v["stale"] else "<span class=warn>último dato hace ") + ago(v["age_s"]) + ("" if not v["stale"] else "</span>"))
+    if data and data.get("up_s") is not None and not v["stale"]:
+        meta.append(f"encendida hace {ago(data['up_s'])}")
+    if not v.get("received"):
+        meta.append("falta su envío de estado (status_push.py): sin él solo se ve lo que esta página mira por su cuenta" if label == "waker"
+                    else "falta su envío de estado (status_push.py en esa máquina): esta página no la consulta")
+    return (f"<div class='card {cls}'><b>{e(v['name'])}</b> <span class=tag>{e(word)}</span><div class=kv>{' · '.join(meta)}</div>"
+            f"<ul class=units>{''.join(items)}</ul></div>")
+
+
+def permanent_block(d):
+    dv = d.get("drop") or {}
+    if not dv:
+        return ""
+    return ("<h2>Permanente · las máquinas que nunca duermen</h2>" + legend(PERM_LEGEND) + "<div class=grid2>"
+            + "".join(perm_card(k, v, d) for k, v in dv.items()) + "</div>")
+
+
+def run_look(r, unit_svc):
+    if unit_svc and unit_svc.get("active") in ("activating", "active"):
+        return "s-busy", "corriendo"
+    if not r.get("last_run"):
+        return "s-sleep", "nunca corrió"
+    if r.get("result") == "ok" and not r.get("rc"):
+        return "s-on", "bien"
+    return "s-alert", RESULT_ES.get(r.get("result"), r.get("result") or "falló")
+
+
+def tasks_block(d):
+    """Per worker the last run, next run and result; per bot its agenda (reminders pending, retrying, notices held for the person's next
+    wake) and its job ledger (running, queued, cut, failed): all from the data machine's push, where those files live, so nothing here
+    wakes the bots' machine."""
+    e, now = html.escape, d["ts"]
+    v = (d.get("drop") or {}).get("data")
+    if v is None:
+        return ""
+    head = "<h2>Tareas · lo programado en la máquina de los datos</h2>"
+    data = v.get("data")
+    if not data:
+        return head + "<p class=st>Sin datos: la máquina de los datos no envió su estado todavía (status_push.py). Esta página no la consulta.</p>"
+    w = data.get("workers")
+    if not w:
+        return head + "<p class=st>El envío de la máquina de los datos no trae las tareas (workers: false en su status.json).</p>"
+    note = f"<p class=st><span class=warn>Datos de hace {ago(v['age_s'])}: el envío no llega.</span></p>" if v["stale"] else ""
+    if w.get("error"):
+        note += f"<p class=st><span class=warn>El worker no se pudo leer ({e(w['error'])}).</span></p>"
+    units = {u["name"]: u for u in data["units"]}
+    body = legend(TASK_LEGEND)
+    rows = ""
+    for r in w["runs"]:
+        tm, svc = units.get(f"aibridge-worker-{r['type']}.timer"), units.get(f"aibridge-worker-{r['type']}.service")
+        cls, word = run_look(r, svc)
+        dur = f"{ago(r['secs'])}" if r.get("secs") is not None else "—"
+        wait = f"{r['waiting']}" if r.get("waiting") else "—"
+        rows += (f"<tr><td>{e(r['type'])}</td><td>{e(r['stack'])}</td><td>{when(r['last_run'], now)}</td><td>{chip(cls, word)}"
+                 + (f"<span class=sub>código {r['rc']}</span>" if r.get("rc") else "") + f"</td><td>{dur}</td>"
+                 f"<td>{when((tm or {}).get('next'), now) if tm else '<span class=sub>sin timer fijo</span>'}</td><td>{wait}</td></tr>")
+    tick = units.get("aibridge-worker-agenda.timer")
+    if tick:
+        ts = units.get("aibridge-worker-agenda.service")
+        cls, word = unit_look(tick, ts)
+        rows += (f"<tr><td>agenda</td><td><span class=sub>todos</span></td><td>{when(tick.get('last_trigger'), now)}</td><td>{chip(cls, word)}</td>"
+                 f"<td>—</td><td>{when(tick.get('next'), now)}</td><td>—</td></tr>")
+    if rows:
+        body += ("<h3>Trabajos programados</h3><div class=scroll><table><tr><th>Tarea</th><th>Bot</th><th>Última corrida</th><th>Resultado</th>"
+                 "<th>Duró</th><th>Próxima</th><th>Por entregar</th></tr>" + rows + "</table></div>")
+    arow = ""
+    for a in w["agenda"]:
+        if a.get("problem"):
+            cls, word = "s-alert", {"agenda_unreadable": "agenda ilegible", "local_missing": "falta su carpeta"}.get(a["problem"], a["problem"])
+        elif a.get("send") in ("no_bot", "no_route") and (a.get("reminders") or 0) > 0:
+            cls, word = "s-alert", SEND_ES[a["send"]]
+        elif a.get("running"):
+            cls, word = "s-busy", "corriendo"
+        elif a.get("entries") is None:
+            cls, word = "s-sleep", "sin leer todavía"
+        else:
+            cls, word = "s-on", "bien"
+        cnt = lambda k: "—" if a.get(k) is None else str(a[k])
+        held = "<span class=sub>no legible</span>" if a.get("notices") is None else cnt("notices")
+        ent = "—" if a.get("entries") is None else f"{a['entries']}" + (f" <span class=sub>{a['paused']} en pausa</span>" if a.get("paused") else "")
+        arow += (f"<tr><td>{e(a['stack'])}</td><td>{chip(cls, word)}</td><td>{ent}</td><td>{cnt('reminders')}</td><td>{cnt('retrying')}</td><td>{held}</td>"
+                 f"<td>{when(a.get('next'), now)}</td><td>{e(SEND_ES.get(a.get('send'), '—'))}</td></tr>")
+    if arow:
+        body += ("<h3>Agenda por bot</h3><p class=sub>Recordatorios: los que todavía tienen hora. Retenidos: avisos que esperan a que la persona "
+                 "le escriba al bot (se entregan al despertar por su mensaje). Solo cuentas, nunca el texto.</p>"
+                 "<div class=scroll><table><tr><th>Bot</th><th>Estado</th><th>Entradas</th><th>Recordatorios</th><th>Reintentando</th><th>Retenidos</th>"
+                 "<th>Próximo</th><th>Envío</th></tr>" + arow + "</table></div>")
+    jrow = ""
+    for j in w["jobs"]:
+        if j.get("unreadable"):
+            jrow += f"<tr><td>{e(j['stack'])}</td><td colspan=4><span class=sub>no legible para el usuario del worker</span></td></tr>"
+            continue
+        cell = lambda k, bad=False: ("—" if j.get(k) is None else f"<span class=warn>{j[k]}</span>" if bad and j[k] else str(j[k]))
+        jrow += (f"<tr><td>{e(j['stack'])}</td><td>{cell('running')}</td><td>{cell('queued')}</td><td>{cell('cut_24h', True)}</td>"
+                 f"<td>{cell('failed_24h', True)}</td></tr>")
+    if jrow:
+        body += ("<h3>Registro de trabajos por bot</h3><p class=sub>El registro (trabajos) vive en el espacio de cada persona, en la máquina de "
+                 "de los datos: se lee sin despertar a la máquina de los bots.</p><div class=scroll><table><tr><th>Bot</th><th>Corriendo</th>"
+                 "<th>En cola</th><th>Cortados (24 h)</th><th>Fallidos (24 h)</th></tr>" + jrow + "</table></div>")
+    return head + note + body
+
+
 def page(d):
     e = html.escape
     t = time.strftime("%H:%M:%S", time.localtime(d["ts"]))
@@ -1374,6 +1937,7 @@ def page(d):
     for m, st in d["machines"].items():
         body += machine_card(m, st, d["ts"], gh if m == d.get("gpu_machine") else None)
     body += "</div>"
+    body += permanent_block(d)
     body += zabbix_block(d.get("zabbix"), d["machines"], d["ts"])
     bm, b = d.get("bots_machine"), d.get("bots")
     if bm:
@@ -1392,6 +1956,7 @@ def page(d):
             body += f"<h2>Bots{where}</h2><p class=st>La máquina de los bots está dormida (no se la despierta para mirar): cada bot se despierta solo cuando le escriben.</p>"
         else:
             body += f"<h2>Bots{where}</h2><p class=st>El servicio que despierta los bots no responde.</p>"
+    body += tasks_block(d)
     g = d.get("gpu")
     if g and g.get("places") is not None:
         h = g.get("host") if isinstance(g.get("host"), dict) else {}
@@ -1440,6 +2005,7 @@ def page(d):
         body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está despierta, pero el gate no responde.</p>"
     else:
         body += "<h2>Escritorios</h2><p class=st>La máquina de los escritorios está dormida (no se la despierta para mirar).</p>"
+    body += inventory_block(d)
     body += "<h2>Servidores de juego</h2>"
     for s in d["servers"]:
         if not s["up"]:
@@ -1510,6 +2076,12 @@ def main():
     host, _, port = LISTEN.rpartition(":")
     srv = ThreadingHTTPServer((host, int(port)), H)
     print(f"overview on {LISTEN}", flush=True)
+    if DROP_LISTEN:     # the always-on machines' status pushes: POST /drop/<label> only, on its own port (never the page's)
+        dh, _, dp = DROP_LISTEN.rpartition(":")
+        drop = ThreadingHTTPServer((dh, int(dp)), DropHandler)
+        drop.daemon_threads = True
+        threading.Thread(target=drop.serve_forever, daemon=True).start()
+        print(f"drop on {DROP_LISTEN}", flush=True)
     if ZBX_URL:
         threading.Thread(target=zbx_loop, daemon=True).start()     # the only caller of Zabbix: one read every ZBX_EVERY_S
     srv.serve_forever()

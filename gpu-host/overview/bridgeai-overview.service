@@ -14,13 +14,21 @@ Wants=network-online.target
 # NOC (gpu-host/overview/README.md): OVERVIEW_ZABBIX_URL, OVERVIEW_ZABBIX_GROUPS, OVERVIEW_MAPA_DIR and OVERVIEW_MAPA_MAP come from
 # overview.env too. The Zabbix token (a read-only user that sees the operator's host groups only) is a credential in
 # /etc/bridgeai-overview/zabbix.token (root 0600): uncomment its line once that file exists. Without it the page says "Zabbix: sin token".
+# Permanente / Tareas (README.md "The always-on machines"): OVERVIEW_DROP_LISTEN (this machine's LAN address and a port of its own,
+# e.g. :8098) takes the status pushes of aibridge/workers/status_push.py: POST /drop/<label> only, one token per label, as credentials
+# (drop-waker.token for this machine's own push, drop-data.token for the data machine's; root 0600). Uncomment each line once its file
+# exists. Without OVERVIEW_DROP_LISTEN nothing listens and the Permanente section shows only what this page sees itself.
 EnvironmentFile=/etc/bridgeai-overview/overview.env
 LoadCredential=gate.token:/etc/bridgeai-overview/gate.token
 #LoadCredential=gate-view.token:/etc/bridgeai-overview/gate-view.token
 #LoadCredential=zabbix.token:/etc/bridgeai-overview/zabbix.token
+#LoadCredential=drop-waker.token:/etc/bridgeai-overview/drop-waker.token
+#LoadCredential=drop-data.token:/etc/bridgeai-overview/drop-data.token
 Environment=OVERVIEW_GATE_TOKEN_FILE=%d/gate.token
 Environment=OVERVIEW_GATE_VIEW_TOKEN_FILE=%d/gate-view.token
 Environment=OVERVIEW_ZABBIX_TOKEN_FILE=%d/zabbix.token
+Environment=OVERVIEW_DROP_TOKEN_FILE_WAKER=%d/drop-waker.token
+Environment=OVERVIEW_DROP_TOKEN_FILE_DATA=%d/drop-data.token
 ExecStart=/usr/bin/python3 -I /usr/local/lib/bridgeai-overview/overview.py
 DynamicUser=yes
 NoNewPrivileges=yes

@@ -1,0 +1,9 @@
+[Unit]
+Description=aibridge status push: this always-on machine's units and tasks to the operator's overview (status_push.py, WORKERS.md section 13)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/.local/lib/aibridge-workers/status_push.py push
+Nice=15
+TimeoutStartSec=50

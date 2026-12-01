@@ -442,3 +442,12 @@ leaves out the path: the token is in the path, and a default access log would wr
 **Watching the files.** File integrity monitoring on the folder (changes, no content diffs: it holds secrets), and, where the machine
 has auditd, a read watch on it whose only expected reader is the worker user's python3; anything else is an alert. Rule texts and ids
 are the operator's (private notes).
+
+## 13. Status push to the operator's overview (2026-12-01)
+
+`status_push.py` (same folder, installed by `install.sh` step 8 when `~/.config/aibridge-status/status.json` exists) sends this
+machine's state to the overview page once a minute (`aibridge-status.timer`): the watched systemd units, NFS counts and, with
+`"workers": true`, per type and stack the last run (`meta.json`), per person the agenda counts the agenda tick keeps in its cache
+(`agenda_counts`: entries, paused, reminders still to send, retrying, running), the delivery state, the notices waiting in
+`.worker-notices/` and the job ledger's counts. Names, fixed words, times and counts only. Why a push and how it is installed:
+`gpu-host/overview/README.md`, "How the always-on machines' state reaches the page". Test: `python3 -I aibridge/worker_status_selftest.py`.

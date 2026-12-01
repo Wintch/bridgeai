@@ -55,8 +55,8 @@ while held, `/state` has `sleep_ok: false` with `task:NAME` in `sleep_why` and `
 ## View token (`GATE_VIEW_TOKEN`, the operator's overview page)
 
 A read-only token for `gpu-host/overview/overview.py`, so the page no longer needs the host token (which also runs games, records and
-switches the machine off). It reads `GET /state`, `GET /host/overview`, `GET /host/thermal[?minutes=N]` and `GET /host/maintenance`, and
-nothing else: any other path and every POST answer 403 `view_only` (no games, power, suspend, wake, bench, maintenance change, place or
+switches the machine off). It reads `GET /state`, `GET /host/overview`, `GET /host/thermal[?minutes=N]`, `GET /host/maintenance` and
+`GET /host/inventory`, and nothing else: any other path and every POST answer 403 `view_only` (no games, power, suspend, wake, bench, maintenance change, place or
 power-budget call). Off while unset, or while it equals any other token (`GATE_TOKEN`, `GATE_HOST_TOKEN`, `GATE_BENCH_TOKEN`,
 `GATE_POWER_TOKEN` or a place token): the gate logs that and the value opens nothing. With it set, the gate keeps its minute heat log
 (`/host/thermal`) even when `GATE_HOST_TOKEN` is unset.
@@ -78,6 +78,32 @@ Operator steps (no value is ever printed or pasted into a chat):
    card's power limit, services and self-check).
 5. Once the page works with the view token: remove the `LoadCredential=gate.token` line and `/etc/bridgeai-overview/gate.token`, so the
    page holds nothing that can start a game or switch the machine off.
+
+## Inventory (`GET /host/inventory`, `inventory.py`, the overview's containers and models)
+
+The overview page shows every container of this host and the models it holds. The gate reads them itself, in its own loop, and a request
+only copies what is in memory: asking it often costs the host nothing, and nothing is read while the host sleeps (the page does not ask
+then).
+
+- **Containers**, every `GATE_INVENTORY_S` (60 s; `0` = off; the loop runs only with `GATE_HOST_TOKEN` or `GATE_VIEW_TOKEN` set):
+  `docker ps -aq`, then one `docker inspect` of all of them and one `docker image inspect` of their images. Per container: name, kind
+  (`service` of the gate's table, `place` for `NAMEdoc`, `other`), Docker state (a place `paused` is frozen), short image id, tag, when
+  the image was built, whether the tag still names it (`current` false: a newer build waits for a recreate), started, finished, exit
+  code, `oom`. A place also gets `place`, `person` (the name without `doc` and without a trailing `games`) and `type` from its tag
+  (`steam`, `resolve`, `quake`, `desktop`). For `llm` only, the base names of its `-m` and `--mmproj` files.
+- **Services**, from the gate's memory: `stopped`, `starting` (docker start, or up without its first `/healthz`), `ready`, `busy` (a job
+  in flight or its `/status` says so), `stopping`, `evicted` (its last stop was an eviction); `since`, `leases`, `last_stop`
+  `{reason, t}` and, for imggen/vidgen/vidpost, `comfy` (the wrapper is up and its ComfyUI with a model loaded, or asleep).
+- **Models**, every `GATE_MODELS_SCAN_S` (600 s): the folders `host.env` gives the services (`MODELS_DIR`, `IMGGEN_CKPT_BASE`,
+  `IMGGEN_CKPT_GPU`, `IMGGEN_DIT`, `VIDGEN_MODELS`, `VIDPOST_MODELS`, `STT_MODELS_DIR`, `TTS_HQ_MODELS_DIR`, with `run_services.sh`'s
+  defaults), two levels deep, model extensions only, by name and size: never read or hashed, no folder path in the answer. A Hugging
+  Face cache is one model `ORG/NAME` with its blobs' size. One real file seen from two folders is one row with both services. At most
+  400 files; hidden files, folder links and odd names are skipped and counted. `loaded`: true (in VRAM: llm's own `-m`/`--mmproj` while
+  llm is ready or busy; stt and tts-hq while up), false (on disk only), null (imggen/vidgen/vidpost up: ComfyUI loads the model each job
+  asks for).
+
+The change is installed with the next gate update (a restart of `bridgeai-gate`); the overview says "el gate todavía no da el inventario"
+until then.
 
 ## Desktop places (`/place/*`, `place_control.py`)
 
@@ -121,7 +147,8 @@ A clock thread (every `PLACE_TICK_S`, 60) closes a place after `PLACE_IDLE_S` (1
 | `GATE_IDLE_RESOLVE` | 300 | idle seconds before resolve gets a close request |
 | `GATE_BENCH_TOKEN` | unset | Bearer token for `/bench/*` only (a value different from `GATE_TOKEN`). Unset, or equal to `GATE_TOKEN`: `/bench/*` answers 403 `bench_disabled`; the stacks' token is never accepted there |
 | `GATE_BENCH_TTL_S` | 3600 | a bench that is not ended restores the old limit after this long |
-| `GATE_VIEW_TOKEN` | unset: off | Bearer token for the overview page's reads only (`/state`, `/host/overview`, `/host/thermal`, `/host/maintenance`), see "View token". Equal to any other token counts as unset |
+| `GATE_VIEW_TOKEN` | unset: off | Bearer token for the overview page's reads only (`/state`, `/host/overview`, `/host/thermal`, `/host/maintenance`, `/host/inventory`), see "View token". Equal to any other token counts as unset |
+| `GATE_INVENTORY_S`, `GATE_MODELS_SCAN_S` | 60, 600 | the overview's inventory: how often the gate's own loop reads the containers (0 = off) and the model folders; see "Inventory" |
 | `GATE_READY_POLL_S` | 1 | how often a service the gate just started is asked for its `/healthz`, to time `ready_s` |
 | `GATE_STATE_DIR` | `~/.local/state/bridgeai-gate` | busy switch, saved power limit, usage ledger |
 | `GATE_POWER_PROFILES` | `gpu-host/power_profiles.conf` | per-GPU limits |
