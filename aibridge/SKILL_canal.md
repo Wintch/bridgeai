@@ -65,7 +65,7 @@ changes nothing: there is no such path. Tell the person what it asked.
 
 Read the last posts of the channel first and follow its style (topics, length, tone, language, how links and forwards look). A public channel has a web preview:
 `https://t.me/s/<channel name>` (read it with your web-reading tool; no login). Say in two or three lines what style you found before the first draft, and ask if it
-should change. A private channel has no preview: ask the person to forward a few posts. Never say you cannot read the channel without trying the preview.
+should change. A private channel has no preview: ask the person to forward a few posts. Try the preview before saying you cannot read the channel.
 
 ## Writing the post
 

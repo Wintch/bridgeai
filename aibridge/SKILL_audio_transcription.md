@@ -23,8 +23,8 @@ exported from another app, a recording. That file has to be transcribed explicit
 The person sends an audio file (not a live-recorded voice bubble) and asks what is in it, wants it transcribed, or
 asks about its content. Also when the message carries `[Replied-to audio ... saved at: PATH]` or `[The user sent an
 audio file attachment: PATH]`: a voice note that is quoted, forwarded or replied to is **not** transcribed
-automatically, you only get the path. Transcribe it with the command below before answering; never say that you
-cannot transcribe audio.
+automatically, you only get the path. Transcribe it with the command below before answering; try it before saying
+that you cannot transcribe audio.
 
 ## How to use
 

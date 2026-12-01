@@ -1,6 +1,6 @@
 ---
 name: video-understanding
-description: "When the person sends a video (or video note) and asks what it shows, says, or anything about its content: run `gateway video <file> \"<question>\"` and answer from its output. Never refuse a video."
+description: "When the person sends a video (or video note) and asks what it shows, says, or anything about its content: run `gateway video <file> \"<question>\"` and answer from its output. Run it before ever saying you cannot watch a video."
 version: 1.0.0
 author: operator
 license: MIT
