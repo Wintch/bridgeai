@@ -245,6 +245,27 @@ def build(master, name):
         out["reasoning_budget"] = rb          # router.py MODEL_EXTRA: the thinking cap of nemotron-3.5-super turns (0 = send none)
     elif rb is not None:
         print(f"note: {name}: \"reasoning_budget\" ignored (an integer 64..4096, or 0)")
+    dg = allowed.get("degraded_guard")      # degraded mode, layer B (patches/degraded_tool_guard.py): start_hermes.sh exports it to Hermes
+    if dg in {"on", "strict"}:
+        out["degraded_guard"] = dg
+        hi = allowed.get("degraded_high_impact")
+        if isinstance(hi, list):
+            ok = [h for h in hi if isinstance(h, str) and re.fullmatch(r"(mcp:[\w*-]+|cmd:[\w .-]+|[\w-]+)", h)]
+            if len(ok) != len(hi):
+                print(f"note: {name}: \"degraded_high_impact\" entries ignored (tool name, mcp:SERVER, mcp:* or cmd:WORDS)")
+            if ok:
+                out["degraded_high_impact"] = ok
+        ma = allowed.get("degraded_mcp_allow")   # the MCP tools a fallback may still use at N2 (all others are refused there)
+        if isinstance(ma, list):
+            ok = [m for m in ma if isinstance(m, str) and re.fullmatch(r"mcp:[\w-]+(:[\w-]+)?", m)]
+            if len(ok) != len(ma):
+                print(f"note: {name}: \"degraded_mcp_allow\" entries ignored (mcp:SERVER or mcp:SERVER:TOOL)")
+            if ok:
+                out["degraded_mcp_allow"] = ok
+        elif ma is not None:
+            print(f"note: {name}: \"degraded_mcp_allow\" ignored (a list of mcp:SERVER or mcp:SERVER:TOOL)")
+    elif dg is not None:
+        print(f"note: {name}: \"degraded_guard\" ignored (\"on\" or \"strict\")")
     if isinstance(allowed.get("zabbix"), dict) and allowed["zabbix"].get("url") and allowed["zabbix"].get("token"):
         out["zabbix"] = allowed["zabbix"]       # this stack's read-only Zabbix token (gateway zabbix); the token decides what it sees
     mq = allowed.get("maquinas")
