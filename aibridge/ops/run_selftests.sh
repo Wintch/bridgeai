@@ -11,6 +11,9 @@
 # pipeline's smoke stage) runs them all again.
 # A new test is picked up by its name: *_selftest.py in the repo root or ops/, plus the few listed below. Not here:
 # ops/wake/selftest.py (it starts real containers: run it on the server, `python3 ~/aibridge/ops/wake/selftest.py`).
+# The lane lock (one battery at a time on this machine) is taken only once the remembered pass has been looked up: a caller whose code
+# already passed answers at once instead of waiting minutes behind another tree's battery (2026-12-01: smoke and deploy_ops.sh waited up to
+# 4.4 and 3 min). A caller that does wait looks again once it has the lock: the battery it waited for may have been this same tree's.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 # Git exports GIT_DIR (and GIT_INDEX_FILE, ...) to hooks; in a linked worktree GIT_DIR is absolute. The tests that make

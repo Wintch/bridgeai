@@ -163,7 +163,7 @@ def tarfile_(rev="abc1234"):
 def run(cmd, extra=None, cwd=ROOT, timeout=300):
     env = {**os.environ, "HOME": HOME, "PATH": BIN + ":" + os.environ["PATH"], "FAKE_STATE": STATE, "FAKE_LOG": LOG, "FAKE_LOAD_TAG": TAG,
            "FAKE_LOAD_ID": P_ID, "AIBRIDGE_HOST": "fake@host", "MIN_FREE_GB": "1", "CLOSE": "0", "BUILD_DIR": os.path.join(tmp, "build"),
-           "FAKE_CWD": AB, "LANE_LOCK_DIR": tmp, **(extra or {})}
+           "FAKE_CWD": AB, "LANE_LOCK_DIR": tmp, "SSH_MUX": "0", **(extra or {})}   # the shared ssh connection: ops/pipeline_overlap_selftest.py
     return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
 def st(): return json.load(open(STATE))
 def calls(): return open(LOG).read().splitlines()
@@ -224,10 +224,12 @@ open(OVR(), "w").write(f"services:\n  hermes:\n    image: {TAG}\n    hostname: d
 world(); tar = tarfile_()
 # A sandbox repo (own origin, stubbed deploy_ops.sh / redeploy_router.sh that only log what they get) so the deploy gets past its git checks.
 sb = os.path.join(tmp, "sandbox"); shutil.rmtree(sb, ignore_errors=True); os.makedirs(os.path.join(sb, "ops", "lib"))
-for f in ("pipeline.sh", "deploy_log.py", "lib/pipeline_env.sh", "lib/lane_lock.sh"):   # the pipeline and the helpers it sources or runs
+for f in ("pipeline.sh", "deploy_log.py", "deploy_sched.py", "lib/pipeline_env.sh", "lib/lane_lock.sh", "lib/ssh_mux.sh"):   # the pipeline and the helpers it sources or runs
     shutil.copy(os.path.join(OPS, f), os.path.join(sb, "ops", f))
 for stub in ("deploy_ops.sh", "redeploy_router.sh"):
     open(os.path.join(sb, "ops", stub), "w").write('#!/bin/bash\necho "%s $*" >> "$FAKE_STUBLOG"\nexit 0\n' % stub); os.chmod(os.path.join(sb, "ops", stub), 0o755)
+# the deploy's battery gate (ops/run_selftests.sh): a stub that passes, so these tests are about the canaries
+open(os.path.join(sb, "ops", "run_selftests.sh"), "w").write('#!/bin/bash\necho "all 1 selftests passed"\n'); os.chmod(os.path.join(sb, "ops", "run_selftests.sh"), 0o755)
 g = lambda *a: subprocess.run(["git", "-C", sb, "-c", "user.name=t", "-c", "user.email=t@t", *a], capture_output=True, text=True, check=True).stdout.strip()
 origin = os.path.join(tmp, "origin.git"); shutil.rmtree(origin, ignore_errors=True); subprocess.run(["git", "init", "-q", "--bare", origin], check=True)
 g("init", "-q", "-b", "main"); g("add", "-A"); g("commit", "-q", "-m", "sandbox"); g("remote", "add", "origin", origin); g("push", "-q", "origin", "main")
@@ -364,6 +366,7 @@ chk(not any(l.startswith("docker load") for l in calls()) and st()["c"]["image"]
     "redeploy (registry): no tar loaded; the stack is recreated on the pulled image and verified", out)
 chk("name=pull " in ph and "delivery=registry" in ph and "name=recreate " in ph and "stack=demo" in ph and "result=ok" in ph and "name=health " in ph,
     "redeploy: the phases (pull, the stack's recreate and health) go to DEPLOY_PHASES", ph)
+chk(ph.index("name=pull ") < ph.index("name=recreates ") < ph.index("name=prune "), "redeploy: the image prune runs after every recreate, not on the way to the first", ph)
 r, ph = rr_run({"FAKE_PULL_FAIL": "1", "IMAGE_TAR": tarfile_()})
 out = r.stdout + r.stderr
 chk(r.returncode == 0 and "REGISTRY PULL FAILED" in out and "falling back to the tar" in out and any(l.startswith("docker load") for l in calls())

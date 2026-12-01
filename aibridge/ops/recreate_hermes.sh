@@ -183,11 +183,15 @@ record_booted() {
 # persisted copy a little later: wait until the persisted copy and the container agree (or 120 s) before comparing.
 # 60 s was not enough: the first boot on a new image rewrote config.yaml (every config set runs, and a retired
 # approval model is replaced) and two stacks were reported FAIL although they agreed a minute later.
+# Looked at once, then every second: it used to sleep 5 s first, and 59 of 66 recreates logged on 2026-11-30/12-01 agreed at that first
+# look (verify=5-7 s, 5 of them the sleep). Same bound, 120 s; at most 120 looks (each is a throwaway container plus three docker cp).
 echo "up; waiting for the persisted copy and the container to agree (up to 2 more minutes)..."
 t=$SECONDS
-for _ in $(seq 1 24); do
-  sleep 5; after_p="$(persisted)"; after_c="$(container)"
+for i in $(seq 1 120); do
+  [ "$i" = 1 ] || sleep 1
+  after_p="$(persisted)"; after_c="$(container)"
   [ "$after_p" = "$after_c" ] && break
+  [ $((SECONDS - t)) -ge 120 ] && break
 done
 T_VERIFY=$((SECONDS - t))
 echo "persist: $after_p"; echo "container: $after_c"
