@@ -225,6 +225,8 @@ def build(master, name):
             out[k] = allowed[k]
     if allowed.get("cloud_direct") is True:     # the router skips the home model and the consent question (router.py)
         out["cloud_direct"] = True
+    if allowed.get("local_only") is True:       # submarine mode (SUBMARINE_MODE.md): home models only; the router and the gateway read it,
+        out["local_only"] = True                # and it wins over cloud_direct there (until 2026-12-01 the master's value never reached the bots)
     if allowed.get("cloud_mode") == "explore":  # each new conversation on another cloud model, to evaluate them (router.py)
         out["cloud_mode"] = "explore"
     if isinstance(allowed.get("explore_skip"), list):  # models left out of the explore experiment (router.py explore_skip)

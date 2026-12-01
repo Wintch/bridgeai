@@ -94,5 +94,12 @@ check("build(): a stack with only a list also gets the single escritorio (its fi
       (full_m.get("escritorio"), [e["name"] for e in full_m.get("escritorios", [])]), ({"url": "http://10.0.0.7:8700", "token": "tk-r"}, ["escmicres", "escmicgames"]))
 sm = json.dumps(gs.summary(full_m))
 check("the summary names the desks and never shows a token", ("desks escmicres,escmicgames" in sm, "tk-" in sm), (True, False))
+# submarine mode: "local_only": true in the master reaches the stack's file; anything but true does not
+msub = {"hosts": {}, "stacks": {"sub": {"local_only": True, "cloud_direct": True}, "no": {"local_only": "yes"}, "plain": {}}}
+with contextlib.redirect_stdout(io.StringIO()):
+    bs = {n: gs.build(msub, n) for n in ("sub", "no", "plain")}
+check("local_only true is copied (next to cloud_direct; the router lets it win), a non-true value or none is not",
+      ((bs["sub"] or {}).get("local_only"), (bs["sub"] or {}).get("cloud_direct"), "local_only" in (bs["no"] or {}), "local_only" in (bs["plain"] or {})),
+      (True, True, False, False))
 print("gateways_sync_gates_selftest: " + ("FAILED: " + "; ".join(FAIL) if FAIL else "all ok"))
 sys.exit(1 if FAIL else 0)

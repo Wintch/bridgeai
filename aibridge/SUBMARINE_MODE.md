@@ -87,6 +87,8 @@ Order of the work:
    - It wins over `cloud_direct` if both are set. `/router/state` reports it, and `/estado` opens with "⚓ Modo submarino" and
      never offers the cloud.
    - Tested in `router_smoke.py` (section 10b) and `gateway_pref_selftest.py`.
+   - `ops/gateways_sync.py` copies it from the master to each stack's file only since 2026-12-01: before that, setting it in the
+     master changed nothing (tested in `gateways_sync_gates_selftest.py`).
    - Not yet: a model pinned with `/model` bypasses the router, so a pinned cloud model still answers. It has to be set aside
      for the duration (the switch would save the pin and put `local-first` back, and restore the pin after).
 2. **Built (2026-11-26):** the gateway's cloud steps off. With `local_only`, `groq_key()` returns nothing, so no voice note,
