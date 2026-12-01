@@ -198,6 +198,7 @@ set -o pipefail
 cd ~/aibridge || exit 1
 # held until this stage's checks end: otherwise the waker puts a guest started outside it back to sleep at once (it manages guest-prueba)
 exec 9>ops/wake/guest-prueba.recreate.lock; flock -w 600 9 || { echo "guest-prueba: another recreate holds its lock"; exit 1; }
+rm -f ops/wake/guest-prueba.guest_stage_ok   # written below only once this build answered /health (the deploy's guest_booted reads it)
 printf 'services:\n  hermes:\n    image: aibridge-hermes-agent:build-$rev\n' > guests/prueba/image.override.yml
 NR=; [ -e guests/prueba/nonroot ] && NR="-f guests/nonroot.override.yml"   # S7: the guest runs as the unprivileged uid (ops/stack_nonroot.sh)
 [ -e guests/prueba/credproxy/credproxy.env ] && NR="\$NR -f guests/credproxy.override.yml"   # S11: the credential proxy (ops/credproxy.py)
@@ -205,6 +206,7 @@ docker compose -p guest-prueba -f guests/docker-compose.guest.yml -f guests/prue
 [ "\$(docker inspect -f '{{.Config.Image}}' guest-prueba)" = aibridge-hermes-agent:build-$rev ] || { echo "guest-prueba is not on build-$rev"; exit 1; }
 ok=0; for i in \$(seq 1 60); do docker exec guest-prueba sh -c 'curl -fsS -m 3 http://127.0.0.1:8642/health' >/dev/null 2>&1 && { ok=1; break; }; sleep 5; done
 [ \$ok = 1 ] || { echo "guest-prueba did not answer /health in 5 minutes:"; docker logs --tail 30 guest-prueba 2>&1; exit 1; }
+echo "build-$rev \$(docker inspect -f '{{.Image}}' guest-prueba)" > ops/wake/guest-prueba.guest_stage_ok
 docker inspect -f 'guest-prueba {{.State.Status}} {{.Config.Image}}' guest-prueba
 EOS
   echo "guest prueba runs build-$rev and answers /health. Try it as a person: a normal chat, a document (PDF in and out), an image or video, a QR."
@@ -213,15 +215,16 @@ EOS
   echo "  ssh \$AIBRIDGE_HOST 'cd ~/aibridge && rm guests/prueba/image.override.yml && NR=; [ ! -e guests/prueba/nonroot ] || NR=1; CP=; [ ! -e guests/prueba/credproxy/credproxy.env ] || CP=1; docker compose -p guest-prueba -f guests/docker-compose.guest.yml \${NR:+-f guests/nonroot.override.yml} \${CP:+-f guests/credproxy.override.yml} --env-file guests/prueba/.env up -d'"
 }
 
-# The image id guest prueba runs when the guest stage put it on build-<rev> and the waker manages it (empty otherwise): the deploy then does
-# not recreate it again (PIPELINE.md, "Deploy stage").
+# The image id guest prueba runs when the guest stage put it on build-<rev>, saw it answer /health on it (its note guest_stage_ok names
+# that build and image) and the waker manages it (empty otherwise): the deploy then does not recreate it again (PIPELINE.md, "Deploy
+# stage"). A guest stage that FAILED leaves its override but no note: that guest is recreated and checked as before, never vouched for.
 guest_booted() {   # rev
   ssh "$AIBRIDGE_HOST" bash -s -- "$1" 2>/dev/null <<'EOS'
 cd ~/aibridge 2>/dev/null || exit 0
 grep -q '"guest-prueba"' ops/wake/stacks.json 2>/dev/null || exit 0
 grep -qxF "    image: aibridge-hermes-agent:build-$1" guests/prueba/image.override.yml 2>/dev/null || exit 0
 a=$(docker inspect -f '{{.Image}}' guest-prueba 2>/dev/null) && b=$(docker image inspect -f '{{.Id}}' "aibridge-hermes-agent:build-$1" 2>/dev/null) \
-  && [ -n "$a" ] && [ "$a" = "$b" ] && echo "$a"
+  && [ -n "$a" ] && [ "$a" = "$b" ] && grep -qxF "build-$1 $a" ops/wake/guest-prueba.guest_stage_ok 2>/dev/null && echo "$a"
 exit 0
 EOS
 }
@@ -236,7 +239,7 @@ guest_to_latest() {   # mode [id]
   ssh "$AIBRIDGE_HOST" bash -s -- "$1" "${2:-}" <<'EOS'
 MODE=$1; ID=$2
 cd ~/aibridge || exit 1
-rm -f guests/prueba/image.override.yml
+rm -f guests/prueba/image.override.yml ops/wake/guest-prueba.guest_stage_ok
 if ! grep -q '"guest-prueba"' ops/wake/stacks.json 2>/dev/null; then
   NR=; [ ! -e guests/prueba/nonroot ] || NR='-f guests/nonroot.override.yml'
   [ ! -e guests/prueba/credproxy/credproxy.env ] || NR="$NR -f guests/credproxy.override.yml"

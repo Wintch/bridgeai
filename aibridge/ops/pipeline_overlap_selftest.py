@@ -84,8 +84,9 @@ g("init", "-q", "-b", "main"); g("add", "-A"); g("commit", "-q", "-m", "sandbox"
 REV = g("rev-parse", "--short", "HEAD")
 STAGE_LOG, STUBLOG = os.path.join(tmp, "stages.log"), os.path.join(tmp, "stubs.log")
 
-def world(guest_img=NEW, override=True, managed=True, latest=OLD):
-    """The fake Docker host: guest prueba (waker-managed) on build-<REV> = NEW after a guest stage, latest still the old image."""
+def world(guest_img=NEW, override=True, managed=True, latest=OLD, stage_ok=True):
+    """The fake Docker host: guest prueba (waker-managed) on build-<REV> = NEW after a guest stage, latest still the old image.
+    stage_ok: the guest stage saw it answer /health on that build (its note ops/wake/guest-prueba.guest_stage_ok)."""
     json.dump({"tags": {"aibridge-hermes-agent:latest": latest, f"aibridge-hermes-agent:build-{REV}": NEW},
                "containers": {"guest-prueba": guest_img}}, open(STATE, "w"))
     stacks = [{"name": "demo"}, {"name": "other"}] + ([{"name": "guest-prueba"}] if managed else [])
@@ -93,6 +94,9 @@ def world(guest_img=NEW, override=True, managed=True, latest=OLD):
     ovr = os.path.join(AB, "guests", "prueba", "image.override.yml")
     if override: open(ovr, "w").write(f"services:\n  hermes:\n    image: aibridge-hermes-agent:build-{REV}\n")
     elif os.path.exists(ovr): os.unlink(ovr)
+    okf = os.path.join(AB, "ops", "wake", "guest-prueba.guest_stage_ok")
+    if override and stage_ok: open(okf, "w").write(f"build-{REV} {NEW}\n")
+    elif os.path.exists(okf): os.unlink(okf)
     for f in ("guest-prueba.booted_image", "guest-prueba.update_pending"):
         if os.path.exists(os.path.join(AB, "ops", "wake", f)): os.unlink(os.path.join(AB, "ops", "wake", f))
     for f in (LOG, STAGE_LOG, STUBLOG):
@@ -199,6 +203,15 @@ world()
 r = deploy(extra={"DEPLOY_LOAD_PER_CPU": "0.6"})   # latest did not become the guest's image (a tar of another id, a failed pull)
 chk(r.returncode == 0 and "recreate guest-prueba" in lines(LOG) and not os.path.exists(booted) and any("load_per_cpu=0.6" in l for l in lines(dlog)),
     "deploy: when latest is not the image the guest stage booted, the guest is recreated after all", r.stdout + r.stderr)
+chk(not os.path.exists(os.path.join(AB, "ops", "wake", "guest-prueba.guest_stage_ok")), "deploy: the guest stage's note goes with its override")
+world(stage_ok=False)   # the guest stage put it on this build but it never answered /health (the stage FAILED, the override stayed)
+r = deploy(extra={"FAKE_NEW_LATEST": NEW})
+chk(r.returncode == 0 and lines(STUBLOG)[-1] == "redeploy_router.sh" and "not recreated a second time" not in r.stdout + r.stderr
+    and not os.path.exists(booted), "deploy: a guest the guest stage never saw answer /health is recreated and checked as before, not vouched for",
+    (r.stdout + r.stderr, lines(STUBLOG)))
+gs = src[src.index("stage_guest() {"):src.index("guest_booted() {")]
+chk(gs.index("rm -f ops/wake/guest-prueba.guest_stage_ok") < gs.index("docker compose -p guest-prueba") < gs.index("[ \\$ok = 1 ]")
+    < gs.index("> ops/wake/guest-prueba.guest_stage_ok"), "guest stage: its note is cleared first and written only after /health answered", gs)
 world(guest_img=OLD)
 r = deploy(extra={"FAKE_NEW_LATEST": NEW})
 chk(r.returncode == 0 and lines(STUBLOG)[-1] == "redeploy_router.sh" and not any(l.startswith("recreate") for l in lines(LOG)),
@@ -230,11 +243,30 @@ chk(d.startswith(rt + "/bridgeai-ssh.") and "mode=700" in r.stdout and r.stdout.
     "ssh_mux: a private folder (700) under XDG_RUNTIME_DIR, removed at the end", r.stdout + r.stderr)
 chk(len(ml) == 5 and "ControlMaster=yes" in ml[0] and "-fN u@h" in ml[0] and ml[0].startswith("ssh fd197=closed"),
     "ssh_mux: the master is started once, in the background, without the lane lock's descriptor", ml)
-chk(f"-o ControlPath={d}/ctl -o ControlMaster=no u@h true" in ml[1], "ssh_mux: a later ssh rides on the shared connection (and never becomes a master)", ml)
+chk(len(ml) == 5 and "ServerAliveInterval=" in ml[0] and "ServerAliveCountMax=" in ml[0],
+    "ssh_mux: a master whose host stopped answering (a link cut, a host gone to sleep) ends itself, so the sessions on it fail instead of hanging", ml)
+chk(f"-o ControlPath={d}/%C -o ControlMaster=no u@h true" in ml[1], "ssh_mux: a later ssh rides on the shared connection (and never becomes a master)", ml)
 chk(ml[2].endswith("ssh fd197=open -n -o ControlPath=none u@h long") or ml[2] == "ssh fd197=open -n -o ControlPath=none u@h long",
     "ssh_mux: a caller that names its own ControlPath (deploy_sched.py's recreates) is passed through untouched", ml)
-chk(f"scp -o ControlPath={d}/ctl -o ControlMaster=no a u@h:b" == ml[3], "ssh_mux: scp rides on it too", ml)
-chk(f"-O exit u@h" in ml[4] and f"ControlPath={d}/ctl" in ml[4], "ssh_mux: the master is told to exit at the end", ml)
+chk(f"scp -o ControlPath={d}/%C -o ControlMaster=no a u@h:b" == ml[3], "ssh_mux: scp rides on it too", ml)
+chk(f"-O exit u@h" in ml[4] and f"ControlPath={d}/%C" in ml[4], "ssh_mux: the master is told to exit at the end", ml)
+# The socket must be the Docker host's only: an ssh to another host through the wrappers (git fetch/push to an ssh remote, another
+# machine) must not ride on the Docker host's master (a mux client sends its command to whatever host the master is connected to).
+# Checked with the real ssh client's own expansion (`ssh -G`, no connection, no config file).
+real = shutil.which("ssh", path="/usr/local/bin:/usr/bin:/bin")
+if real and len(ml) == 5:
+    def cpath(opts, dest):
+        o = subprocess.run([real, "-F", "/dev/null", "-G", *opts, dest], capture_output=True, text=True).stdout
+        return next((l.split(" ", 1)[1] for l in o.splitlines() if l.startswith("controlpath ")), "?")
+    def opts_of(line):
+        w = line.split(); return [x for i, x in enumerate(w) if i > 0 and w[i - 1] == "-o" and x.startswith("ControlPath=")][:1]
+    cm, cc = opts_of(ml[0]), opts_of(ml[1])
+    chk(cm and cc and cpath(["-o"] + cm, "u@h") == cpath(["-o"] + cc, "u@h") != cpath(["-o"] + cc, "git@github.com")
+        and cpath(["-o"] + cc, "u@h") != cpath(["-o"] + cc, "other@h") and cpath(["-o"] + cc, "u@h").startswith(d + "/"),
+        "ssh_mux: only an ssh to the same host and user finds the shared socket; any other destination connects on its own",
+        (cm, cc, cpath(["-o"] + cc, "u@h"), cpath(["-o"] + cc, "git@github.com")))
+else:
+    print("note: no ssh client here: the shared socket's per-destination name is not checked")
 r, ml = mux('ssh_mux_start u@h; echo "dir=${SSH_MUX_DIR:-none}"; ssh u@h true', {"FAKE_MASTER_RC": "255"})
 chk("dir=none" in r.stdout and ml[-1] == "ssh fd197=open u@h true" and os.listdir(rt) == [],
     "ssh_mux: no master (the host asleep) -> nothing changes, every ssh connects on its own, nothing left behind", (r.stdout, ml))

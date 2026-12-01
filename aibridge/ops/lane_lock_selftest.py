@@ -49,10 +49,10 @@ envl = dict(os.environ, LANE_LOCK_DIR=tmp); envl.pop("SELFTEST_FORCE", None)
 battery = lambda: subprocess.Popen(["bash", os.path.join(sb, "ops", "run_selftests.sh")], cwd=sb, env=envl, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 hold = lambda body: subprocess.Popen(["bash", "-c", f". {LIB}; lane_lock selftests 5; {body}"], env=envl)
 open(os.path.join(pass_dir, key), "w").write("all 1 passed earlier")
-holder = hold("sleep 4"); time.sleep(0.4); t0 = time.time()
+holder = hold("sleep 7"); time.sleep(0.4); t0 = time.time()   # long enough that an answer under a loaded battery still shows it did not wait
 o, e = battery().communicate(timeout=30); took = time.time() - t0
 holder.wait(timeout=20)
-check("a tree that already passed answers at once, without waiting for another battery's lane", "already passed" in o and took < 2.5 and "waiting" not in e,
+check("a tree that already passed answers at once, without waiting for another battery's lane", "already passed" in o and took < 5 and "waiting" not in e,
       (o, e, round(took, 2)))
 os.unlink(os.path.join(pass_dir, key))
 holder = hold(f"sleep 1.5; echo 'all 1 passed by the battery waited for' > {os.path.join(pass_dir, key)}"); time.sleep(0.4)

@@ -116,11 +116,13 @@ flowchart LR
 - **Guest stage**: the tar is loaded, `aibridge-hermes-agent:latest` is put back on the image it had (so no stack changes and
   the deploy's rollback tag stays right), and the guest is recreated on `aibridge-hermes-agent:build-<rev>` through
   `guests/prueba/image.override.yml`. A person then tries it: a normal chat, a document (PDF in and out), an image or video,
-  a QR. The deploy stage removes the override and puts the guest back on `latest`. When the guest (managed by the waker) already runs
-  the image of the build being deployed, the deploy does not recreate it a second time: it is left out of `redeploy_router.sh`'s list,
+  a QR. The deploy stage removes the override and puts the guest back on `latest`. When the guest stage saw the guest answer `/health`
+  on this build (it writes `ops/wake/guest-prueba.guest_stage_ok`, the build and the image id, only then; cleared when the stage starts and
+  with the override) and the guest (managed by the waker) still runs that image, the deploy does not recreate it a second time: it is left out of `redeploy_router.sh`'s list,
   and once `latest` is that same image it is only recorded as booted on it (`ops/wake/guest-prueba.booted_image`, the waker's first-boot
   estimate; an older update note is dropped). When `latest` turns out to be another image (a tar fallback, a failed pull) it is recreated
-  as before (an update note when it is awake). Asked for alone (`deploy TAR guest-prueba`) it is recreated as asked.
+  as before (an update note when it is awake). A guest stage that FAILED (no note) leaves the guest to `redeploy_router.sh`, recreated
+  and checked as before, never recorded as booted. Asked for alone (`deploy TAR guest-prueba`) it is recreated as asked.
 - **Canary stage**: one real stack on a new image while every other stack and `latest` stay where they are (the guest stage's idea,
   on a person's data; use it for a change that needs real history, such as a Hermes upgrade). In order:
   1. Refusals before the stack is touched: bad name (`hernik` has no per-stack compose and cannot be a canary), an earlier canary of
@@ -155,8 +157,11 @@ flowchart LR
   the container at once and then every second, still up to 120 s (it slept 5 s first, and nearly every stack agreed at the first look).
 - **One ssh connection**: the stages that reach the Docker host (guest, canary, canary-undo, deploy) open one ssh connection once the host
   answers and share it with every `ssh` and `scp` they run, also inside `deploy_ops.sh`, `redeploy_router.sh` and `deploy_sched.py`'s host reads
-  (`ops/lib/ssh_mux.sh`: a private folder under `XDG_RUNTIME_DIR` holds the socket and two wrappers first on `PATH`; ended and removed when
-  the stage exits; the master ends by itself after 2 idle minutes, so one left behind never keeps the host awake for long). A deploy opened ~120 connections, each with its own key exchange.
+  (`ops/lib/ssh_mux.sh`: a private folder under `XDG_RUNTIME_DIR` holds the socket and two wrappers first on `PATH`; the socket is named
+  by ssh's `%C` hash of the destination, so only an ssh to the Docker host rides on it and `git fetch` to an ssh remote or another machine
+  connects on its own; ended and removed when
+  the stage exits; the master ends by itself after 2 idle minutes, so one left behind never keeps the host awake for long, and after ~60 s
+  without an answer from the host, so a cut link fails the sessions on it instead of hanging every later ssh). A deploy opened ~120 connections, each with its own key exchange.
   Each recreate (minutes long) keeps its own connection, so the shared one carries only a few sessions at once (sshd's `MaxSessions`). No
   master (the host asleep, no `XDG_RUNTIME_DIR`, `SSH_MUX=0`): every ssh connects on its own as before.
 - **Changelog**: when the deploy went through (exit 0 or 3), the stage records the build. `ops/changelog.py add` puts an entry at the top
