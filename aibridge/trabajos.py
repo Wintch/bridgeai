@@ -453,11 +453,14 @@ def start(label, kind, command, pid=None, hermes_proc=None, trabajo_id=None, ori
 
 
 WAIT_NOTE = "waiting in this bot's own GPU queue"       # the line gateway's GPU queue puts on a waiting job (gateway.GPU_WAIT_NOTE)
+GATE_WAIT_NOTE = "waiting in the GPU machine's shared line"   # the line of a job in a GPU gate's shared line (gateway.GATE_WAIT_NOTE)
+WAIT_NOTES = (WAIT_NOTE, GATE_WAIT_NOTE)
 
 
 def _stale_wait(e):
-    """Whether the entry's tail is only the queue-wait line: once the job ended, it is not news."""
-    return str(e.get("tail", "")).startswith(WAIT_NOTE)
+    """Whether the entry's tail is only a queue-wait line (this bot's own GPU queue, or the GPU machine's shared line): once the job
+    ended, it is not news."""
+    return str(e.get("tail", "")).startswith(WAIT_NOTES)
 
 
 def _waiting(e):
@@ -498,14 +501,16 @@ def finish(tid, exit_code, outputs=None, reason="", tail="", state=None, notifie
 def note(tid, text, head=False):
     """A short line on a running entry (what it is waiting for), shown under it in the list; "" clears it. Only a running entry takes it.
     The wait line also stamps when the wait began (gpu_wait_at), and head=True stamps when the job became the head of the GPU line
-    (gpu_head_at): the estimate and the run-time receipt count from there, not from the start of the command."""
+    (gpu_head_at): the estimate and the run-time receipt count from there, not from the start of the command. A wait line after a head
+    mark (the job passed this bot's own queue and then waits in the GPU machine's shared line) takes the mark back: it is not running yet."""
     def go(d):
         e = _find(d, tid)
         if e is None or e.get("state") != "corriendo":
             return False
         e["tail"] = clean(text, 160)
-        if str(text).startswith(WAIT_NOTE):
+        if str(text).startswith(WAIT_NOTES):
             e.setdefault("gpu_wait_at", int(time.time()))
+            e.pop("gpu_head_at", None)
         if head:
             e["gpu_head_at"] = int(time.time())
         return True

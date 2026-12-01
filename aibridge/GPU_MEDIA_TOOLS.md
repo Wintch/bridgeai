@@ -46,6 +46,21 @@ used if its service answers, "off" exit 3 if not). When no host is up, `ranked()
 not worth waking a stopped GPU for when this container does it faster. `gateway transcribe --voice` and `gateway speak` wake a stopped stt or tts host
 (at most 20 s) before Groq or Edge, so a merely stopped container does not send speech to the cloud; a refusal there goes on to the cloud step as before.
 
+**The gate's shared line.** `gateway image`, `makevideo` and `enhance` also send `queue`, a job id (one per command: a chained video's segments are
+one job) and its size in units. When the service is taken by another bot's job, or the card has no room yet (`vram`, `exclusive`), a gate with the
+line answers `202 queued` with a ticket, a position and an estimate instead of a refusal; the command polls with the ticket until its turn (round-robin
+between bots, arrival order within one), prints once `note: the GPU machine is shared with other bots and takes jobs in arrival order: this job is
+number N in line, about T before it starts` (numbers only, then again on a change at most every minute; with an estimate over 2 minutes it adds the
+background hint), and puts `waiting in the GPU machine's shared line` on its ledger entry (counted as waiting, not run time). It waits up to 600 s for a
+picture and 1800 s for enhance; for a video the time in the line counts against the same 30-minute budget as the machine being busy (never the time
+behind this bot's own queue). New fixed refusals, exit 5: `GPU: busy. The GPU machine's waiting line is full right now` (`queue_full`), `GPU: busy.
+... this job waited T in line behind other bots' jobs and did not get its turn` (`queue_timeout`, after `/cancel`, also when the gate drops the
+ticket a second time) and `GPU: stopped. This job left the GPU machine's waiting line because the GPU was turned off for this bot` (`queue_off`). A
+poll with no answer (a gate restarting) is sent again with the same ticket, backing off, for up to 120 s before the gate counts as not answering.
+Only the last host of a kind's list waits in a line; at an earlier host the wake adds `try`: it gets a slot only when that gate's line is empty,
+else `queue_busy` and the next host is tried, so a job never goes ahead of the bots waiting at a gate. A gate without the line ignores the fields and answers as before, and the other
+kinds (speech, llm, transcode, upscale, mosh) never ask for it. `gateway gpu status` shows `shared line: N job(s) waiting` (counts only).
+
 Configuration: the host entry of the private master gets `gate_token` (and `gate_port`, default 8700), set with
 `ops/gateways_host_service.py HOST gate 8700 --token-stdin`; `ops/gateways_sync.py` writes `"gates": {host: {url, token}}` and `"stack": NAME` into the
 gateways.json of each stack allowed that host (gpu or voice list). The stack name is what the gate records in its usage ledger.

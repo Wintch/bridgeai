@@ -212,6 +212,10 @@ only: `id`, `type` (the capability), `stack`/`owner`, `inputs` (the remote paths
 `privacy_class`. The timers become producers of tickets; `run` becomes "pull one ticket"; the `ev.worker.*` events already published
 in shadow mode are the trace to compare against before anything acts on the bus.
 
+The GPU gate's shared line (`gpu-host/gate/README.md`, "Shared line") is the step before `WORK_<capability>` for the GPU services: one
+arrival-order line per card with a ticket, a position and an ETA. On the broker the ticket becomes the message (job, capability, stack,
+units), "only the head is granted" becomes "the gate pulls one when a slot is free", and position and ETA come from the stream's pending count.
+
 ## Locks across NFS (2026-11-27)
 
 In local data mode the worker writes the person's files on the always-on machine while their stack reaches the same files over NFS. A

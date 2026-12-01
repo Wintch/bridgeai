@@ -10,6 +10,7 @@ containers of the table below and one fixed `sudo -n /usr/bin/nvidia-smi -pl W`;
   GET  /healthz     "ok gate" (no token)
   GET  /state       {"gpu": {name, limit_w, default_w, min_w, max_w, free_mb}, "blocked": null|"vr"|"busy"|"maintenance", "maintenance": null|{until, why},
                      "services": {name: {port, running, leases, mode, idle_left_s}}, "bench": null|{id, watts, started},
+                     "queue": {waiting, services: {name: n}, oldest_s}  (the shared line, counts only; each QUEUED service also has jobs, slots),
                      "up_s": seconds the host has been up (the gate's own age when /proc/uptime is unreadable),
                      "selfcheck": null|{verdict, reasons, age_s, driver, extra_cost_pct},
                      "driver_watch": null|{age_s, updates, newest, security, update_class, security_fix, unlock_upstream, kernel_pending,
@@ -23,17 +24,26 @@ containers of the table below and one fixed `sudo -n /usr/bin/nvidia-smi -pl W`;
                     from the state dir and cut down to fixed words and numbers; null when never run or not readable
                     outside: the last look of gpu_outside.py at GPU use that did not go through the gate. status ok|pending|outside|no_tool|error,
                     kinds from host_process|unknown_container|service_not_leased; process and container names stay in its file
-  POST /wake        {"port", "stack", "mode": "interactive"|"batch", "batch": str|null, "jobs": int|null, "bench": str|null}
+  POST /wake        {"port", "stack", "mode": "interactive"|"batch", "batch": str|null, "jobs": int|null, "bench": str|null,
+                     "queue": bool?, "job": str?, "units": 1-10?, "ticket": str?, "try": bool?}
                     200 {lease, running: true, eta_s: 0} | 202 {lease, running: false, eta_s} (started, wait for /healthz)
                     202 {lease, running: false, eta_s, go: true}: an EXTERNAL service was granted, the client starts it now
                     404 unknown | 503 not_installed / start_failed | 409 {"why": "vr"|"busy"|"vram"|"exclusive"|"bench"}
-  POST /done        {"lease", "wakes"?}   one job finished (activity); a batch lease with jobs N closes itself after N dones.
+                    The shared line (QUEUED services, only with "queue": true; "job" (8-64 chars, one per client command) is then required):
+                    202 {queued: true, ticket, position, eta_s, poll_s}: wait, then send the same body plus "ticket" every poll_s seconds;
+                    the turn answers as above (200/202 with a lease). 409 {"why": "queue_full"|"queue_timeout"|"queue_off"} | 404 {"why":
+                    "unknown_ticket"} (the ticket expired or the gate restarted: wake again without it). vr, busy, maintenance and bench are
+                    never queued, nor a refusal for room the line cannot free (today's 409 vram/exclusive). "try": true (a client with another
+                    host to try): a slot only when the line is empty, else 409 {"why": "queue_busy"} and no ticket.
+  POST /done        {"lease", "wakes"?, "job"?}   one job finished (activity); a batch lease with jobs N closes itself after N dones.
                     "wakes" (1-1000, default 1): how many /wake calls this one job made (a chained video asks once per segment);
-                    all of them leave the in-flight count, the job counts once
+                    all of them leave the in-flight count, the job counts once. "job": the id it woke the shared line with: its slot is free
+  POST /cancel      {"ticket"}   the client leaves the shared line; 200 {"ok": true}, also for an unknown ticket
   POST /beat        {"lease"}   the client is alive: every beat resets the idle clock, a call in flight stays in flight; 200 {"close": null|"idle"|"evicted"|"off"|"released"}
   POST /down        {"lease"}   the client closed its external service (the gate also notices by /proc); 200 {"ok": true}
   POST /release     {"lease", "close": bool}   close=true stops the service now when no other lease holds it
-  POST /off         {"stack", "port": int|null}   the person turns the GPU off: ends that stack's interactive leases
+  POST /off         {"stack", "port": int|null, "keep_queue": bool?}   the person turns the GPU off: ends that stack's interactive leases,
+                    and its tickets in the shared line (their next poll: 409 queue_off) unless keep_queue
   POST /bench/start {"stack", "watts"}  200 {"bench": id} | 409 {"why": "busy_jobs"|"bench"|"vr"|"busy"} | 503 power_failed
   POST /bench/watts {"bench", "watts"}  change the cap of the running bench; /bench/end {"bench"} restores the old limit
   Bearer GATE_TOKEN on everything but /healthz and /bench/*. /bench/* takes ONLY Bearer GATE_BENCH_TOKEN (a different value; never the
@@ -44,6 +54,24 @@ A wake on a service that was started a moment ago answers 202 with the time left
 answers. Slow docker calls never run under the state lock, so one slow start or stop does not stall other requests. When a
 wake would be refused for "exclusive" or "vram" only because other services sit idle under interactive leases, the gate stops
 those first (stop_reason "evicted"); a service with a job in flight, a batch lease or an unleased start is never evicted.
+
+The shared line (QUEUED: imggen, vidgen, vidpost, one job at a time each, GATE_SLOTS_<SERVICE>): the services themselves take one job and
+answer 429 to a second one, so a gate that only started containers let two bots collide inside a running service. A client that sends
+"queue" and a job id gets a slot or a ticket. One line per gate (one card), so a picture and a video are ordered against each other; only
+the next ticket is granted, on its own poll, through the normal wake path; order = (rank within its stack, arrival): round-robin between
+bots, first come first served within a bot, nobody starves. A ticket not polled for more than twice its poll_s keeps its place but is
+passed over meanwhile (a dead client). A slot is held by each job id with no /done (all its wakes are one job: chain segments, retries,
+a poll whose grant answer was lost) and by each lease of an older client with wakes in flight; either stops counting GATE_HOLD_GRACE_S
+after the service went idle (the later of its last wake and the last /status that said busy; a killed client). A head refused for room
+(vram or exclusive) keeps its place and is tried again at most every GATE_HEAD_EVAL_S, or at once after a /done or a start/stop; a
+refusal for room the line cannot free by waiting (a batch lease holds the service in the way, or the memory missing is not the gate's)
+is today's immediate 409, with no ticket. eta_s = what is left of the jobs in flight (the service's /status eta_s, else the estimate) +
+the jobs ahead (estimate x units) + a model load where the line moves to a service that is not up, rounded up to 10 s; the estimate is
+the service's /status avg_s, else the time measured here from grant to the service's last busy /status (or the /done; also written to the
+ledger as job_s, job_n, the seed of the next start), else a default. A ticket not polled for GATE_TICKET_TTL_S is dropped; /off drops the
+stack's tickets; waiting tickets keep sleep_ok false, refuse a bench and the gate's own tasks. A client without "queue" gets today's
+answers, so older clients still go straight to a running service; a client with "queue" and "try" (a host that is not its last choice)
+gets a slot only when the line is empty.
 
 EXTERNAL services (resolve: pseudo-port 8695, nothing listens there) are not containers: the client starts and closes them. The
 gate grants the start (202 with go: true, power profile already applied) and tells the truth from /proc: a process
@@ -60,14 +88,15 @@ Config: gpu-host/host.env (KEY=VALUE lines, never sourced here) and the environm
 GATE_PORT 8700, GATE_BIND (default GPU_BIND_ADDR or 0.0.0.0), GATE_IDLE_S 600, GATE_IDLE_<SERVICE> (e.g. GATE_IDLE_VIDGEN),
 GATE_BATCH_TTL_S 7200, GATE_EXT_CLOSE_WAIT_S 60, GATE_BENCH_TTL_S 3600, GATE_IDLE_RESOLVE 300, GATE_BLOCK_PROCS (comma-separated regexes; each is matched against the program path, argv[0], and
 a "cmd:" prefix matches the whole command line instead), GATE_SOCKET_TIMEOUT_S 10, GATE_MAX_CONNS 64, GATE_STOP_WAIT_S 3, GATE_STATE_DIR
-(~/.local/state/bridgeai-gate), GATE_POWER_PROFILES (default gpu-host/power_profiles.conf). Tests also use GATE_TICK_S,
+(~/.local/state/bridgeai-gate), GATE_POWER_PROFILES (default gpu-host/power_profiles.conf). The shared line: GATE_QUEUE_MAX 32 (tickets per gate),
+GATE_QUEUE_PER_STACK 8, GATE_TICKET_TTL_S 45, GATE_TICKET_MAX_S 10800, GATE_HOLD_GRACE_S 90, GATE_HEAD_EVAL_S 5, GATE_SLOTS_<SERVICE> 1. Tests also use GATE_TICK_S,
 GATE_PORT_<SERVICE> (port of a service), GATE_SERVICE_HOST, GATE_PROC_DIR, GATE_GPU_INDEX, GATE_TEST_CLOCK (a fake clock shift) and
 GATE_TEST_PARENT (the test's pid: the gate exits once that process is gone).
 Operator busy switch: the file $GATE_STATE_DIR/busy (run_services.sh busy on|off) refuses every new wake.
 Operator maintenance (B29): $GATE_STATE_DIR/maintenance (run_services.sh maint on [MIN] [WHY] | off | status, maintenance.py) refuses every new
 wake and every desktop place start with 409 {"why": "maintenance", "until"}, and turns itself off at its end time, across reboots.
 State (the power limit found before the first start) survives a restart in $GATE_STATE_DIR/power.json; the usage ledger is
-$GATE_STATE_DIR/usage.jsonl, one line per service run, with no person data.
+$GATE_STATE_DIR/usage.jsonl, one line per service run, with no person data (job_s, job_n: seconds of one job of the shared line in that run).
 """
 import configparser
 import hmac
@@ -151,6 +180,12 @@ UPDATE_CLASSES = ("none", "security", "performance", "unknown")                 
 UNLOCK_UPSTREAM = ("none", "stable_newer", "beta_only", "unknown")
 VERSION_RE = re.compile(r"^[0-9][0-9.]{0,15}$")
 INFLIGHT_MAX_S = 1800                                        # a wake with no done older than this no longer counts as a running job
+# The shared line (opt-in by "queue" in the /wake body): services that run one job at a time and that the bots share. A job of these waits
+# for a slot in arrival order instead of colliding inside the service (its own lock answers 429 to a second job). GATE_SLOTS_<SVC> overrides.
+QUEUED = {"imggen": 1, "vidgen": 1, "vidpost": 1}
+EST_DEFAULT = {"imggen": 30, "vidgen": 420, "vidpost": 300}  # seconds of one job when nothing better is known (the gateway's AVG_S)
+COLD_COST = {"imggen": 40, "vidgen": 120, "vidpost": 60}     # a stopped service loads its model before its first job
+LEDGER_SEED_BYTES = 65536                                    # the tail of usage.jsonl read at start for the last job_s of each service
 
 
 def log(msg):
@@ -225,6 +260,18 @@ class Config:
         self.llm_slots_dir = self.get("GATE_LLM_SLOTS_DIR", "") or self.get("LLM_SLOTS_DIR", "")
         self.llm_slots = max(1, int(self.get("GATE_LLM_SLOTS", self.get("LLM_SLOTS", "2")) or 2))
         self.llm_slot_ttl_s = float(self.get("GATE_LLM_SLOT_TTL_S", str(24 * 3600)))
+        # the shared line
+        self.queue_max = max(1, int(self.get("GATE_QUEUE_MAX", "32")))              # tickets waiting on this gate (one card)
+        self.queue_per_stack = max(1, int(self.get("GATE_QUEUE_PER_STACK", "8")))   # tickets waiting of one stack
+        self.ticket_ttl_s = float(self.get("GATE_TICKET_TTL_S", "45"))              # a ticket not polled for this long is dropped
+        self.ticket_max_s = float(self.get("GATE_TICKET_MAX_S", "10800"))           # backstop: a ticket older than this ends queue_timeout
+        self.hold_grace_s = float(self.get("GATE_HOLD_GRACE_S", "90"))              # a job with no done stops holding its slot this long
+                                                                                    # after its service went idle (_job_live)
+        self.head_eval_s = float(self.get("GATE_HEAD_EVAL_S", "5"))                 # a head refused for room is tried again at most this often
+
+    def service_slots(self, name):
+        """Jobs at once of a service in the shared line: GATE_SLOTS_<SERVICE>, else QUEUED."""
+        return max(1, int(self.get("GATE_SLOTS_" + name.upper().replace("-", "_"), str(QUEUED.get(name, 1)))))
 
     def get(self, key, default=""):
         return self._v.get(key, default)
@@ -381,6 +428,7 @@ class Lease:
         self.stack, self.mode, self.batch, self.jobs = stack, mode, batch, jobs
         self.done = 0
         self.inflight = 0                                    # wakes minus dones, floor 0: overlapping jobs of one stack
+        self.holds = {}                                      # job id -> {svc, t0, t_last, wakes, units}: the jobs of a client that sent a job id
         self.svcs = set()
         self.last_svc = None
         self.last_wake = 0.0
@@ -419,6 +467,17 @@ class Gate:
         self.block_logged = None
         self.failed = None                                   # a target the last set_limit could not apply
         self.restore_failed = False                          # the last restore could not be done; retried every tick
+        # the shared line (QUEUED services): tickets in arrival order, each {id, seq, stack, svc, job, units, t0, last_poll, state, eval}
+        self.queue = []
+        self.qseq = 0
+        self.q_gone = {}                                     # ticket id -> (time, why): dropped for its age (queue_timeout) or by /off
+                                                             # (queue_off), so its next poll says why instead of unknown_ticket
+        self.svc_seen = {}                                   # service -> {t, busy: True|False|None, eta_s, avg_s, asleep}: its last /status read
+        self.svc_busy_at = {}                                # service -> the last time its own /status said busy (the hold grace counts from it)
+        self.dones = 0                                       # every /done: a head refused for room is tried again after one
+        self.est_ewma = {}                                   # service -> seconds of one job, measured here from grant to /done
+        self.est_seed = self._ledger_seed()                  # service -> the last job_s of the ledger
+        self.blocked_cache = (-1e18, None)                   # (time, value) of the last blocked(), for the polls of waiting tickets
 
     # ---- docker ----
     def docker_ps(self):
@@ -628,14 +687,28 @@ class Gate:
         lease.jobs = body["jobs"] if body["jobs"] is not None else lease.jobs
         return lease
 
-    def attach(self, lease, svc, now):
+    def attach(self, lease, svc, now, job=None, units=1):
+        """One granted wake. With a job id (a client of the shared line) the job is held on the lease: its wakes (chain segments, a retry)
+        are one job, its slot is counted by _occupied, and its /done measures how long it took. Lock held."""
         if lease.inflight > 0 and now - lease.last_wake >= INFLIGHT_MAX_S:
             lease.inflight = 0                               # wakes that never got a done expired: they must not count again with this one
+            lease.holds.clear()
         lease.svcs.add(svc)
         lease.last_wake = lease.last_act = now
         lease.last_svc = svc
         lease.inflight += 1
         self.last_stack[svc] = lease.stack
+        if job:
+            h = lease.holds.get(job)
+            if h is not None and h["svc"] == svc:
+                h["t_last"] = now
+                h["wakes"] += 1
+            else:
+                seen = self.svc_seen.get(svc) or {}
+                cold = svc in self.starting or not self.runs.get(svc, {}).get("ready", True) \
+                    or (seen.get("asleep") is True and now - seen.get("t", 0) <= self._fresh_s())    # its time includes the model load
+                                                             # (asleep: the container is up, its ComfyUI starts on the first job)
+                lease.holds[job] = {"svc": svc, "t0": now, "t_last": now, "wakes": 1, "units": units or 1, "cold": cold}
 
     def _svc_of(self, port):
         return next((n for n in SERVICES if self.cfg.service_port(n) == port), None)
@@ -644,6 +717,10 @@ class Gate:
         """Drop svc from every lease; an interactive lease with nothing left goes away. Lock held."""
         for l in list(self.leases.values()):
             l.svcs.discard(svc)
+            for job, h in list(l.holds.items()):
+                if h["svc"] == svc:                          # the service is gone: so are the jobs held in it
+                    l.inflight = max(0, l.inflight - h["wakes"])
+                    del l.holds[job]
             if not l.svcs and l.mode == "interactive":
                 del self.leases[l.id]
 
@@ -675,6 +752,9 @@ class Gate:
         bench = run.get("bench") or (self.bench["id"] if self.bench else None)
         if bench:
             rec["bench"] = bench
+        if run.get("job_s"):                                 # seconds of one job (grant to /done, per unit) measured in this run
+            rec["job_s"] = int(round(sum(run["job_s"]) / len(run["job_s"])))
+            rec["job_n"] = len(run["job_s"])
         try:
             with open(self.ledger, "a") as f:
                 f.write(json.dumps(rec) + "\n")
@@ -768,21 +848,30 @@ class Gate:
                 return 409, {"why": "bench"}
             self.waking += 1                                 # bench_start refuses while a wake is in progress
         try:
+            if body.get("queue") and svc in QUEUED:
+                return self._wake_queued(svc, body)
+            if body.get("queue"):                            # a service outside the shared line: today's path, no job held
+                body = dict(body, queue=False, job=None, ticket=None)
             return self._wake_run(svc, body)
         finally:
             with self.lock:
                 self.waking -= 1
 
-    def _wake_run(self, svc, body):
+    def _wake_run(self, svc, body, out=None):
+        """The wake path (docker, nvidia-smi, /proc and HTTP outside the lock). OUT (a dict, the shared line): out["stuck"] is set on a
+        refusal for room that the line cannot free (_refuse_reason)."""
         ps = self.docker_ps()
         if ps is None or svc not in ps:
             return 503, {"why": "not_installed"}
-        ctx = {}
+        relaxed = bool(body.get("queue"))                    # a client of the shared line: a job of another that is long silent and whose
+        ctx = {"relaxed": relaxed}                           # service says idle no longer protects that service from an eviction
         for _ in range(6):
             with self.lock:
                 step = self._wake_step(svc, body, ctx)
             kind = step[0]
             if kind == "reply":
+                if out is not None:
+                    out["stuck"] = bool(ctx.get("stuck"))
                 return step[1], step[2]
             if kind == "env":                                # nvidia-smi and /proc outside the lock
                 ctx["blocked"], ctx["info"] = self.blocked(), self.gpu.info()
@@ -791,7 +880,7 @@ class Gate:
                     self._ext_wait(svc, step[1], self.cfg.ext_close_wait_s)      # not closed in time: the request is withdrawn
                 else:
                     step[1].wait(self.cfg.stop_wait_s)
-                ctx = {"evicted": ctx.get("evicted")}
+                ctx = {"evicted": ctx.get("evicted"), "relaxed": relaxed}
             elif kind == "probe":
                 return self._wake_probe(svc, step[1])
             elif kind == "evict":
@@ -800,9 +889,9 @@ class Gate:
                     return 409, {"why": why}
                 for s in cands:
                     log(f"evict idle {s} to make room for {svc}")
-                    if not self.stop_service(s, "evicted", self._evictable, wait=True):
+                    if not self.stop_service(s, "evicted", lambda x: self._evictable(x, relaxed=relaxed), wait=True):
                         return 409, {"why": why}
-                ctx = {"evicted": True}
+                ctx = {"evicted": True, "relaxed": relaxed}
             else:
                 return self._wake_grant(svc, body) if svc in EXTERNAL else self._wake_start(svc, body)
         log(f"refuse {svc} for a stack: exclusive (transition did not settle)")
@@ -825,13 +914,13 @@ class Gate:
             log(f"{svc}: idle close withdrawn, a client wants it")
         if svc in self.starting:                             # another request started it a moment ago
             lease = self.lease_for(body)
-            self.attach(lease, svc, now)
+            self.attach(lease, svc, now, body.get("job"), body.get("units", 1))
             return "reply", 202, {"lease": lease.id, "running": False, "eta_s": self._eta_left(self.starting[svc], svc)}
         if svc in self.stopping:
             return "wait", self.stopping[svc]
         if svc in self.running:
             lease = self.lease_for(body)
-            self.attach(lease, svc, now)
+            self.attach(lease, svc, now, body.get("job"), body.get("units", 1))
             if svc not in self.runs:
                 self.start_run(svc, adopted=True)
             run = self.runs[svc]
@@ -852,17 +941,24 @@ class Gate:
         self.starting[svc] = now
         return ("start",)
 
-    def _evictable(self, svc, now=None):
+    def _evictable(self, svc, now=None, relaxed=False):
         """Idle under interactive leases only: no batch, no job in flight, and a lease exists (an unleased service is left to the
-        idle rule, we cannot tell who uses it). The service's own /status is checked by the caller, outside the lock."""
+        idle rule, we cannot tell who uses it). The service's own /status is checked by the caller, outside the lock.
+        relaxed (a wake of the shared line), for a QUEUED service only: a job held by a job id stops keeping it GATE_HOLD_GRACE_S after
+        that service's /status went idle (a client killed mid-job; _inflight_relaxed). Every other service, and wakes of no job id, keep
+        the strict in-flight test: a transcoder's /status says idle during a large upload or download while the call is still running."""
         now = now or time.time()
         hs = self.holders(svc)
+        busy = self._inflight_relaxed(svc, now) if relaxed and svc in QUEUED else self.inflight(svc, now)
         return svc in self.running and svc not in self.stopping and svc not in self.starting and bool(hs) \
-            and not self.batch_holds(svc) and not self.inflight(svc, now)
+            and not self.batch_holds(svc) and not busy
 
     def _refuse_reason(self, svc, ctx, now):
         """(why, evict list): why None = go. With a non-empty list the caller stops those idle services first and refuses with
-        `why` only if that fails. Lock held."""
+        `why` only if that fails. Lock held. ctx["stuck"]: a refusal for room that the shared line cannot free by waiting: a service in
+        the way is held by a batch lease (never evicted, and the batch's own next jobs would wait behind the head), or the memory missing
+        is not the gate's (free + every running service that is not batch-held is still short)."""
+        ctx["stuck"] = False
         if ctx["blocked"]:
             return ctx["blocked"], []
         need = self.cfg.service_need(svc)
@@ -871,12 +967,16 @@ class Gate:
             conflict = [s for s in sorted(active) if s != "vidgen" and self.cfg.service_need(s) > 0]
         else:
             conflict = ["vidgen"] if need > 0 and "vidgen" in active else []
+        relaxed = ctx.get("relaxed", False)
         if conflict:
-            ok = not ctx.get("evicted") and all(self._evictable(s, now) for s in conflict)
+            ok = not ctx.get("evicted") and all(self._evictable(s, now, relaxed) for s in conflict)
+            ctx["stuck"] = not ok and any(self.batch_holds(s) for s in conflict)
             return "exclusive", conflict if ok else []
         free = ctx["info"]["free_mb"]
         if need > 0 and free is not None and free < need:
-            pool = sorted((s for s in self.running if self.cfg.service_need(s) > 0 and self._evictable(s, now)), key=lambda s: -self.cfg.service_need(s))
+            ours = sum(self.cfg.service_need(s) for s in self.running if not self.batch_holds(s))
+            ctx["stuck"] = free + ours < need
+            pool = sorted((s for s in self.running if self.cfg.service_need(s) > 0 and self._evictable(s, now, relaxed)), key=lambda s: -self.cfg.service_need(s))
             pick, got = [], free
             for s in pool:
                 if got >= need:
@@ -912,7 +1012,7 @@ class Gate:
                 self.gen += 1
                 self.start_run(svc, info)
                 lease = self.lease_for(body)
-                self.attach(lease, svc, time.time())
+                self.attach(lease, svc, time.time(), body.get("job"), body.get("units", 1))
                 for l in self.holders(svc):
                     self.note_stack(svc, l)
         if rc != 0:
@@ -942,6 +1042,282 @@ class Gate:
                 self.note_stack(svc, lease)
         log(f"grant {svc} ({body['mode']}): the client starts it")
         return 202, {"lease": lease.id, "running": False, "eta_s": SERVICES[svc][2], "go": True}
+
+    # ---- the shared line: arrival order for the services the bots share (QUEUED), opt-in by "queue" in the /wake body ----
+    # One line per gate, so one per card: imggen, vidgen and vidpost exclude each other through VRAM and the video model, so a picture
+    # and a video must be ordered in the same line. Only the head is ever granted, on its own poll, through the normal wake path (outside
+    # the lock), so no ticket overtakes another. Order key: (rank within its stack, arrival): round-robin between bots, first come first
+    # served within a bot; a ticket's rank only falls, so nobody starves. Everything here is dict and list work under the lock; docker,
+    # nvidia-smi, /proc and HTTP stay in _wake_run and tick. A client without "queue" keeps today's answers.
+    def _fresh_s(self):
+        return max(30.0, 3 * self.cfg.tick_s)
+
+    def _seen_idle(self, svc, now):
+        """Lock held: the service's last /status read is fresh and says idle (unknown or unreadable is not idle)."""
+        s = self.svc_seen.get(svc)
+        return bool(s) and s.get("busy") is False and now - s["t"] <= self._fresh_s()
+
+    def _job_live(self, svc, t, now, idle):
+        """Lock held: a job of svc whose last wake was at T still counts: younger than INFLIGHT_MAX_S, and unless the service's fresh /status
+        says idle (IDLE) and GATE_HOLD_GRACE_S has passed since the later of T and the last time that /status said busy. So the grace counts
+        from when the service went idle, not from the last wake (a chain segment runs far longer than the grace)."""
+        if now - t >= INFLIGHT_MAX_S:
+            return False
+        return not (idle and now - max(t, self.svc_busy_at.get(svc, 0.0)) > self.cfg.hold_grace_s)
+
+    def _occupied(self, svc, now):
+        """Lock held: jobs in flight on svc, for its slots. Each held job, and each lease with wakes of no job id (an older client), counts
+        while _job_live: a killed client frees its slot about GATE_HOLD_GRACE_S after its service went idle, with no heartbeat. A read-only
+        view: inflight is never changed here."""
+        if svc not in self.running and svc not in self.starting:
+            return 0
+        idle, n = self._seen_idle(svc, now), 0
+        for l in self.leases.values():
+            held = 0
+            for h in l.holds.values():
+                held += h["wakes"]
+                if h["svc"] == svc and self._job_live(svc, h["t_last"], now, idle):
+                    n += 1
+            if l.inflight - held > 0 and l.last_svc == svc and svc in l.svcs and self._job_live(svc, l.last_wake, now, idle):
+                n += 1
+        return n
+
+    def _inflight_relaxed(self, svc, now):
+        """Lock held: the in-flight test of an eviction asked by a wake of the shared line, for a QUEUED service. Only the jobs held by a
+        job id (a client of the line, whose service's /status is busy while the job runs) are let go by _job_live; wakes of no job id (an
+        older client) count as strictly as in inflight()."""
+        idle = self._seen_idle(svc, now)
+        for l in self.leases.values():
+            if svc not in l.svcs:
+                continue
+            if l.inflight - sum(h["wakes"] for h in l.holds.values()) > 0 and now - l.last_wake < INFLIGHT_MAX_S:
+                return True
+            if any(h["svc"] == svc and self._job_live(svc, h["t_last"], now, idle) for h in l.holds.values()):
+                return True
+        return False
+
+    def _has_hold(self, stack, job, svc):
+        return any(l.stack == stack and job in l.holds and l.holds[job]["svc"] == svc for l in self.leases.values())
+
+    def _q_order(self):
+        """Lock held: the tickets, next first."""
+        rank, keyed = {}, []
+        for t in self.queue:                                 # self.queue is in arrival order
+            r = rank.get(t["stack"], 0)
+            rank[t["stack"]] = r + 1
+            keyed.append((r, t["seq"], t))
+        keyed.sort(key=lambda x: (x[0], x[1]))
+        return [x[2] for x in keyed]
+
+    def _q_next(self, now):
+        """Lock held: the ticket to grant next: the first in order that is being granted or still polls. A ticket not polled for more than
+        twice its poll_s (+2 s) keeps its place but is passed over meanwhile: a dead client would stall the line until GATE_TICKET_TTL_S."""
+        for t in self._q_order():
+            if t["state"] == "granting" or now - t["last_poll"] <= 2 * t.get("poll_s", 10) + 2:
+                return t
+        return None
+
+    def _q_drop(self, t):
+        if t in self.queue:
+            self.queue.remove(t)
+
+    def _q_sweep(self, now):
+        """Lock held: drop the tickets not polled for GATE_TICKET_TTL_S, and the ones older than GATE_TICKET_MAX_S (their next poll
+        says queue_timeout). A ticket being granted stays."""
+        for t in list(self.queue):
+            if t["state"] == "granting":
+                continue
+            if now - t["t0"] > self.cfg.ticket_max_s:
+                self.queue.remove(t)
+                self.q_gone[t["id"]] = (now, "queue_timeout")
+                log(f"shared line: a {t['svc']} ticket expired after {int(now - t['t0'])} s (GATE_TICKET_MAX_S)")
+            elif now - t["last_poll"] > self.cfg.ticket_ttl_s:
+                self.queue.remove(t)
+                log(f"shared line: a {t['svc']} ticket dropped, its client stopped polling")
+        for tid, g in list(self.q_gone.items()):
+            if now - g[0] > 2 * self.cfg.ticket_ttl_s + 60:
+                del self.q_gone[tid]
+
+    def _est(self, svc, now):
+        """Lock held: seconds of one job of svc: the service's own fresh /status avg_s, else measured here, else the ledger, else a default."""
+        s = self.svc_seen.get(svc)
+        if s and now - s["t"] <= self._fresh_s() and s.get("avg_s"):
+            return s["avg_s"]
+        return self.est_ewma.get(svc) or self.est_seed.get(svc) or EST_DEFAULT.get(svc, 60)
+
+    def _q_eta(self, order, i, now):
+        """Lock held: seconds before ticket i of ORDER starts: what is left of the jobs in flight, the jobs ahead (est x units), and a model
+        load each time the line moves to a service that is not up. A guess, rounded up to 10 s."""
+        w0 = 0.0
+        for svc in QUEUED:
+            if not self._occupied(svc, now):
+                continue
+            s = self.svc_seen.get(svc)
+            if s and s.get("busy") is True and now - s["t"] <= self._fresh_s() and s.get("eta_s"):
+                left = s["eta_s"]
+            else:
+                jobs = [(h["t0"], h["units"]) for l in self.leases.values() for h in l.holds.values() if h["svc"] == svc]
+                jobs += [(l.last_wake, 1) for l in self.leases.values() if l.last_svc == svc and svc in l.svcs and l.inflight > 0]
+                t0, units = min(jobs) if jobs else (now, 1)
+                left = max(5.0, self._est(svc, now) * units - (now - t0))
+            w0 = max(w0, left)
+        ev = order[0].get("eval") if order else None
+        if not w0 and ev:
+            w0 = 60.0                                        # the head was refused for room by work with no estimate (another service)
+        eta, prev = w0, None
+        for t in order[:i + 1]:
+            if t is not order[i]:
+                eta += self._est(t["svc"], now) * t["units"]
+            if t["svc"] != prev and (t["svc"] not in self.running or (prev is not None and "vidgen" in (prev, t["svc"]))):
+                eta += COLD_COST.get(t["svc"], 0)
+            prev = t["svc"]
+        return int(-(-eta // 10) * 10)
+
+    def _q_answer(self, t, now):
+        """Lock held: the answer to a ticket that waits. Fixed words and numbers only: nothing about the other tickets but their count."""
+        order = self._q_order()
+        i = order.index(t)
+        t["poll_s"] = 3 if i <= 1 else 10                    # the next one polls often too: a freed slot does not sit idle for long
+        return 202, {"queued": True, "ticket": t["id"], "position": i + 1, "eta_s": self._q_eta(order, i, now), "poll_s": t["poll_s"]}
+
+    def _blocked_now(self):
+        v = self.blocked()
+        with self.lock:
+            self.blocked_cache = (time.time(), v)
+        return v
+
+    def _blocked_cached(self, max_age=2.0):
+        """blocked() at most every MAX_AGE seconds: the polls of up to GATE_QUEUE_MAX waiting tickets do not each scan /proc."""
+        with self.lock:
+            t, v = self.blocked_cache
+        return v if time.time() - t <= max_age else self._blocked_now()
+
+    def _wake_queued(self, svc, body):
+        """A /wake with "queue" for a QUEUED service: the first one takes a ticket, later ones poll with it (a first wake of a job that
+        already has a ticket, a resend, polls that ticket). The next ticket (_q_next) is granted when its service has a free slot, through
+        the normal wake path; a refusal for room keeps its place, unless the line cannot free that room by waiting (a batch lease, memory
+        that is not the gate's): then it gets today's immediate 409. vr, busy, maintenance and bench are never queued; a job that already
+        holds its slot (a chain segment, a retry, a poll whose grant answer was lost) skips the line. "try" (a client that has another host
+        to try): granted only when the line is empty and a slot is free, else 409 queue_busy and no ticket."""
+        stack, job, tid, try_only = body["stack"], body["job"], body.get("ticket"), bool(body.get("try"))
+        blocked = self._blocked_now() if tid is None else self._blocked_cached()
+        t, why = None, None
+        with self.lock:
+            now = time.time()
+            self._q_sweep(now)
+            if self._has_hold(stack, job, svc):
+                for x in [x for x in self.queue if x["stack"] == stack and x["job"] == job]:
+                    self.queue.remove(x)
+            else:
+                if tid is not None:
+                    t = next((x for x in self.queue if x["id"] == tid), None)
+                    if t is None or t["stack"] != stack or t["svc"] != svc or t["job"] != job:
+                        gone = self.q_gone.pop(tid, None) if t is None else None
+                        if gone is not None:
+                            return 409, {"why": gone[1]}
+                        return 404, {"why": "unknown_ticket"}
+                else:                                        # a resend of a first wake: the ticket it already has, never a second one
+                    t = next((x for x in self.queue if x["stack"] == stack and x["job"] == job and x["svc"] == svc), None)
+                if blocked:
+                    if t is not None:
+                        self._q_drop(t)
+                    why = blocked
+                else:
+                    if t is None:
+                        if try_only and (self.queue or self._occupied(svc, now) >= self.cfg.service_slots(svc)):
+                            return 409, {"why": "queue_busy"}
+                        if len(self.queue) >= self.cfg.queue_max or sum(x["stack"] == stack for x in self.queue) >= self.cfg.queue_per_stack:
+                            log(f"refuse {svc} for a stack: queue_full")
+                            return 409, {"why": "queue_full"}
+                        self.qseq += 1
+                        t = {"id": secrets.token_hex(8), "seq": self.qseq, "stack": stack, "svc": svc, "job": job, "units": body.get("units") or 1,
+                             "t0": now, "last_poll": now, "state": "waiting", "eval": None, "poll_s": 3}
+                        self.queue.append(t)
+                    t["last_poll"] = now
+                    ev = t["eval"]
+                    held_back = ev is not None and now - ev["t"] < self.cfg.head_eval_s and ev["gen"] == self.gen and ev["dones"] == self.dones
+                    if self._q_next(now) is not t or t["state"] != "waiting" or held_back \
+                            or self._occupied(svc, now) >= self.cfg.service_slots(svc):
+                        return self._q_answer(t, now)
+                    t["state"] = "granting"                  # stays in the line meanwhile, so nobody else's position moves
+        if why:
+            log(f"refuse {svc} for a stack: {why}")
+            return 409, self.why_body(why)
+        if t is None:
+            return self._wake_run(svc, body)
+        code, out, ans, room = 503, {"why": "start_failed"}, None, {"stuck": False}
+        try:
+            code, out = self._wake_run(svc, body, room)
+        finally:
+            with self.lock:
+                now = time.time()
+                if code == 409 and out.get("why") in ("vram", "exclusive") and t in self.queue and not room["stuck"] and not try_only:
+                    t.update(state="waiting", last_poll=now, eval={"t": now, "gen": self.gen, "dones": self.dones, "why": out["why"]})
+                    ans = self._q_answer(t, now)
+                else:
+                    self._q_drop(t)
+        if ans is not None:
+            return ans
+        if code == 409 and room["stuck"]:
+            log(f"shared line: {svc} refused for room the line cannot free ({out.get('why')}): no ticket")
+        if code in (200, 202) and now - t["t0"] >= 1:
+            log(f"shared line: {svc} granted after {int(now - t['t0'])} s")
+        return code, out
+
+    def cancel(self, tid):
+        """The client left the line (its command ended or was cut). Idempotent: an unknown ticket is fine."""
+        with self.lock:
+            t = next((x for x in self.queue if x["id"] == tid), None)
+            if t is not None:
+                self.queue.remove(t)
+            self.q_gone.pop(tid, None)
+        return 200, {"ok": True}
+
+    def _job_sample(self, h, now):
+        """Lock held: a held job ended: its time per unit feeds the estimate and the run's job_s in the ledger. A job granted while its
+        service was still loading paid the model load: that part (COLD_COST) is not job time. The /done comes at the end of the client's
+        command, after its own work (joining segments, converting a picture): when the service's /status was seen busy during the job,
+        the job ends at most one tick after that last busy read."""
+        svc, run = h["svc"], self.runs.get(h["svc"])
+        end, busy_at = now, self.svc_busy_at.get(svc)
+        if busy_at is not None and busy_at >= h["t0"]:
+            end = min(now, busy_at + self.cfg.tick_s)
+        took = end - h["t0"] - (COLD_COST.get(svc, 0) if h.get("cold") else 0)
+        per = took / max(1, h["units"])
+        if not 1 <= per <= INFLIGHT_MAX_S:
+            return
+        old = self.est_ewma.get(svc)
+        self.est_ewma[svc] = per if old is None else 0.7 * old + 0.3 * per
+        if run is not None:
+            run.setdefault("job_s", []).append(per)
+
+    def _ledger_seed(self):
+        """{service: job_s} from the last lines of usage.jsonl that have one: the estimate of a fresh gate. Read once, at start."""
+        seed = {}
+        try:
+            with open(self.ledger, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - LEDGER_SEED_BYTES))
+                lines = f.read().splitlines()
+        except OSError:
+            return seed
+        for line in lines:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict):
+                continue
+            v = d.get("job_s")
+            if d.get("service") in QUEUED and type(v) is int and 1 <= v <= INFLIGHT_MAX_S:
+                seed[d["service"]] = v
+        return seed
+
+    def queue_state(self, now):
+        """Lock held: the line for /state, in counts only (no stack, ticket or job ids)."""
+        per = {s: sum(t["svc"] == s for t in self.queue) for s in QUEUED}
+        return {"waiting": len(self.queue), "services": per,
+                "oldest_s": int(now - min(t["t0"] for t in self.queue)) if self.queue else None}
 
     # ---- llm prompt cache across the idle stop ----
     # A conversation of 32k tokens costs ~3 min of prefill on a 6 GB Turing card every time the idle rule stops the model. llama.cpp
@@ -1068,9 +1444,10 @@ class Gate:
         self.power_sync()
         return 200, {"ok": True}
 
-    def done(self, lid, wakes=1):
+    def done(self, lid, wakes=1, job=None):
         """One job finished. `wakes`: how many /wake calls that job made (a chained video asks once per segment and says done once):
-        all of them leave the in-flight count, while the job counts once for a batch."""
+        all of them leave the in-flight count, while the job counts once for a batch. `job`: the job id a client of the shared line
+        woke with: its hold ends (its slot is free) and its time is measured."""
         svcs = None
         with self.lock:
             lease = self.lease_of(lid)
@@ -1078,9 +1455,13 @@ class Gate:
                 return 404, {"why": "unknown_lease"}
             now = time.time()
             lease.done += 1
-            lease.inflight = max(0, lease.inflight - max(1, wakes))
+            h = lease.holds.pop(job, None) if job else None
+            lease.inflight = max(0, lease.inflight - max(1, wakes, h["wakes"] if h else 1))
             lease.last_act = now
-            svc = lease.last_svc
+            self.dones += 1
+            svc = h["svc"] if h else lease.last_svc
+            if h:
+                self._job_sample(h, now)
             if svc in self.runs:
                 self.runs[svc]["act"] = now
                 st = self.runs[svc]["stacks"].setdefault(lease.stack, {"jobs": 0, "mode": lease.mode, "batches": []})
@@ -1102,7 +1483,9 @@ class Gate:
             self.leases.pop(lease.id, None)
         return 200, {"stopped": self.stop_unheld(svcs, "released") if close else []}
 
-    def off(self, stack, port):
+    def off(self, stack, port, keep_queue=False):
+        """The stack's interactive leases end (of every service, or of PORT's). Its waiting tickets leave the line too, and their next poll
+        says queue_off; KEEP_QUEUE (the gateway freeing its own idle lease before a wake) leaves them waiting."""
         svc = None
         if port is not None:
             svc = self._svc_of(port)
@@ -1114,6 +1497,9 @@ class Gate:
                 if l.stack == stack and l.mode == "interactive" and (svc is None or svc in l.svcs):
                     touched |= set(l.svcs)
                     self.leases.pop(l.id, None)
+            for t in [t for t in self.queue if t["stack"] == stack and (svc is None or t["svc"] == svc)] if not keep_queue else []:
+                self.queue.remove(t)                         # the person turned the GPU off: this stack's waiting jobs leave the line
+                self.q_gone[t["id"]] = (time.time(), "queue_off")
         return 200, {"stopped": self.stop_unheld(touched, "off")}
 
     def uptime_s(self):
@@ -1146,18 +1532,23 @@ class Gate:
                     svcs[n]["saved"] = {k: saved.get(k) for k in ("stack", "tokens", "at", "slots")} if saved else None   # slots: tokens per slot, so a router can tell WHICH conversation is kept
                 if n in EXTERNAL:
                     svcs[n]["close"] = self.close_req.get(n)
+                if n in QUEUED:
+                    svcs[n]["jobs"], svcs[n]["slots"] = self._occupied(n, now), self.cfg.service_slots(n)
+            self._q_sweep(now)
+            queue = self.queue_state(now)
             b = self.bench
             tasks = sorted(self.tasks)
         sc, dw = load_watch(self.cfg.state_dir)              # two small files: outside the lock like every other read
         outside = load_outside(self.cfg.state_dir)
         why = sorted({f"running:{n}" for n in self.running} | {f"starting:{n}" for n in self.starting}
-                     | {f"lease:{n}" for n, v in svcs.items() if v["leases"]} | ({"bench"} if b else set()) | {f"task:{n}" for n in tasks})
+                     | {f"lease:{n}" for n, v in svcs.items() if v["leases"]} | ({"bench"} if b else set()) | {f"task:{n}" for n in tasks}
+                     | ({"queue"} if queue["waiting"] else set()))
         return {"gpu": {k: info.get(k) for k in ("name", "limit_w", "default_w", "min_w", "max_w", "free_mb", "draw_w")},
                 "blocked": blocked, "maintenance": _maintenance().info(self.cfg.state_dir), "services": svcs,
                 # sleep_ok: nothing of the gate's would be cut by a host suspend (no service up or starting, no lease, no bench). A host
                 # that suspends itself (pve4-dormir) asks this before sleeping; a service starting (loading its model) counts as busy.
                 "sleep_ok": not why, "sleep_why": why,
-                "bench": {"id": b["id"], "watts": b["watts"], "started": int(b["t0"])} if b else None, "tasks": tasks,
+                "bench": {"id": b["id"], "watts": b["watts"], "started": int(b["t0"])} if b else None, "tasks": tasks, "queue": queue,
                 "up_s": self.uptime_s(), "selfcheck": sc, "driver_watch": dw, "outside": outside}
 
     # ---- idle loop ----
@@ -1175,19 +1566,36 @@ class Gate:
         except OSError:
             return False
 
-    def service_busy(self, svc):
-        """True when the service's own /status says it works (the services expose it without a token)."""
-        if svc in EXTERNAL:
-            return False                                     # nothing listens: in-flight calls and /beat tell the gate
+    def service_status(self, svc):
+        """{"busy": True|False|None, "eta_s", "avg_s"} from the service's own /status (the services expose it without a token); busy None
+        when it gives none or an unreadable one. HTTP: call without the lock."""
+        none = {"busy": None, "eta_s": None, "avg_s": None, "asleep": False}
         try:
             d = json.loads(self._service_get(svc, "/status")[1])
         except (OSError, ValueError):
-            return False
+            return none
         if not isinstance(d, dict):
-            return False
+            return none
         lanes = d.get("lanes") if isinstance(d.get("lanes"), dict) else {}
-        return d.get("state") == "running" or (num(d.get("queued")) or 0) > 0 or any(
+        busy = d.get("state") == "running" or (num(d.get("queued")) or 0) > 0 or any(
             isinstance(v, dict) and (num(v.get("busy")) or 0) > 0 for v in lanes.values())
+
+        def secs(k):
+            v = d.get(k)
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < 86400 else None
+        return {"busy": busy, "eta_s": secs("eta_s"), "avg_s": secs("avg_s"), "asleep": d.get("state") == "asleep"}
+
+    def service_busy(self, svc):
+        """True when the service's own /status says it works. The read is kept (svc_seen) for the shared line's slots and estimates."""
+        if svc in EXTERNAL:
+            return False                                     # nothing listens: in-flight calls and /beat tell the gate
+        st = self.service_status(svc)
+        with self.lock:
+            now = time.time()
+            self.svc_seen[svc] = dict(st, t=now)
+            if st["busy"] is True:
+                self.svc_busy_at[svc] = now
+        return st["busy"] is True
 
     def idle_expired(self, svc, now):
         """Lock held: no batch lease, no job in flight, and no activity for the service's idle time."""
@@ -1244,6 +1652,12 @@ class Gate:
                 if l.inflight > 0 and now - l.last_wake >= INFLIGHT_MAX_S:
                     log("lease in-flight count expired (wakes without a done)")
                     l.inflight = 0                           # the count cannot outlive its jobs
+                    l.holds.clear()
+                for job, h in list(l.holds.items()):
+                    if now - h["t_last"] >= INFLIGHT_MAX_S:
+                        l.inflight = max(0, l.inflight - h["wakes"])
+                        del l.holds[job]
+            self._q_sweep(now)
             for lid, l in list(self.leases.items()):
                 if l.mode == "batch" and now - l.last_act > self.cfg.batch_ttl_s:
                     log("batch lease dropped (no activity for GATE_BATCH_TTL_S)")
@@ -1269,7 +1683,7 @@ class Gate:
         with self.lock:
             if self.bench:
                 return "bench"
-            if self.running or self.starting or self.waking or self.leases:
+            if self.running or self.starting or self.waking or self.leases or self.queue:
                 return "services"
         return None
 
@@ -1317,7 +1731,7 @@ class Gate:
             active = set(self.running) | set(self.starting)
             other = any(l.stack != stack for s in active for l in self.holders(s))
             unleased = any(not self.holders(s) for s in active)      # adopted, or left by a gate restart: whose is it?
-            if busy_by_status or other or unleased or self.starting or self.waking or self.tasks or any(self.inflight(s, now) for s in SERVICES):
+            if busy_by_status or other or unleased or self.starting or self.waking or self.tasks or self.queue or any(self.inflight(s, now) for s in SERVICES):
                 return 409, {"why": "busy_jobs"}
             b = self.bench = {"id": secrets.token_hex(4), "watts": watts, "t0": now, "stack": stack}
         with self.power_lock:
@@ -1406,8 +1820,19 @@ def validate(path, d):
         bench = s("bench", True) if "bench" in d else None
         if mode not in ("interactive", "batch") or False in (stack, batch, jobs, port, bench) or (mode == "batch" and not batch):
             return None
-        return {"port": port, "stack": stack, "mode": mode, "batch": batch if mode == "batch" else None, "jobs": jobs if mode == "batch" else None,
-                "bench": bench}
+        out = {"port": port, "stack": stack, "mode": mode, "batch": batch if mode == "batch" else None, "jobs": jobs if mode == "batch" else None,
+               "bench": bench}
+        queue = d.get("queue", False)
+        if not isinstance(queue, bool):
+            return None
+        if queue:                                            # the shared line: a job id (one per command), its size, and the ticket of a poll
+            job, units = s("job"), i("units", lo=1, hi=10) if "units" in d else 1
+            ticket = s("ticket") if "ticket" in d else None
+            try_only = d.get("try", False)
+            if job is False or not 8 <= len(job) or False in (units, ticket) or not isinstance(try_only, bool):
+                return None
+            out.update(queue=True, job=job, units=units, ticket=ticket, **({"try": True} if try_only else {}))
+        return out
     if path == "/bench/start":
         stack, watts = s("stack"), i("watts", hi=1000)
         return None if False in (stack, watts) else {"stack": stack, "watts": watts}
@@ -1419,7 +1844,13 @@ def validate(path, d):
         return {"bench": bench} if bench else None
     if path == "/done":
         lid, wakes = d.get("lease"), i("wakes", lo=1, hi=1000) if "wakes" in d else 1
-        return {"lease": lid, "wakes": wakes} if isinstance(lid, str) and NAME_RE.match(lid) and wakes is not False else None
+        job = s("job") if "job" in d else None
+        if job is False or (job is not None and len(job) < 8):
+            return None
+        return {"lease": lid, "wakes": wakes, "job": job} if isinstance(lid, str) and NAME_RE.match(lid) and wakes is not False else None
+    if path == "/cancel":
+        ticket = s("ticket")
+        return {"ticket": ticket} if ticket else None
     if path in ("/beat", "/down"):
         lid = d.get("lease")
         return {"lease": lid} if isinstance(lid, str) and NAME_RE.match(lid) else None
@@ -1428,7 +1859,8 @@ def validate(path, d):
         return {"lease": lid, "close": close} if isinstance(lid, str) and NAME_RE.match(lid) and isinstance(close, bool) else None
     if path == "/off":
         stack, port = s("stack"), i("port", True, 1, 65535) if "port" in d else None
-        return None if False in (stack, port) else {"stack": stack, "port": port}
+        keep = d.get("keep_queue", False)
+        return None if False in (stack, port) or not isinstance(keep, bool) else {"stack": stack, "port": port, "keep_queue": keep}
     return None
 
 
@@ -1747,7 +2179,7 @@ def make_handler(gate):
                     return self._send(401, {"why": "token"})
             elif not self._auth():
                 return self._send(401, {"why": "token"})
-            if self.path not in ("/wake", "/done", "/beat", "/down", "/release", "/off", "/bench/start", "/bench/watts", "/bench/end"):
+            if self.path not in ("/wake", "/done", "/cancel", "/beat", "/down", "/release", "/off", "/bench/start", "/bench/watts", "/bench/end"):
                 return self._send(404, {"why": "not_found"})
             try:
                 n = int(self.headers.get("Content-Length", "0"))
@@ -1767,7 +2199,9 @@ def make_handler(gate):
             if self.path == "/wake":
                 code, out = gate.wake(body)
             elif self.path == "/done":
-                code, out = gate.done(body["lease"], body["wakes"])
+                code, out = gate.done(body["lease"], body["wakes"], body["job"])
+            elif self.path == "/cancel":
+                code, out = gate.cancel(body["ticket"])
             elif self.path == "/beat":
                 code, out = gate.beat(body["lease"])
             elif self.path == "/down":
@@ -1781,7 +2215,7 @@ def make_handler(gate):
             elif self.path == "/release":
                 code, out = gate.release(body["lease"], body["close"])
             else:
-                code, out = gate.off(body["stack"], body["port"])
+                code, out = gate.off(body["stack"], body["port"], body["keep_queue"])
             self._send(code, out)
 
     return Handler

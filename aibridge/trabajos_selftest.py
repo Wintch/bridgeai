@@ -886,6 +886,18 @@ t.note(tid, "", head=True)
 check("the head mark stamps when the job became the head", entry(tid)["gpu_head_at"] >= entry(tid)["gpu_wait_at"] > 0 and entry(tid)["tail"] == "")
 t.finish(tid, 143, state="cortado", now=int(time.time()) + 100)
 check("a job cut after it became the head counts its run from there", 90 <= entry(tid)["run_s"] <= 110, str(entry(tid)))
+# the GPU machine's shared line (a gate's queue across bots) is waiting too, also after this bot's own queue
+GLINE = "waiting in the GPU machine's shared line: number 2, about 90 s"
+check("the gateway's shared-line note starts with the prefix trabajos knows", GLINE.startswith(t.GATE_WAIT_NOTE))
+gl = {"entries": [mkv("v1", "corriendo", started=NOW - 3000, tail=GLINE)]}
+check("a job waiting in the GPU machine's shared line is not 'taking longer than usual'", t.eta_table(gl, NOW, HIST)["v1"]["slow"] is False)
+tid = t.start("w3", "video", CMD7, pid=4321, now=NOW)
+t.note(tid, LINE)
+t.note(tid, "", head=True)
+t.note(tid, GLINE)
+check("a shared-line wait after the head of this bot's own queue takes the head mark back", "gpu_head_at" not in entry(tid) and entry(tid)["gpu_wait_at"] > 0, str(entry(tid)))
+t.finish(tid, 143, state="cortado", now=int(time.time()) + 100)
+check("a job cut while it waited in the shared line has no run time and no leftover wait line", (entry(tid)["run_s"], entry(tid)["tail"]) == (0, ""), str(entry(tid)))
 
 # the hints the model reads
 fresh()

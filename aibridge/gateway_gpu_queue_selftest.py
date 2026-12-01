@@ -437,6 +437,60 @@ check("a refusal for lack of room says it is not this bot's own queue", "not in 
 check("the 30-minute sentence says whose work it was, in minutes for a real budget",
       all(x in gw.busy_budget_say(None) for x in ("30 minutes", "not from this bot's own queue", "another bot's video")) if (setattr(gw, "VIDEO_QUEUE_WAIT", 1800) or True) else False)
 
+# 16. with a GPU gate that has the shared line: the time in the gate's line counts against VIDEO_QUEUE_WAIT (from this job's turn in its
+# own queue, never before it), the job leaves the line with /cancel, and a chained video asks with one job id and its size in units
+gstate = {"calls": [], "mode": "queue"}
+
+
+class GH(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def reply(self, code, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(code); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+
+    def do_GET(self):
+        self.reply(200, {})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"null")
+        gstate["calls"].append((time.time(), self.path, body))
+        if self.path == "/wake" and gstate["mode"] == "queue":
+            return self.reply(202, {"queued": True, "ticket": "Tq", "position": 1, "eta_s": 30, "poll_s": 0})
+        self.reply(200, {"lease": "Lg", "running": True, "eta_s": 0} if self.path == "/wake" else {})
+
+
+gsrv = ThreadingHTTPServer(("127.0.0.1", 0), GH)
+threading.Thread(target=gsrv.serve_forever, daemon=True).start()
+json.dump({"video": [{"name": "gpu-a", "url": url}], "vidpost": [{"name": "gpu-a", "url": url}], "stack": "stk",
+           "gates": {"gpu-a": {"url": f"http://127.0.0.1:{gsrv.server_address[1]}", "token": "gt"}}}, open(cfgp, "w"))
+gw3 = load()
+gw3.GATE_QUEUE_POLL_MIN, gw3.VIDEO_QUEUE_POLL = 0.05, 0.05
+gw3.VIDEO_QUEUE_WAIT = BUDGET
+host.update(mode="serial", hold=0.0, posts=[], codes=[], active=0)
+sib = sleeper()
+plant(1, sib.pid, label="sibling.mp4")
+threading.Timer(HOLD, lambda: (sib.kill(), sib.wait())).start()
+out = os.path.join(WORK, "descargas", "gated.mp4")
+t0 = time.time()
+rc, txt = run_cmd(gw3.cmd_makevideo, ["--secs", "5", "--", "p", out])
+took = time.time() - t0
+gw3.gate_finish()
+wakes = [(t, b) for t, pth, b in gstate["calls"] if pth == "/wake"]
+check("gate line: the gate is not asked while the job stands behind its own queue", bool(wakes) and wakes[0][0] - t0 >= HOLD - 0.1, wakes[:1])
+check("gate line: it waits in the gate's line for one budget after its turn came (the own queue is not counted)", HOLD + BUDGET - 0.2 <= took <= HOLD + BUDGET + 4, took)
+check("gate line: then exit 5 with the shared line's sentence, /cancel with its ticket, the host never asked",
+      (rc, "did not get its turn" in txt, [b for _, pth, b in gstate["calls"] if pth == "/cancel"], host["posts"]) == (5, True, [{"ticket": "Tq"}], []), txt[-400:])
+check("gate line: no ticket of this bot's own queue is left", tickets() == [], tickets())
+gstate.update(calls=[], mode="grant")
+rc, txt = run_cmd(gw3.cmd_makevideo, ["--secs", "15", "--", "p", os.path.join(WORK, "descargas", "chain.mp4")])
+gw3.gate_finish()
+wakes = [b for _, pth, b in gstate["calls"] if pth == "/wake"]
+check("gate line: a chained video asks with one job id and its size in segments", bool(wakes) and {(b.get("queue"), b.get("units")) for b in wakes} == {(True, 2)}
+      and len({b["job"] for b in wakes}) == 1, wakes)
+check("gate line: after the command the job id is gone and the size is back to 1", (gw3.GATE["job"], gw3.GATE["units"]) == (None, 1), (gw3.GATE["job"], gw3.GATE["units"]))
+gsrv.shutdown()
+
 print()
 if FAIL:
     print(f"gateway_gpu_queue_selftest: FAILED: {FAIL}")

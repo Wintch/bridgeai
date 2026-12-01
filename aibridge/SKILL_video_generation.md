@@ -147,6 +147,11 @@ clips in front of it the right way and says "not before", since they run one aft
 - `GPU: busy` (exit 5): the machine is being used by something that is not this assistant's own queue (another bot's video, games, VR, another model). The sentence says
   how long it waited and whose work it was; this assistant's own videos are never the cause, they wait in their own line first. Tell them to ask again later, and say what the
   sentence says, not that "other videos" blocked it.
+- **The GPU machine's shared line** (other bots use the same machine; it takes their jobs in arrival order, after this assistant's own line): the
+  command prints `note: the GPU machine is shared with other bots ... this job is number N in line, about T before it starts` and the ledger shows
+  "waiting in the GPU machine's shared line". Tell the person once (the number and the time), then nothing to do: it starts by itself. Do not
+  retry, do not start it again, and do not count that wait as the clip being slow. `GPU: busy. ... waiting line is full` or `... did not get its
+  turn` (exit 5): say it plainly and that they can ask again later; do not loop.
 - `GPU: in use` (exit 5): someone is using the GPU machine right now (VR, a game or video editing). `GPU: reserved` (exit 5): the operator marked it busy.
   Tell them to ask again later; do not loop and do not make the video another way.
 - `GPU: off` (exit 3): the machine is switched off or unreachable. Say so plainly; the home GPU is the operator's own and is often off.
