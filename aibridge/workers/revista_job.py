@@ -264,21 +264,51 @@ def scheduled_header(label, hm, lang="es", sent=None):
     return SCHEDULED.get(lang, SCHEDULED["es"]).format(label=label, hm=hm).strip() + "\n\n"
 
 
+# The only Bot API methods the workers may call with a person's bot token (WORKERS.md section 12: the send-only route). A Telegram
+# token can do anything its bot can; this list, in our code, and the token file's permissions are the whole limit. Adding a method
+# is a code change, never a config value.
+BOT_METHODS = frozenset(("getMe", "sendMessage"))
+
+
+class BotMethodRefused(ValueError):
+    pass
+
+
+# The token goes into the URL path, so it may hold nothing that changes the path: with '/', '?' or '#' a token read from a persist
+# the stack can write ("1:x/logOut?") would call another method and get around BOT_METHODS.
+BOT_TOKEN_CHARS = re.compile(r"^[0-9]{1,20}:[A-Za-z0-9_-]{1,128}$")
+# No proxy from the environment: the URL carries the token, and the Bot API server is reached directly.
+_BOT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def bot_call(base, token, method, body, timeout=30):
+    """POST one Bot API method -> (ok, http status | 0 no answer | -1 the token has characters no token has, nothing sent). The one
+    place the workers build a Bot API URL: a method outside BOT_METHODS raises BotMethodRefused before anything is sent. Never prints
+    the URL (it carries the token)."""
+    if method not in BOT_METHODS:
+        raise BotMethodRefused(f"Bot API method {str(method)[:40]!r} is not allowed (only {', '.join(sorted(BOT_METHODS))})")
+    if not isinstance(token, str) or not BOT_TOKEN_CHARS.match(token):
+        return False, -1
+    req = urllib.request.Request(f"{base.rstrip('/')}/bot{token}/{method}", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with _BOT_OPENER.open(req, timeout=timeout) as r:
+            return json.load(r).get("ok") is True, r.status
+    except urllib.error.HTTPError as e:
+        return False, e.code
+    except Exception:
+        return False, 0
+
+
 def send_telegram(base, token, chats, text, timeout=30):
     """sendMessage of each piece to each chat (plain text, no link previews). -> (sent, failed, pieces). A chat whose first piece
-    fails is not sent the rest (no half magazine). Never prints the URL (it carries the token)."""
+    fails is not sent the rest (no half magazine)."""
     pieces = [p for p in split_text(text) if p.strip()]
     sent = failed = 0
-    url = f"{base.rstrip('/')}/bot{token}/sendMessage"
     for chat in chats:
         for p in pieces:
             body = {"chat_id": chat, "text": p.strip(), "link_preview_options": {"is_disabled": True}}
-            req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-            try:
-                with urllib.request.urlopen(req, timeout=timeout) as r:
-                    ok = json.load(r).get("ok") is True
-            except Exception:
-                ok = False
+            ok, _ = bot_call(base, token, "sendMessage", body, timeout)
             if ok:
                 sent += 1
             else:

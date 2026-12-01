@@ -56,6 +56,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -192,7 +193,7 @@ def validate(cfg):
         if not isinstance(pc, dict):
             errs.append(f"people.{s}: not an object")
             continue
-        _keys(pc, ("remote_workdir", "local_workdir", "jobs", "bot_api", "local_persist"), f"people.{s}", errs)
+        _keys(pc, ("remote_workdir", "local_workdir", "jobs", "bot_api", "local_persist", "bot_token_file"), f"people.{s}", errs)
         if "bot_api" in pc and not BOT_API_RE.match(str(pc["bot_api"])):
             errs.append(f"people.{s}.bot_api: the Bot API server's base URL, like http://<host>:<port> (no path, no token)")
         if "local_persist" in pc and not _abs_ok(pc["local_persist"]):
@@ -249,7 +250,65 @@ def validate(cfg):
                     errs.append(f"{where}.lang: es, ru or en")
                 if not re.match(r"^[A-Za-z0-9._-]{1,64}$", str(jc.get("jobfinder_dir", "jobfinder"))) or jc.get("jobfinder_dir") in (".", ".."):
                     errs.append(f"{where}.jobfinder_dir: one folder name")
+    validate_bot_files(people, errs, cfg.get("state_dir") or "~/.local/share/aibridge-workers")
     return errs
+
+
+def bot_file_path(p):
+    """A bot_token_file value as a path on this machine (`~/` is this user's home), or None when it is not a plain absolute path."""
+    p = str(p)
+    if p.startswith("~/") and safe_remote(p):
+        p = os.path.expanduser(p)
+    return os.path.normpath(p) if _abs_ok(p) else None
+
+
+def _under(p, root):
+    root = os.path.normpath(str(root)).rstrip("/")
+    return bool(root) and (p == root or p.startswith(root + "/"))
+
+
+def validate_bot_files(people, errs, state_dir):
+    """people.<stack>.bot_token_file (WORKERS.md section 12): the stack's bot token for the send-only route, in its own file on this
+    machine. Needs local_workdir and a bot_api; never inside a person's space (the folder that holds their workdir and persist, which
+    the stacks see), their persist or hub folder, the worker's state (its containers mount parts of it), nor inside the worker's own
+    code; one file per stack. Paths are compared as given and with links resolved."""
+    def revista_of(pc):
+        jobs = pc.get("jobs") if isinstance(pc.get("jobs"), dict) else {}
+        return jobs.get("revista") if isinstance(jobs.get("revista"), dict) else {}
+
+    def forms(p):
+        return {os.path.normpath(p), os.path.realpath(p)}
+    seen, spaces = {}, []
+    for pc in people.values():
+        if isinstance(pc, dict) and isinstance(pc.get("local_workdir"), str):
+            lw = pc["local_workdir"].rstrip("/")
+            rv = revista_of(pc)
+            spaces += [lw, os.path.dirname(lw), pc.get("local_persist") or rv.get("local_persist") or os.path.join(os.path.dirname(lw), "persist"),
+                       rv.get("local_hub")]
+    spaces.append(os.path.expanduser(str(state_dir)))
+    spaces = {f for sp in spaces if isinstance(sp, str) and _abs_ok(sp) for f in forms(sp)}
+    code = forms(os.path.dirname(os.path.dirname(HERE)))
+    for s, pc in people.items():
+        if not isinstance(pc, dict) or "bot_token_file" not in pc:
+            continue
+        where = f"people.{s}.bot_token_file"
+        if "local_workdir" not in pc or not (pc.get("bot_api") or revista_of(pc).get("bot_api")):
+            errs.append(f"{where}: needs local_workdir and a bot_api (the agenda runner's send-only route)")
+        p = bot_file_path(pc["bot_token_file"])
+        if p is None:
+            errs.append(f"{where}: an absolute path on this machine, or ~/... (letters, digits, . _ - /, no '..')")
+            continue
+        mine = forms(p)
+        if any(_under(f, sp) for f in mine for sp in spaces):
+            errs.append(f"{where}: not inside a person's space, persist or hub folder, nor the worker's state (stacks or the worker's "
+                        f"containers can read those)")
+        if any(_under(f, c) for f in mine for c in code):
+            errs.append(f"{where}: not inside the worker's code or the repo checkout")
+        other = next((seen[f] for f in mine if f in seen), None)
+        if other:
+            errs.append(f"{where}: the same file as people.{other}.bot_token_file (one file per bot)")
+        for f in mine:
+            seen.setdefault(f, s)
 
 
 def _abs_ok(p):
@@ -1252,12 +1311,83 @@ def one_line(text, cap):
     return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f-\x9f​-‏‪-‮⁦-⁩﻿]", " ", str(text or ""))).strip()[:cap]
 
 
+BOT_FILE_MAX = 4096
+BOT_TOKEN_RE = re.compile(r"^[0-9]{3,20}:[A-Za-z0-9_-]{20,128}$")
+
+
+def read_bot_file(path):
+    """The stack's bot token file (WORKERS.md section 12) -> ({"token", "chats"}, "") or (None, reason). Fails closed: it must be a
+    regular file (not a link) of this user with no group or other bits, in a folder only its owner can write, small, with
+    TELEGRAM_BOT_TOKEN (a bot token's shape) and TELEGRAM_ALLOWED_USERS (at least one numeric id). Other lines are ignored."""
+    p = bot_file_path(path)
+    if p is None:
+        return None, "bot_file_path"
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+    except FileNotFoundError:
+        return None, "bot_file_missing"
+    except OSError:
+        return None, "bot_file_unreadable"      # a link (ELOOP), no permission
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None, "bot_file_type"
+        if st.st_uid != os.getuid():
+            return None, "bot_file_owner"
+        if st.st_mode & 0o077:
+            return None, "bot_file_mode"
+        if st.st_size > BOT_FILE_MAX:
+            return None, "bot_file_size"
+        dst = os.stat(os.path.dirname(p))
+        if dst.st_mode & 0o022 or dst.st_uid not in (0, os.getuid()):
+            return None, "bot_file_dir"         # someone else could swap the file
+        raw = os.read(fd, BOT_FILE_MAX + 1)
+    except OSError:
+        return None, "bot_file_unreadable"
+    finally:
+        os.close(fd)
+    env = {}
+    for line in raw.decode("utf-8", "replace").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            env[k.strip()] = v.strip().strip('"').strip("'")
+    tok = env.get("TELEGRAM_BOT_TOKEN", "")
+    if not BOT_TOKEN_RE.match(tok):
+        return None, "bot_file_token"
+    chats = revista_job.chats_of(env.get("TELEGRAM_ALLOWED_USERS"))
+    if not chats:
+        return None, "bot_file_users"
+    return {"token": tok, "chats": chats}, ""
+
+
+def bot_file_shared(cfg, stack, tok):
+    """The other stack whose bot_token_file holds the same bot (the id before ':'), or "". Each stack polls its own bot, so two files
+    with one bot mean a file was made from the wrong .env: that stack's reminders would go to the other stack's people. Both refuse."""
+    bot_id = tok.split(":", 1)[0]
+    for s, pc in sorted(cfg["people"].items()):
+        if s != stack and isinstance(pc, dict) and pc.get("bot_token_file"):
+            other, _ = read_bot_file(pc["bot_token_file"])
+            if other and other["token"].split(":", 1)[0] == bot_id:
+                return s
+    return ""
+
+
 def send_ready(cfg, stack):
-    """What a reminder needs before it can go out: the stack's Bot API server, its persist, the bot's token and allowed users (read
-    without the provider keys). The same check runs before each send and, every SEND_CHECK_S, for .agenda-send (gateway aviso refuses
-    a reminder at once when it fails). -> ({"base", "token", "chats"} or None, reason, counts)."""
+    """What a reminder needs before it can go out: the stack's Bot API server and the bot's token and allowed users. With
+    `bot_token_file` they come from that file only (no persist read, no container); without it, from persist (read without the
+    provider keys). The same check runs before each send and, every SEND_CHECK_S, for .agenda-send (gateway aviso refuses a reminder
+    at once when it fails). -> ({"base", "token", "chats"} or None, reason, counts)."""
     pc = cfg["people"][stack]
     base = person_bot_api(pc)
+    if pc.get("bot_token_file"):
+        if not base:
+            return None, "no_bot", {"bot_api": False}
+        bot, why = read_bot_file(pc["bot_token_file"])
+        if bot is not None and bot_file_shared(cfg, stack, bot["token"]):
+            bot, why = None, "bot_file_shared"
+        if bot is None:
+            return None, "no_bot", {"bot_api": True, "bot_file": why}
+        return {"base": base, "token": bot["token"], "chats": bot["chats"]}, "", {}
     if not base or not os.path.isdir(person_persist(pc)):
         return None, "no_bot", {"bot_api": bool(base)}
     space, code = space_read(cfg, stack, "-")
@@ -1271,13 +1401,13 @@ def send_ready(cfg, stack):
 
 
 def bot_answers(base, tok, timeout=10):
-    """getMe through the stack's Bot API server: is the route open and the token good? Never prints the URL (it carries the token)."""
-    req = urllib.request.Request(f"{base.rstrip('/')}/bot{tok}/getMe", data=b"{}", headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r).get("ok") is True
-    except Exception:
-        return False
+    """getMe through the stack's Bot API server -> "ok" | "bad_token" (the server answered 401 or 404: the token is not a bot's, e.g.
+    revoked; or a token with characters no token has, nothing sent) | "down" (no answer, or any other failure: the route may be
+    closed)."""
+    good, code = revista_job.bot_call(base, tok, "getMe", {}, timeout)
+    if good:
+        return "ok"
+    return "bad_token" if code in (401, 404, -1) else "down"
 
 
 def _send_file(cfg, stack):
@@ -1314,8 +1444,11 @@ def send_state(cfg, stack, now=None):
     if isinstance(c.get("ts"), int) and 0 <= now - c["ts"] < ttl:
         return have
     bot, reason, _ = send_ready(cfg, stack)
-    if bot is not None and bot_answers(bot["base"], bot["token"]):
+    answer = bot_answers(bot["base"], bot["token"]) if bot is not None else None
+    if answer == "ok":
         have, fails = "ok", 0
+    elif answer == "bad_token":            # the server says this token is no bot: no route will fix that
+        have, fails = "no_bot", 0
     elif bot is not None:
         fails += 1
         have = "no_route" if fails >= SEND_FAILS_NO_ROUTE else have
@@ -1663,11 +1796,34 @@ def cmd_sync(cfg, only_type):
     return rc
 
 
-def cmd_check(cfg, try_ssh):
+def check_bots(cfg, try_send):
+    """One line per stack with a bot_token_file: the file's checks (read_bot_file), and with try_send a getMe through bot_api. Counts
+    and short reasons only, never the token or a chat id. -> 0, or 4 with try_send when a file or a getMe failed (without it a bad
+    file is only reported: the runner refuses reminders for that stack, install.sh goes on)."""
+    rc = 0
+    for s, pc in sorted(cfg["people"].items()):
+        if not pc.get("bot_token_file"):
+            continue
+        bot, why = read_bot_file(pc["bot_token_file"])
+        shared = bot_file_shared(cfg, s, bot["token"]) if bot else ""
+        if shared:
+            bot, why = None, f"bot_file_shared (the same bot as {shared}'s file: one was made from the wrong .env)"
+        line = f"  bot file {s}: " + (f"ok ({len(bot['chats'])} allowed user(s))" if bot else f"NOT USED: {why}")
+        if bot and try_send:
+            answer = bot_answers(person_bot_api(pc), bot["token"])
+            line += f"; getMe {answer}"
+            rc |= 0 if answer == "ok" else 4
+        print(line)
+        rc |= 0 if bot else 4
+    return rc if try_send else 0
+
+
+def cmd_check(cfg, try_ssh, try_send=False):
     print(f"config ok: {len(cfg['people'])} stack(s), types {', '.join(cfg['types'])}, state in {cfg['state_dir']}")
     for t, tc in cfg["types"].items():
         print(f"  {t}: OnCalendar={tc['schedule']} memory={tc['memory']} cpus={tc['cpus']} pids={tc['pids']} timeout={tc['timeout_s']}s "
               f"people: {', '.join(people_with(cfg, t)) or '-'}")
+    bots_rc = check_bots(cfg, try_send)
     if try_ssh and "host" not in cfg:
         print("ssh: not needed (every person has local_workdir)")
     elif try_ssh:
@@ -1678,7 +1834,7 @@ def cmd_check(cfg, try_ssh):
             print(f"ssh: no answer ({r.returncode}): the Docker host may be asleep (fine: the worker waits) or the key is not "
                   f"in aibridge's authorized_keys. {r.stderr.strip()[-200:]}")
             return 3
-    return 0
+    return bots_rc
 
 
 def cmd_status(cfg):
@@ -1701,6 +1857,7 @@ def main(argv):
     r = sub.add_parser("run"); r.add_argument("type", choices=JOB_TYPES); r.add_argument("--stack")
     y = sub.add_parser("sync"); y.add_argument("--type", choices=JOB_TYPES)
     c = sub.add_parser("check"); c.add_argument("--ssh", action="store_true")
+    c.add_argument("--send", action="store_true", help="also getMe through each bot_token_file's route")
     sc = sub.add_parser("schedule"); sc.add_argument("type", choices=JOB_TYPES + ("sync", "agenda"))
     sub.add_parser("status")
     g = sub.add_parser("agenda-tick"); g.add_argument("--stack")
@@ -1720,7 +1877,7 @@ def main(argv):
         print(cfg["types"][a.type]["schedule"])
         return 0
     if a.cmd in ("check", "status"):
-        return cmd_check(cfg, a.ssh) if a.cmd == "check" else cmd_status(cfg)
+        return cmd_check(cfg, a.ssh, a.send) if a.cmd == "check" else cmd_status(cfg)
     if bus is not None and bus.enabled():
         BUS_ON = True
     NOTIFY_ON = True

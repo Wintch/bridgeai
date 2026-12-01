@@ -106,8 +106,9 @@ reason=agenda`), so the two never both run.
 
 Built (2026-11-27):
 - **A reminder on time**: the runner sends through the stack's own bot (Bot API `sendMessage` at the person's `bot_api` in
-  workers.json, the token read from `persist/.env` without the provider keys), header first, no model call; missing config is `fallo
-  no_bot`.
+  workers.json, the token from the stack's `bot_token_file` when set, else read from `persist/.env` without the provider keys),
+  header first, no model call; missing config is `fallo no_bot`. Only `getMe` and `sendMessage` may be called with a person's token
+  (WORKERS.md section 12).
 - **Reminders that cannot get lost quietly** (2026-12-01): retries before giving up (section 4); sent late (the machine was off) it
   says both times, `🕖 Programado · <label> · programado 09:00 · enviado 11:20` (ru `по плану … · отправлено …`, en `scheduled … ·
   sent …`), never why; more than 24 h late (`MAX_LATE_S` in worker.py) it is not sent: `omitido too_late`, a FAILED line in the

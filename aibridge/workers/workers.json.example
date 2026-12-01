@@ -23,9 +23,10 @@
       "jobs": {"jobnight": {"timezone": "America/Argentina/Buenos_Aires", "lang": "es"}}
     },
     "stack-c": {
-      "_comment": "local_workdir (absolute, on THIS machine) instead of remote_workdir: this person's workdir already lives here (WORKERS.md 2b). No pull, push or ssh for them; 'host' may be left out when every person is local. Their agenda (/workdir/.agenda.json) is run here by agenda-tick (WORKERS.md 11); bot_api: the Bot API server of this stack's bot, for the agenda's reminders (local_persist: optional, default <local_workdir>/../persist).",
+      "_comment": "local_workdir (absolute, on THIS machine) instead of remote_workdir: this person's workdir already lives here (WORKERS.md 2b). No pull, push or ssh for them; 'host' may be left out when every person is local. Their agenda (/workdir/.agenda.json) is run here by agenda-tick (WORKERS.md 11); bot_api: the Bot API server of this stack's bot, for the agenda's reminders (local_persist: optional, default <local_workdir>/../persist). bot_token_file: optional, the bot's token and allowed users in their own 600 file (WORKERS.md 12, made with bot_token_file.py); then reminders never read persist.",
       "local_workdir": "/srv/spaces/stack-c/workdir",
       "bot_api": "http://bot-api-host:8081",
+      "bot_token_file": "/etc/aibridge-workers/bots/stack-c.env",
       "jobs": {"jobnight": {"timezone": "America/Argentina/Buenos_Aires"}}
     },
     "novedades": {
