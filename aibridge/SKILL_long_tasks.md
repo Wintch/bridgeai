@@ -34,7 +34,9 @@ Never give a time you do not believe. A step whose length you cannot know (a ser
   a subagent with `delegate_task`. It runs in the background: you get the dispatch back at once, send the plan, and END YOUR TURN. The
   subagent's summary comes back as a new message when it finishes; then check it and send the result. Pass everything the subagent
   needs in `context` (it knows nothing of this chat), including the person's language and where to save files. Several independent
-  parts: several tasks with the same `group`, so the results come back together. Never wait or poll for it.
+  parts: several tasks with the same `group`, so the results come back together. Never wait or poll for it. `delegate_task` is not in your tools
+  list: call it through `tool_call`: `{"calls": [{"name": "delegate_task", "arguments": {"tasks": [...]}}]}` (one delegate_task per
+  tool_call, all its tasks inside it); if an argument is wrong the answer shows its schema.
 - A command (download, render, conversion, a script over many files): start it with background=true and notify_on_complete=true,
   answer at once ("lo dejé corriendo, te aviso al terminar"), and end the turn. The system tells you when it finishes. Work you did
   not start in this turn (a ledger job, a file that will appear): `gateway aviso fin` first, then "te aviso" with its id.

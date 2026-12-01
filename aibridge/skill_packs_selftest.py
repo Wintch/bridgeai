@@ -23,7 +23,8 @@ else:
     sys.exit(2)
 """)
 os.chmod(fake, 0o755)
-os.environ.update(PAQUETES_CATALOG=os.path.join(here, "skill_packs.json"), PAQUETES_STATE=os.path.join(tmp, "paquetes.json"), PAQUETES_HERMES=fake)
+os.environ.update(PAQUETES_CATALOG=os.path.join(here, "skill_packs.json"), PAQUETES_STATE=os.path.join(tmp, "paquetes.json"), PAQUETES_HERMES=fake,
+                  PAQUETES_SOUL=os.path.join(tmp, "SOUL.md"), PAQUETES_GENCAP=os.path.join(here, "gen_capabilities.py"))   # never the real ~/.hermes
 sys.path.insert(0, here)
 import skill_packs as sp
 
@@ -138,6 +139,57 @@ if os.geteuid() != 0:
     except SystemExit as e:
         check("an unreadable choice file stops with an error", "permission denied" in str(e))
     os.chmod(sp.STATE, 0o644)
+# the capabilities index of SOUL.md follows the packs (refresh_soul): only the operator section, only its index span and "Packs on" line
+sp.CATALOG = os.path.join(here, "skill_packs.json"); sp.GATEWAYS = os.path.join(tmp, "gateways.json")
+catf = sp.load_catalog()
+full_idx = open(os.path.join(here, "capabilities_index.md"), encoding="utf-8").read()
+top = "person's notes: ## Capabilities index is a phrase they wrote\n- Packs on: their own line\n"
+facts_old = ("## This bot now (read at boot)\n- GPU hosts configured: none\n- Packs on: base (nothing chosen yet: all on); off: none\n"
+             "- Service keys set: none; missing: groq")
+soul0 = (top + "<!-- bridgeai: operator rules, appended at boot by start_hermes.sh -->\n## How you work here\nrules\n\n"
+         + full_idx.rstrip("\n") + "\n" + facts_old + "\n\n## Rules for this bot\n\nextra rules\n")
+open(sp.SOUL, "w").write(soul0)
+os.chmod(sp.SOUL, 0o640)
+sp.save_state(set())
+code, out = run("on", "empleo")
+soul1 = open(sp.SOUL).read()
+check("refresh: `on empleo` cuts the SOUL index to base + empleo (job-search rows in, canal and image rows out, no Packs section)",
+      code == 0 and "| job-search" in soul1 and "gateway canal" not in soul1 and "gateway image" not in soul1 and "### Packs" not in soul1)
+check("refresh: the text above the operator marker is untouched", soul1.startswith(top + "<!-- bridgeai: operator rules"))
+check("refresh: the facts' Packs line follows the choice, the other facts lines stay",
+      "\n- Packs on: base, empleo; off: " in soul1 and "- GPU hosts configured: none\n" in soul1 and "- Service keys set: none; missing: groq" in soul1)
+check("refresh: the per-bot rules after the facts stay, the file mode stays",
+      soul1.endswith("\n\n## Rules for this bot\n\nextra rules\n") and stat.S_IMODE(os.stat(sp.SOUL).st_mode) == 0o640)
+check("refresh: the layout is the boot's (index, one newline, facts)", "pdftoppm -png`.\n## This bot now" in soul1)
+code, out = run("on", "difusion")
+code, out = run("off", "empleo")
+soul2 = open(sp.SOUL).read()
+check("refresh: `off empleo` takes its rows out again", code == 0 and "| job-search" not in soul2 and "- Packs on: base; off: " in soul2)
+run("apply")
+check("refresh: apply with nothing changed leaves the file byte-identical", open(sp.SOUL).read() == soul2)
+os.unlink(sp.STATE)
+run("apply")
+check("refresh: legacy (no choice) puts every row back", "| canal" in open(sp.SOUL).read() and "nothing chosen yet: all on" in open(sp.SOUL).read())
+open(sp.SOUL, "w").write(soul0)
+sp.save_state(set())
+_h = sp.HERMES
+sp.HERMES = os.path.join(tmp, "no-such-hermes")
+code, out = run("on", "empleo")
+sp.HERMES = _h
+check("refresh: when apply fails the SOUL is left as it was (the next boot applies both)",
+      code == 1 and "próximo arranque" in out and open(sp.SOUL).read() == soul0)
+open(sp.SOUL, "w").write("no marker here\n## Capabilities index\n- x\n")
+sp.save_state({"empleo"})
+check("refresh: a SOUL without the operator marker is never touched", sp.refresh_soul(catf, {"empleo"}) is False and open(sp.SOUL).read().startswith("no marker"))
+open(sp.SOUL, "w").write(soul0)
+_g = sp.GENCAP
+sp.GENCAP = os.path.join(tmp, "missing_gencap.py")
+check("refresh: a missing generator changes nothing and raises nothing", sp.refresh_soul(catf, {"empleo"}) is False and open(sp.SOUL).read() == soul0)
+sp.GENCAP = _g
+os.unlink(sp.SOUL)
+code, out = run("on", "empleo")
+check("refresh: no SOUL.md at all: on still works", code == 0 and not os.path.exists(sp.SOUL))
+check("refresh: no temp file is left behind", not [f for f in os.listdir(tmp) if "paquetes-tmp" in f])
 print("\n".join(fails) or "skill_packs_selftest: all ok")
 _cat = {"base": {"skills": ["a"]}, "retired": ["old"], "packs": {"p": {"skills": ["b", "old"]}}}
 check("a retired skill is off even when a pack that lists it is on", "old" in sp.disabled_skills(_cat, ["p"]) and "b" not in sp.disabled_skills(_cat, ["p"]))

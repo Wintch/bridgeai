@@ -398,6 +398,18 @@ COPY patches/lease_stale_after_restart.py /tmp/lease_stale_after_restart.py
 RUN python3 /tmp/lease_stale_after_restart.py /root/.hermes/hermes-agent/process_identity.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/process_identity.py \
     && rm /tmp/lease_stale_after_restart.py
+# Twenty-eighth patch (prefix shrink): the ## Skills header is one sentence, without "err on the side of loading", and a skill that has
+# a row in the capabilities index is listed by name only. Place after steer_answers_both (same file, other anchors).
+COPY patches/skills_index_lean.py /tmp/skills_index_lean.py
+RUN python3 /tmp/skills_index_lean.py /root/.hermes/hermes-agent/agent/prompt_builder.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/prompt_builder.py \
+    && rm /tmp/skills_index_lean.py
+# Twenty-ninth patch (prefix shrink): skill_manage deferred behind tool_search (start_hermes.sh) stays allowed in the background review,
+# its review summary still names it, and the memory guidance still says skills can be written.
+COPY patches/skill_manage_deferred.py /tmp/skill_manage_deferred.py
+RUN python3 /tmp/skill_manage_deferred.py /root/.hermes/hermes-agent/agent/background_review.py /root/.hermes/hermes-agent/agent/system_prompt.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/background_review.py /root/.hermes/hermes-agent/agent/system_prompt.py \
+    && rm /tmp/skill_manage_deferred.py
 # Feedback plugin: a 👍/👎 reaction on a bot reply goes to the router's evaluation log for the model that
 # answered (start_hermes.sh enables it; Hermes plugins are opt-in).
 COPY hermes_plugins/aibridge-feedback /root/.hermes/plugins/aibridge-feedback

@@ -602,13 +602,27 @@ fi
 # session_search is NOT deferred (~1k tokens per call): a model that called it without loading it first got "tool does not
 # exist" and told the person it had no record of earlier work. The SOUL asks for it before saying "I don't know".
 # Fixed prompt per model call (measured 2026-11-16, o200k): ~9.5k system + ~9.8k for 25 tool schemas. Rarely used tools are
-# deferred behind tool_search (their schema is sent only when the model asks for it, two extra calls on first use): the
-# browser vault (5 tools, logins on sites). delegate_task is NOT deferred any more (2026-11-27): a long task goes to a background
-# subagent and the chat is free at once (skill long-tasks). process_manage is NOT deferred either (2026-11-28): in the web chat no
-# notice comes back from a background command, and poll/log is the only way to read it. An explicit list replaces Hermes's default.
+# deferred behind tool_search: their schema leaves the tools array and tool_search's description lists them by name. The skills
+# call one through tool_call (calls=[{"name": ..., "arguments": ...}]), which works on every backend; a bare call by the real name is
+# rerouted by Hermes too, but a backend that constrains tool names to the tools array (llama.cpp's grammar) may not let the model
+# write it. A wrong argument gets the schema back, so a deferred tool costs one call, or two. An explicit list replaces Hermes's
+# default. process_manage is NOT deferred (2026-11-28): in the web chat no notice comes back from a background command, and
+# poll/log is the only way to read it. clarify is NOT deferred: people tap its Telegram buttons, and Hermes's own A/B saw clarify
+# use fall from 18/18 to 7/18 when deferred.
 # manage_connections is deferred again (2026-11-29, Hermes defers it by default): ~3.9k characters of schema and not one call in 30 days
-# on any stack (14k tool results).
-cfg_set tools.tool_search.defer '["computer_use","image_generate","todo_list","cronjob_manage","manage_connections","browser_vault_list","browser_vault_unlock","browser_vault_fill","browser_vault_save_login","browser_vault_enter_code"]'
+# on any stack (14k tool results). Prefix shrink (2026-12-01, operator approved; the home GPU read a 22.2k-token prefix in 49 s):
+# - browser_vault is ONE tool since v0.23 (the five browser_vault_* names of before matched nothing, so ~1.6k chars stayed eager);
+# - delegate_task (~4.4k chars): no delegation in 30 days on any stack; it was made eager on 2026-11-27 for long tasks (skill
+#   long-tasks), and stays reachable through tool_call. Deferred, Hermes always runs it in the background (the joined variant is
+#   chosen from the delegate_task in the tools array), so delegation.gateway_mode below says so on purpose;
+# - skill_manage (~3.5k chars): one call in 3 days; patches/skill_manage_deferred.py keeps the background review able to call it.
+# cronjob_manage stays deferred: reminders and repeating tasks are `gateway aviso` / `gateway agenda` (SOUL), never Hermes cron.
+cfg_set tools.tool_search.defer '["computer_use","image_generate","todo_list","cronjob_manage","manage_connections","browser_vault","delegate_task","skill_manage"]'
+# Delegation on Telegram runs in the background: the subagent's result comes back as a new message and the chat is free at once (skill
+# long-tasks). Hermes's "auto" joined it inside the turn on Telegram when interim messages are off (normal and critical verbosity),
+# but only while delegate_task is in the tools array; deferred above, it detaches anyway. The web chat cannot get a message back, so
+# there Hermes still runs it inside the turn (unchanged).
+cfg_set delegation.gateway_mode background
 # Terminal output kept in the model's context: Hermes v0.21.6 caps one foreground terminal result at tool_output.max_bytes
 # characters (default 50000, about 12-15k tokens), keeping 40% head + 60% tail around a "[OUTPUT TRUNCATED - N chars omitted]"
 # marker; the full text goes to a file and the result names it (full_output_path), so nothing is lost, only moved out of the
@@ -807,9 +821,12 @@ if [ -f /app/SOUL_bridgeai.md ]; then
     _soul=$(cat /app/SOUL_bridgeai.md)
   fi
   # Capabilities index (gen_capabilities.py: intent -> command | skill, built at release) and this stack's facts (GPU hosts, packs, keys:
-  # names only, read now). Any failure leaves the block out: it never blocks a boot.
+  # names only, read now). Any failure leaves the block out: it never blocks a boot. The index is cut to this stack's packs
+  # (index-for-stack; any error gives the whole file, an empty answer falls back to cat); `paquetes` rewrites it when packs change.
   if [ -f /app/capabilities_index.md ]; then
-    _soul="$_soul"$'\n\n'"$(cat /app/capabilities_index.md)"
+    _caps_index=$(timeout 20 python3 /app/gen_capabilities.py index-for-stack 2>/dev/null) && [ -n "$_caps_index" ] || _caps_index=$(cat /app/capabilities_index.md)
+    _soul="$_soul"$'\n\n'"$_caps_index"
+    unset _caps_index
     _caps_facts=$(timeout 20 python3 /app/gen_capabilities.py facts 2>/dev/null) && [ -n "$_caps_facts" ] && _soul="$_soul"$'\n'"$_caps_facts"
     unset _caps_facts
   fi

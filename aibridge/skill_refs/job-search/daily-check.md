@@ -35,7 +35,7 @@ when something fits), `noche` (above) or `no`. Without a setting it is `noche` o
   the file holds all of them even when the message named only the first five). **Evaluate THOSE offers** with the usual
   evaluation (auto-pipeline), then prepare the CV for the ones they pick. **Never rescan first**: the scan already ran, and the
   offers are in `data/pipeline.md` too. A posting marked `[sin verificar]` in the message could not be opened: open it with
-  `browse-page` before relying on it. Tell them how many you are evaluating if it is more than three; more than about five go to `delegate_task` as above ("Many offers at once").
+  `browse-page` before relying on it. Tell them how many you are evaluating if it is more than three; more than about five go to `delegate_task` (through `tool_call`) as above ("Many offers at once").
 - **Stars and `fuera-de-zona`** (only where the operator turned on `job_decide`): ★★★☆ after an offer is a 0-4 fit score from
   Gemini Decision 1, against the person's target roles, years, country and work arrangement (never their name, contacts or
   pay). Offers come best first. `fuera-de-zona` in `push-last.md` means a posting that clearly cannot be done from the
