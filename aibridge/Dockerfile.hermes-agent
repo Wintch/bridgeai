@@ -416,6 +416,13 @@ COPY patches/home_model_review.py /tmp/home_model_review.py
 RUN python3 /tmp/home_model_review.py /root/.hermes/hermes-agent/run_agent.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/run_agent.py \
     && rm /tmp/home_model_review.py
+# Thirty-first patch (degraded mode, layer B): Hermes's tool dispatch asks /app/degraded_tool_guard.py what a call may do when the model that
+# made it is not the stack's primary (a fallback_providers model: Token Harbor free = reduced, the home model = home mode). Off unless
+# start_hermes.sh exports AIBRIDGE_DEGRADED_GUARD (the stack's gateways.json "degraded_guard"); the rules and levels are in that file.
+COPY patches/degraded_tool_guard.py /tmp/degraded_tool_guard.py
+RUN python3 /tmp/degraded_tool_guard.py /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && rm /tmp/degraded_tool_guard.py
 # Feedback plugin: a 👍/👎 reaction on a bot reply goes to the router's evaluation log for the model that
 # answered (start_hermes.sh enables it; Hermes plugins are opt-in).
 COPY hermes_plugins/aibridge-feedback /root/.hermes/plugins/aibridge-feedback
@@ -521,6 +528,9 @@ COPY archivo.py /usr/local/bin/archivo
 COPY trabajos.py /usr/local/bin/trabajos
 # the private-link filter of the answers (public_links.py docstring): the aibridge-jobs plugin's output hook and tareas both load it
 COPY public_links.py /usr/local/lib/aibridge/public_links.py
+# notice hours and push per type (avisos.py docstring): gateway avisos/aviso, jobwatch and the aibridge-jobs plugin load it; the
+# always-on runner has its own copy beside worker.py (workers/install.sh)
+COPY avisos.py /usr/local/lib/aibridge/avisos.py
 COPY opinion.py /usr/local/bin/opinion
 COPY sysadmin.py /usr/local/bin/sysadmin
 # gateway tareas: the task board between one person's bots (reads content_guard.py from /app)
@@ -551,6 +561,9 @@ COPY jobnight.py /root/.hermes/scripts/jobnight.py
 COPY hub/hub_client.py /usr/local/bin/hub
 RUN chmod 755 /usr/local/bin/hub   # the person's side of the hub: reads the prepared feed, drops requests (hub/HUB.md)
 COPY keys_server.py keys_page.html doc_extractor.py content_guard.py /app/
+# degraded mode, layer B: the rules the patched tool dispatch loads (patches/degraded_tool_guard.py) and the model tiers they read
+COPY degraded_tool_guard.py /app/degraded_tool_guard.py
+COPY ops/model_tiers.json /app/model_tiers.json
 COPY browse-page.cjs /usr/local/bin/browse-page
 COPY buscar-empleos.cjs /usr/local/bin/buscar-empleos
 COPY content_guard.py /usr/local/bin/content-guard

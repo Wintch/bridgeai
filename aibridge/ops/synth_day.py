@@ -12,7 +12,7 @@ volumes (a seeded draw: the same seed gives the same day), and replays them agai
 the tag [SYN:<run-id>:<event-id>] so ops/synth_fake_llm.py (mode A: scripted model, no tokens spent) can pick a scripted answer and so every log
 line can be matched back to its event. --speed N compresses the clock (N simulated seconds per wall second; a day is 86400/N s); --speed 0
 replays event by event, one after the other, without waiting. Task events (kind "task": a bot files a task for the next rung) are driven only
-against a target that says it has "gateway tareas" ("tareas": true); otherwise they are recorded as skipped with the reason, and the estimate
+against a target that says it has "gateway tasks" ("tasks": true; the older key "tareas" is read too); otherwise they are recorded as skipped with the reason, and the estimate
 fills them from the first-order table of SYNTHETIC_DAY.md section 5.1 and says so.
 
 Safety (SYNTHETIC_DAY.md section 4), enforced here. Be plain about what this CAN and CANNOT know: the harness sees only the private config
@@ -236,7 +236,8 @@ def load_targets(path):
         roles = t.get("roles") or ["*"]
         if not isinstance(roles, list):
             raise Refuse(f"target {name!r}: \"roles\" must be a list")
-        out.append(dict(t, name=name, label=t.get("label") or f"target-{i + 1}", roles=roles))
+        has_tasks = t.get("tasks", t.get("tareas")) is True   # "tareas": the older name of the key, read when "tasks" is missing
+        out.append(dict(t, name=name, label=t.get("label") or f"target-{i + 1}", roles=roles, tasks=has_tasks))
     cfg["targets"] = out
     return cfg
 
@@ -504,8 +505,8 @@ class Run:
             row.update(status="marker")
         elif t is None:
             row.update(status="skipped", skip_reason="no_target_for_role")
-        elif ev["kind"] == "task" and st["idx"] == 1 and not t.get("tareas"):      # later steps (approvals) are plain owner turns
-            row.update(status="skipped", skip_reason="target_has_no_tareas", target=t["label"])
+        elif ev["kind"] == "task" and st["idx"] == 1 and not t.get("tasks"):      # later steps (approvals) are plain owner turns
+            row.update(status="skipped", skip_reason="target_has_no_tasks", target=t["label"])
         elif self.kill_requested() or self.budget_stop():
             row.update(status="skipped", skip_reason="stopped", target=t["label"])
         else:
@@ -845,7 +846,7 @@ def merged(intervals):
 def awake_model(events, rows, boot_s):
     """SYNTHETIC_DAY.md 5.4: per role, a cluster is a run of activity less than 10 minutes apart; awake = span + boot + 10 minutes idle.
     EVERY step and hop of the script counts, whether or not it was sent: a step that was measured keeps its measured seconds; one that was skipped
-    (a target without tareas, a cap, a kill, no target for the role) keeps the script's `active_s` (default 60 s) and is counted as assumed; the
+    (a target without tasks, a cap, a kill, no target for the role) keeps the script's `active_s` (default 60 s) and is counted as assumed; the
     hops of an event are always the script's `active_s` (assumed). Leaving skipped events out made the capacity table come out too high."""
     acts = collections.defaultdict(list)
     total_steps = assumed_steps = 0
@@ -988,7 +989,7 @@ def calibrate(a, b):
 # ---------------------------------------------------------------------------------------------------------------- planning and caps
 def plan_turns(scen, cfg, load, seed):
     """-> (planned turns that will be sent, planned per target label, has an E8 runaway event). A marker, a step with no target and the first step of a
-    task event on a target without tareas are not sent, so they are not counted."""
+    task event on a target without tasks are not sent, so they are not counted."""
     events = build_timeline(scen, load, seed, f"{scen['profile']}-{load}-plan-r1")
     total, by, e8 = 0, collections.Counter(), False
     for ev in events:
@@ -997,7 +998,7 @@ def plan_turns(scen, cfg, load, seed):
         e8 = e8 or ev["etype"] == "E8"
         for st in ev["steps"]:
             t = pick_target(cfg["targets"], st["role"], scen["profile"])
-            if t is None or (ev["kind"] == "task" and st["idx"] == 1 and not t.get("tareas")):
+            if t is None or (ev["kind"] == "task" and st["idx"] == 1 and not t.get("tasks")):
                 continue
             total += 1
             by[t["label"]] += 1
@@ -1085,7 +1086,7 @@ def run_one(scen, cfg, args, rep, seed, prices):
     nerr = sum(r.get("tool_errors") or 0 for r in sent)
     if nerr:
         warnings.append(f"{nerr} tool result(s) looked like a usage error or a failed command (tool_errors): a scripted command did not do what the script meant "
-                        f"(for example `gateway tareas nueva` refused, or a proposed gateway that does not exist yet); the numbers include the failed round trips")
+                        f"(for example `gateway tasks new` refused, or a proposed gateway that does not exist yet); the numbers include the failed round trips")
     for ev in events:
         s1 = rows.get(ev["steps"][0]["tag_id"]) if ev["steps"] else None
         if ev["kind"] == "task" and s1 and s1["status"] in ("ok", "error") and (s1.get("tool_errors") or 0):
@@ -1142,7 +1143,7 @@ def run_one(scen, cfg, args, rep, seed, prices):
         "run_id": run_id, "script_version": SCRIPT_VERSION, "mode": args.mode, "profile": scen["profile"], "load": args.load, "seed": seed, "repeat": rep,
         "speed": args.speed, "endpoint": args.endpoint, "session_mode": "owner conversation for E3, event for the rest" if args.continue_e3 else "one session per event",
         "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0)), "wall_seconds": round(t1 - t0, 1),
-        "stopped": run.stop_reason, "targets_by_label": {t["label"]: {"roles": t["roles"], "guest": bool(t.get("guest")), "tareas": bool(t.get("tareas")),
+        "stopped": run.stop_reason, "targets_by_label": {t["label"]: {"roles": t["roles"], "guest": bool(t.get("guest")), "tasks": bool(t.get("tasks")),
                                                                        "model_tier": t.get("model_tier", "")} for t in run.targets},
         "key_manifest": [{"label": str(k.get("label", ""))[:60], "provider": str(k.get("provider", ""))[:30], "used_by_roles": k.get("roles", [])}
                          for k in (cfg.get("keys") or []) if isinstance(k, dict)],
@@ -1235,8 +1236,8 @@ def print_plan(scen, events, cfg, args, caps=None):
         if cfg:
             t = pick_target(cfg["targets"], st["role"], scen["profile"])
             tgt = t["label"] if t else "(no target for this role)"
-            if ev["kind"] == "task" and st["idx"] == 1 and t and not t.get("tareas"):
-                tgt += " (task event: skipped, target has no tareas)"
+            if ev["kind"] == "task" and st["idx"] == 1 and t and not t.get("tasks"):
+                tgt += " (task event: skipped, target has no task board)"
         if ev["kind"] != "marker":
             turns += 1
             by_role[st["role"]] += 1

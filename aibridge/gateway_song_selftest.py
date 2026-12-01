@@ -397,20 +397,20 @@ check("--audio-only is also understood right after the file", rc == 0 and "audio
 def cli(*argv):
     r = subprocess.run([sys.executable, "-I", f"{HERE}/gateway.py", *argv], capture_output=True, text=True, timeout=60)
     return r.returncode, r.stdout + r.stderr
-for argv, want in ((("frobnicate",), "unknown: frobnicate; try: gateway help <area>"), (("mapa", "zzz"), "unknown: zzz; try: gateway help mapa"),
-                   (("dato", "zzz"), "unknown: zzz; try: gateway help dato")):
+for argv, want in ((("frobnicate",), "unknown: frobnicate; try: gateway help <area>"), (("mapa", "zzz"), "unknown: zzz; try: gateway help map"), (("map", "zzz"), "unknown: zzz; try: gateway help map"),
+                   (("dato", "zzz"), "unknown: zzz; try: gateway help data")):
     rc, out = cli(*argv)
     check(f"gateway {' '.join(argv)}: one line, exit 2, the way to the help", rc == 2 and out.startswith(want) and len(out.strip().splitlines()) == 1 and len(out) < 600)
 rc, out = cli()
 check("gateway with nothing: one line with the areas, exit 2", rc == 2 and len(out.strip().splitlines()) == 1 and "song" in out and len(out) < 600)
-rc, out = cli("mapa", "ruta", "solo-uno")
-check("a known subcommand with wrong arguments: one line too", rc == 2 and out.startswith("bad arguments for gateway mapa ruta; try: gateway help mapa") and len(out.strip().splitlines()) == 1)
+rc, out = cli("map", "ruta", "solo-uno")
+check("a known subcommand with wrong arguments: one line too", rc == 2 and out.startswith("bad arguments for gateway map ruta; try: gateway help map") and len(out.strip().splitlines()) == 1)
 rc, out = cli("dato")
-check("a missing subcommand: one line", rc == 2 and out.startswith("bad arguments for gateway dato; try: gateway help dato") and len(out.strip().splitlines()) == 1)
+check("a missing subcommand (older verb name): one line naming the English one", rc == 2 and out.startswith("bad arguments for gateway data; try: gateway help data") and len(out.strip().splitlines()) == 1)
 rc, out = cli("help", "song")
-check("gateway help song prints the song entry only", rc == 0 and out.startswith("gateway song FILE") and "gateway mapa" not in out and "gateway qr" not in out and len(out) < 1500)
+check("gateway help song prints the song entry only", rc == 0 and out.startswith("gateway song FILE") and "gateway map" not in out and "gateway qr" not in out and len(out) < 1500)
 rc, out = cli("help", "mapa")
-check("gateway help mapa prints every mapa entry", rc == 0 and "gateway mapa buscar" in out and "gateway mapa ruta" in out and "gateway dato" not in out)
+check("gateway help mapa (older name) prints every map entry", rc == 0 and "gateway map buscar" in out and "gateway map ruta" in out and "gateway data" not in out)
 rc, out = cli("help", "nope")
 check("gateway help of an unknown area: one line, exit 2", rc == 2 and out.startswith("unknown: nope;") and len(out.strip().splitlines()) == 1)
 rc, out = cli("help")

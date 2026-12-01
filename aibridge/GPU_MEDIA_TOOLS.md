@@ -65,12 +65,12 @@ Configuration: the host entry of the private master gets `gate_token` (and `gate
 `ops/gateways_host_service.py HOST gate 8700 --token-stdin`; `ops/gateways_sync.py` writes `"gates": {host: {url, token}}` and `"stack": NAME` into the
 gateways.json of each stack allowed that host (gpu or voice list). The stack name is what the gate records in its usage ledger.
 A host entry may also carry `wake_url` (the wake service's `/despertar?maquina=HOST`, the door's own): it goes with every desktop place on that
-host, and `gateway escritorio abrir` on a sleeping host calls it once and retries the start for up to 150 s. The stack needs a firewall pinhole to the
+host, and `gateway desktop open` on a sleeping host calls it once and retries the start for up to 150 s. The stack needs a firewall pinhole to the
 wake service for that (GUEST_PINHOLES in /etc/default/aibridge-fw); without one it says so and points to the door.
 
 **A GPU host that sleeps.** A GPU host may suspend itself when idle; its gate then does not answer. `ops/gateways_sync.py` also writes the host's
 `wake_url` into its entry under `"gates"`, and when a GPU job (`gpu_wake()` in `gate_ready()`) finds that gate silent it wakes the machine the same way
-as `escritorio abrir` (one call to `/despertar`, reason `<stack>:<kind>`, e.g. `disenador:stt`), waits for the gate's `/healthz`, then goes on with the
+as `gateway desktop open` (one call to `/despertar`, reason `<stack>:<kind>`, e.g. `designer:stt`), waits for the gate's `/healthz`, then goes on with the
 usual `POST /wake` of the service (its own cold start). The wait for the gate: 45 s for `stt` and `tts`, 60 s for `llm`, 120 s for the heavy kinds
 (image, video, enhance, upscale, transcode, mosh); then the service's own start budget applies as before (20 s for speech). A voice note's own request
 gets what is left of 140 s (never under 15 s), so wake + start + job stay under the 150 s the Hermes STT/TTS command provider allows. The note on
@@ -101,7 +101,7 @@ no published-port rule and a host firewall that drops (instead of rejecting) is 
 is checked again once the service is started. If it is still silent, this stack's network has no opening to that port (a guest stack needs one
 `GUEST_PINHOLES` line per service port): the lease is given back at once and the command answers "GPU: not reachable from this bot".
 A kind with no host in the stack's config answers "GPU: not on this bot". Both sentences tell the agent to say no at once and offer a machine
-connected by the operator, and another bot (`gateway tareas`) only when the stack has a task board. `gpu_only` in the master list (ops/gateways_sync.py) limits a host to some services for one
+connected by the operator, and another bot (`gateway tasks`) only when the stack has a task board. `gpu_only` in the master list (ops/gateways_sync.py) limits a host to some services for one
 stack. A missing output folder inside /workdir is created by image, makevideo, enhance and mosh. `gateway gpu off [KIND]` ends this stack's interactive leases on every gate (or only the service of that kind); it is for when the
 person asks, and it never touches a batch.
 

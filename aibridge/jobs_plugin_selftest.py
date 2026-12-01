@@ -127,7 +127,7 @@ p.post_tool_call(tool_name="terminal", args={"command": "ls", "background": Fals
 p.post_tool_call(tool_name="terminal", args={"command": "ls"}, result=res)
 p.post_tool_call(tool_name="read_file", args={"command": "x", "background": True}, result=res)
 for cmd in ("gateway makevideo --secs 5 -- 'a' /workdir/a.mp4", "cd /workdir && gateway image -- 'a' /workdir/a.jpg", "nohup gateway enhance a.mp4 b.mp4 &",
-            "gateway bajar URL"):
+            "gateway bajar URL", "gateway download URL"):     # download: the English verb of bajar
     p.post_tool_call(tool_name="terminal", args={"command": cmd, "background": True}, result=json.dumps({"session_id": "proc_g" + str(len(cmd)), "pid": 9}))
 check("foreground calls, other tools and gateway's long verbs (they record themselves) are not recorded here", len(t.load()["entries"]) == n)
 p.post_tool_call(tool_name="terminal", args={"command": "sleep 100", "background": True}, result="not json")

@@ -8,8 +8,8 @@
   hub subscribe youtube URL --captions es-orig [--lang es]     follow a YouTube channel
   hub subscribe rss URL [--lang es]                            follow a news or job feed
   hub subscribe telegram @name|URL [--lang es]                 follow a public Telegram channel (its web preview; no login)
-      add --attention to any subscribe: that source goes FIRST in the revista (a security feed, an alert channel); --no-attention takes it back
-  hub revista [--peek] [--hours N] [--repeat]      the digest for the morning magazine: what is new since the last revista, attention first
+      add --attention to any subscribe: that source goes FIRST in the digest (a security feed, an alert channel); --no-attention takes it back
+  hub digest [--peek] [--hours N] [--repeat]       the digest for the morning magazine: what is new since the last digest, attention first
   hub unsubscribe SOURCE_ID
   hub jobs-profile --regions ar,latam --sectors tech [--remote latam,worldwide] [--roles sysadmin-devops]   what your job scan should cover
   hub jobs-profile --list | --show                 the words the catalog accepts / what you asked for and when the shared fetch last ran
@@ -20,6 +20,8 @@
 The feed is a read-only snapshot at /hub (feed.db, feed.json, full/): reading it never needs the collector to be running, so it
 works at any hour. Requests are small JSON files dropped in /hub/inbox; the collector answers at its next run (a few hours at most;
 it runs at quiet hours). Nothing here talks to the internet.
+
+`hub revista` is the older name of `hub digest` and stays accepted (people's scheduled prompts and the bots' skills use it).
 """
 import argparse
 import json
@@ -407,7 +409,7 @@ def cmd_revista(a):
     st = revista_load()
     if a.repeat or (not a.peek and a.hours is None and st.get("digest") and now - st.get("last", 0) < REVISTA_REPEAT_MIN * 60):
         if not st.get("digest"):
-            print("hub: there is no earlier revista to print again")
+            print("hub: there is no earlier digest to print again")
             return 1
         print(f"(the same digest as {ago(st['last'])}: nothing was consumed this time)")
         print(st["digest"], end="")
@@ -472,7 +474,7 @@ def main(argv):
     sb.add_argument("kind", choices=("youtube", "rss", "telegram")); sb.add_argument("url")
     sb.add_argument("--captions"); sb.add_argument("--lang", choices=LANGS, default="es")
     sb.add_argument("--attention", action=argparse.BooleanOptionalAction, default=None)
-    rv = sub.add_parser("revista")
+    rv = sub.add_parser("digest")
     rv.add_argument("--peek", action="store_true"); rv.add_argument("--repeat", action="store_true"); rv.add_argument("--hours", type=float)
     u = sub.add_parser("unsubscribe")
     u.add_argument("source")
@@ -482,9 +484,10 @@ def main(argv):
     j = sub.add_parser("jobs-profile")
     j.add_argument("--regions"); j.add_argument("--sectors"); j.add_argument("--remote"); j.add_argument("--roles")
     j.add_argument("--list", action="store_true"); j.add_argument("--show", action="store_true")
+    argv = ["digest" if i == 0 and x == "revista" else x for i, x in enumerate(argv)]    # the older name, hidden
     a = ap.parse_args(argv)
     return {"status": cmd_status, "feed": cmd_feed, "show": cmd_show, "read": cmd_read, "subscribe": cmd_subscribe,
-            "unsubscribe": cmd_unsubscribe, "revista": cmd_revista, "requests": cmd_requests, "jobs-profile": cmd_jobs_profile, "modules": cmd_modules}[a.cmd](a)
+            "unsubscribe": cmd_unsubscribe, "digest": cmd_revista, "requests": cmd_requests, "jobs-profile": cmd_jobs_profile, "modules": cmd_modules}[a.cmd](a)
 
 
 if __name__ == "__main__":

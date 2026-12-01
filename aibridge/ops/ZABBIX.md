@@ -196,7 +196,7 @@ That keeps the one-route rule of this document: a condition never pages twice.
 ## GPU host heat (trapper items, the gate pushes)
 
 A desktop GPU host that runs games (aishur) gets hot under a heavy game. Its gate (`gpu-host/gate`) already reads GPU and CPU temperature
-once a minute for `gateway lugar estado`; with `HOST_ZBX_SERVER` and `HOST_ZBX_HOST` in the gate's environment it also pushes that reading to
+once a minute for `gateway place status`; with `HOST_ZBX_SERVER` and `HOST_ZBX_HOST` in the gate's environment it also pushes that reading to
 Zabbix with the built-in trapper protocol (no `zabbix_sender`, no inbound port, no token on Zabbix). Nothing is polled, so a machine that
 sleeps raises nothing.
 

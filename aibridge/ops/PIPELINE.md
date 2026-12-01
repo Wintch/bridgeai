@@ -211,7 +211,7 @@ lock, the stacks host short of memory, the GPU busy). Each check is compared wit
 Its build alerts (age, behind, review) also run on their own every 6 h on the always-on machine, from the rows the Docker host pushes
 while it is awake, with no machine woken: `ops/build_watch.py`, [BUILD_WATCH.md](BUILD_WATCH.md) (`BUILD_ALERTS=watch` here then).
 
-What each feature is, how it is validated after a deploy (scripts and the tecnico bot) and the effort to automate each check: [FEATURE_MAP.md](FEATURE_MAP.md).
+What each feature is, how it is validated after a deploy (scripts and the admin bot) and the effort to automate each check: [FEATURE_MAP.md](FEATURE_MAP.md).
 
 A problem whose fix has to wait is told to people when they use the feature, never hidden: `ops/feature_status.py set KEY --state off|degraded
 --es TEXT [--ru ..] [--en ..] [--subs ..] [--stacks ..] [--hours N]` on the Docker host writes `feature-status.json` next to every stack's

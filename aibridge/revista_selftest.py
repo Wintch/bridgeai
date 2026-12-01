@@ -392,7 +392,7 @@ with tempfile.TemporaryDirectory() as d:
     real_time = time.time
     time.time = lambda: NOW
     try:
-        rc, out = cli("revista", "--peek")
+        rc, out = cli("digest", "--peek")
         check(rc == 0 and "this is the first revista" in out and "News headline" in out and not os.path.exists(hub_client.REVISTA_STATE), "--peek shows the digest and consumes nothing")
         rc, out = cli("revista")
         st = json.load(open(hub_client.REVISTA_STATE))
@@ -403,7 +403,7 @@ with tempfile.TemporaryDirectory() as d:
         time.time = lambda: NOW + 600
         rc, again = cli("revista")
         check(rc == 0 and "the same digest as" in again and "DSA-0002" in again, "a retry ten minutes later prints the same digest instead of an empty one")
-        rc, out = cli("revista", "--repeat")
+        rc, out = cli("digest", "--repeat")
         check("the same digest" in out and json.load(open(hub_client.REVISTA_STATE))["last"] == NOW, "--repeat never advances the window")
         time.time = lambda: NOW + 2 * H
         rc, out = cli("revista")
@@ -446,7 +446,9 @@ with tempfile.TemporaryDirectory() as d:
         time.time = real_time
     os.unlink(hub_client.REVISTA_STATE)
     rc, out = cli("revista", "--repeat")
-    check(rc == 1 and "no earlier revista" in out, "--repeat with nothing saved says so")
+    check(rc == 1 and "no earlier digest" in out, "--repeat with nothing saved says so (the older name `hub revista` still works)")
+    check("hub digest [--peek]" in hub_client.__doc__ and "\n  hub revista" not in hub_client.__doc__,
+          "the usage shows `hub digest`; the older name `hub revista` is not listed")
 with tempfile.TemporaryDirectory() as un:
     hub_client.HUB = un
     try:

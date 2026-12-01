@@ -3,8 +3,8 @@
  "profile": "design",
  "title": "Design studio (invented)",
  "bots": [
-  "novedades",
-  "disenador",
+  "news",
+  "designer",
   "marketing",
   "developer",
   "backupbot"
@@ -92,7 +92,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "at": [
     "07:30"
    ]
@@ -110,7 +110,7 @@
      "hub feed --new --limit 20",
      "gateway zabbix hosts",
      "gateway zabbix problems",
-     "gateway tareas nueva \"Synthetic advisory task {n}\" --para {next}"
+     "gateway tasks new \"Synthetic advisory task {n}\" --to {next}"
     ],
     "out_tokens": [
      150,
@@ -118,7 +118,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "windows": [
     "07:15-07:45"
    ],
@@ -133,7 +133,7 @@
     "zabbix": 2
    },
    "chain": [
-    "novedades",
+    "news",
     "developer"
    ]
   },
@@ -149,7 +149,7 @@
    "plan": {
     "rounds": 3,
     "calls": [
-     "gateway tareas listar --mias",
+     "gateway tasks list --mine",
      "hub feed --new --limit 20"
     ],
     "out_tokens": [
@@ -159,8 +159,8 @@
    },
    "fresh_session": true,
    "roles": [
-    "disenador",
-    "disenador",
+    "designer",
+    "designer",
     "marketing"
    ],
    "windows": [
@@ -177,8 +177,8 @@
    "plan": {
     "rounds": 2,
     "calls": [
-     "gateway tareas listar --mias",
-     "gateway tareas nueva \"Synthetic hand-down {n}\" --para {next} --pedido-persona"
+     "gateway tasks list --mine",
+     "gateway tasks new \"Synthetic hand-down {n}\" --to {next} --person-asked"
     ],
     "out_tokens": [
      80,
@@ -186,7 +186,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "disenador",
+   "role": "designer",
    "windows": [
     "09:00-17:00"
    ],
@@ -207,7 +207,7 @@
    ],
    "plan": {},
    "fresh_session": true,
-   "role": "disenador",
+   "role": "designer",
    "windows": [
     "09:30-18:30"
    ],
@@ -299,9 +299,9 @@
      "plan": {
       "rounds": 3,
       "calls": [
-       "gateway tareas listar --mias",
-       "gateway tareas nueva \"Synthetic campaign task {n}\" --para {next} --pedido-persona",
-       "gateway postiz listar"
+       "gateway tasks list --mine",
+       "gateway tasks new \"Synthetic campaign task {n}\" --to {next} --person-asked",
+       "gateway postiz list"
       ],
       "out_tokens": [
        150,
@@ -315,9 +315,9 @@
      "plan": {
       "rounds": 3,
       "calls": [
-       "gateway postiz borrador --canal main --texto \"Synthetic post {n} A\"",
-       "gateway postiz borrador --canal main --texto \"Synthetic post {n} B\"",
-       "gateway postiz borrador --canal main --texto \"Synthetic post {n} C\""
+       "gateway postiz draft --channel main --text \"Synthetic post {n} A\"",
+       "gateway postiz draft --channel main --text \"Synthetic post {n} B\"",
+       "gateway postiz draft --channel main --text \"Synthetic post {n} C\""
       ],
       "out_tokens": [
        250,
@@ -331,8 +331,8 @@
      "plan": {
       "rounds": 2,
       "calls": [
-       "gateway postiz listar",
-       "gateway postiz programar {n} 2030-01-01T10:00"
+       "gateway postiz list",
+       "gateway postiz schedule {n} 2030-01-01T10:00"
       ],
       "out_tokens": [
        80,
@@ -348,7 +348,7 @@
      "active_s": 120
     },
     {
-     "role": "disenador",
+     "role": "designer",
      "after_s": 120,
      "active_s": 120
     }
@@ -367,7 +367,7 @@
    "plan": {
     "rounds": 40,
     "calls": [
-     "gateway tareas listar --mias"
+     "gateway tasks list --mine"
     ],
     "out_tokens": [
      50,
@@ -375,7 +375,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "disenador",
+   "role": "designer",
    "at": [
     "13:30"
    ],
@@ -401,7 +401,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "disenador",
+   "role": "designer",
    "windows": [
     "10:00-20:00"
    ],

@@ -26,8 +26,8 @@ without waking this bot (the operator's rule: this bot wakes only because a pers
 - Only these types exist (`gateway agenda add` with another word lists them):
   - `subs`: look for new subtitles of the person's registered channels;
   - `jobnight`: the night job scan, its summary waiting for their next message;
-  - `revista`: the daily revista;
-  - `recordatorio`: a reminder, `--param text="..."` (the exact words they will get; plain text, never a command or an instruction).
+  - `digest`: the daily revista (the morning digest);
+  - `reminder`: a reminder, `--param text="..."` (the exact words they will get; plain text, never a command or an instruction).
 - Anything else ("check this page every hour", "summarize my mail every morning") cannot be scheduled: say so plainly, offer to
   do it now, or whenever they write. Do not invent a workaround.
 - SCHEDULE: a 5-field cron in the person's local time (`"30 7 * * *"` every day at 07:30, `"0 9 * * 1-5"` weekdays at 9) or
@@ -43,6 +43,6 @@ without waking this bot (the operator's rule: this bot wakes only because a pers
 4. A result in the work ledger or a message marked 🕖 Programado (🕖 SCHEDULED in the ledger block) came from their agenda, not from
    this chat: never present it as something you just did or they just asked.
 5. If they need something near real time ("avisame apenas termine el render", "avisame cuando llegue"), do not schedule anything:
-   `gateway aviso fin|llegada` (the `job-notify` skill).
-6. A single reminder ("avisame a las 18", "en 20 minutos", "mañana a las 9") is `gateway aviso hora|en` (a one-shot
-   `recordatorio` in this same agenda, with its id): simpler than `agenda add --once`, and listed with the other avisos.
+   `gateway notice done|arrival` (the `job-notify` skill).
+6. A single reminder ("avisame a las 18", "en 20 minutos", "mañana a las 9") is `gateway notice at|in` (a one-shot
+   `reminder` in this same agenda, with its id): simpler than `agenda add --once`, and listed with the other notices.

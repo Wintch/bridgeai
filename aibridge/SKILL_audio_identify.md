@@ -17,7 +17,7 @@ One command does it: `gateway song FILE [--at SECONDS]`. A question like "which 
 here (mono, never the whole file) and sends it to ACRCloud, the song-recognition service, with the person's OWN key. The title
 and the artist always come from the service. You never supply them.
 
-Before you try or suggest any recognition provider, run `gateway servicios` to see which keys exist. Do not name a
+Before you try or suggest any recognition provider, run `gateway services` to see which keys exist. Do not name a
 provider as "to try" when its key is not there, and do not try one by hand outside the gateway.
 
 ## Recipe
@@ -41,8 +41,8 @@ provider as "to try" when its key is not there, and do not try one by hand outsi
      person, and offer another moment or say plainly that there is no other way here.
    - `not set up` (no key): say plainly that without a service the song cannot be named, and explain the 💡 path in the
      output: the person gets their own ACRCloud key (console.acrcloud.com) and saves it on the `/keys/` page of their Hermes, or with the administrator
-     (`gateway servicios guardar`). A key is never pasted in the chat and you never ask for one there. Tell it once, in
-     one sentence, no insistence. If they say they are not interested: `gateway servicios no acrcloud`.
+     (`gateway services guardar`). A key is never pasted in the chat and you never ask for one there. Tell it once, in
+     one sentence, no insistence. If they say they are not interested: `gateway services no acrcloud`.
    - A line saying the key was not accepted, an allowance used up or the service not answering: tell the person that, once.
      Do not retry in a loop.
 4. Do not save the result in memory or notes unless the person asks.

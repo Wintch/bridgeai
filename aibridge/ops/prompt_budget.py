@@ -74,7 +74,7 @@ DEFER_SAVED = {"delegate_task": 4429, "skill_manage": 3529, "browser_vault": 158
 SKILLS_HEADER_OLD = 1168  # Hermes's ## Skills header and closing line before patches/skills_index_lean.py (1067 + 101)
 NAMES_ONLY_LINE = 18      # "  [names only]: " and its newline
 # Typical stacks for --sets (packs on besides the base).
-SETS = [("base only", []), ("posting (marketing)", ["equipo", "difusion"]), ("job search", ["empleo"]),
+SETS = [("base only", []), ("posting (marketing)", ["team", "difusion"]), ("job search", ["empleo"]),
         ("design + jobs (hereug)", ["creativo", "empleo", "oficina", "sitio"]), ("media (hermic)", ["edicion", "creativo", "sitio", "ocio"]),
         ("all packs chosen", "all"), ("legacy (no choice)", None)]
 
@@ -185,7 +185,8 @@ def pack_choice(spec):
         return set()
     if spec == "all":
         return set(cat["packs"])
-    names = set(spec.split(",") if isinstance(spec, str) else spec)
+    ren = cat.get("renamed") or {}      # an older pack name (equipo -> team) counts as the new one, as in skill_packs.canonical
+    names = {ren.get(n, n) for n in (spec.split(",") if isinstance(spec, str) else spec)}
     unknown = names - set(cat["packs"])
     if unknown:
         raise SystemExit(f"prompt_budget: unknown pack(s): {', '.join(sorted(unknown))}")

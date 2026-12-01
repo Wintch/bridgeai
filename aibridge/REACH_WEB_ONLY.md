@@ -16,7 +16,7 @@ the tag the stacks run; facts marked **UNVERIFIED** were not confirmed against a
 A person who uses only the web chat (Open WebUI behind the stack's nginx; the web tier sleeps after 10 idle minutes and wakes on a page
 load) cannot be reached by their bot. Today:
 
-- `gateway aviso hora|en|fin|llegada` refuses on a web-only stack (`aviso_can_push()` is "has a Telegram token").
+- `gateway notice at|in|done|arrival` refuses on a web-only stack (`aviso_can_push()` is "has a Telegram token").
 - The agenda's `recordatorio` and `revista` send through the stack's own Telegram bot (`workers/worker.py run_recordatorio`); a
   web-only person's entry fails with `no_bot`.
 - `/avisos diario|nuevo` (job alerts) and jobwatch ("tell me when it's done") deliver to Telegram; for a web-only person only the
@@ -177,7 +177,7 @@ notify(person, kind, text, link=None, level="normal", dedupe=None, ttl=None)
   whose sha256 only the VM keeps: the confirmer's pattern), plus a local Python import for the workers that run on that same VM.
   - `workers/worker.py run_recordatorio` and the revista send: `notify(stack, "recordatorio", text, ...)` instead of
     `revista_job.send_telegram` (the Telegram channel keeps the current code).
-  - `gateway aviso`: `aviso_can_push()` becomes "the person has any channel" (asked once from the notify API, cached); `hora`/`en` are
+  - `gateway notice`: `aviso_can_push()` becomes "the person has any channel" (asked once from the notify API, cached); `at`/`in` are
     already agenda entries; `fin`/`llegada` are read by jobwatch, whose output today is a Hermes cron delivered to Telegram: for a
     web-only stack jobwatch posts to `notify()`.
   - jobpush (`/avisos diario|nuevo`): the same, `kind=ofertas`, the count only in the push, the list in the inbox.
@@ -232,7 +232,7 @@ logged), and the push only tells them that something is waiting.
 | Step | What | Effort (h) | Depends on |
 |---|---|---|---|
 | 0 | `notify()` on the always-on VM: inbox write, Telegram channel (current sends moved behind it), per-person config, LAN API with per-stack tokens, metadata log, selftests | 6-8 | nothing new |
-| 1 | The inbox on the web: banner + pinned "🔔 Avisos" chat on a web wake, router marks read; `gateway aviso`, agenda `recordatorio`, jobwatch and jobpush stop refusing a web-only person and say "te lo dejo en Avisos" | 5-7 | step 0 |
+| 1 | The inbox on the web: banner + pinned "🔔 Avisos" chat on a web wake, router marks read; `gateway notice`, agenda `recordatorio`, jobwatch and jobpush stop refusing a web-only person and say "te lo dejo en Avisos" | 5-7 | step 0 |
 | 2 | **Own Web Push** (3.1): the first push channel for web-only people | 12-16 + 2 device tests + 0.5 operator | step 0, a public name through the edge |
 | 3 | Email channel, opt-in, generic body (3.2) | 4-6 + 1 operator (DNS, relay) | step 0, relay account |
 | 4 | `respuesta_lista`: the router sees a turn end, the waker's `web_gone` says no tab is open, `notify()` rings | 3-4 | steps 0 and 2 |

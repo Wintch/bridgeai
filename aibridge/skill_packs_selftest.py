@@ -128,6 +128,21 @@ check("renamed: sysadmin's skills stay on for an old choice", "sysadmin" not in 
 code, out = run("on", "servidores")
 check("renamed: `on servidores` switches sysadmin on", code == 0 and "sysadmin" in json.load(open(os.environ["PAQUETES_STATE"]))["packs"])
 check("renamed: no renamed name is also a live pack", not set(catr.get("renamed", {})) & set(catr["packs"]))
+# renamed packs: equipo -> team (the English name); its block in gateways.json may be "tasks" or the older "tareas"
+check("renamed: an old choice file with equipo counts as team", sp.canonical(catr, {"equipo", "empleo"}) == {"team", "empleo"})
+_gw = sp.GATEWAYS
+for blk_ in ("tasks", "tareas"):
+    json.dump({blk_: {"url": "https://g.example", "repo": "o/tareas", "me": "bot-x"}}, open(os.path.join(tmp, "gw-team.json"), "w"))
+    sp.GATEWAYS = os.path.join(tmp, "gw-team.json")
+    check(f"team pack: available with a \"{blk_}\" block, and an old choice of equipo keeps it on", sp.available(catr["packs"]["team"]) and "team" in sp.enabled_packs(catr, {"equipo"}))
+json.dump({"web": {}}, open(os.path.join(tmp, "gw-team.json"), "w"))
+check("team pack: absent where neither block is set", not sp.available(catr["packs"]["team"]) and "team" not in sp.enabled_packs(catr, {"equipo"}))
+code, out = run("on", "equipo")
+check("renamed: `on equipo` is refused like any pack that does not exist here (no board), never saved as equipo", code == 2 and "equipo" not in json.dumps(json.load(open(os.environ["PAQUETES_STATE"]))))
+json.dump({"tareas": {"url": "https://g.example", "repo": "o/tareas", "me": "bot-x"}}, open(os.path.join(tmp, "gw-team.json"), "w"))
+code, out = run("on", "equipo")
+check("renamed: `on equipo` on a stack with a board switches team on", code == 0 and "team" in json.load(open(os.environ["PAQUETES_STATE"]))["packs"])
+sp.GATEWAYS = _gw
 # the choice file is readable by the host (0644), and an unreadable one is an error, never "nobody chose" (= every pack on)
 sp.save_state({"sitio"})
 check("save_state writes the choice readable by the host (0644)", stat.S_IMODE(os.stat(sp.STATE).st_mode) == 0o644)

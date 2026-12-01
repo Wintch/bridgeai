@@ -1,6 +1,6 @@
 ---
 title: The person's agenda - scheduled work without waking the bot
-scope: gateway agenda (what the bot writes), /workdir/.agenda.json (format, lock), the runner contract the always-on space implements (when to run, last_run/last_state, trabajos registrar, the 🕖 Programado header), the type list and its 1:1 map to worker types
+scope: gateway agenda (what the bot writes), /workdir/.agenda.json (format, lock), the runner contract the always-on space implements (when to run, last_run/last_state, trabajos record, the 🕖 Programado header), the type list and its 1:1 map to worker types
 when_to_use: a person asks for something repeated or a reminder; writing or changing the agenda runner on the always-on space; adding an agenda type; a 🕖 Programado line looks wrong
 related: [gateway.py (cmd_agenda, AGENDA_TYPES, agenda_schedule, agenda_mutate), gateway_agenda_selftest.py, trabajos.py (registrar, record_scheduled), workers/worker.py (agenda-tick), workers/agenda_file.py, worker_agenda_selftest.py, workers/WORKERS.md, NOTICES.md, SKILL_cron_policy.md, SOUL_bridgeai.md]
 ---
@@ -19,12 +19,15 @@ section 11).
 
 ## 1. Types (one list, gateway.py `AGENDA_TYPES`)
 
-| Agenda type | Params | Worker type it runs (workers/WORKERS.md) | Ledger `--tipo` |
+| Agenda type | Params | Worker type it runs (workers/WORKERS.md) | Ledger `--kind` |
 |---|---|---|---|
 | `subs` | none | `subs` | `subs` |
 | `jobnight` | none | `jobnight` | `other` |
-| `revista` | none | `revista` | `other` |
-| `recordatorio` | `text` (required, one line, at most 300 chars) | `recordatorio` (agenda only: sends `text`, nothing else) | `other` |
+| `digest` (stored as `revista`) | none | `revista` | `other` |
+| `reminder` (stored as `recordatorio`) | `text` (required, one line, at most 300 chars) | `recordatorio` (agenda only: sends `text`, nothing else) | `other` |
+
+`gateway agenda` shows and takes the English names; the file, the runner and the worker keep the stored ones (`AGENDA_TYPE_EN` in
+gateway.py maps them both ways, and the older names are still accepted).
 
 A type maps 1:1 to a worker type: the method (what to copy, how to run, what goes back) stays in the worker; the entry names only the
 type and its parameters. **An entry never holds code or a prompt**: params are data, `text` is sent verbatim to the person and never
@@ -52,9 +55,11 @@ reaches a shell or a model. A new type is a row in `AGENDA_TYPES` (its params), 
 | `paused` | bot; runner after a `once` run | a paused entry is not run |
 | `once` | bot | run once, then the runner sets `paused: true` (cron schedules only) |
 | `tz` | bot | the cron's time zone: the stack's `HERMES_TZ`, else America/Argentina/Buenos_Aires |
-| `via`, `due` | bot (`gateway aviso hora|en` only) | `"aviso"` and the epoch second the one-shot reminder is due: how `gateway aviso lista` and the jobs block show it; the runner ignores both |
+| `via`, `due` | bot (`gateway notice at|in` only) | `"aviso"` and the epoch second the one-shot reminder is due: how `gateway notice list` and the jobs block show it; the runner ignores both |
 | `last_run` | runner | epoch seconds of the last run's start (`null` = never) |
-| `last_state` | runner | `corriendo`, `listo`, `fallo` or `omitido` (skipped: another run of that type held its lock) |
+| `tipo_aviso` | bot (`gateway notice at|in`) | `recordatorio` (a time the person asked for) or `seguimiento` (a follow-up the bot decided, `--follow-up`): the notice type for the person's notice hours (avisos.py); missing = `recordatorio` |
+| `push` | bot (`--push`) | the person's wish for this one notice (`--push always|hours|never`, stored as `siempre`, `horario`, `nunca`): even at night, wait for their hours, only with their next message; wins over the type's setting |
+| `last_state` | runner | `corriendo`, `listo`, `fallo` or `omitido` (skipped: another run of that type held its lock); for a reminder held by the notice hours: `esperando_horario`, `resumen` or `proximo_mensaje` (it waits in `/workdir/.avisos-cola.json`; `listo` once sent) |
 | `retry` | runner | a `recordatorio` whose send failed and will be tried again: `{n, at, due, done}` (try number, when, the first due time, hashes of the chats that already got it); gone after the last try |
 
 ## 3. The lock
@@ -82,14 +87,16 @@ An unreadable file is moved to `.agenda.json.bad` by the next writer (gateway) a
    the ledger is `/workdir/.trabajos/ledger.json`, the same file the stack reads over NFS; trabajos.py also locks with lockf):
 
    ```
-   docker run --rm --network none -v <space>/workdir:/workdir <image> python3 /usr/local/bin/trabajos registrar \
-     --origen programado --agenda a3 --etiqueta "agua" --estado listo|fallo --inicio <start> --fin <end> \
-     [--tipo subs|other] [--archivos /workdir/... ...] [--motivo "timeout"]
+   docker run --rm --network none -v <space>/workdir:/workdir <image> python3 /usr/local/bin/trabajos record \
+     --origin scheduled --agenda a3 --label "agua" --state done|failed --start <start> --end <end> \
+     [--kind subs|other] [--files /workdir/... ...] [--reason "timeout"]
    ```
 
-   Times are epoch seconds or ISO 8601; paths as the stack sees them (`/workdir/...`); `--motivo` is a fixed short reason (timeout,
-   exit code), never the job's output. It prints the entry id. The same `--agenda` and `--inicio` again updates that entry (a retry
-   never makes two). The entry gets `origin: "programado"` and `agenda_id`; `trabajos lista` shows it as "🕖 Programado: <label>"
+   Times are epoch seconds or ISO 8601; paths as the stack sees them (`/workdir/...`); `--reason` is a fixed short reason (timeout,
+   exit code), never the job's output. It prints the entry id. The same `--agenda` and `--start` again updates that entry (a retry
+   never makes two). The older spelling (`registrar --origen programado --etiqueta --estado listo|fallo --inicio --fin --tipo
+   --archivos --motivo`) is still accepted, and the runner still sends it until every stack's image knows the English flags. The
+   entry gets `origin: "programado"` and `agenda_id` (stored values: `scheduled` is `programado`, `done|failed` are `listo|fallo`); `trabajos lista` shows it as "🕖 Programado: <label>"
    (ru "🕖 По расписанию:", en "🕖 Scheduled:"), and the block the model reads says it was a scheduled run, not asked in that chat.
 6. **Anything it sends or leaves for the person** starts with the header `🕖 Programado · <label>` (ru `🕖 По расписанию · <label>`,
    en `🕖 Scheduled · <label>`; the language is `lang` of `/workdir/.prefs.json`, es by default), so it is never taken for the bot's
@@ -115,12 +122,19 @@ Built (2026-11-27):
   person's ledger that the bot reads on its next turn (the jobs block shows the last 6 h; after that `trabajos lista --todo`), the
   operator told. Every 30 min the runner checks it can deliver through each
   stack's bot (the same check as a send, plus `getMe` through `bot_api`) and writes `/workdir/.agenda-send` (`{"ts", "send": ok |
-  no_bot | no_route}`); `gateway aviso hora|en` and `gateway agenda add recordatorio|revista` refuse at once on `no_bot` or
+  no_bot | no_route}`); `gateway notice at|in` and `gateway agenda add reminder|digest` refuse at once on `no_bot` or
   `no_route` (an unknown or older-than-3-h state is not a refusal; `no_route` needs two failed `getMe` in a row, 5 min apart).
 - **Moving subs, jobnight, revista**: create the agenda entry; the fixed timer goes quiet for that person by itself (WORKERS.md section
   11). SKILL_revista.md, SKILL_job_search.md and SKILL_downloads.md say these run from the agenda.
 - **Events** `ev.worker.agenda.{due,started,done,failed,skipped}` (ids, counts, durations, short reasons) and an agenda line per
   person in `worker.py status`.
+
+- **Notice hours and push per type** (2026-12-01, operator: "working hours o activate push, ambas"): before a reminder is sent,
+  avisos.py decides by its type and the person's hours (default 08:00-22:00 in their zone). A reminder the person asked for goes out
+  at its time; a follow-up the bot decided (`tipo_aviso: seguimiento`) outside the hours is checked at its time and waits in the
+  person's notice queue (`/workdir/.avisos-cola.json`, state `esperando_horario`) until the window start, when everything held for
+  that person goes out as ONE message marked `chequeado 03:10 · enviado 08:00`; the entry's own `push` wins. `push: nunca` waits
+  only for the person's next message (the aibridge-jobs plugin puts it in front of the next answer). WORKERS.md section 13.
 
 Open:
 - `gateway pref avisos noche` and start_hermes.sh still resume the stack's `jobnight` cron (unless `.worker-jobs` names it) instead

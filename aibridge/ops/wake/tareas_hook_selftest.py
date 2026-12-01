@@ -196,7 +196,7 @@ d, rc = fake_waker_tick("news-bot", brain_up=False)
 chk(d == "wake" and rc == 0, f"brain down -> waker decides wake, hook starts the run (got {d}, rc {rc})")
 chk(len(API["posts"]) == 1 and API["posts"][0]["path"] == "/v1/runs" and API["posts"][0]["auth"] == "Bearer " + API_KEY, "ONE POST /v1/runs with the Bearer key")
 chk(API["posts"][0]["body"] == {"input": run.PROMPT} and "gateway tareas listar --mias" in run.PROMPT, "the prompt is the fixed one")
-chk("all the pending ones" in run.PROMPT and "until none is left" in run.PROMPT and "bloqueado" in run.PROMPT and "oldest" in run.PROMPT,
+chk("all the pending ones" in run.PROMPT and "until none is left" in run.PROMPT and "blocked" in run.PROMPT and "oldest" in run.PROMPT,
     "the prompt says to work EVERY pending task, oldest first, until the list is empty (a burst is one request)")
 rr = json.load(open(os.path.join(state, "news-bot.task.run.json")))
 chk(rr.get("run_id") == "run_1" and isinstance(rr.get("started"), float) and API_KEY not in json.dumps(rr) and TITLE not in json.dumps(rr),
@@ -400,8 +400,19 @@ clock[0] += 3600
 
 
 def hdr(salto, cadena=None, by="bot-news", para="bot-acct", extra=""):
+    """A header as the boards before the English names hold it (marker v1, Spanish keys): most fixtures below use it."""
     lines = [f"pedido-por: {by}", f"para: {para}", f"salto: {salto}"] + ([f"cadena: {cadena}"] if cadena is not None else []) + ([extra] if extra else []) + ["fecha: 2026-11-09"]
     return "<!-- tareas:v1 -->\n" + "\n".join(lines) + "\n\n---\n\nsome text"
+
+
+EN = {"pedido-por": "requested-by", "para": "to", "salto": "hop", "cadena": "chain", "desde": "parent", "fecha": "date"}
+
+
+def hdr_en(*a, **k):
+    """The same header as gateway tasks writes it now (marker v2, English keys)."""
+    head, sep, rest = hdr(*a, **k).partition("\n\n---\n\n")
+    lines = head.split("\n")[1:]
+    return "\n".join(["<!-- tasks:v2 -->"] + [EN.get(l.partition(":")[0], l.partition(":")[0]) + ":" + l.partition(":")[2] for l in lines]) + sep + rest
 
 
 def wakes(n, body, sender="bot-news", assignee="bot-acct", repo="Acme/tareas", user=None, event="issues", **kw):
@@ -469,20 +480,33 @@ chk(wakes(56, hdr(2, "bot-lad-nov > bot-lad-tec > bot-lad-sys", by="bot-lad-tec"
 chk(wakes(57, hdr(3, "bot-lad-nov > bot-lad-tec > bot-lad-sys > bot-lad-m2", by="bot-lad-sys", para="bot-lad-m2"), sender="bot-lad-tec", assignee="bot-lad-m2", repo=L, user="bot-lad-tec") == "chain-ignored", "a stack with max_cadena 2: salto 3 is above its maximum")
 chk(wakes(58, hdr(2, "bot-lad-nov > bot-lad-tec > bot-lad-m2", by="bot-lad-tec", para="bot-lad-m2"), sender="bot-lad-tec", assignee="bot-lad-m2", repo=L, user="bot-lad-tec") == "kick", "...and salto 2 is at it: wakes")
 
+# the headers gateway tasks writes now (marker v2, English keys) are judged the same way, and so is a chain that mixes both
+chk(wakes(60, hdr_en(1, "bot-news > bot-acct")) == "kick", "English header (v2): a peer bot's task, hop 1: wakes")
+chk(wakes(61, hdr_en(4, "a1 > a2 > a3 > bot-news > bot-acct")) == "chain-ignored", "English header: hop 4, above the maximum: not woken")
+chk(wakes(62, hdr_en(1, "bot-acct > bot-news")) == "chain-ignored", "English header: the assignee earlier in the chain: not woken")
+chk(wakes(63, hdr_en(1, "bot-news > bot-acct", extra="desde: #4")) == "kick", "English header with a Spanish parent key (mixed): readable, wakes")
+chk(wakes(64, hdr_en(1, "bot-news > bot-acct", extra="salto: 1")) == "chain-ignored", "hop and salto in one block: a repeated field, not woken")
+chk(wakes(65, hdr_en(1, "bot-lad-nov > bot-lad-tec", by="bot-lad-nov", para="bot-lad-tec"), sender="bot-lad-nov", assignee="bot-lad-tec", repo=L) == "kick", "ladder with an English header: wakes")
+
 # the receiver and tareas.py read the same: source text, fixtures and the config of a stack
 import inspect
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 import tareas
-chk(all(inspect.getsource(getattr(hook, n)) == inspect.getsource(getattr(tareas, n)) for n in ("names", "clamp_cadena", "parse_body", "chain_info")),
-    "the receiver's names, clamp_cadena, parse_body and chain_info are the same source text as tareas.py's")
-chk(hook.HEADER_KEYS == tareas.HEADER_KEYS and hook.USER_RE.pattern == tareas.USER_RE.pattern and hook.NUM_RE.pattern == tareas.NUM_RE.pattern
-    and (hook.DEFAULT_MAX_CADENA, hook.MAX_CADENA_CLAMP) == (tareas.DEFAULT_MAX_CADENA, tareas.MAX_CADENA_CLAMP) and hook.MARK == tareas.MARK, "...and so are their constants")
+COPIED = ("names", "board_block", "chain_setting", "clamp_chain", "parse_body", "chain_info")
+chk(all(inspect.getsource(getattr(hook, n)) == inspect.getsource(getattr(tareas, n)) for n in COPIED),
+    "the receiver's " + ", ".join(COPIED) + " are the same source text as tareas.py's")
+chk(hook.HEADER_KEYS == tareas.HEADER_KEYS and hook.KEY_ALIASES == tareas.KEY_ALIASES and hook.USER_RE.pattern == tareas.USER_RE.pattern and hook.NUM_RE.pattern == tareas.NUM_RE.pattern
+    and (hook.DEFAULT_MAX_CHAIN, hook.MAX_CHAIN_CLAMP) == (tareas.DEFAULT_MAX_CHAIN, tareas.MAX_CHAIN_CLAMP) and (hook.MARK, hook.MARK_V1) == (tareas.MARK, tareas.MARK_V1),
+    "...and so are their constants")
 FIX = [hdr(1, "bot-news > bot-acct"), hdr(0, "bot-acct"), hdr(0), hdr(1), hdr(3), hdr(4), hdr(9), hdr(2, "a > b > c"), hdr(3, "a > b > c > d"), hdr(4, "a > b > c > d > e"), hdr(5, "a>b>c>d>e>f"),
        hdr("dos"), hdr(-1), hdr("", None).replace("salto: \n", ""), hdr(1, "bot-news >  > bot-acct"), hdr(0, "x", extra="salto: 0"), hdr(2, "a > b > A"), hdr(1, "a > b", extra="desde: #12"),
        hdr(1, "a > b", extra="desde: 12"), hdr(1, "a > b", extra="desde: x"), hdr(1, "a > b", extra="cadena: a > b"), hdr(1, "a > b", extra="desde: #1\ndesde: #2"),
        "text\n" + hdr(1, "a > b"), hdr(1, "a > b").replace("\n---\n", "\n"), hdr(1, "a > b").replace("\n", "\r\n"), hdr(1, "a > b") + "\n" + hdr(0, "x"),
        "<!-- tareas:v1 -->\nsalto: 1\n", "<!-- tareas:v1 -->\nsalto: x\n\n---\n\nt", " " + hdr(1, "a > b"), "\n" + hdr(1, "a > b"), "\ufeff" + hdr(1, "a > b"),
-       "<!-- tareas:v1 -->\nSalto: 1\nCadena: a > b\n\n---\n\nt", "<!-- tareas:v1 -->\nsaltos: 1\n\n---\n\nt", "<!-- tareas:v1 -->\n\n---\n\nt", "see <!-- tareas:v1 -->\nsalto: 0\n\n---\n\nt", "plain", "", None, hdr(1, "bot ok > bad name"), hdr(1, "a > " + "b" * 50), hdr("١", "a"), hdr(1000, "a")]
+       "<!-- tareas:v1 -->\nSalto: 1\nCadena: a > b\n\n---\n\nt", "<!-- tareas:v1 -->\nsaltos: 1\n\n---\n\nt", "<!-- tareas:v1 -->\n\n---\n\nt", "see <!-- tareas:v1 -->\nsalto: 0\n\n---\n\nt", "plain", "", None, hdr(1, "bot ok > bad name"), hdr(1, "a > " + "b" * 50), hdr("١", "a"), hdr(1000, "a"),
+       hdr_en(1, "bot-news > bot-acct"), hdr_en(0, "bot-acct"), hdr_en(4), hdr_en(2, "a > b > A"), hdr_en(1, "a > b", extra="desde: #3"), hdr_en(1, "a > b", extra="parent: #3"),
+       hdr_en(1, "a > b", extra="salto: 1"), hdr_en(1, "a > b", extra="cadena: a > b"), "see " + hdr_en(0, "a"), " " + hdr_en(0, "a"), "<!-- tasks:v2 -->\nHop: 1\n\n---\n\nt",
+       "<!-- tasks:v2 -->\nhop: 1\nchain: a > b\n\nt", hdr_en(1, "a > b").replace("<!-- tasks:v2 -->", "<!-- tasks:v3 -->"), hdr_en(1, "a > b") + "\n" + hdr(0, "x")]
 chk(all(hook.parse_body(b) == tareas.parse_body(b) and all(hook.chain_info(hook.parse_body(b)[0], m) == tareas.chain_info(tareas.parse_body(b)[0], m) for m in range(1, 6)) for b in FIX),
     f"parse_body and chain_info give the same answer on {len(FIX)} header fixtures at every maximum")
 ATTEMPTED = [" " + hdr(1, "a > b"), "\n" + hdr(1, "a > b"), "\ufeff" + hdr(1, "a > b"), "<!-- tareas:v1 -->\nSalto: 1\nCadena: a > b\n\n---\n\nt", "<!-- tareas:v1 -->\nsaltos: 1\n\n---\n\nt",
@@ -497,23 +521,29 @@ for b in FIX:
     for assignee, repo in (("bot-acct", "acme/tareas"), ("bot-lad-m2", "lad/tareas"), ("bot-lad-tec", "lad/tareas")):
         rule = rules[repo][assignee]
         info = tareas.chain_info(tareas.parse_body(b)[0], rule["max"])
-        gateway_ok = not (info["bad"] or info["over"]) and not (info["cadena"] and assignee in [c.lower() for c in info["cadena"][:-1]])
+        gateway_ok = not (info["bad"] or info["over"]) and not (info["chain"] and assignee in [c.lower() for c in info["chain"][:-1]])
         agree &= hook.may_act(rule, assignee, "owner", "owner", b)[0] == gateway_ok
 chk(agree, "may_act wakes exactly for the tasks tareas.chain_info reads as usable (readable, within the maximum, assignee not earlier in the chain)")
 tareas.CONF = os.path.join(tmp, "tareas-conf.json")
 os.environ["GITEA_TAREAS_TOKEN"], os.environ["HERMES_HOME"] = "faketoken", os.path.join(tmp, "nohome")
 blocks = [{"peers": ["bot-b"], "humans": ["h1"]}, {"peers": ["bot-b"], "accept_from": ["bot-c", "bad name", 7], "humans": ["h1"]}, {"peers": ["bot-b"], "accept_from": []},
           {"peers": ["bot-b"], "accept_from": "bot-c"}, {"peers": ["bot-b", "ME"], "accept_from": ["me", "bot-c"], "max_cadena": 9}, {"max_cadena": 0}, {"max_cadena": "2"},
-          {"max_cadena": 2}, {"max_cadena": True}, {"max_cadena": 2.0}, {"max_cadena": -1}]
+          {"max_cadena": 2}, {"max_cadena": True}, {"max_cadena": 2.0}, {"max_cadena": -1}, {"max_chain": 2}, {"max_chain": 1, "max_cadena": 5}, {"max_chain": "x", "max_cadena": 2}]
 same_cfg = True
 for blk in blocks:
-    full = dict({"url": "https://g.example", "repo": "Z/tareas", "me": "ME", "peers": [], "humans": []}, **blk)
-    json.dump({"tareas": full}, open(tareas.CONF, "w"))
-    g = tareas.load_conf()
-    json.dump({"stacks": {"zed": {"tareas": full}}}, open(os.path.join(tmp, "gw-one.json"), "w"))
-    r = hook.load_rules(os.path.join(tmp, "gw-one.json"))["z/tareas"]["me"]
-    same_cfg &= r["max"] == g["max_cadena"] and r["accept"] == {x.lower() for x in g["accept_from"] + g["humans"]}
-chk(same_cfg, "load_rules reads accept_from (default peers; a non-list means nobody; humans always) and max_cadena (default 3, clamp 1..5) exactly as tareas.load_conf does")
+    for bname in ("tasks", "tareas"):
+        full = dict({"url": "https://g.example", "repo": "Z/tareas", "me": "ME", "peers": [], "humans": []}, **blk)
+        json.dump({bname: full}, open(tareas.CONF, "w"))
+        g = tareas.load_conf()
+        json.dump({"stacks": {"zed": {bname: full}}}, open(os.path.join(tmp, "gw-one.json"), "w"))
+        r = hook.load_rules(os.path.join(tmp, "gw-one.json"))["z/tareas"]["me"]
+        same_cfg &= r["max"] == g["max_chain"] and r["accept"] == {x.lower() for x in g["accept_from"] + g["humans"]}
+chk(same_cfg, "load_rules reads accept_from (default peers; a non-list means nobody; humans always) and max_chain / the older max_cadena (default 3, clamp 1..5) "
+    "exactly as tareas.load_conf does, from a \"tasks\" block and from the older \"tareas\" one")
+json.dump({"stacks": {"zed": {"tasks": {"url": "https://g.example", "repo": "Z/tareas", "me": "bot-z"}}, "old": {"tareas": {"url": "https://g.example", "repo": "Z/tareas", "me": "bot-o"}}}},
+          open(os.path.join(tmp, "gw-two.json"), "w"))
+chk(hook.load_index(os.path.join(tmp, "gw-two.json")) == {"z/tareas": {"bot-z": "zed", "bot-o": "old"}} and hook.load_repos(os.path.join(tmp, "gw-two.json")) == {"z/tareas": "https://g.example"},
+    "load_index and load_repos find a board under \"tasks\" and under the older \"tareas\"")
 
 # 8. run starter failures
 clear()
@@ -624,9 +654,9 @@ chk('"task"' in open(os.path.join(HERE, "on_wake.d", "10-key-check")).read(), "1
 ad = open(os.path.join(HERE, "on_wake.d", "30-daily-ad")).read()
 chk('"telegram"' in ad and "WAKE_CHAT_ID" in ad, "30-daily-ad only fires for a Telegram wake with a chat (never for a task)")
 
-# 9b. the result goes back to the bot that filed the task (closed, or left bloqueado); a comment or another state never does
+# 9b. the result goes back to the bot that filed the task (closed, or left blocked); a comment or another state never does
 clear()
-def back(n, kind="closed", closer="bot-acct", author="bot-news", assignees=("bot-acct",), state_=None, event=None, labels=("estado/bloqueado",), raw=None):
+def back(n, kind="closed", closer="bot-acct", author="bot-news", assignees=("bot-acct",), state_=None, event=None, labels=("state/blocked",), raw=None):
     if kind == "closed":
         pl = payload(action="closed", number=n, assignees=assignees, sender=closer, state_=state_ or "closed")
         ev = event or "issues"
@@ -650,12 +680,16 @@ chk(back(63, closer="bot-other", assignees=("bot-other",))[0] == "not-accepted",
 chk(back(64, closer="bot-acct", assignees=("bot-news",))[0] == "not-accepted", "a closer who is not an assignee of the task: not woken")
 chk(back(65, closer="owner", assignees=("owner",))[0] == "kick", "the person closes a task the bot filed for the person: the bot hears the result")
 clear()
-chk(back(66, kind="bloqueado")[0] == "kick" and req_file("news-bot")["done"][0]["kind"] == "bloqueado", "the assignee sets estado/bloqueado: the author is woken (kind bloqueado)")
+chk(back(66, kind="blocked")[0] == "kick" and req_file("news-bot")["done"][0]["kind"] == "blocked", "the assignee sets state/blocked: the author is woken (kind blocked)")
 clear()
-chk(back(67, kind="bloqueado", labels=("estado/en-curso",))[0] == "ignored-event", "estado/en-curso (or any other label) wakes nobody")
-chk(back(68, kind="bloqueado", event="issues")[0] == "kick", "a label change sent as event issues/label_updated works the same")
+chk(back(76, kind="blocked", labels=("estado/bloqueado",))[0] == "kick" and req_file("news-bot")["done"][0]["kind"] == "blocked",
+    "the older label estado/bloqueado (a board or image before the English names) is the same: kind blocked")
 clear()
-chk(back(69, kind="bloqueado", state_="closed")[0] == "ignored-state", "bloqueado on a closed task: ignored")
+chk(back(67, kind="blocked", labels=("state/in-progress",))[0] == "ignored-event" and back(77, kind="blocked", labels=("estado/en-curso",))[0] == "ignored-event",
+    "state/in-progress, estado/en-curso (or any other label) wake nobody")
+chk(back(68, kind="blocked", event="issues")[0] == "kick", "a label change sent as event issues/label_updated works the same")
+clear()
+chk(back(69, kind="blocked", state_="closed")[0] == "ignored-state", "blocked on a closed task: ignored")
 chk(back(70)[0] == "kick" and back(70)[0] == "already-told", "the same task closed again (reopened, closed) within 24 h: told once (already-told)")
 clear()
 out1, pl = back(71)
@@ -675,10 +709,13 @@ chk(pr.startswith(run.PROMPT) and run.DONE_PROMPT.format(nums="#73") in pr, "...
 chk(run.prompt_for({"done": [{"n": "1; rm -rf /"}, {"n": True}, {"n": 5}]}) == run.DONE_PROMPT.format(nums="#5"), "only integer issue numbers reach the prompt")
 clear()
 # the waker's line to the person: fixed text, number and closer only, once per task and kind
-notes = waker.done_notices({"first_ts": 1, "done": [{"n": 61, "by": "bot-acct", "kind": "closed"}, {"n": 66, "by": "bot-acct", "kind": "bloqueado"},
+notes = waker.done_notices({"first_ts": 1, "done": [{"n": 61, "by": "bot-acct", "kind": "closed"}, {"n": 66, "by": "bot-acct", "kind": "blocked"},
                                                     {"n": 9, "by": "<script>", "kind": "closed"}, {"n": 8, "by": "x", "kind": "otro"}]}, "es", set())
-chk([t for _, t in notes] == [waker.DONE_NOTICE["es"]["closed"].format(by="bot-acct", n=61), waker.DONE_NOTICE["es"]["bloqueado"].format(by="bot-acct", n=66)],
+chk([t for _, t in notes] == [waker.DONE_NOTICE["es"]["closed"].format(by="bot-acct", n=61), waker.DONE_NOTICE["es"]["blocked"].format(by="bot-acct", n=66)],
     "the person gets one fixed line per result (a bad login or kind is skipped)")
+old_req = waker.done_notices({"first_ts": 2, "done": [{"n": 66, "by": "bot-acct", "kind": "bloqueado"}]}, "en", set())
+chk([t for _, t in old_req] == [waker.DONE_NOTICE["en"]["blocked"].format(by="bot-acct", n=66)],
+    "a request file an older receiver wrote (kind bloqueado) still gets the blocked line")
 chk(waker.done_notices({"first_ts": 1, "done": [{"n": 61, "by": "bot-acct", "kind": "closed"}]}, "es", {k for k, _ in notes}) == [], "...and never twice for the same request")
 chk(waker.done_notices({"first_ts": 1, "done": [{"n": 61, "by": "bot-acct", "kind": "closed"}]}, "ru", set())[0][1].startswith("🔔 bot-acct закрыл"), "...in the stack's language")
 
@@ -717,10 +754,10 @@ clear()
 FG["issues"] = [gissue(83)]
 FG["timeline"] = {83: [item(9003, "comment", "bot-acct"), item(9004, "label", "bot-acct"), item(9005, "assignees", "bot-news", age=99999)]}
 chk(poller.tick() == ["ignored-self", "ignored-event"] and req_file("acct-bot") is None,
-    "poll: the assignee's own comment wakes nobody, a label that is not bloqueado wakes nobody, an item older than the cursor is skipped")
-FG["issues"] = [gissue(84, labels=("estado/bloqueado",))]
+    "poll: the assignee's own comment wakes nobody, a label that is not blocked wakes nobody, an item older than the cursor is skipped")
+FG["issues"] = [gissue(84, labels=("state/blocked",))]
 FG["timeline"] = {84: [item(9006, "label", "bot-acct")]}
-chk(poller.tick() == ["kick"] and req_file("news-bot")["done"][0]["kind"] == "bloqueado", "poll: bloqueado set by the assignee goes back to the author")
+chk(poller.tick() == ["kick"] and req_file("news-bot")["done"][0]["kind"] == "blocked", "poll: blocked set by the assignee goes back to the author")
 clear()
 before = dict(poller.cursor)
 FG["status"] = 500

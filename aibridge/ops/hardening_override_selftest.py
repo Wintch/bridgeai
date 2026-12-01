@@ -108,8 +108,10 @@ df = open(os.path.join(ROOT, "Dockerfile.hermes-agent")).read()
 m = re.search(r"^ARG AGENT_UID=(\d+)$", df, re.M)
 ov = re.search(r'user: "(\d+):(\d+)"', open(os.path.join(ROOT, "stacks/nonroot.override.yml")).read())
 check("S7: Dockerfile AGENT_UID matches stacks/nonroot.override.yml", bool(m and ov) and m.group(1) == ov.group(1) == ov.group(2))
+ovh = re.search(r'user: "(\d+):(\d+)"', open(os.path.join(ROOT, "stacks/nonroot.hernik.override.yml")).read())
+check("S7: Dockerfile AGENT_UID matches stacks/nonroot.hernik.override.yml (hernik, the main stack)", bool(m and ovh) and m.group(1) == ovh.group(1) == ovh.group(2))
 nr_script = os.path.join(HERE, "stack_nonroot.sh")
-for name in ("hernik", "../herand", "Herand", "x; rm -rf /"):
+for name in ("stacks/hernik", "../herand", "Herand", "x; rm -rf /"):   # hernik itself is handled now: ops/stack_nonroot_selftest.py
     r = subprocess.run(["bash", nr_script, "on", name, "--dry-run"], capture_output=True, text=True, timeout=30, cwd=ROOT)
     check(f"S7: stack_nonroot.sh refuses {name!r}", r.returncode == 2)
 r = subprocess.run(["bash", nr_script, "sideways"], capture_output=True, text=True, timeout=30, cwd=ROOT)

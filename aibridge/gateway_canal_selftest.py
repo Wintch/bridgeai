@@ -709,7 +709,7 @@ check("the pack difusion: title, skill canal, gated on the canal config", packs[
 skill = open(os.path.join(HERE, "SKILL_canal.md"), encoding="utf-8").read()
 check("the skill has the frontmatter name canal", re.match(r'---\nname: canal\ndescription: "', skill) is not None)
 check("the skill never asks for the code, never claims publication early, and names the limits", "Never ask the person to type, paste, read out or send you the approval code" in skill
-      and "Never claim it is published until it is" in skill and "4096" in skill and "1024" in skill and "Postiz" in skill and "gateway tareas" in skill and "never a permission" in skill)
+      and "Never claim it is published until it is" in skill and "4096" in skill and "1024" in skill and "Postiz" in skill and "gateway tasks" in skill and "never a permission" in skill)
 # a 5xx or a non-Telegram body is "unsure", never a refusal: the post may have been made
 for kind in ("502", "503json"):
     reset_calls()
@@ -741,7 +741,8 @@ with contextlib.redirect_stdout(io.StringIO()) as o:
     rcg = gw.cmd_canal(["lista"])
 check("gateway canal answers at once, starting nothing, where no canal is configured", rcg == 3 and "has no channel configured" in o.getvalue())
 gsrc = open(os.path.join(HERE, "gateway.py")).read()
-check("gateway.py dispatches `canal` and documents it", '"canal": cmd_canal' in gsrc and "gateway canal borrador" in gsrc)
+check("gateway.py dispatches `canal` (the older name) and `channel` (English, documented)", '"canal": cmd_canal' in gsrc and '"channel": "canal"' in gsrc
+      and "gateway channel borrador" in gsrc and "  gateway canal " not in gw.__doc__)
 
 print()
 if fails:

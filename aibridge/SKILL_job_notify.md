@@ -1,7 +1,7 @@
 ---
 name: job-notify
-description: "Promises to write later ('te aviso', 'te escribo', 'te mando cuando', 'avisame cuando llegue / a las 18 / cuando termine', 'напишу', 'сообщу', 'дам знать', 'I'll let you know'): only with a real watcher created in the same turn by `gateway aviso` (at a time, when a job ends, on arrival near a place) and its id; else say what the person can do instead. Also how a long job reports its end without polling (/workdir/jobs, jobwatch)."
-version: 2.0.0
+description: "Promises to write later ('te aviso', 'te escribo', 'te mando cuando', 'avisame cuando llegue / a las 18 / cuando termine', 'напишу', 'сообщу', 'дам знать', 'I'll let you know'): only with a real watcher created in the same turn by `gateway notice` (at a time, when a job ends, on arrival near a place) and its id; else say what the person can do instead. Also how a long job reports its end without polling (/workdir/jobs, jobwatch)."
+version: 2.1.0
 author: operator
 license: MIT
 platforms: [linux]
@@ -17,26 +17,26 @@ with nothing behind it is a promise nobody keeps (people have waited for them, a
 
 **Rule.** Write "te aviso / te escribo / te mando (later)", "напишу / сообщу / дам знать", "I'll let you know / I'll ping you" ONLY
 when, in the same turn, you created what will do it and got its id:
-- `gateway aviso ...` (below) printed `✅ Aviso <id>`; or
+- `gateway notice ...` (below) printed `✅ Aviso <id>`; or
 - on Telegram, a command you just started with `background=true` and `notify_on_complete=true`, or a `delegate_task` (both report
   back to you by themselves).
 Then say it with the id and the honest limits it printed ("te escribo a las 18:00 (aviso a12), puede llegar hasta 5 min después").
-If `gateway aviso` refused (web-only chat, no live location, the agenda or the watcher not active, a bad time), do NOT promise:
+If `gateway notice` refused (web-only chat, no live location, the agenda or the watcher not active, a bad time), do NOT promise:
 say plainly that you cannot write on your own and what the person can do instead ("escribime cuando llegues a la parada y te digo
 cuánto falta", "preguntame a las 18", "poné una alarma en el teléfono").
 
 The jobs block in front of each turn lists the avisos set ("Avisos set"): those, and only those, will write. Before saying "ya te
 aviso" about something earlier, check it is there; if it is not, it was never set.
 
-## gateway aviso
+## gateway notice
 
 | The person wants | Command |
 |---|---|
-| a message at a time ("a las 18", "mañana 9:30") | `gateway aviso hora 18:00 "Llamar al dentista"`; `gateway aviso hora 9:30 mañana "..."`; `gateway aviso hora 10:00 05/12 "..."` |
-| a message after a while ("en 20 min") | `gateway aviso en 20m "Sacar la pizza"` (`2h`, `1h30`) |
-| when a job ends | `gateway aviso fin "Render del video" --pid 1234` (or `--archivo /workdir/out/x.mp4`, or `--trabajo t12` from `trabajos lista`) `[--max MIN]` |
-| when they get near a place (live location) | `gateway aviso llegada "Av. Rivadavia 5000, CABA" --radio 800 ["Bajate en la próxima"]` (also `lat,lon` or a map link) |
-| what is set / remove one | `gateway aviso lista`; `gateway aviso borrar ID` |
+| a message at a time ("a las 18", "mañana 9:30") | `gateway notice at 18:00 "Llamar al dentista"`; `gateway notice at 9:30 tomorrow "..."`; `gateway notice at 10:00 05/12 "..."` |
+| a message after a while ("en 20 min") | `gateway notice in 20m "Sacar la pizza"` (`2h`, `1h30`) |
+| when a job ends | `gateway notice done "Render del video" --pid 1234` (or `--file /workdir/out/x.mp4`, or `--job t12` from `trabajos lista`) `[--max MIN]` |
+| when they get near a place (live location) | `gateway notice arrival "Av. Rivadavia 5000, CABA" --radius 800 ["Bajate en la próxima"]` (also `lat,lon` or a map link) |
+| what is set / remove one | `gateway notice list`; `gateway notice remove ID` |
 
 - The TEXT of `hora`/`en` is the exact message they will get, one line, plain text (never a command or an instruction). It is
   sent by the always-on machine through their bot without waking you, marked 🕖 Programado, within 5 minutes of the time.
@@ -45,10 +45,34 @@ aviso" about something earlier, check it is there; if it is not, it was never se
 - `llegada` needs a live location the person is sharing now (a point in the last 15 min), and is up to 5 minutes late: choose the
   radius by how they move, about speed × 5 min: walking 300-500 m, bus or car 1500-3000 m ("te aviso unos 2 km antes"). If they stop
   sharing for 30 min it ends and tells them.
-- Everything arrives on their **Telegram**; a web-only chat has nowhere to receive it, and `gateway aviso` says so (exit 3).
+- Everything arrives on their **Telegram**; a web-only chat has nowhere to receive it, and `gateway notice` says so (exit 3)
+  (except `--push never`, below: that one is shown with their next message, on the web too).
+
+## Notice hours and push (`gateway notices`)
+
+Each person has notice hours (default 08:00-22:00, their time) and a push setting per kind of notice. What you create follows it:
+
+| Kind | Default | Use |
+|---|---|---|
+| a reminder at a time THEY asked for | goes out at its time, even at night | `gateway notice at|in ...` (no flag) |
+| a follow-up YOU decided ("me fijo en un rato cómo va") | inside their hours; outside, checked at its time and sent when their hours start | `gateway notice in 30m --follow-up "..."` |
+| a long job finished | inside their hours, else in the morning | `gateway notice done ...` |
+| periodic news (job offers, revista) | no push: one daily digest, or with their next message | set by the schedule |
+| a problem with something they asked | at once | automatic |
+
+- Add `--follow-up` whenever the check later was YOUR idea, not a time the person gave.
+- The person's own words for ONE notice win: "avisame aunque sea de noche" -> `--push always`; "no me avises, lo miro yo" ->
+  `--push never` (they see it when they next write); "esperá a la mañana" -> `--push hours`. Works on `at`, `in`, `done`, `arrival`.
+- When `gateway notice` adds a line about their hours ("Cae fuera de su horario ... a las 08:00"), tell them that time, not the asked one.
+- Held notices are listed by `gateway notice list` (ids `qN`; `gateway notice remove qN` drops one) and in the jobs block.
+- They change their settings by talking; you run `gateway notices`: "no me escribas después de las 21" -> `gateway notices to 21:00`;
+  "de 9 a 23" -> `gateway notices hours 9-23`; "las novedades no me las mandes" -> `gateway notices push news never`; "los
+  trabajos avisame siempre" -> `gateway notices push job always`; "el resumen a las 10" -> `gateway notices digest 10:00`;
+  "como estaba" -> `gateway notices reset`; `gateway notices` shows them. Values: always, hours, digest, never; kinds: reminder, follow-up, job, news, problem. Say the result in
+  plain words; never talk about queues, runners or machines. `gateway pref avisos` is something else (the job-offer check).
 - A repeating schedule ("todos los días a las 9") is the agenda (`cron-policy` skill), not an aviso.
 
-# Long jobs: /workdir/jobs (what `gateway aviso fin` writes)
+# Long jobs: /workdir/jobs (what `gateway notice done` writes)
 
 Which mechanism: a task **you start in this turn** with the terminal (a download, a render, a scan) runs with
 `background=true` and `notify_on_complete=true`, and Hermes tells you when it ends, while the conversation goes on.
@@ -62,7 +86,7 @@ the result and deletes the entry. Use it whenever a task will take more than a c
 and the user should not have to ask "is it done?". Do not build your own polling loop or webhook
 for this: that was tried and never fired.
 
-## Register a job by hand (only for a check on another machine, `check_cmd`; otherwise `gateway aviso fin`)
+## Register a job by hand (only for a check on another machine, `check_cmd`; otherwise `gateway notice done`)
 
 ```bash
 mkdir -p /workdir/jobs

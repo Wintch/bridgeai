@@ -170,6 +170,19 @@ check("... and nothing about shaders when nothing compiles", "shaders" not in ou
 check("an unknown verb is usage, rc 2", run("fly")[0] == 2, "")
 check("the verbs have Spanish and English aliases", [gw.ES_ALIASES[x] for x in ("abrir", "open", "cerrar", "close", "seguir", "keep", "estado", "status")] == ["abrir", "abrir", "cerrar", "cerrar", "seguir", "seguir", "estado", "estado"], "")
 check("the command is registered in the gateway table", '"escritorio": cmd_escritorio' in open(os.path.join(HERE, "gateway.py")).read(), "")
+check("the English verb `desktop` is registered (the older `escritorio` stays a hidden alias)", gw.VERB_EN.get("desktop") == "escritorio"
+      and gw.HELP_AREA.get("escritorio") == "desktop", "")
+_b = io.StringIO()
+with contextlib.redirect_stdout(_b):
+    _rc1 = gw.cmd_help(["desktop"]); _h1 = _b.getvalue(); _b.seek(0); _b.truncate()
+    _rc2 = gw.cmd_help(["escritorio"]); _h2 = _b.getvalue()
+check("gateway help desktop (and the older escritorio) shows the English verbs only",
+      _rc1 == _rc2 == 0 and _h1 == _h2 and _h1.startswith("gateway desktop [NAME] [open|close|keep|status|files|upload|convert|download|delete")
+      and not any(w in _h1 for w in ("abrir", "cerrar", "subir", "bajar", "escritorio")), _h1)
+_b = io.StringIO()
+with contextlib.redirect_stdout(_b):
+    _rc = gw.cmd_escritorio(["fly"])
+check("the usage line names the English verbs", _rc == 2 and "usage: gateway desktop [NAME] [open|close|keep|status" in _b.getvalue(), _b.getvalue())
 
 # jobwatch: runs a fixed command, relays its text, drops the entry on rc 3
 loader = importlib.machinery.SourceFileLoader("jw", os.path.join(HERE, "jobwatch.py")); sp = importlib.util.spec_from_loader("jw", loader)

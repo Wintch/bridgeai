@@ -859,13 +859,14 @@ LIVE_WARN_EVERY = 12 * 3600
 # Only the issue number and the closer's login (both checked here) go in; never a title or a text.
 DONE_NOTICE = {
     "es": {"closed": "🔔 {by} cerró la tarea #{n} que pedí en el tablero. Reviso el resultado y sigo con lo mío.",
-           "bloqueado": "🔔 {by} dejó bloqueada la tarea #{n} que pedí en el tablero. Miro el motivo y te cuento."},
+           "blocked": "🔔 {by} dejó bloqueada la tarea #{n} que pedí en el tablero. Miro el motivo y te cuento."},
     "ru": {"closed": "🔔 {by} закрыл задачу #{n}, которую я поставил на доске. Смотрю результат и продолжаю свою часть.",
-           "bloqueado": "🔔 {by} заблокировал задачу #{n}, которую я поставил на доске. Смотрю причину и расскажу."},
+           "blocked": "🔔 {by} заблокировал задачу #{n}, которую я поставил на доске. Смотрю причину и расскажу."},
     "en": {"closed": "🔔 {by} closed task #{n} that I filed on the board. I am reading the result and going on with my part.",
-           "bloqueado": "🔔 {by} blocked task #{n} that I filed on the board. I am looking at the reason and will tell you."},
+           "blocked": "🔔 {by} blocked task #{n} that I filed on the board. I am looking at the reason and will tell you."},
 }
 DONE_BY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,38}$")
+DONE_KIND_ALIASES = {"bloqueado": "blocked"}    # the kind a request file written by an older tareas_hook.py carries
 
 
 def done_notices(req, lang, already):
@@ -876,6 +877,7 @@ def done_notices(req, lang, already):
         if not isinstance(d, dict):
             continue
         n, by, kind = d.get("n"), str(d.get("by") or ""), d.get("kind")
+        kind = DONE_KIND_ALIASES.get(kind, kind) if isinstance(kind, str) else kind
         if not (isinstance(n, int) and not isinstance(n, bool) and 0 < n < 10 ** 9 and kind in texts and DONE_BY_RE.match(by)):
             continue
         key = f"{n}:{kind}:{req.get('first_ts')}"

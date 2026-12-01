@@ -1,4 +1,4 @@
-# The person's Telegram channel (`gateway canal`, pack `difusion`)
+# The person's Telegram channel (`gateway channel`, pack `difusion`)
 
 A bot (the "marketing" bot of `MULTI_BOT_TASKS.md` section 11.3, or any stack) runs one Telegram channel for its person: it drafts posts, **the owner approves each
 one in their own chat, and code posts it**. Postiz comes later and keeps the same approval step. Tested only against a fake Bot API
@@ -13,7 +13,7 @@ one in their own chat, and code posts it**. Postiz comes later and keeps the sam
 ## How it works
 
 ```
-model:  gateway canal borrador "TEXT" [--foto F | --video F]
+model:  gateway channel borrador "TEXT" [--foto F | --video F]
           -> stores the draft in /workdir/.canal/N.json (media copied and hashed)
           -> sends the OWNER (first id of TELEGRAM_ALLOWED_USERS) two messages straight to the Bot API:
                1. the exact post, plain text, no parse_mode, no entities
@@ -34,7 +34,7 @@ The same mechanism covers every operation, each with its own code bound to its e
 | model: `borrar N` (only a post this bot published) | delete | the current post | `deleteMessage` |
 
 `/publicar N no` cancels whatever is pending or scheduled for N without a code (the safe direction); the model may also `descartar` a draft or a schedule.
-There is no publish command in `gateway canal`, and `canal.py due` / `approve` are refused as sub-commands.
+There is no publish command in `gateway channel`, and `canal.py due` / `approve` are refused as sub-commands.
 
 **The schedule.** Hermes cron job `canal` (`--no-agent`, `canal_due.py`, every 1 h) is created **paused** by `start_hermes.sh` where the stack has a `canal` block, resumed by
 `canal.py` while something is scheduled and paused when nothing is, so a sleeping stack is not woken for nothing. The waker's cron grid is hourly (`SKILL_cron_policy.md`):
@@ -95,6 +95,6 @@ owner's private chat receives (`sender` is checked wherever the caller knows it)
 
 ## Files
 
-`canal.py` (installed as `/usr/local/bin/canal`; `gateway canal` runs it), `canal_due.py` (the cron script), `SKILL_canal.md`, the controls plugin (`/publicar`, `/publish`),
+`canal.py` (installed as `/usr/local/bin/canal`; `gateway channel` runs it), `canal_due.py` (the cron script), `SKILL_canal.md`, the controls plugin (`/publicar`, `/publish`),
 `gateway_canal_selftest.py` (including forged schedules, 5xx doubt, late approval and the boot sync), `ops/gateways_sync.py` (the validated `canal` entry), `ops/gateways_add_person.py` (a new person never inherits a channel), `skill_packs.json` (pack `difusion`),
 `start_hermes.sh` (the paused cron job).

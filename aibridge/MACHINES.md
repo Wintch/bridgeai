@@ -1,4 +1,4 @@
-# Remote machines with credit (`gateway maquina`, `/machine`)
+# Remote machines with credit (`gateway machine`, `/machine`)
 
 A person whose stack has an account on the machine-power provider (a separate project
 that owns the machines' reservations, Wake-on-LAN, power agents and screen captures) can turn on a remote PC, look at
@@ -6,16 +6,16 @@ its screen, get the way in (Moonlight for now) and let it go, from their Hermes 
 
 ```
 person ──/machine on|shot|enter|off NAME yes──▶ Hermes quick command (runs before the model) ─┐
-agent ──gateway maquina lista|saldo|captura──────────────────────────────────────────────────┤
+agent ──gateway machine list|balance|screenshot──────────────────────────────────────────────────┤
                                                                                               ▼
-                                              gateway maquina ── provider /v1 (closed path list, the stack's own key)
+                                              gateway machine ── provider /v1 (closed path list, the stack's own key)
                                                                    reserve, power wake/suspend/shutdown, machines,
                                                                    thumbnail, me/credit
 ```
 
 ## Who can do what
 
-| | the agent (`gateway maquina ...`) | the person (`/machine ...`, also `/maquina`) |
+| | the agent (`gateway machine ...`) | the person (`/machine ...`) |
 |---|---|---|
 | state of their machines, credit | yes | `/machine credit` |
 | screenshot (only while the machine is theirs) | yes, sent with `MEDIA:` | `/machine shot NAME` |

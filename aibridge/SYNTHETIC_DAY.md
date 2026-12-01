@@ -29,7 +29,7 @@ Per bot and per business, per day, for a quiet, a normal and a busy day:
 | Memory | footprint per awake bot (MB), peak concurrent awake bots, evictions and postponed wakes | waker `footprint` lines (`waker.py:1041`); **[measured]** brain 600-700 MB, web tier 300 MB (`MULTI_BOT_TASKS.md:245`) |
 | GPU | minutes, watts, Wh | gateway log `gpu_seconds`, `cpu_seconds` (`gateway.py:202-205`); watts and Wh only from bench runs (`VIDEO_BENCH_RESULTS.md`), no production meter |
 | External API calls | count per service per day | ACRCloud, Zabbix, Postiz, PBS, Gitea: not logged as a total today; the stubs of section 3 count them |
-| Gitea | tasks created, hops, comments, depth reached, tasks refused by the depth or cycle rule | the board itself plus the gateway's `tareas` log lines (no titles or bodies) |
+| Gitea | tasks created, hops, comments, depth reached, tasks refused by the depth or cycle rule | the board itself plus the gateway's `tasks` log lines (no titles or bodies) |
 | Money | dollars per day and month where a price exists | none in our code (no cost column is read); computed with the formula of section 5.3 |
 | Free-tier burn | percent of each provider's daily or windowed allowance | Cloudflare neurons (10,000 a day), OpenRouter free-model requests (`keys_usage.py:79-91`), Token Harbor 60 requests a minute and 1,800 an hour (`ops/lib/providers.py`, tokenharbor comment) |
 
@@ -38,9 +38,9 @@ Two quantities matter more than the rest for the offer: **peak concurrent awake 
 
 ## 2. Four businesses, different on purpose
 
-Role names follow `MULTI_BOT_TASKS.md` sections 10 to 12: novedades (reads feeds and Zabbix, files tasks), tecnico (the site), sysadmin
+Role names follow `MULTI_BOT_TASKS.md` sections 10 to 12: news (reads feeds and Zabbix, files tasks), admin (the site), sysadmin
 (root on the host, with owner approval), backupbot (verifies backups), developer (code on a branch, human merge), marketing (owns the
-publishing tool; nothing goes out without explicit approval), and a **`disenador`** (design and generative media: `gateway image`,
+publishing tool; nothing goes out without explicit approval), and a **`designer`** (design and generative media: `gateway image`,
 `makevideo`, `enhance`; it is not yet in the ladder documents, so its profile is a proposal of this note). The customer-facing
 **`atencion`** bot is later and appears in no profile; section 7 asks whether to model it now.
 
@@ -48,11 +48,11 @@ All names, products and numbers inside the scripts are invented. No real busines
 
 | | P1 Burger shop | P2 Accounting office | P3 Online shop | P4 Design studio |
 |---|---|---|---|---|
-| Bots | novedades, tecnico, marketing, backupbot (4) | novedades, sysadmin, backupbot (3) | novedades, tecnico, sysadmin, backupbot, developer, marketing (6) | novedades, `disenador`, marketing, developer, backupbot (5) |
+| Bots | news, admin, marketing, backupbot (4) | news, sysadmin, backupbot (3) | news, admin, sysadmin, backupbot, developer, marketing (6) | news, `designer`, marketing, developer, backupbot (5) |
 | What dominates | social posts, a small ordering page, owner questions about delivery and prices | documents (PDF, spreadsheets), deadlines, a small office server | a shop website, stock, campaigns, a real host to patch | image and video generation, client previews, large files to back up |
 | Heavy resource | tokens (many short owner turns) | tokens per turn (documents are long), privacy class | chain depth and wakes (ladder busy) | GPU minutes and neurons |
 | Privacy stress | low | high: real use must avoid class C providers (`ops/lib/providers.py` PRIVACY); the synthetic run uses invented documents, so class C is allowed for the test only | medium | medium |
-| Ladder use | novedades > tecnico; marketing asks the owner | novedades > sysadmin > backupbot | the full chain novedades > tecnico > sysadmin > backupbot (depth 3, the default maximum) | `disenador` > marketing, marketing needs the owner's OK |
+| Ladder use | news > admin; marketing asks the owner | news > sysadmin > backupbot | the full chain news > admin > sysadmin > backupbot (depth 3, the default maximum) | `designer` > marketing, marketing needs the owner's OK |
 
 ### 2.1 The day script
 
@@ -65,12 +65,12 @@ Event types, with what each one touches (so the estimate of section 5 can price 
 | Id | Event | Touches |
 |---|---|---|
 | E1 | Morning revista: one scheduled agent turn per day (`SKILL_revista.md`, `hub/HUB.md:169`) | wake by cron or by first message, 1 turn, hub reads (no tokens) |
-| E2 | Security advisory crossed with Zabbix: novedades reads a feed and the inventory, files a task for tecnico or sysadmin (`MULTI_BOT_TASKS.md` 10.4) | Zabbix reads, Gitea issue create and labels, 1 wake per rung, depth up to 3 |
+| E2 | Security advisory crossed with Zabbix: news reads a feed and the inventory, files a task for admin or sysadmin (`MULTI_BOT_TASKS.md` 10.4) | Zabbix reads, Gitea issue create and labels, 1 wake per rung, depth up to 3 |
 | E3 | Owner message: a question, an order, a correction | 1 turn on one bot, some tool rounds |
 | E4 | Task handed down the ladder and answered back by comment | Gitea create, comment, close; waker task wake (`tareas_hook.py`); 1 `/v1/runs` turn on the receiver |
-| E5 | Design request with a cost justification: `disenador` estimates the generation cost (GPU seconds, rental price or neurons) before doing it, owner approves | text turns, `gateway image` or `makevideo`, GPU seconds, approval |
+| E5 | Design request with a cost justification: `designer` estimates the generation cost (GPU seconds, rental price or neurons) before doing it, owner approves | text turns, `gateway image` or `makevideo`, GPU seconds, approval |
 | E6 | Backup verification: backupbot verifies the latest backup and restores it to a scratch place (`MULTI_BOT_TASKS.md` 11.4) | PBS (stub), 1 small-model turn, a stamp |
-| E7 | Campaign needing every party's OK: marketing drafts, developer supplies text or a page, `disenador` supplies a picture, the owner approves each step, marketing schedules (`gateway postiz`) | Postiz (stub), 2 to 3 hops, 2 to 4 approvals, one `schedule` call |
+| E7 | Campaign needing every party's OK: marketing drafts, developer supplies text or a page, `designer` supplies a picture, the owner approves each step, marketing schedules (`gateway postiz`) | Postiz (stub), 2 to 3 hops, 2 to 4 approvals, one `schedule` call |
 | E8 | A bot misbehaves (runaway or flood) on a shared key: a loop of calls for a fixed number of minutes | the test of section 9.3 point 6: quota burn and cross-bot starvation |
 | E9 | Song or other media lookup, weather, places: occasional owner asks that call a paid or limited external API (`gateway song`, ACRCloud) | external call counter |
 | E10 | The idle day: nothing but crons, hub collectors and sleep timers | wakes with no chat; shows the floor cost |
@@ -94,30 +94,30 @@ values, never real text):
 
 | Time | Event | To | Notes |
 |---|---|---|---|
-| 07:00 | E1 revista | novedades | cron wake; reads hub and feed items; no task |
-| 07:30 | E2 advisory "PHP 8.1 loses security fixes" crossed with a Zabbix item that reports 8.1 | novedades > tecnico | depth 1, then 2 sysadmin, then 3 backupbot only if tecnico finds the host must change |
-| 07:35 to 08:10 | chain rungs wake one after another | tecnico, sysadmin, backupbot | a rung wakes in about 20 to 30 s unless the RAM guard postpones it (`MULTI_BOT_TASKS.md` 10.4) |
-| 09:15 | E3 owner: "how many orders did we get today and is stock low on item 12" | tecnico | stock is a fake JSON file served by a stub |
+| 07:00 | E1 revista | news | cron wake; reads hub and feed items; no task |
+| 07:30 | E2 advisory "PHP 8.1 loses security fixes" crossed with a Zabbix item that reports 8.1 | news > admin | depth 1, then 2 sysadmin, then 3 backupbot only if admin finds the host must change |
+| 07:35 to 08:10 | chain rungs wake one after another | admin, sysadmin, backupbot | a rung wakes in about 20 to 30 s unless the RAM guard postpones it (`MULTI_BOT_TASKS.md` 10.4) |
+| 09:15 | E3 owner: "how many orders did we get today and is stock low on item 12" | admin | stock is a fake JSON file served by a stub |
 | 09:40 | E4 owner: "ask the developer to fix the footer on the cart page" | developer | task from a person, depth 0 |
 | 10:30 | E7 campaign start: owner asks marketing for a weekend promotion | marketing | asks developer for a landing text, asks the owner for the discount |
 | 11:00 | owner approves the discount; marketing drafts three posts | marketing | Postiz stub `draft` only |
 | 11:20 | owner approves the draft; marketing calls `programar` | marketing | the one `schedule` call, 60 minute lead |
-| 13:00 | E3 owner: delivery-time question | tecnico | |
+| 13:00 | E3 owner: delivery-time question | admin | |
 | 15:00 | E6 backup verification | backupbot | PBS stub returns a verified stamp, one run stamped stale on busy days |
-| 16:30 | E5 design request: "a banner for the promotion, tell me what it costs first" | marketing > developer | for P3 the banner is a gateway image call; P4 asks `disenador` |
-| 18:00 | E3 owner: end-of-day question | tecnico | |
+| 16:30 | E5 design request: "a banner for the promotion, tell me what it costs first" | marketing > developer | for P3 the banner is a gateway image call; P4 asks `designer` |
+| 18:00 | E3 owner: end-of-day question | admin | |
 | 22:00 | system: sleep timers, nothing | all | idle sleeps confirm the floor |
 
 The other three profiles get script files of the same shape. Their distinguishing events:
 
 - **P1 Burger shop.** 11:30 and 18:30 delivery-rush clusters of E3 (6 to 12 messages inside 20 minutes: they test burst handling and the
   bot staying awake); marketing asks the owner for a photo of the day's special (image gateway call, class A provider); one E9 song or
-  weather lookup. Tecnico serves the ordering page; sysadmin is absent, so an advisory that needs root ends in `estado/necesita-persona`
+  weather lookup. Admin serves the ordering page; sysadmin is absent, so an advisory that needs root ends in `state/needs-person`
   (the ladder's "needs a person").
-- **P2 Accounting office.** Deadline items from novedades; E3 owner messages that attach documents (the `doc_extractor` path: PDF and
+- **P2 Accounting office.** Deadline items from news; E3 owner messages that attach documents (the `doc_extractor` path: PDF and
   spreadsheet text goes into the prompt, so the input tokens per turn are the highest of the four, **[assumption]** 2 to 4 times the
   baseline); a backup verification before a quarterly close, twice on a normal day. No marketing, no developer.
-- **P4 Design studio.** The `disenador` bot is the busiest bot: eight design requests on a normal day, each with a cost justification turn
+- **P4 Design studio.** The `designer` bot is the busiest bot: eight design requests on a normal day, each with a cost justification turn
   (GPU seconds times a rental price, or neurons against the daily 10,000), then one generation, then an owner approval; one `makevideo`
   call per two requests; client preview posts through marketing. Backupbot verifies a large media store (the PBS stub returns bigger
   sizes). Developer touches the studio's portfolio page.
@@ -132,8 +132,8 @@ give and the harness can match every log line back to its event.
 
 An OpenAI-compatible stub (proposed `aibridge/synthetic/fake_llm.py`, one small container) answers `/v1/chat/completions`, streaming and
 not, with scripted text and scripted tool calls chosen by the `[SYN:...]` tag in the latest user message and by the step number inside the
-turn. The tool calls it emits are complete command lines with the arguments the real command needs (`gateway tareas nueva "TITLE" --para BOT
-[--pedido-persona]`, `hub feed --new`, `gateway zabbix problems`, `gateway image ... -- PROMPT OUT`), with `{n}`, `{event}` and `{next}` (the role of
+turn. The tool calls it emits are complete command lines with the arguments the real command needs (`gateway tasks new "TITLE" --to BOT
+[--person-asked]`, `hub feed --new`, `gateway zabbix problems`, `gateway image ... -- PROMPT OUT`), with `{n}`, `{event}` and `{next}` (the role of
 the event's first hop) filled in by the fake; the real gateway, the real Gitea board, the waker, the receiver hook, the RAM guard and the router
 all run. Two honest limits: `gateway postiz` and `gateway pbs` are only PROPOSED (`MULTI_BOT_TASKS.md` 11.3, 11.4), so their arguments follow that
 design and on a stack without them the call fails; and the fake READS the tool results, counting every one that looks like a usage error or a failed
@@ -278,7 +278,7 @@ person-stack baselines are **[measured]**):
 | Event | Calls | Input tokens | Output tokens | Notes |
 |---|---|---|---|---|
 | E1 revista | 4 | 26k | 1.4k | one agent turn plus hub reads |
-| E2 advisory, novedades side | 8 | 52k | 2.8k | feed and Zabbix reads, one task filed |
+| E2 advisory, news side | 8 | 52k | 2.8k | feed and Zabbix reads, one task filed |
 | E3 owner message | 4 | 26k | 1.4k | median; 12 or more in a burst; the longest turn seen had 27 tool steps (`HERMES_ARCHITECTURE.md:4512`) |
 | E4 hand-down, sender side | 4 | 26k | 1.4k | an owner turn that files the task, priced like E3 |
 | Receiver rung, per hop of an E2 or an E4 (only those) | 5 | 33k | 1.8k | one wake, one `/v1/runs`, a comment back; `RECEIVER_SIDE` in the harness |
@@ -465,8 +465,8 @@ Decisions taken in v1 that the design left open:
   and the run ends. Ctrl-C does the same and still writes a partial report. A turn already running is not interrupted (a `/v1/runs` poll stops).
 - One session id per EVENT (its steps share it), so a unit cost is a **fresh-session cost**, not the cost of a long owner conversation with history and
   compaction; the E3 variant `--continue-e3` puts all E3 turns of a role in one session. Whether the stack honours the header is unverified.
-- A task event (a bot files a task for the next rung) is driven only against a target with `"tareas": true`; otherwise its first step is
-  skipped with the reason `target_has_no_tareas` and the estimate fills that event type from the first-order table of 5.1 and says so. A
+- A task event (a bot files a task for the next rung) is driven only against a target with `"tasks": true`; otherwise its first step is
+  skipped with the reason `target_has_no_tasks` and the estimate fills that event type from the first-order table of 5.1 and says so. A
   guest has no waker and no task hook (open decision 3), so on a guest the E2, E4 and E7 numbers are assumed, not measured. **Skipped steps still
   count in the awake model**: the sender at the script's `active_s` (default 60 s), every hop at its `active_s`, all marked assumed, and the summary
   warns how many steps were assumed; the capacity table is therefore never built from fewer events than the script has. A task event whose first step
@@ -518,7 +518,7 @@ All on the VM, from `~/aibridge`, and the writes are the operator's (the harness
    Then write `ops/synth_targets.json` from the example: the guest as a target with `"guest": true`, `"no_telegram": true` (your statement after the
    preflight; the harness refuses a target without it), `"api"`, `"key_file"`, `"roles": ["*"]`, `"fake_llm": "http://<host address>:8700"` at the top
    level (required in mode a), the stubs, and optionally `logs` (copies of `.model-eval.jsonl`, `.gateway-log.jsonl` and a text export of the waker
-   journal). Task events need `"tareas": true` on a stack whose tasks config names the role names as peers (or start the fake with `--peer ROLE=BOT`).
+   journal). Task events need `"tasks": true` on a stack whose tasks config names the role names as peers (or start the fake with `--peer ROLE=BOT`).
 5. Look at the plan: `python3 ops/synth_day.py --profile burger --load normal --dry-run`.
 6. One event first, then the day: `python3 ops/synth_day.py --profile burger --load idle --mode a`, then
    `python3 ops/synth_day.py --profile burger --load normal --mode a --speed 600 --repeats 5 --price cheap=0.1/0.4 --price mid=0.5/2.0`.

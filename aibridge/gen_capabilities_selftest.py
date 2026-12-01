@@ -39,8 +39,16 @@ missing = [v for v in verbs if not re.search(r"gateway " + re.escape(v) + r"\b",
 check(f"every `gateway <cmd>` of the usage text is in the index (missing: {missing or 'none'})", not missing)
 cmds = re.search(r"cmds = \{(.*?)\}", read("gateway.py"), re.S).group(1)
 code_verbs = re.findall(r'"([a-z_-]+)":', cmds)
-check("every verb of gateway.py's dispatch table is in the index",
-      all(re.search(r"gateway " + re.escape(v) + r"\b", text) for v in code_verbs))
+HIDDEN_ALIASES = {"tareas"}     # older Spanish names kept in the dispatch table as hidden aliases of an English verb (never shown in the index)
+code_verbs = [v for v in code_verbs if v not in HIDDEN_ALIASES]
+# an older (Spanish) verb is a hidden alias: its English name stands for it in the index (gateway.py HELP_AREA / VERB_EN pairs)
+pairs = dict(re.findall(r'"([a-zа-я_-]+)": "([a-z_-]+)"', re.search(r"HELP_AREA = \{(.*?)\}", read("gateway.py"), re.S).group(1)))
+pairs.update({en: old for old, en in pairs.items()})
+check("every verb of gateway.py's dispatch table is in the index (by its English name or the older one)",
+      all(re.search(r"gateway " + re.escape(v) + r"\b", text) or (v in pairs and re.search(r"gateway " + re.escape(pairs[v]) + r"\b", text))
+          for v in code_verbs))
+check("the older Spanish verbs are not shown in the index (desktop, place, machine, notice, links...)",
+      not re.search(r"gateway (escritorio|lugar|maquina|avisos?|enlaces|tareas|mapa|dato|servicios|bajar|canal|ocio|electricidad|vehiculos|modelos)\b", text))
 
 wr = g.wrappers()
 check(f"the Dockerfile wrappers are found ({len(wr)})", len(wr) >= 15 and "gateway" in wr and "paquetes" in wr)
@@ -122,10 +130,10 @@ if m:
     rc, soul = boot()
     check("boot: the SOUL has the index and the facts after the operator rules", rc == 0 and "## Capabilities index" in soul and "## This bot now" in soul
           and soul.index("bridgeai: operator rules") < soul.index("## Capabilities index") < soul.index("## This bot now") and soul.startswith("person's own lines"))
-    check("boot: the index is cut to the packs on ({edicion}: no canal row, the edicion rows keep their skill, no Packs section)",
-          "gateway canal" not in soul and "| video-understanding" in soul and "### Packs" not in soul)
+    check("boot: the index is cut to the packs on ({edicion}: no channel row, the edicion rows keep their skill, no Packs section)",
+          "gateway channel" not in soul and "| video-understanding" in soul and "### Packs" not in soul)
     rc5, soul5 = boot(extra="timeout() { return 1; }; ")
-    check("boot: when index-for-stack fails the whole index goes in (as before)", rc5 == 0 and "### Packs" in soul5 and "gateway canal" in soul5)
+    check("boot: when index-for-stack fails the whole index goes in (as before)", rc5 == 0 and "### Packs" in soul5 and "gateway channel" in soul5)
     check("boot: the GPU-gated blocks of the SOUL still go through the filter (no video host: the video block is replaced)",
           "Videos from a description are not made by this bot" in soul)
     rc2, soul2 = boot()
@@ -149,9 +157,9 @@ json.dump({"packs": ["empleo"]}, open(state, "w"))
 rc, out = for_stack(env)
 check("index-for-stack {empleo}: exit 0, much shorter than the whole index", rc == 0 and 0 < len(out) < len(full) - 2000)
 check("index-for-stack {empleo}: canal, tareas and gateway image rows are left out",
-      "gateway canal" not in out and "gateway tareas" not in out and "gateway image" not in out and "| canal" not in out)
+      "gateway channel" not in out and "gateway tasks" not in out and "gateway image" not in out and "| canal" not in out)
 check("index-for-stack {empleo}: the job-search rows stay with their skill", "buscar-empleos \"query\"; browse-page URL` | job-search" in out
-      and "`gateway enlaces URL...|--file PATH (= gateway links)` | job-search" in out)
+      and "`gateway links URL...|--file PATH` | job-search" in out)
 check("index-for-stack {empleo}: base rows stay (downloads, reminders, repeating tasks, live data)",
       "| downloads" in out and "| job-notify" in out and "| cron-policy" in out and "| live-data" in out)
 check("index-for-stack {empleo}: base commands of an off pack stay without the skill (video, song, transcode)",
@@ -163,8 +171,8 @@ check("index-for-stack {empleo}: the title says it is cut and still starts with 
       out.startswith(g.FILTERED_TITLE + "\n") and out.startswith("## Capabilities index"))
 json.dump({"packs": []}, open(state, "w"))
 rc, base_out = for_stack(env)
-check("index-for-stack, base only: the job-search rows go, the enlaces row stays without its skill",
-      "buscar-empleos" not in base_out and re.search(r"`gateway enlaces [^\n]*`$", base_out, re.M) is not None)
+check("index-for-stack, base only: the job-search rows go, the links row stays without its skill",
+      "buscar-empleos" not in base_out and re.search(r"`gateway links [^\n]*`$", base_out, re.M) is not None)
 json.dump({"packs": list(cat["packs"])}, open(state, "w"))
 rc, all_out = for_stack(env)
 n_rows = lambda t: len(re.findall(r"^- .* -> ", t, re.M))

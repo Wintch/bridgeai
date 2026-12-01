@@ -85,13 +85,25 @@ def current(target, p):
 
 def write_atomic(target, p, data, mode):
     full = os.path.join(target, p)
-    os.makedirs(os.path.dirname(full), exist_ok=True)
+    # An S7 stack's project folder (setgid: what is made in it is already in its group) is judged once, at the project's root: a folder made
+    # here is this account's, not the agent's, so the folder a file lands in cannot tell. Folders are made 2770 (umask 007, setgid
+    # inherited) and files give the group the owner's bits, so the agent (another uid, in that group) can update what was delivered and
+    # write next to it.
+    shared = space_user(target if os.path.isdir(target) else os.path.dirname(target))
+    old = os.umask(0o007) if shared else None
+    try:
+        os.makedirs(os.path.dirname(full), mode=0o770 if shared else 0o777, exist_ok=True)
+    finally:
+        if old is not None:
+            os.umask(old)
     if not safe(target, p):
         raise OSError(0, "symlink in the path")
     tmp = os.path.join(os.path.dirname(full), f".{os.path.basename(full)}.sync-tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
+    if shared:
+        mode |= (mode & 0o700) >> 3
     os.chmod(tmp, mode)
     os.replace(tmp, full)
 
@@ -190,9 +202,30 @@ def npm_needed(target):
         return True
 
 
+AGENT_UID = 10001   # Dockerfile.hermes-agent AGENT_UID: the uid of a person's agent once their stack is unprivileged (S7)
+
+
+def space_user(path):
+    """"10001:<gid>" when `path` belongs to an S7 stack's agent with its shared group (the uid's, setgid, group not root), else None."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return f"{AGENT_UID}:{st.st_gid}" if st.st_uid == AGENT_UID and st.st_mode & stat.S_ISGID and st.st_gid != 0 else None
+
+
+def npm_cmd(target, script):
+    """The one-shot for npm ci: as root (a root stack: node_modules belongs to root, as install_jobfinder.sh made it), or in an S7 stack as
+    the person's agent with its shared group and umask 007, so the agent can update or remove what was installed."""
+    user = space_user(target)
+    who = ["--user", user] if user else []
+    return (["docker", "run", "--rm", "--network", "aibridge_default", *who, "--entrypoint", "sh", "-v", f"{target}:/jf", IMAGE, "-c",
+             ("umask 007; " if user else "") + script])
+
+
 def npm_install(target):
-    """npm ci in a side folder and swap, all inside Hermes's image as root (node_modules belongs to root, as
-    install_jobfinder.sh made it; Hermes's node has the right ABI). The old node_modules stays unless ci worked."""
+    """npm ci in a side folder and swap, all inside Hermes's image (Hermes's node has the right ABI), as root or, in an S7 stack, as the
+    person's agent (npm_cmd). The old node_modules stays unless ci worked."""
     sha = deps_sha(target)
     script = ("set -u; cd /jf; rm -rf .sync-npm; mkdir .sync-npm && cp package.json .sync-npm/ && "
               "{ [ ! -f package-lock.json ] || cp package-lock.json .sync-npm/; } && cd .sync-npm && "
@@ -201,8 +234,7 @@ def npm_install(target):
               "[ ! -d node_modules ] || mv node_modules .node_modules.old; mv .sync-npm/node_modules node_modules; "
               "rm -rf .node_modules.old .sync-npm")
     try:
-        r = subprocess.run(["docker", "run", "--rm", "--network", "aibridge_default", "--entrypoint", "sh", "-v", f"{target}:/jf",
-                            IMAGE, "-c", script], capture_output=True, text=True, timeout=1200)
+        r = subprocess.run(npm_cmd(target, script), capture_output=True, text=True, timeout=1200)
         return r.returncode == 0
     except (subprocess.SubprocessError, OSError):
         return False

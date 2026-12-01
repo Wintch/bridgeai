@@ -1,0 +1,18 @@
+# Least privilege (S7, SEC-POL-16) for hernik, the main stack (its own compose file, ~/aibridge/docker-compose.yml): the same override as
+# stacks/nonroot.override.yml, for this file's service names (hermes-agent, web). Added by ops/recreate_hermes.sh hernik only while the
+# marker ~/aibridge/nonroot exists (ops/stack_nonroot.sh on hernik makes it and gives hernik's folders to this uid). STACK_SHARED_GID and
+# AGENT_UMASK come from ~/aibridge/.env, as a person stack's come from stacks/<name>/.env.
+# 10001 is AGENT_UID of Dockerfile.hermes-agent (ops/hardening_override_selftest.py keeps them equal).
+services:
+  hermes-agent:
+    user: "10001:10001"
+    group_add:
+      - "${STACK_SHARED_GID:-10001}"
+    environment:
+      AGENT_UMASK: "${AGENT_UMASK:-}"
+      HOME: /root
+  # nginx (root, only SETGID/SETUID) serves /web-outputs, which the agent now writes as 10001 with umask 007: DAC_READ_SEARCH lets it read
+  # and list them (the container is read-only and mounts /web-outputs read-only).
+  web:
+    cap_add:
+      - DAC_READ_SEARCH

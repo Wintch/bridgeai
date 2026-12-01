@@ -37,7 +37,7 @@ inside their own place, never on the host or on another place.
   - `GET /place/screen`: a JPEG of the place's screen. The person gets a desktop notice that their bot looked.
   - `GET /place/games`: the installed Steam and Epic games.
   - Both only where the operator set `"assistant": true` in the place's `.settings.json`, and only while the place runs.
-- **Bot:** `gateway escritorio pantalla` (alias `captura`; the picture is kept private and sent with `MEDIA:`) and `gateway escritorio juegos`.
+- **Bot:** `gateway desktop screenshot` (the picture is kept private and sent with `MEDIA:`) and `gateway desktop games`.
 
 ## Decided (2026-11-26)
 

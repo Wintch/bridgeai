@@ -34,6 +34,7 @@ put "$SRC/worker.py" "$DEST/worker.py" 0755
 put "$SRC/apply.py" "$DEST/apply.py" 0644
 put "$SRC/revista_job.py" "$DEST/revista_job.py" 0644   # the revista type's pieces (worker.py imports it)
 put "$SRC/agenda_file.py" "$DEST/agenda_file.py" 0644   # the agenda runner's file side: due times, locked writes (AGENDA.md)
+put "$SRC/../avisos.py" "$DEST/avisos.py" 0644          # notice hours, push per type, the held notices' queue (WORKERS.md 13)
 put "$SRC/../trabajos.py" "$DEST/trabajos.py" 0644      # the ledger, for `apply: direct` (with docker the image's own is used)
 put "$SRC/../ops/lib/bus.py" "$DEST/lib/bus.py" 0644
 put "$SRC/../ops/lib/notify.py" "$DEST/lib/notify.py" 0644   # the agenda tells the operator (ops bot) about a reminder it gave up
@@ -128,7 +129,7 @@ say "7. timers run without a login session"
 if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ]; then echo "   ok linger is on"
 else echo "   linger is OFF: the timers stop when you log out. Run once: sudo loginctl enable-linger $(id -un)"; fi
 
-say "8. status push to the overview (WORKERS.md section 13)"
+say "8. status push to the overview (WORKERS.md section 14)"
 SCONF="${STATUS_CONFIG:-$HOME/.config/aibridge-status/status.json}"
 if [ -f "$SCONF" ]; then
   CHANGED=

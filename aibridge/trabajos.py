@@ -10,10 +10,12 @@
   trabajos contexto                   the block of text the jobs plugin puts in front of every model turn (empty when nothing to say)
   trabajos aviso --peek [--lang L]    the cut/failed jobs the person has not been told about, as JSON {"ids": [...], "text": "..."}
   trabajos aviso --ack ID[,ID...]     they were told (the router calls this once the notice is shown)
-  trabajos registrar --origen programado --agenda ID --etiqueta LABEL --estado listo|fallo --inicio TS --fin TS
-                     [--tipo KIND] [--archivos PATH ...] [--motivo TEXT]
+  trabajos record --origin scheduled --agenda ID --label LABEL --state done|failed --start TS --end TS
+                     [--kind KIND] [--files PATH ...] [--reason TEXT]
                                       record a run that happened OUTSIDE the bot: the agenda runner on the always-on machine (AGENDA.md);
-                                      TS = epoch seconds or ISO 8601; the same agenda id and start again updates that entry (a retry)
+                                      TS = epoch seconds or ISO 8601; the same agenda id and start again updates that entry (a retry).
+                                      The older Spanish spelling (registrar --origen programado --etiqueta --estado listo|fallo
+                                      --inicio --fin --tipo --archivos --motivo) is still accepted
 
 Why. A list of jobs that only exists in the model's own words is not a list: the model announced "launching the next one"
 without a tool call, the person changed conversation, and nothing remembered what was pending, what had run and what had died.
@@ -1368,7 +1370,10 @@ def superseded(d):
 # jobwatch reads. They go in the block below, so after a compaction the model still knows what it promised, and that nothing else was.
 JOBS_DIR = os.environ.get("AIBRIDGE_JOBS_DIR", "/workdir/jobs")
 AGENDA_FILE = os.environ.get("AGENDA_FILE", "/workdir/.agenda.json")
+AVISOS_QUEUE = os.environ.get("AVISOS_QUEUE_FILE") or os.path.join(os.path.dirname(AGENDA_FILE) or ".", ".avisos-cola.json")
 AVISOS_SHOWN = 8
+HELD_KIND = {"esperando_horario": "held for the person's notice hours", "resumen": "in the daily digest",
+             "proximo_mensaje": "shown with the person's next message"}
 
 
 def avisos(now=None):
@@ -1410,6 +1415,16 @@ def avisos(now=None):
         if kind == "on arrival":
             label = f'within {job.get("radius_m")} m of {job.get("place")}' + (f': {job.get("title")}' if job.get("title") else "")
         out.append({"id": str(job.get("aviso") or n[:-5]), "kind": kind, "label": label, "until": until})
+    try:                                                     # notices that already happened and wait (avisos.py): they still write
+        with open(AVISOS_QUEUE, encoding="utf-8") as f:
+            items = json.load(f).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        items = []
+    for it in items[:50]:
+        if isinstance(it, dict) and it.get("state") in HELD_KIND:
+            at = it.get("at") if isinstance(it.get("at"), int) and 0 < it["at"] < 7258118400 else None
+            out.append({"id": str(it.get("id")), "kind": HELD_KIND[it["state"]], "label": it.get("label") or str(it.get("text") or "")[:80],
+                        "until": at, "held": True})
     out.sort(key=lambda a: a["until"] or float("inf"))      # the soonest first: those are the ones a cut list must keep
     return out
 
@@ -1468,7 +1483,8 @@ def build_context(d, now=None, scan=None, etas=None, notices=None):
             shown_n = []
             for a in notices[:AVISOS_SHOWN]:
                 when = (f" at {_local_stamp(a['until'])}" if a["kind"] == "reminder" else f" ({q(a.get('schedule'), 30)})" if a["kind"] == "repeating reminder"
-                        else f", watched until {_local_stamp(a['until'])}" if a.get("until") else "")
+                        else f", goes out {_local_stamp(a['until'])}" if a.get("held") and a.get("until")
+                        else "" if a.get("held") else f", watched until {_local_stamp(a['until'])}" if a.get("until") else "")
                 shown_n.append(f'- {q(a["id"], 30)} {a["kind"]}{when}: "{q(a.get("label"), 80, False)}"')
             if len(notices) > AVISOS_SHOWN:
                 shown_n.append(f"(+{len(notices) - AVISOS_SHOWN} more: gateway aviso lista)")
@@ -1593,7 +1609,7 @@ def record_scheduled(agenda_id, label, state, started, ended, kind="other", outp
     if not AGENDA_ID.fullmatch(agenda_id):
         return None, "bad agenda id"
     if state not in ("listo", "fallo"):
-        return None, "estado must be listo or fallo"
+        return None, "state must be done or failed"
     try:
         started, ended = int(started), int(ended)
     except (TypeError, ValueError):
@@ -1602,7 +1618,7 @@ def record_scheduled(agenda_id, label, state, started, ended, kind="other", outp
         return None, "times out of order or in the future"
     label = clean(label, 80, generic=False)
     if not label:
-        return None, "etiqueta is needed"
+        return None, "label is needed"
     kind = kind if kind in KINDS else "other"
     outs = [clean(o, 200, generic=False) for o in (outputs or []) if str(o).startswith("/")][:10]
 
@@ -1630,12 +1646,20 @@ def _when(text):
     return int(dt.timestamp())
 
 
+# `trabajos record`'s English flags and values, and the older Spanish ones (still accepted: an agenda runner older than this file sends
+# them). Stored values stay as they were (origin "programado", state listo|fallo): every reader of the ledger knows those.
+REC_FLAGS = {"--origin": "--origen", "--label": "--etiqueta", "--state": "--estado", "--start": "--inicio", "--end": "--fin",
+             "--kind": "--tipo", "--files": "--archivos", "--reason": "--motivo"}
+REC_VALUES = {"scheduled": SCHEDULED, "done": "listo", "failed": "fallo"}
+
+
 def _cmd_registrar(args):
-    """trabajos registrar --origen programado --agenda ID --etiqueta X --estado listo|fallo --inicio TS --fin TS [--tipo K] [--archivos P...]
-    [--motivo X]: for the agenda runner. Prints the entry id; a refusal is one line on stderr and exit 2."""
+    """trabajos record --origin scheduled --agenda ID --label X --state done|failed --start TS --end TS [--kind K] [--files P...]
+    [--reason X] (or the older Spanish spelling): for the agenda runner. Prints the entry id; a refusal is one line on stderr and exit 2."""
     known = ("--origen", "--agenda", "--etiqueta", "--estado", "--inicio", "--fin", "--tipo", "--archivos", "--motivo")
     opts, key = {"--archivos": []}, None
     for a in args:
+        a = REC_FLAGS.get(a, a)
         if a in known:
             key = a
             if a != "--archivos":
@@ -1647,22 +1671,26 @@ def _cmd_registrar(args):
         else:
             print(f"trabajos registrar: unexpected argument {clean(a, 40)!r}", file=sys.stderr)
             return 2
+    for k in ("--origen", "--estado"):
+        if opts.get(k) in REC_VALUES:
+            opts[k] = REC_VALUES[opts[k]]
     if opts.get("--origen") != SCHEDULED:
-        print("trabajos registrar: --origen programado is the only origin recorded from outside the bot", file=sys.stderr)
+        print("trabajos record: --origin scheduled is the only origin recorded from outside the bot", file=sys.stderr)
         return 2
     missing = [k for k in ("--agenda", "--etiqueta", "--estado", "--inicio", "--fin") if not opts.get(k)]
     if missing:
-        print("trabajos registrar: missing " + " ".join(missing), file=sys.stderr)
+        en = {old: new for new, old in REC_FLAGS.items()}
+        print("trabajos record: missing " + " ".join(en.get(k, k) for k in missing), file=sys.stderr)
         return 2
     try:
         started, ended = _when(opts["--inicio"]), _when(opts["--fin"])
     except (ValueError, OverflowError):
-        print("trabajos registrar: --inicio/--fin take epoch seconds or ISO 8601", file=sys.stderr)
+        print("trabajos record: --start/--end take epoch seconds or ISO 8601", file=sys.stderr)
         return 2
     tid, why = record_scheduled(opts["--agenda"], opts["--etiqueta"], opts["--estado"], started, ended, kind=opts.get("--tipo") or "other",
                                 outputs=opts["--archivos"], reason=opts.get("--motivo") or "")
     if tid is None:
-        print(f"trabajos registrar: {why}", file=sys.stderr)
+        print(f"trabajos record: {why}", file=sys.stderr)
         return 2
     print(tid)
     return 0
