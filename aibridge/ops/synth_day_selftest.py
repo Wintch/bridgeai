@@ -5,13 +5,13 @@ no token spent. Run: python3 -I ops/synth_day_selftest.py
 A fake Hermes API (it builds a request like Hermes does, loops tool calls against the fake model, returns usage) stands in for a test stack.
 Checks: the timeline follows the scenario volumes and is deterministic; the safety rules refuse before anything is sent; a day replays and
 its numbers add up (turns, tokens against the fake model's own counters); the report holds no text, key or stack name; --dry-run sends nothing;
-caps and the kill file stop the replay; task events need a target with tareas; the awake and capacity arithmetic; the stubs count; the fake
+caps and the kill file stop the replay; task events need a target with a task board ("tasks", older "tareas"); the awake and capacity arithmetic; the stubs count; the fake
 model streams, fails and caps as scripted.
 
 Where a check could be circular (the fake Hermes sums the fake model's usage, so "tokens equal the fake's counters" holds by construction), it is
 written against something computed on another side: the request sizes the fake Hermes itself measured, the scenario file's own numbers, or a hand
 calculation written out in the check. Every scripted command is run through the real argument parser of the command where the repo has one
-(tareas.py) and against the real list of gateway commands (gateway.py), so a bare `gateway tareas nueva` cannot come back.
+(tareas.py) and against the real list of gateway commands (gateway.py), so a bare `gateway tasks new` cannot come back.
 """
 import _thread
 import importlib.util
@@ -263,12 +263,13 @@ e3 = [e for e in acct if e["etype"] == "E3"][0]
 check("accounting E3 messages carry a document-sized body", len(e3["steps"][0]["text"]) > 5000)
 
 # ------------------------------------------------------------------------------------------------------------------ 1b. every scripted command is a real one
-READ_ONLY = ("gateway tareas listar", "hub feed", "gateway status", "gateway zabbix", "gateway postiz listar", "gateway dato")
+READ_ONLY = ("gateway tasks list", "hub feed", "gateway status", "gateway zabbix", "gateway postiz list", "gateway dato")
 
 
 def valid_command(cmd, proposed):
-    """True when the command line is well formed for the real command: tareas through tareas.py's own parser, the others against gateway.py's list of
-    commands and the documented usage. `proposed` gateways (postiz, pbs) do not exist yet: only their name is checked."""
+    """True when the command line is well formed for the real command: tasks through tareas.py's own parser and verb list, the others against gateway.py's
+    list of commands and the documented usage. `proposed` gateways (postiz, pbs) do not exist yet: only their name is checked. `gateway tasks` is the English
+    name of the dispatch entry `tareas` (both are accepted by gateway.py once the English names are in its dispatch table; until then the older entry stands for it)."""
     argv = shlex.split(cmd)
     if argv[0] == "hub":
         return len(argv) > 1 and argv[1] in ("feed", "status", "show", "read", "revista")
@@ -277,15 +278,16 @@ def valid_command(cmd, proposed):
     sub = argv[1]
     if any(p.split()[1] == sub for p in proposed):
         return len(argv) > 2
-    if sub not in GW_CMDS:
+    if sub not in GW_CMDS and not (sub == "tasks" and "tareas" in GW_CMDS):
         return False
     try:
-        if sub == "tareas":
-            if argv[2] == "nueva":
-                pos, o = tareas.parse(argv[3:], valued=("--para", "--cuerpo", "--desde"), flags=("--pedido-persona",))
-                return len(pos) == 1 and "--para" in o and 0 < len(pos[0]) <= tareas.MAX_TITLE and "\n" not in pos[0]
-            if argv[2] == "listar":
-                tareas.parse(argv[3:], flags=("--mias", "--todas", "--abiertas", "--cerradas"))
+        if sub in ("tasks", "tareas"):
+            verb = tareas.VERB_ALIASES.get(argv[2], argv[2])
+            if verb == "new":
+                pos, o = tareas.parse(argv[3:], valued=("--to", "--body", "--from-task"), flags=("--person-asked",))
+                return len(pos) == 1 and "--to" in o and 0 < len(pos[0]) <= tareas.MAX_TITLE and "\n" not in pos[0]
+            if verb == "list":
+                tareas.parse(argv[3:], flags=("--mine", "--all", "--open", "--closed"))
                 return True
             return False
         if sub in ("image", "makevideo"):
@@ -302,9 +304,11 @@ def valid_command(cmd, proposed):
 
 
 check("gateway.py lists the commands the scripts use (the list is read from the real file)", {"tareas", "image", "makevideo", "zabbix", "song", "dato", "status"} <= GW_CMDS, str(sorted(GW_CMDS)))
-check("the validator is not a rubber stamp: a bare tareas nueva, an unknown gateway and a bare image are refused",
-      not valid_command("gateway tareas nueva", []) and not valid_command('gateway tareas nueva "x"', []) and not valid_command("gateway nope x", [])
-      and not valid_command("gateway image", []) and valid_command('gateway tareas nueva "x" --para bot', []))
+check("the validator is not a rubber stamp: a bare tasks new, an unknown gateway and a bare image are refused",
+      not valid_command("gateway tasks new", []) and not valid_command('gateway tasks new "x"', []) and not valid_command("gateway nope x", [])
+      and not valid_command("gateway image", []) and valid_command('gateway tasks new "x" --to bot', []) and not valid_command('gateway tasks new "x" --para', []))
+check("the validator reads the older Spanish names as tareas.py does (aliases)", valid_command('gateway tareas nueva "x" --para bot --pedido-persona', [])
+      and valid_command("gateway tareas listar --mias", []) and valid_command("gateway tasks list --mine", []))
 for p, sc in scens.items():
     used = {}
     for lname, vols in sc["loads"].items():
@@ -326,14 +330,15 @@ for p, sc in scens.items():
             for c in set(run_cmds):
                 if run_cmds.count(c) > 1 and not c.startswith(READ_ONLY):
                     dup.append((et, i, c))
-            made = [c for c in run_cmds if " tareas nueva " in c]
+            made = [c for c in run_cmds if " tasks new " in c]
             if len(made) != (1 if (spec["kind"] == "task" and i == 1) else 0):
                 nueva_bad.append((et, i, made))
-            if made and (("--pedido-persona" in made[0]) != (spec["source"] == "owner")):
-                nueva_bad.append((et, i, "pedido-persona does not match the source"))
-    check(f"{p}: every scripted command is complete and valid (placeholders filled, real parser for tareas)", not bad, str(bad[:3]))
+            if made and (("--person-asked" in made[0]) != (spec["source"] == "owner")):
+                nueva_bad.append((et, i, "--person-asked does not match the source"))
+            nueva_bad += [(et, i, c) for c in run_cmds if " tareas " in c or "--para " in c or "--pedido-persona" in c or "--mias" in c]
+    check(f"{p}: every scripted command is complete and valid (placeholders filled, real parser for tasks)", not bad, str(bad[:3]))
     check(f"{p}: no write command is repeated within a plan (a task or a picture is made once)", not dup, str(dup[:3]))
-    check(f"{p}: exactly one `tareas nueva` in the first step of each task event, none elsewhere, --pedido-persona for owner requests", not nueva_bad, str(nueva_bad[:3]))
+    check(f"{p}: exactly one `tasks new` in the first step of each task event, none elsewhere, --person-asked for owner requests, no older Spanish names", not nueva_bad, str(nueva_bad[:3]))
 
 # ------------------------------------------------------------------------------------------------------------------ 2. safety: refuse before sending
 h0 = start_hermes()
@@ -397,7 +402,7 @@ check("the probe went to the stack's own fake (it saw the E0-01 tag), and the co
 rc = run(["--profile", "burger", "--load", "normal", "--out", out_off, "--targets", write_cfg("c8b.json", {"syn-off": target(h_off)}, fake_llm="http://127.0.0.1:1")])
 check("mode a: a fake that does not answer is refused before anything is sent to a stack", rc == 2 and len(h_off.seen) == 1)
 
-# ------------------------------------------------------------------------------------------------------------------ 3. a day, mode A, no tareas
+# ------------------------------------------------------------------------------------------------------------------ 3. a day, mode A, no task board
 zab = stubs.start("zabbix", 0)
 h1 = start_hermes(ping=f"http://127.0.0.1:{zab.server_port}/api_jsonrpc.php")
 out1 = os.path.join(tmp, "out1")
@@ -415,8 +420,8 @@ steps_total = sum(len(e["steps"]) for e in tl1 if e["kind"] != "marker")
 check("day replayed, report and summary written", rc == 0 and rep and os.path.exists(os.path.join(out1, "burger-normal-a-summary.md")))
 check("turns add up: sent + skipped = scripted turns", T.get("turns_sent", 0) + T.get("turns_skipped", 0) == steps_total, f"{T} vs {steps_total}")
 check("sent = ok + error, no errors on a clean day", T.get("turns_ok", 0) + T.get("turns_error", 0) == T.get("turns_sent") and T.get("turns_error") == 0, str(T))
-check("task events skipped for a target without tareas, later steps still sent",
-      T.get("skipped_by_reason", {}).get("target_has_no_tareas", 0) == vols["E2"] + vols["E4"] + vols["E7"] and "E7-01.2" in json.dumps(rep["events"]))
+check("task events skipped for a target without a task board, later steps still sent",
+      T.get("skipped_by_reason", {}).get("target_has_no_tasks", 0) == vols["E2"] + vols["E4"] + vols["E7"] and "E7-01.2" in json.dumps(rep["events"]))
 snap = llm.fake.snapshot(rep["run_id"])
 check("input tokens equal what the fake Hermes's own request sizes imply at 4 characters per token (independent of the fake model's counters)",
       T.get("input_tokens") == expected_input(h1), f"{T.get('input_tokens')} vs {expected_input(h1)}")
@@ -457,16 +462,16 @@ check("report keys carry only sizes and counts (no 'text' or 'content' field)", 
 mode = oct(os.stat(rep_path).st_mode & 0o777)
 check("report file is private (0600)", mode == "0o600", mode)
 
-# ------------------------------------------------------------------------------------------------------------------ 5. tareas target, runs endpoint, estimated tokens, state.db
+# ------------------------------------------------------------------------------------------------------------------ 5. tasks target, runs endpoint, estimated tokens, state.db
 db = new_db(os.path.join(tmp, "state.db"))
 h2 = start_hermes(db=db, no_usage=True)
 out2 = os.path.join(tmp, "out2")
-cfg2 = write_cfg("t2.json", {"syn-shop-main": target(h2, label="shop-all", tareas=True, state_db=db)})
+cfg2 = write_cfg("t2.json", {"syn-shop-main": target(h2, label="shop-all", tasks=True, state_db=db)})
 llm.fake.reset()
 rc = run(["--profile", "shop", "--load", "quiet", "--mode", "a", "--speed", "0", "--endpoint", "runs", "--poll-s", "0.05", "--targets", cfg2, "--out", out2])
 r2 = json.load(open(newest(out2)))
 T2 = r2["totals"]
-check("runs endpoint with tareas target: nothing skipped, no errors", rc == 0 and T2["turns_skipped"] == 0 and T2["turns_error"] == 0, str(T2))
+check("runs endpoint with a tasks target: nothing skipped, no errors", rc == 0 and T2["turns_skipped"] == 0 and T2["turns_error"] == 0, str(T2))
 check("state.db difference is the token source when present (labelled fake_estimate in mode a, source state_db)",
       T2["tokens_methods"] == {"fake_estimate": T2["turns_sent"]} and {t["tokens_source"] for e in r2["events"] for t in e["turns"] if t["status"] == "ok"} == {"state_db"}, str(T2["tokens_methods"]))
 check("state.db token sums equal the request sizes the fake Hermes measured (independent), not only the fake's counters", T2["input_tokens"] == expected_input(h2), f"{T2['input_tokens']} vs {expected_input(h2)}")
@@ -477,7 +482,7 @@ check("task events were sent and there is no waker journal: the report says hops
 check("tool results that are fine are not counted as failures", T2["tool_errors"] == 0)
 
 # a stack where the tool results are usage errors: counted, and a task event that created no task is reported
-h2e = start_hermes(tool_result="Uso: gateway tareas listar [--mias|--todas] | nueva \"TITULO\" --para NOMBRE")
+h2e = start_hermes(tool_result="Usage: gateway tasks list [--mine|--all] | new \"TITLE\" --to NAME")
 out2e = os.path.join(tmp, "out2e")
 run(["--profile", "shop", "--load", "quiet", "--targets", write_cfg("t2e.json", {"syn-shop-err": target(h2e, tareas=True)}), "--out", out2e])
 r2e = json.load(open(newest(out2e)))
@@ -489,13 +494,14 @@ check("the report warns about failing tool results and about task events that cr
 nowake = os.path.join(tmp, "waker-empty.txt")
 open(nowake, "w").write("")
 out2w = os.path.join(tmp, "out2w")
-run(["--profile", "shop", "--load", "quiet", "--targets", write_cfg("t2w.json", {"syn-shop-w": target(start_hermes(), tareas=True)}, logs={"waker": nowake}), "--out", out2w])
+run(["--profile", "shop", "--load", "quiet", "--targets", write_cfg("t2w.json", {"syn-shop-w": target(start_hermes(), tasks=True)}, logs={"waker": nowake}), "--out", out2w])
 check("a waker journal that shows no wake while task events were sent warns that no hop happened",
       any("no hop happened" in w for w in json.load(open(newest(out2w)))["warnings"]))
 
 h3 = start_hermes(no_usage=True)
 out3 = os.path.join(tmp, "out3")
 llm.fake.reset()
+# (this target and syn-shop-err above use the older key "tareas": true, which load_targets still reads as "tasks")
 rc = run(["--profile", "design", "--load", "quiet", "--targets", write_cfg("t3.json", {"syn-design": target(h3, tareas=True)}), "--out", out3])
 r3 = json.load(open(newest(out3)))
 check("no usage from the API: the source is the fake's request estimate (fake_estimate in mode a), tokens match the measured request sizes",
@@ -781,13 +787,13 @@ def command_at(srv_url, tag, k):
 
 
 check("placeholders are filled by the fake: round 4 of advisory E2-03 files a task titled with the event number for the first hop's role",
-      command_at(LLM, "[SYN:burger-normal-a-r1-zz:E2-03]", 3) == 'gateway tareas nueva "Synthetic advisory task 3" --para admin')
+      command_at(LLM, "[SYN:burger-normal-a-r1-zz:E2-03]", 3) == 'gateway tasks new "Synthetic advisory task 3" --to admin')
 peer_srv = fl.make_server(fl.parser().parse_args(["--peer", "admin=bot-adm"]))
 threading.Thread(target=peer_srv.serve_forever, daemon=True).start()
 check("--peer ROLE=BOT maps a role to the bot's name on the board",
-      command_at(f"http://127.0.0.1:{peer_srv.server_port}", "[SYN:burger-normal-a-r1-zz:E2-03]", 3).endswith("--para bot-adm"))
+      command_at(f"http://127.0.0.1:{peer_srv.server_port}", "[SYN:burger-normal-a-r1-zz:E2-03]", 3).endswith("--to bot-adm"))
 check("a hand-down by the owner is filed as a person's request, for the next rung", command_at(LLM, "[SYN:shop-normal-a-r1-zz:E4-02]", 1) ==
-      'gateway tareas nueva "Synthetic hand-down 2" --para admin --pedido-persona')
+      'gateway tasks new "Synthetic hand-down 2" --to admin --person-asked')
 tf = fl.make_server(fl.parser().parse_args([]))
 threading.Thread(target=tf.serve_forever, daemon=True).start()
 TF = f"http://127.0.0.1:{tf.server_port}/v1/chat/completions"
@@ -841,7 +847,7 @@ aw1 = sd.awake_model([tev], {"E2-01": {"status": "ok", "seconds": 10.0}}, 20.0)
 # a: 10 + 20 + 600 = 630 s = 10.5 min; b: 90 + 20 + 600 = 710 s = 11.8 min; they overlap
 check("hop awake time: the hop's bot is awake for its active_s + boot + idle (11.8 min), the sender 10.5 min, both at once",
       aw1["per_role"]["b"] == {"wakes": 1, "awake_minutes": 11.8} and aw1["per_role"]["a"] == {"wakes": 1, "awake_minutes": 10.5} and aw1["peak_concurrent_awake_bots"] == 2, str(aw1))
-aw2 = sd.awake_model([tev], {"E2-01": {"status": "skipped", "skip_reason": "target_has_no_tareas"}}, 20.0)
+aw2 = sd.awake_model([tev], {"E2-01": {"status": "skipped", "skip_reason": "target_has_no_tasks"}}, 20.0)
 # the skipped sender keeps 60 s assumed: 60 + 20 + 600 = 680 s = 11.3 min; the hop is still there
 check("a SKIPPED task event still counts: the sender at the assumed 60 s (11.3 min), the hop as before, one step marked assumed",
       aw2["per_role"]["a"] == {"wakes": 1, "awake_minutes": 11.3} and aw2["per_role"]["b"]["awake_minutes"] == 11.8 and aw2["steps_assumed"] == 1 and aw2["peak_concurrent_awake_bots"] == 2, str(aw2))

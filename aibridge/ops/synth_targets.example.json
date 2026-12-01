@@ -8,7 +8,7 @@
       "roles": ["*"],
       "no_telegram": true,
       "profile": "burger",
-      "tareas": false,
+      "tasks": false,
       "model_tier": "<free text, e.g. cheap or strong>",
       "state_db": "<optional: a readable copy or mount of this stack's Hermes state.db, for per-turn tokens in mode b>"
     },
