@@ -1060,9 +1060,9 @@ U = lambda name, **kw: dict({"name": name, "scope": "system", "load": "loaded", 
 PUSH_VM = {"v": 1, "label": "waker", "at": NOW - 5, "up_s": 86400 * 3, "units": [
     U("waker.service"), U("bridgeai-power.service", restarts=2),
     U("bridgeai-door.service", active="failed", sub="failed", result="exit-code", status=1, last_error={"t": NOW - 120, "result": "exit-code", "status": 1}),
-    U("broker-sombra.service", load="not-found", active="inactive"),
-    U("tgapi-limpieza.timer", sub="waiting", last_trigger=NOW - 1800, next=NOW + 1800),
-    U("tgapi-limpieza.service", active="inactive", sub="dead", since=NOW - 1790),
+    U("broker-shadow.service", load="not-found", active="inactive"),
+    U("tgapi-cleanup.timer", sub="waiting", last_trigger=NOW - 1800, next=NOW + 1800),
+    U("tgapi-cleanup.service", active="inactive", sub="dead", since=NOW - 1790),
     U("<script>.service"), U("x.service", description=SECRET4)], "nfs": {"active": True, "exports": 2, "clients": 1}}
 PUSH_ES = {"v": 1, "label": "data", "at": NOW - 10, "up_s": 3600, "units": [
     U("nfs-server.service"), U("aibridge-worker-agenda.timer", scope="user", last_trigger=NOW - 20, next=NOW + 40),
@@ -1120,8 +1120,8 @@ check("permanente: the wake service machine's card: a failed unit makes it 'con 
       "<li class='s-alert'><b>bridgeai-door</b> <span class='chip s-alert'>falló</span>" in vm, "último error" in vm and "exit-code, código 1" in vm),
       (True, True, True))
 check("permanente: an active service with its start and restarts; a missing one 'no instalada'; a timer with last and next run, its service inside",
-      ("<b>waker</b> <span class='chip s-on'>activo</span>" in vm, "2 reinicios" in vm, "<b>broker-sombra</b> <span class='chip s-sleep'>no instalada</span>" in vm,
-       "<b>tgapi-limpieza</b> <span class='chip s-on'>esperando su hora</span>" in vm and "próxima" in vm, vm.count("<b>tgapi-limpieza</b>")), (True, True, True, True, 1))
+      ("<b>waker</b> <span class='chip s-on'>activo</span>" in vm, "2 reinicios" in vm, "<b>broker-shadow</b> <span class='chip s-sleep'>no instalada</span>" in vm,
+       "<b>tgapi-cleanup</b> <span class='chip s-on'>esperando su hora</span>" in vm and "próxima" in vm, vm.count("<b>tgapi-cleanup</b>")), (True, True, True, True, 1))
 check("permanente: what this page sees itself (wake service, itself) and the NFS counts", ("<b>despertador</b> <span class='chip s-on'>contesta /estado</span>" in vm,
       "<b>esta página</b>" in vm, "2 exportaciones a 1 cliente" in vm), (True, True, True))
 es = perm[perm.index("máquina de los datos"):]

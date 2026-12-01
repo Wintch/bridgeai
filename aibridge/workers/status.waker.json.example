@@ -1,10 +1,10 @@
 {
-  "_comment": "status_push.py on the wake service's machine (the overview's own), as the aibridge user (~/.config/aibridge-status/status.json, mode 600): its system services and the aibridge user's units. Add the wake service's own unit and this machine's timers. push_url: the overview's drop listener on this same machine (its LAN address, the drop port).",
+  "_comment": "status_push.py on the wake service's machine (the overview's own), as the aibridge user (~/.config/aibridge-status/status.json, mode 600): its system services and the aibridge user's units. Adjust to this machine's units. push_url: the overview's drop listener on this same machine (its LAN address, the drop port).",
   "label": "waker",
   "push_url": "http://<this machine's LAN address>:8098/drop/waker",
   "token_file": "~/.config/aibridge-status/drop.token",
-  "system_units": ["bridgeai-power.service", "bridgeai-door.service", "bridgeai-overview.service", "bridgeai-confirmer.service",
-                   "broker-sombra.service", "nginx.service", "docker.service"],
+  "system_units": ["bridgeai-wakeup.service", "wakeup-in-fw.service", "tgapi-cleanup.timer", "bridgeai-power.service", "bridgeai-door.service", "bridgeai-overview.service", "bridgeai-confirmer.service",
+                   "broker-shadow.service", "nginx.service", "docker.service"],
   "user_units": ["zabbix-hook.service", "gpu-watch.timer"],
   "nfs": true,
   "workers": false

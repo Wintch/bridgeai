@@ -57,7 +57,7 @@ ok(SECRET not in json.dumps(c), "agenda_counts: no label or text")
 
 # ---- systemctl show, parsed from one call per scope
 CALLS = []
-SHOW = {"despertador.service": {"LoadState": "loaded", "ActiveState": "active", "SubState": "running", "Result": "success",
+SHOW = {"bridgeai-wakeup.service": {"LoadState": "loaded", "ActiveState": "active", "SubState": "running", "Result": "success",
                                 "StateChangeTimestamp": f"@{NOW - 3600}", "ExecMainStatus": "0", "NRestarts": "2"},
         "jobnight.timer": {"LoadState": "loaded", "ActiveState": "active", "SubState": "waiting", "Result": "success",
                            "StateChangeTimestamp": f"@{NOW - 9000}", "LastTriggerUSec": f"@{NOW - 600}", "NextElapseUSecRealtime": f"@{NOW + 3000}"},
@@ -89,8 +89,8 @@ for n in ("agenda.timer", "agenda.service", "jobnight.timer", "other.timer", "ba
     open(os.path.join(udir, n), "w").write("[Unit]\n")
 ok(sp.expand_units(["*.timer"], True, udir) == ["agenda.timer", "jobnight.timer", "other.timer", "agenda.service", "jobnight.service", "other.service"],
    "units: '*' from the user's unit folder (a bad name left out), each timer brings its service", sp.expand_units(["*.timer"], True, udir))
-ok(sp.expand_units(["x*.service", "despertador.service"], False, udir) == ["despertador.service"], "units: no pattern for system units (taken as a name, refused)")
-cfg = {"label": "data", "system_units": ["despertador.service"], "user_units": ["jobnight.timer", "agenda.timer"], "nfs": True}
+ok(sp.expand_units(["x*.service", "bridgeai-wakeup.service"], False, udir) == ["bridgeai-wakeup.service"], "units: no pattern for system units (taken as a name, refused)")
+cfg = {"label": "data", "system_units": ["bridgeai-wakeup.service"], "user_units": ["jobnight.timer", "agenda.timer"], "nfs": True}
 etab = os.path.join(tmp, "etab")
 open(etab, "w").write("/spaces/ana/data\t192.0.2.64(rw,sync)\n/spaces/bob/data\t192.0.2.64(rw)\n/srv/x\t192.0.2.70(ro)\n")
 orig_nfs = sp.nfs_state
@@ -100,8 +100,8 @@ shows = [a for a in CALLS if "show" in a and "--timestamp=unix" in a]
 ok(len(shows) == 2 and shows[0][:2] == ["systemctl", "show"] and shows[1][:3] == ["systemctl", "--user", "show"], "systemctl: one show per scope, unix times",
    shows)
 u = {r["name"]: r for r in snap["units"]}
-ok((u["despertador.service"]["active"], u["despertador.service"]["since"], u["despertador.service"]["restarts"]) == ("active", NOW - 3600, 2),
-   "units: active, since, restarts", u["despertador.service"])
+ok((u["bridgeai-wakeup.service"]["active"], u["bridgeai-wakeup.service"]["since"], u["bridgeai-wakeup.service"]["restarts"]) == ("active", NOW - 3600, 2),
+   "units: active, since, restarts", u["bridgeai-wakeup.service"])
 ok((u["jobnight.timer"]["last_trigger"], u["jobnight.timer"]["next"]) == (NOW - 600, NOW + 3000), "timer: last and next trigger")
 ok(u["jobnight.service"]["last_error"] == {"t": NOW - 500, "result": "exit-code", "status": 3}, "service: a failed run is the last error",
    u["jobnight.service"])
