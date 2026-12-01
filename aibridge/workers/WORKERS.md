@@ -2,7 +2,7 @@
 title: Always-on workers - scheduled jobs away from the sleeping Docker host
 scope: the worker runner (workers/worker.py), the host-side apply step (workers/apply.py), the job types (subs, jobnight, revista), who owns which file, the pull/push rules, local data (local_workdir), the events, installing it on an always-on host, moving a job off a stack, and the agenda runner (agenda-tick, recordatorio, moving a fixed timer into the person's agenda), the send-only route (bot_token_file, workers/bot_token_file.py)
 when_to_use: a scheduled or always-running job wakes a person's stack; adding a job type to the worker; a file the worker pushed looks wrong; moving a cron off a stack or back; planning the broker's WORK_<type> queues
-related: [workers/worker.py, workers/revista_job.py, workers/agenda_file.py, workers/bot_token_file.py, worker_agenda_selftest.py, worker_botfile_selftest.py, AGENDA.md, trabajos.py (registrar), workers/apply.py, workers/install.sh, workers/workers.json.example, workers_selftest.py, worker_revista_selftest.py, subs_new.py, subs_fetch.py, jobnight.py, jobpush.py, ops/wake/on_wake.d/50-job-summary, ops/job_summary.py, ops/project_publish.py (host_awake), ops/project_sync.py, ops/lib/bus.py, start_hermes.sh (jobnight), hub/hub_client.py (hub revista), SKILL_revista.md, gateway.py (avisos_cron), NOTICES.md, hub/HUB.md]
+related: [workers/worker.py, workers/revista_job.py, workers/agenda_file.py, workers/bot_token_file.py, worker_agenda_selftest.py, worker_botfile_selftest.py, AGENDA.md, trabajos.py (registrar), workers/apply.py, workers/install.sh, workers/workers.json.example, workers_selftest.py, worker_s7_selftest.py, ops/stack_nonroot.sh, worker_revista_selftest.py, subs_new.py, subs_fetch.py, jobnight.py, jobpush.py, ops/wake/on_wake.d/50-job-summary, ops/job_summary.py, ops/project_publish.py (host_awake), ops/project_sync.py, ops/lib/bus.py, start_hermes.sh (jobnight), hub/hub_client.py (hub revista), SKILL_revista.md, gateway.py (avisos_cron), NOTICES.md, hub/HUB.md]
 ---
 # Always-on workers
 
@@ -109,6 +109,7 @@ NFS), copying it back and forth is pointless: the data is already where the work
   one-shot container of `host_image` as root with no network; `direct` = this python3): the early-alert lines (appended, known keys)
   and the subs notices (`.worker-notices/`, never replaced);
 - the files the job wrote are **not** chowned to the worker's user (they stay the stack's, as its own cron left them).
+- in an **S7 space** (section 4b) every container that writes there runs as the person's agent, so what it leaves is the agent's.
 
 Move the job off the stack the same way (section 7). The Docker host still delivers the summary (waker hook `50-job-summary`, the web
 router): it reads the same file through its NFS mount.
@@ -131,6 +132,40 @@ SETGID SETUID NET_RAW (ops/container_hardening.py). Root inside, because the scr
 wrote are given back to the worker's user at the end (`chown -R`). Mounted: only the local copy (and for jobnight the prefs read-only,
 a two-line `timezone:` file and an out folder). No `.env`, no keys, no `gateways.json`: `job_decide` (the person's Gemini key) is off
 in the worker, and the scan reads the boards itself (no hub store). Container output stays on the worker in `last-run.log` (mode 600).
+
+## 4b. S7 spaces: written as the person's agent
+
+A stack whose agent runs unprivileged (S7, `ops/stack_nonroot.sh on`, shared group B28) has its folders owned by the agent's uid 10001,
+with the stack's shared group (`STACK_SHARED_GID`, 10002), setgid, group rw. A worker container running as root there would leave root
+files (0644 or 0600) the agent can read at best but never edit (a root jobnight leaves root:root 0600 files in the jobfinder's data/, a
+root revista leaves root:<group> 0644 magazines). So the worker reads the space's own folder before each run (`space_user()`): when
+`local_workdir` belongs to uid 10001, is setgid and its group is not root, **every container that writes into the space runs as
+`10001:<that group>`, with umask 007 and no capabilities**, exactly as the agent's own cron would have run:
+
+| Writer | Root stack (as before) | S7 space |
+|---|---|---|
+| subs, jobnight (local data) | root + the stacks' capabilities | `--user 10001:<gid>`, `umask 007`, no capabilities |
+| `hub revista` (writes `.revista.json`, `.hub-read.json`) | root + CHOWN/DAC_OVERRIDE/FOWNER | the same as subs |
+| agenda one-shots (`agenda_file.py`: the lock, the heartbeat, the replaced agenda) and the work ledger (`trabajos`) | root + the same three | the same as subs |
+| apply.py (notices, early-alert lines, the magazine, the merged night summary) | root one-shot, files 0644, folders 0755 | still a root one-shot (it serves root stacks and the remote mode too): in a folder that is the agent's, setgid, what it creates is 0660 / 2770 and given to `10001:<the folder's group>`; with `apply: direct` (no root) setgid gives the group and the mode gives it rw |
+| the space reader of the revista (persist, read-only) | root + DAC_OVERRIDE | unchanged: it writes nothing |
+| subs, jobnight in **remote** mode (a copy on this machine) | root, then `chown -R` to this user | unchanged: the outputs reach the person's workdir only through apply.py |
+
+Why root is kept where it is: the copy mode works on this machine's own folders, which are this user's; the space reader only reads (the
+person's `persist/.env` is 0600); apply.py must also serve root stacks and the Docker host's inbox, and it adopts the folder's owner
+itself, so one rule covers every mode. Its one-shot has no CAP_FSETID, so a chmod there would clear the setgid bit of a folder whose
+group root is not in: a folder apply.py makes in an S7 space is created 2770 by mkdir itself (umask 007, setgid inherited) and is never
+chmodded after its chown.
+
+**The early-alert folder.** jobnight writes its early-alert lines into this machine's `<state_dir>/<stack>/jobnight/copy/out/`. In an S7
+space that folder becomes this user's with the space's group, setgid, 2770, so the container (uid 10001, in that group) can write and
+this user can take the lines afterwards. **This user must be in the space's group** (the S7 shared group: the always-on machine's worker
+user is in it by design). When it is not, jobnight fails with `failed reason=space_group` before any container starts, and
+`worker.py check` prints, per local person, `space <stack>: root stack` or `space <stack>: S7, its containers run as 10001:<gid> with
+umask 007` (and says when this user is not in that group).
+
+Nothing to configure: the worker follows the space. `ops/stack_nonroot.sh on <stack>` (or `off`) on the Docker host changes the folder's
+owner, and the next run picks it up. Selftest: `worker_s7_selftest.py` (`WORKER_S7_DOCKER=1` also runs a real container as 10001).
 
 ## 5. Events
 
@@ -274,7 +309,8 @@ data only** (section 2b): the person's space (workdir, persist) and their hub fo
 **Never logged**: a key, the bot token (it is part of the Bot API URL: an error is reduced to a code), the prompt, the digest or the
 answer. There is no `last-run.log` for this type.
 
-**Ownership.** The revista run only CREATES `<workdir>/revista/<date>.md` (apply.py, as root through the one-shot container). It reads
+**Ownership.** The revista run only CREATES `<workdir>/revista/<date>.md` (apply.py, as root through the one-shot container; in an S7
+space the new file is the agent's, 0660, section 4b). It reads
 `persist/.env`, `persist/auth.json` and `persist/cron/jobs.json` read-only and never writes anything in persist: not `state.db`, not
 `jobs.json` (the job's `last_run_at` stays as the pause left it), not the memories. `hub revista` updates `/workdir/.revista.json` and
 `/workdir/.hub-read.json` as it does in the stack. **Never start a second Hermes (or any other SQLite writer) on the same `state.db`
@@ -337,7 +373,8 @@ the runner checks it can deliver through each stack with `bot_api` (persist read
 checks in a row) and writes `.agenda-send` in the workdir for `gateway aviso`. A given-up reminder is one `notify.send` message,
 never an open alert. A `listo` or `fallo` run (the last try of a reminder) is recorded in the person's ledger, `trabajos registrar --origen
 programado --agenda ID --etiqueta LABEL --estado listo|fallo --inicio START --fin END --tipo subs|other [--motivo REASON]`, as a
-one-shot of `host_image` (root, `--network none`, the workdir at `/workdir`, the caps of apply.py); with `apply: direct`, the
+one-shot of `host_image` (root, `--network none`, the workdir at `/workdir`, the caps of apply.py; in an S7 space as the agent, section
+4b); with `apply: direct`, the
 `trabajos.py` install.sh puts next to worker.py, with `TRABAJOS_DIR=<local_workdir>/.trabajos`. An `omitido` run did nothing and is not
 recorded (the ledger takes only listo and fallo). An entry this runner cannot read (an unknown type, a bad schedule) is marked
 `omitido` once (`bad_entry`), never retried every tick.
@@ -348,7 +385,8 @@ delivered as before.
 
 **Who touches the agenda file.** This process when `apply` is `direct`, or for a read when this user can read it, or for a write when
 this user owns it; otherwise `workers/agenda_file.py` runs as root in a one-shot container of `host_image` (no network, the workdir
-mounted, the script on stdin, the file's owner kept). The stack's bot writes the file over NFS as the stack's root, so with `apply:
+mounted, the script on stdin, the file's owner and mode kept, never wider than 0660; in an S7 space as the agent, section 4b; the lock
+is created 0660 less the umask, so the bot and the runner both open it). The stack's bot writes the file over NFS as the stack's root, so with `apply:
 docker` a due entry costs two or three such containers (start, end, and the read when the file is not readable here). The persist
 read (the bot's token and allowed users, the stack's cron state) is revista_job's READER with `nokeys`: no provider key leaves it.
 

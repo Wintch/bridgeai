@@ -27,7 +27,10 @@ Types (the method lives here; a job names only its TYPE and the person's paths):
 
 The container: the stacks' own image (`docker run --rm --restart=no`, default bridge network), no .env, no keys, no gateways.json,
 memory/CPU/pids caps and a hard timeout from the config (on timeout: `docker kill`). Root inside (the scripts live in /root), with the
-stacks' capability profile, and the files it wrote are given back to the worker's user at the end.
+stacks' capability profile, and the files it wrote are given back to the worker's user at the end. A person whose agent runs
+unprivileged (S7: the space's workdir is the agent's uid 10001 with a setgid shared group, ops/stack_nonroot.sh) is written AS that
+agent: every container that writes into their space runs as 10001:<the space's group> with umask 007 and no capabilities, so what
+it leaves is the agent's to edit and the group's to share (space_user()).
 
 Data flow, no broker: files. `pull` = rsync over ssh from aibridge@<docker host>, only when `ssh true` answers (ops/project_publish.py
 host_awake: an asleep host is "later", never woken); asleep = the last pulled copy, or a skip when there is none. `push` = rsync of
@@ -96,6 +99,11 @@ JOB_TYPES = ("subs", "jobnight", "revista")
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
 CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID", "NET_RAW")   # the stacks' profile (ops/container_hardening.py)
 APPLY_CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER")
+# S7 (SEC-POL-16, B28): the uid a person's agent runs as when their stack is unprivileged (Dockerfile.hermes-agent AGENT_UID; the
+# selftest keeps the two equal) and the umask everything written into such a space gets (the agent's AGENT_UMASK: owner and group, never
+# others).
+AGENT_UID = 10001
+SPACE_UMASK = "007"
 DEFAULTS = {"subs": {"memory": "1g", "cpus": 1, "timeout_s": 3600, "pids": 256},
             "jobnight": {"memory": "2g", "cpus": 2, "timeout_s": 3600, "pids": 512},
             # revista: memory/cpus/pids cap its two small containers (the space reader, `hub revista`); timeout_s is the whole run's
@@ -437,6 +445,41 @@ def remote_abs(p):
 
 
 # ---------------------------------------------------------------- one job of one person
+def space_user(path):
+    """"10001:<gid>" when the person's space at `path` belongs to an unprivileged agent with a shared group (S7 shared mode: the folder
+    is AGENT_UID's, setgid, group not root), else None: a root stack, where the containers stay root as before. Read from the folder
+    itself, so the worker follows `ops/stack_nonroot.sh on|off` with no config change."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    if st.st_uid == AGENT_UID and st.st_mode & stat.S_ISGID and st.st_gid != 0:
+        return f"{AGENT_UID}:{st.st_gid}"
+    return None
+
+
+def in_group(gid):
+    return gid == os.getegid() or gid in os.getgroups()
+
+
+def as_space(user, caps):
+    """The docker flags for who a container runs as: the space's agent (no capabilities: a non-root process has none anyway) or root
+    with `caps`."""
+    if user:
+        return ["--user", user]
+    out = []
+    for c in caps:
+        out += ["--cap-add", c]
+    return out
+
+
+def space_entry(user, image, entry, args):
+    """--entrypoint ... image args, with umask SPACE_UMASK first when the container runs as the space's agent (docker has no umask flag)."""
+    if not user:
+        return ["--entrypoint", entry, image, *args]
+    return ["--entrypoint", "/bin/sh", image, "-c", f'umask {SPACE_UMASK}; exec "$@"', "sh", entry, *args]
+
+
 class Job:
     kind = None
 
@@ -454,6 +497,7 @@ class Job:
         self.run_id = f"{self.kind}-{stack}-{int(time.time())}"
         self.events = []        # (event, reason) of this run: the agenda runner reads its outcome from them
         self.agenda = None      # a run of an agenda entry: {"id", "label", "hm", "lang"} for the 🕖 Programado header
+        self.user = None        # local data in an S7 space: "10001:<gid>", the containers run as the person's agent (space_user)
         for d in (self.base, self.copy, self.outgoing):
             os.makedirs(d, mode=0o700, exist_ok=True)
 
@@ -500,6 +544,10 @@ class Job:
     def before_run(self):
         pass
 
+    def prepare_space(self):
+        """Local data in an S7 space: what the agent-uid container needs from this side. None = ready, else a failure reason."""
+        return None
+
     def after_run(self, stdout):
         pass
 
@@ -517,13 +565,17 @@ class Job:
         cmd = ["docker", "run", "--rm", "--name", name, "--restart=no", "--network", "bridge",
                "--memory", self.tc["memory"], "--memory-swap", self.tc["memory"], "--cpus", str(self.tc["cpus"]),
                "--pids-limit", str(self.tc["pids"]), "--security-opt", "no-new-privileges", "--cap-drop", "ALL"]
-        for c in CAPS:
-            cmd += ["--cap-add", c]
+        cmd += as_space(self.user, CAPS)
         cmd += ["--label", f"aibridge.worker={self.kind}"]
         for src, dst, ro in mounts:
             cmd += ["-v", f"{src}:{dst}" + (":ro" if ro else "")]
         for k, v in sorted(env.items()):
             cmd += ["-e", f"{k}={v}"]
+        if self.user:
+            # an S7 space: the job runs as the person's agent (the image's /root and scripts are that uid's), umask 007: what it writes
+            # is the agent's, shared with the space's group, exactly as if the agent had run its own cron
+            return cmd + ["--entrypoint", "/bin/sh", self.cfg["image"], "-c", f'umask {SPACE_UMASK}; exec python3 "$1"', "worker",
+                          SCRIPTS[self.kind]]
         # the files the job wrote go back to this user (the scripts need root: they live in /root/.hermes/scripts)
         # local data: the real folders, left to the stack's owner (no chown); a copy: given to this user
         owner = "" if self.lwd else f"{os.getuid()}:{os.getgid()}"
@@ -573,6 +625,11 @@ class Job:
             if self.lwd:
                 if not os.path.isdir(self.lwd):
                     self.ev("failed", reason="local_missing", rc=0)
+                    return 1
+                self.user = space_user(self.lwd)
+                why = self.prepare_space() if self.user else None
+                if why:
+                    self.ev("failed", reason=why, rc=0)
                     return 1
                 self.save_meta(last_pull=int(t0))   # the data is here: always "fresh"
             elif host_awake(self.cfg):
@@ -932,10 +989,27 @@ class JobnightJob(Job):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
 
+    def prepare_space(self):
+        """The early-alert folder (copy/out, this user's) is written by the agent-uid container: it becomes this user's with the space's
+        group, setgid, group rwx, so the container can write there and this user can take the lines (os.replace) afterwards. This user
+        must be in the space's group (the S7 shared group: the host's writers are in it by design)."""
+        gid = int(self.user.split(":")[1])
+        if not in_group(gid):
+            return "space_group"
+        out = os.path.join(self.copy, "out")
+        try:
+            os.makedirs(out, exist_ok=True)
+            os.chown(out, -1, gid)
+            os.chmod(out, 0o2770)
+        except OSError:
+            return "space_group"
+        return None
+
     def container(self):
         tz = os.path.join(self.copy, "hermes-config.yaml")
         with open(tz, "w") as f:
             f.write(f"timezone: {self.jc['timezone']}\n")
+        os.chmod(tz, 0o644)   # read by the container, which may run as the space's agent (S7), not this user
         out = os.path.join(self.copy, "out")
         os.makedirs(out, exist_ok=True)
         env = {"JOBPUSH_HERMES_CONFIG": "/worker/hermes-config.yaml",
@@ -950,6 +1024,7 @@ class JobnightJob(Job):
                 prefs = os.path.join(self.copy, "prefs.json")
                 with open(prefs, "w") as f:
                     f.write("{}")
+                os.chmod(prefs, 0o644)
             mounts = [(os.path.join(self.lwd, self.jdir), f"/workdir/{self.jdir}", False), (prefs, "/workdir/.prefs.json", True),
                       (tz, "/worker/hermes-config.yaml", True), (out, "/workdir/.worker-out", False)]
         else:
@@ -1036,17 +1111,17 @@ class RevistaJob(Job):
             tz = zoneinfo.ZoneInfo(self.jc["timezone"])
         return datetime.datetime.now(tz).strftime("%Y-%m-%d")
 
-    def small_docker(self, name, mounts, caps, entry, args, stdin=False):
+    def small_docker(self, name, mounts, caps, entry, args, stdin=False, user=None):
+        """user: the space's agent ("10001:<gid>", S7) for a container that writes into the person's space, else root with `caps`."""
         mem = self.tc["memory"]
         cmd = ["docker", "run", "--rm"] + (["-i"] if stdin else []) + [
             "--name", name, "--restart=no", "--network", "none", "--memory", mem, "--memory-swap", mem, "--cpus", str(self.tc["cpus"]),
             "--pids-limit", str(self.tc["pids"]), "--security-opt", "no-new-privileges", "--cap-drop", "ALL"]
-        for c in caps:
-            cmd += ["--cap-add", c]
+        cmd += as_space(user, caps)
         cmd += ["--label", f"aibridge.worker={self.kind}"]
         for src, dst, ro in mounts:
             cmd += ["-v", f"{src}:{dst}" + (":ro" if ro else "")]
-        return cmd + ["--entrypoint", entry, self.cfg["image"], *args]
+        return cmd + space_entry(user, self.cfg["image"], entry, args)
 
     def read_space(self, left):
         """The job, the keys and the bot, read-only (revista_job.READER). -> (dict or None, code)."""
@@ -1069,8 +1144,9 @@ class RevistaJob(Job):
         """`hub revista` in the stacks' image: no keys, no network, the person's hub folder read-only at /hub and their workdir at
         /workdir (the hub client keeps its window there, .revista.json). -> (result, rc, text)."""
         name = f"aibridge-worker-revista-{self.stack}"
+        # it writes /workdir/.revista.json and .hub-read.json: in an S7 space as the person's agent (space_user), else root as before
         cmd = self.small_docker(name, [(self.hub, "/hub", True), (self.lwd, "/workdir", False)], APPLY_CAPS, "python3",
-                                ["/usr/local/bin/hub", "revista"])
+                                ["/usr/local/bin/hub", "revista"], user=self.user)
         try:
             subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
             r = subprocess.run(cmd, capture_output=True, timeout=max(10, min(300, left)))
@@ -1117,6 +1193,7 @@ class RevistaJob(Job):
                 if not os.path.isdir(path):
                     self.ev("failed", reason=why, rc=0)
                     return 1
+            self.user = space_user(self.lwd)
             day = self.today()
             if self.meta().get("last_sent_day") == day:
                 self.ev("skipped", reason="already_sent")
@@ -1227,17 +1304,17 @@ def agenda_ev(cfg, event, **data):
     return emit(cfg, "agenda", event, **data)
 
 
-def oneshot(cfg, mounts, caps, args, stdin=False, image=None):
-    """A small one-shot container of the stacks' image: python3 as root, no network, tight caps (as apply.py runs)."""
+def oneshot(cfg, mounts, caps, args, stdin=False, image=None, user=None):
+    """A small one-shot container of the stacks' image: python3 as root, no network, tight caps (as apply.py runs). user: a write into
+    an S7 space runs as the person's agent ("10001:<gid>", space_user) with umask 007 and no capabilities instead."""
     cmd = ["docker", "run", "--rm"] + (["-i"] if stdin else []) + [
         "--restart=no", "--network", "none", "--memory", "128m", "--memory-swap", "128m", "--pids-limit", "32",
         "--security-opt", "no-new-privileges", "--cap-drop", "ALL"]
-    for c in caps:
-        cmd += ["--cap-add", c]
+    cmd += as_space(user, caps)
     cmd += ["--label", "aibridge.worker=agenda"]
     for src, dst, ro in mounts:
         cmd += ["-v", f"{src}:{dst}" + (":ro" if ro else "")]
-    return cmd + ["--entrypoint", "python3", image or cfg["host_image"], *args]
+    return cmd + space_entry(user, image or cfg["host_image"], "python3", args)
 
 
 def agenda_in_process(cfg, lwd, write):
@@ -1263,7 +1340,8 @@ def agenda_call(cfg, lwd, op, *args):
             return agenda_file.run_op(op, lwd, args)
         except (OSError, ValueError):
             return None
-    cmd = oneshot(cfg, [(lwd, "/workdir", False)], APPLY_CAPS, ["-", op, "/workdir", *args], stdin=True)
+    # the lock, the heartbeat and the replaced agenda are written: in an S7 space as the person's agent, else root as before
+    cmd = oneshot(cfg, [(lwd, "/workdir", False)], APPLY_CAPS, ["-", op, "/workdir", *args], stdin=True, user=space_user(lwd))
     try:
         r = subprocess.run(cmd, input=open(os.path.join(HERE, "agenda_file.py"), "rb").read(), capture_output=True, timeout=120)
         out = json.loads(r.stdout.decode("utf-8", "replace").strip().splitlines()[-1]) if r.returncode == 0 else None
@@ -1605,7 +1683,7 @@ def record_ledger(cfg, stack, e, label, state, reason, started, ended):
         cmd = [sys.executable, local, *args]
         env = dict(os.environ, TRABAJOS_DIR=os.path.join(lwd, ".trabajos"), AIBRIDGE_PREFS=os.path.join(lwd, ".prefs.json"))
     else:
-        cmd = oneshot(cfg, [(lwd, "/workdir", False)], APPLY_CAPS, ["/usr/local/bin/trabajos", *args])
+        cmd = oneshot(cfg, [(lwd, "/workdir", False)], APPLY_CAPS, ["/usr/local/bin/trabajos", *args], user=space_user(lwd))
     try:
         return subprocess.run(cmd, capture_output=True, timeout=120, env=env).returncode
     except (OSError, subprocess.SubprocessError):
@@ -1824,6 +1902,15 @@ def cmd_check(cfg, try_ssh, try_send=False):
         print(f"  {t}: OnCalendar={tc['schedule']} memory={tc['memory']} cpus={tc['cpus']} pids={tc['pids']} timeout={tc['timeout_s']}s "
               f"people: {', '.join(people_with(cfg, t)) or '-'}")
     bots_rc = check_bots(cfg, try_send)
+    for stack, pc in sorted(cfg["people"].items()):   # S7: who the containers that write into each local space run as (reported only)
+        if "local_workdir" in pc:
+            u = space_user(pc["local_workdir"].rstrip("/"))
+            if not u:
+                print(f"  space {stack}: root stack (its containers run as root, as before)")
+            else:
+                gid = u.split(":")[1]
+                print(f"  space {stack}: S7, its containers run as {u} with umask {SPACE_UMASK}"
+                      + ("" if in_group(int(gid)) else f"; this user is NOT in group {gid}: jobnight fails with space_group"))
     if try_ssh and "host" not in cfg:
         print("ssh: not needed (every person has local_workdir)")
     elif try_ssh:

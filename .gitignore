@@ -46,6 +46,9 @@ aibridge/gateways-hernik/
 aibridge/stacks/*/gateways/
 # per-person data of every stack and guest (the templates sit directly under stacks/ and guests/ and stay tracked)
 aibridge/stacks/*/
+# hernik's S7 marker and owner record (ops/stack_nonroot.sh on hernik: ~/aibridge is hernik's stack folder)
+aibridge/nonroot
+aibridge/.owners-before-nonroot*
 aibridge/guests/*/
 credentials.txt
 aibridge/openwebui-data/

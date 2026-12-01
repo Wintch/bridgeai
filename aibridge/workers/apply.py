@@ -21,6 +21,10 @@ What it does with the inbox (an applied file leaves the inbox; one that failed s
            signals-<ts>.jsonl        -> appended to <workdir>/.early-signals.jsonl (known keys only, O_APPEND)
   revista  revista/<YYYY-MM-DD>.md   -> <workdir>/revista/<date>.md, or <date>-2.md, -3, ... when that name exists (never replaced)
 Nothing is ever deleted in the workdir, and nothing is written through a symlink or outside the workdir.
+Who owns what it creates: in a folder of an S7 space (the person's agent runs unprivileged: the folder is AGENT_UID's, setgid, with a
+shared group; ops/stack_nonroot.sh) a new file is 0660 and a new folder 2770, given to the agent (AGENT_UID:<the folder's group>) when
+this runs as root, so the agent can edit it and the space's group shares it, as if the agent had written it with its umask 007.
+Anywhere else, as before: 0644 files, 0755 folders, owned by whoever runs this (the stack's root in the one-shot container).
 It prints one JSON line of counts: {"applied", "kept_host", "merged", "appended", "errors"}. Exit 0, or 1 when something failed.
 Standard library only (the host's python3 and the image's).
 """
@@ -30,10 +34,12 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 
 PENDING_ROWS_MAX = 200   # as jobpush.py
 SIGNAL_KEYS = {"ts", "cat", "n", "k", "v", "src"}
+AGENT_UID = 10001   # Dockerfile.hermes-agent AGENT_UID (worker_s7_selftest.py keeps them equal)
 
 
 def merge_pending(old, new):
@@ -76,8 +82,35 @@ class Applier:
             return False
         return not os.path.islink(path)
 
+    @staticmethod
+    def shared(folder):
+        """The folder's stat when it belongs to an S7 space (AGENT_UID's, setgid, a group that is not root), else None. A folder this
+        (non-root) process made in such a space counts too: `apply: direct` as the worker's user cannot give it to the agent, and what
+        goes below it must still be the group's."""
+        try:
+            st = os.stat(folder)
+        except OSError:
+            return None
+        mine = st.st_uid == os.geteuid() != 0
+        return st if (st.st_uid == AGENT_UID or mine) and st.st_mode & stat.S_ISGID and st.st_gid != 0 else None
+
+    def settle(self, path, folder, is_dir=False):
+        """A new entry of `folder` the way that folder wants it (the docstring at the top): never through a link. The mode is set only when
+        it is not already right: a chmod by root without CAP_FSETID (the one-shot container has CHOWN, DAC_OVERRIDE, FOWNER only) clears
+        the setgid bit of an entry whose group root is not in, so an S7 folder made by makedirs (2770 from mkdir itself) is never chmodded
+        after its chown (it lost setgid, and what was written below it became root's 0644)."""
+        if os.path.islink(path):
+            raise OSError("symlink")
+        st = self.shared(folder)
+        if st and os.geteuid() == 0:
+            os.lchown(path, AGENT_UID, st.st_gid)
+        want = (0o2770 if is_dir else 0o660) if st else (0o755 if is_dir else 0o644)
+        if stat.S_IMODE(os.lstat(path).st_mode) != want:
+            os.chmod(path, want)
+
     def makedirs(self, d):
-        """Create d below the workdir, one component at a time, refusing any symlink on the way."""
+        """Create d below the workdir, one component at a time, refusing any symlink on the way. In an S7 folder a new folder is made 0770
+        under umask 007 and inherits setgid from its parent, so it is 2770 with no chmod (settle)."""
         rel = os.path.relpath(d, self.wd)
         if rel.startswith(".."):
             raise OSError("outside the workdir")
@@ -87,13 +120,19 @@ class Applier:
             if os.path.islink(cur):
                 raise OSError("symlink on the way")
             if not os.path.isdir(cur):
-                os.mkdir(cur, 0o755)
+                shared = self.shared(os.path.dirname(cur))
+                old = os.umask(0o007 if shared else 0o077)
+                try:
+                    os.mkdir(cur, 0o770 if shared else 0o700)
+                finally:
+                    os.umask(old)
+                self.settle(cur, os.path.dirname(cur), is_dir=True)
 
     def _write_tmp(self, src, dest):
         tmp = os.path.join(os.path.dirname(dest), "." + os.path.basename(dest)[:180] + ".worker-tmp")
         with open(src, "rb") as fi, open(tmp, "wb") as fo:
             shutil.copyfileobj(fi, fo)
-        os.chmod(tmp, 0o644)
+        self.settle(tmp, os.path.dirname(dest))
         st = os.stat(src)
         os.utime(tmp, (st.st_atime, st.st_mtime))
         return tmp
@@ -138,7 +177,10 @@ class Applier:
         if not (self.inside(path) and self.inside(lock)):
             raise OSError("unsafe destination")
         new = json.load(open(src, encoding="utf-8"))
+        fresh_lock = not os.path.lexists(lock)
         with open(lock, "a") as lk:
+            if fresh_lock:
+                self.settle(lock, data_dir)   # jobpush (the agent, in an S7 space) opens this lock for writing too
             fcntl.lockf(lk, fcntl.LOCK_EX)
             try:
                 old = json.load(open(path, encoding="utf-8"))
@@ -147,7 +189,7 @@ class Applier:
             tmp = path + ".part"
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(json.dumps(merge_pending(old, new), ensure_ascii=False))
-            os.chmod(tmp, 0o644)
+            self.settle(tmp, data_dir)
             os.replace(tmp, path)
         self.counts["merged"] += 1
         return True
@@ -164,8 +206,11 @@ class Applier:
             if isinstance(rec, dict) and set(rec) <= SIGNAL_KEYS and isinstance(rec.get("cat"), str) and re.match(r"^[a-z0-9_]{1,32}$", rec["cat"]):
                 out.append(json.dumps(rec, separators=(",", ":")) + "\n")
         if out:
-            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+            fresh = not os.path.lexists(path)
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "a") as f:
+                if fresh:
+                    self.settle(path, os.path.dirname(path))
                 f.write("".join(out))
             self.counts["appended"] += len(out)
         return True
