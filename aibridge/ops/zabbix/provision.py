@@ -39,6 +39,11 @@
                                                         each person's stack on the Docker host (awake, subagents, CPU, memory, pushed by
                                                         ops/telemetry.py collect): the same as gpu-usage-host with the template "bridgeai stacks"
                                                         (ops/zabbix/template_bridgeai_stacks.yaml, macro {$STACKS.TRAPPER.HOSTS}); IP is the Docker host
+  python3 ops/zabbix/provision.py builds-host --name H --unit U --addr IP [--import-template] [--remove] [--apply]
+                                                        the build each stack and place runs (ops/after_batch.py pushes it): the same as stacks-host
+                                                        with the template "bridgeai builds" (ops/zabbix/template_bridgeai_builds.yaml, macro
+                                                        {$BUILDS.TRAPPER.HOSTS}); IP is the machine that runs after_batch.py. DRY RUN unless --apply:
+                                                        prints the items and triggers (with their severity) it would load, touches nothing
   python3 ops/zabbix/provision.py fleet-dashboard [--groups h1,h2] [--remove]
                                                         the dashboard "bridgeai · flota": problems of the bridgeai groups, each GPU machine's card side
                                                         by side (load, power, VRAM, temperature), VRAM per service bucket, use outside the gate, heat;
@@ -550,6 +555,37 @@ def stacks_host(name, addr, unit, import_template, remove=False):
                   "the next telemetry collect (every 5 minutes, while the host is awake) sends the first values.")
 
 
+BUILDS_TEMPLATE = "bridgeai builds"
+BUILDS_MARK = "managed by ops/zabbix/provision.py builds-host"
+BUILDS_YAML = "template_bridgeai_builds.yaml"
+
+
+def builds_plan(name, addr, unit, import_template, remove=False, path=None):
+    """What builds-host would do, from the template file itself (its item keys and trigger prototypes with severity and tier); no API call."""
+    src = open(path or os.path.join(HERE, BUILDS_YAML)).read()
+    keys = re.findall(r"^\s+key: '([^']+)'", src, re.M)
+    trig = re.findall(r"name: '([^']+)'\n\s+priority: (\w+)\n(?:.*\n)*?\s+- tag: tier\n\s+value: (\w+)", src)
+    lines = [f"dry run (add --apply to do it): builds-host --name {name} --unit {unit}" + (" --remove" if remove else ""),
+             f"  host {name}: group bridgeai/{unit}, tags project:bridgeai unit:{unit}, template {BUILDS_TEMPLATE!r}, macro {{$BUILDS.TRAPPER.HOSTS}}={addr or '?'}"]
+    if remove:
+        lines[1] = f"  host {name}: template {BUILDS_TEMPLATE!r} unlinked; the host deleted only when builds-host made it (the template stays)"
+    else:
+        lines += [f"  import {BUILDS_YAML}" if import_template else "  template not imported (add --import-template the first time)"]
+        lines += [f"  item {k}" for k in keys]
+        lines += [f"  trigger {n}: {sev} (tier:{tier})" for n, sev, tier in trig]
+    print("\n".join(lines))
+    return lines
+
+
+def builds_host(name, addr, unit, import_template, remove=False):
+    """The build each stack and place runs (ops/after_batch.py pushes it after each pass): template "bridgeai builds", one discovered set of
+    items per unit. An existing host only gets this template too."""
+    _trapper_host(name, addr, unit, import_template, remove, BUILDS_TEMPLATE, BUILDS_YAML, "{$BUILDS.TRAPPER.HOSTS}", BUILDS_MARK,
+                  "done. Where after_batch.py runs, put BUILDS_ZBX_SERVER=<zabbix address> and BUILDS_ZBX_HOST={name} in BUILD_DIR/after_batch.env; "
+                  "its next pass sends the first values (the first one may be refused while the discovery creates the items: after_batch "
+                  "then sends the age alert itself, once).")
+
+
 FLEET_DASHBOARD = "bridgeai · flota"
 FLEET_HOSTS = ("bridgeai-aishur", "bridgeai-pve4", "bridgeai-pc")
 FLEET_COLORS = ("1A7DC9", "F2A33A", "59DB8F", "E15759", "9C6ADE", "B4B4B4")
@@ -711,8 +747,9 @@ def rollback():
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["plan", "apply", "test", "enable", "disable", "tag-hosts", "untag-hosts", "agent-timeout", "disk-alert", "targets", "untargets", "agent-host", "adopt-host", "agent-user", "agent-test", "provider-hosts", "heat-host", "gpu-usage-host", "stacks-host", "fleet-dashboard", "stacks-dashboard", "rollback"])
+    ap.add_argument("cmd", choices=["plan", "apply", "test", "enable", "disable", "tag-hosts", "untag-hosts", "agent-timeout", "disk-alert", "targets", "untargets", "agent-host", "adopt-host", "agent-user", "agent-test", "provider-hosts", "heat-host", "gpu-usage-host", "stacks-host", "builds-host", "fleet-dashboard", "stacks-dashboard", "rollback"])
     ap.add_argument("--group"); ap.add_argument("--project"); ap.add_argument("--unit"); ap.add_argument("--master"); ap.add_argument("--name"); ap.add_argument("--groups"); ap.add_argument("--days", type=int, default=90); ap.add_argument("--out"); ap.add_argument("--addr"); ap.add_argument("--template", default="Linux by Zabbix agent"); ap.add_argument("--value"); ap.add_argument("--remove", action="store_true"); ap.add_argument("--fs", default="/"); ap.add_argument("--pused", type=int, default=50); ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--import-template", action="store_true"); ap.add_argument("--sender-addr"); ap.add_argument("--providers")
+    ap.add_argument("--apply", action="store_true", help="builds-host: do it (default: dry run)")
     a = ap.parse_args()
     if a.cmd == "plan":
         apply(plan_only=True)
@@ -764,6 +801,10 @@ if __name__ == "__main__":
         if not (a.name and a.unit and (a.addr or a.remove)):
             sys.exit("stacks-host needs --name HOST --unit U --addr DOCKER_HOST_IP (optionally --import-template), or --name --unit with --remove")
         stacks_host(a.name, a.addr, a.unit, a.import_template, a.remove)
+    elif a.cmd == "builds-host":
+        if not (a.name and a.unit and (a.addr or a.remove)):
+            sys.exit("builds-host needs --name HOST --unit U --addr AFTER_BATCH_MACHINE_IP (optionally --import-template, --apply), or --name --unit with --remove")
+        (builds_host if a.apply else builds_plan)(a.name, a.addr, a.unit, a.import_template, a.remove)
     elif a.cmd == "agent-user":
         if not (a.name and a.groups and a.out):
             sys.exit("agent-user needs --name --groups g1,g2 --out FILE (optionally --days)")

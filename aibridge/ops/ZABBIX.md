@@ -254,6 +254,35 @@ An average with nothing behind it is left out. Re-import the template to get the
 diagnostic plus CPU, memory, awake and subagents, every stack a line (item name pattern `Stack *: <item>`). The host defaults to the one(s)
 linked to the template; `--name H` picks another, `--remove` deletes the dashboard.
 
+## Build age (trapper items, after_batch.py pushes)
+
+The build each stack's brain and each desktop place runs, the same numbers the overview page colours (green newest, yellow behind,
+red older than 7 days, blue canary, grey no data) and `ops/after_batch.py`'s `judge_builds` alerts on. Every pass of after_batch (by hand
+after a batch, or its timer) pushes the units it checked, with the built-in trapper protocol; a host asleep is not checked, so its units
+keep their last values (no "no data" trigger: sleeping is not an alarm, and nothing is woken to look).
+
+| Piece | What |
+|---|---|
+| Template `bridgeai builds` | `ops/zabbix/template_bridgeai_builds.yaml`. LLD `bridgeai.build.discovery` ({#UNIT}: the stack name or `place-<name>`, {#KIND}: stack or place). Per unit `bridgeai.build.age_days[U]` (days, from the rev's commit date, else the image build time), `bridgeai.build.behind[U]` (0/1; a canary is 0), `bridgeai.build.behind_h[U]` (hours since the newer build appeared, 0 when not behind), `bridgeai.build.id[U]` (text: `build-<rev>` or `image <id>`). Unit names only. |
+| `Build of U older than {$BUILD.MAX.AGE.D} days` | **High**, `tier:critical`, `service:build`: red, sent at once by the existing action. Closes on the next pass that sees a newer build. |
+| `Build of U behind the newest for more than {$BUILD.BEHIND.H} h` | **Warning**, `tier:info`, `service:build`: yellow, dashboard only (no action delivers Warning). |
+| Macros | `{$BUILD.MAX.AGE.D}` 7 and `{$BUILD.BEHIND.H}` 6 are after_batch's `BUILD_MAX_AGE_D` and `BEHIND_H` (and overview.py's `BUILD_OLD_S`): change them together. `{$BUILDS.TRAPPER.HOSTS}`: the machine that runs after_batch. |
+
+**One owner per alert.** `build-age` belongs to Zabbix whenever Zabbix took that pass's values (the same rule as provider uptime): after_batch
+then does not send its own age alert, and an age alert still open on the ops bot is closed once with "Now followed in Zabbix". When
+`BUILDS_ZBX_*` is not set, or Zabbix refused or did not answer, after_batch sends the age alert itself as before (one per kind). `build-behind`
+and `build-review` (behind for a day while in use, with a proposal) stay after_batch's: the Zabbix behind trigger is Warning, so the two
+never both send. Trade-off to know: Zabbix's age problem is one per unit, so a week with no new build opens one High problem per stack and
+place (after_batch's fallback sends one per kind).
+
+Provisioning, by the operator (Super admin token, `ZBX_URL`, `ZBX_TOKEN`). The command is a **dry run unless `--apply`** (it prints the host,
+the items and the triggers with their severity, from the template file, and calls nothing):
+`python3 ops/zabbix/provision.py builds-host --name bridgeai-builds --unit builds --addr <address of the machine that runs after_batch> --import-template`,
+then the same with `--apply`. Where after_batch runs, in `BUILD_DIR/after_batch.env`: `BUILDS_ZBX_SERVER=<zabbix address>` (or `ZBX_SERVER`),
+`BUILDS_ZBX_HOST=bridgeai-builds`, optionally `BUILDS_ZBX_PORT` (10051) or `ZBX_SENDER` for PSK. The first pass may be refused while the
+discovery creates the items (after_batch then sends the age alert itself, once); `--remove --apply` undoes the host. A unit missing from a pass (its host asleep) is kept enabled
+(`enabled_lifetime_type: DISABLE_NEVER`, deleted after 30 days lost), so its next push is not refused.
+
 ## Fleet dashboard
 
 `python3 ops/zabbix/provision.py fleet-dashboard` makes (or replaces, by name) the dashboard **bridgeai · flota**:

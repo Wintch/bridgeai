@@ -28,6 +28,9 @@ A machine named in OVERVIEW_STACKS_MACHINE or OVERVIEW_GATE_MACHINE that the wak
 answer) is in an unknown state: its service is not asked either. The wake service, the power budget and the game servers are asked at the
 same time, then the waker and the gate at the same time, each with a short timeout, so a page never takes more than about 4 s even with
 everything down.
+The build/image text of each bot and place has its own colour (build_look, place_build_look; the rules of after_batch.judge_builds):
+green the newest build, yellow behind it, red built more than BUILD_OLD_S ago (red wins), blue a canary, grey no data; a legend under
+the bots' and the desktops' headings. Only that text is coloured, and the text next to it says the same (age, atrasado, canario).
 Each machine and bot card's colour says its state (asleep, on its way, awake, working, held, look now), with the same word next to its
 name and a legend under each heading. The page refreshes itself every 15 s; /overview.json gives the same data. Place and stack names and numbers only: never chat content, names of
 people's chats, files, windows or URLs.
@@ -458,6 +461,10 @@ body{margin:0;padding:1.4rem;max-width:1200px;margin:auto}h1{font-size:1.6rem;fo
 .lg::before{content:"";display:inline-block;width:.7rem;height:.7rem;border-radius:2px;background:var(--c);margin-right:.35rem;vertical-align:-.05rem}
 .card b{font-weight:500;font-size:1.05rem}.kv{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}.warn{color:var(--stop)}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:.25rem .6rem .25rem 0;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:400}"""
+# The build/image text of each bot and place (build_look, place_build_look): green the newest build, yellow behind it, red older than
+# BUILD_OLD_S (red wins), blue a canary (different on purpose), grey no data. Only that text is coloured, never the card (the card says the state).
+CSS += """
+:root{--yellow:#e3cf5f}.b{color:var(--c);font-weight:500}.b-ok{--c:var(--ok)}.b-behind{--c:var(--yellow)}.b-old{--c:var(--stop)}.b-canary{--c:var(--wake)}.b-unknown{--c:var(--muted)}"""
 
 
 def ago(s):
@@ -533,12 +540,69 @@ def machine_look(st, now, gh=None):
     return ("s-busy", "trabajando") if pw == "working" else ("s-on", "despierta")
 
 
+BUILD_LEGEND = (("b-ok", "build: la última"), ("b-behind", "build atrasada"), ("b-old", f"build de más de {BUILD_OLD_S // 86400} días"),
+                ("b-canary", "canario: distinta a propósito"), ("b-unknown", "build sin datos"))
+
+
+def build_look(s, latest=None, now=None):
+    """(class, word) of a stack's build text; the same rules as after_batch.judge_builds, from what the waker hands out: older than
+    BUILD_OLD_S by its build time is b-old (red wins over the rest, a canary included: an old canary is still old); a canary is b-canary
+    (pinned on purpose, never behind); an image other than the waker's latest is b-behind, unless it was built after the latest (a guest
+    left on a newer build is not behind); the latest is b-ok; no image, or nothing to compare with, is b-unknown."""
+    now = time.time() if now is None else now
+    lt = latest or {}
+    same, made = bool(lt.get("image") and s.get("image") == lt["image"]), build_made(s, latest)
+    if not s.get("image"):
+        return "b-unknown", "sin datos"
+    if made and now - made > BUILD_OLD_S:
+        return "b-old", f"hecha hace más de {BUILD_OLD_S // 86400} días"
+    if s.get("canary"):
+        return "b-canary", "canario"
+    if same:
+        return "b-ok", "la última"
+    if not lt.get("image"):
+        return "b-unknown", "sin la última para comparar"
+    if build_ahead(s, latest):
+        return "b-ok", "más nueva que la última desplegada"
+    return "b-behind", "atrasada"
+
+
+def build_made(s, latest=None):
+    """When a stack's image was built: its own time, else the latest's when it runs the latest (the same image)."""
+    lt = latest or {}
+    return s.get("image_created") or (lt.get("created") if lt.get("image") and s.get("image") == lt["image"] else None)
+
+
+def build_ahead(s, latest=None):
+    """A stack on an image other than the latest but built after it (a guest left on a newer build): not behind (judge_builds' "ahead")."""
+    lt, made = latest or {}, s.get("image_created")
+    return bool(lt.get("image") and s.get("image") and s["image"] != lt["image"] and made and lt.get("created") and made > lt["created"])
+
+
+def place_build_look(b, now):
+    """(class, word) of a place's image: b-old past BUILD_OLD_S (red wins), b-behind when the gate says its tag moved to a newer image
+    (current false), b-ok when it is the tag's image, b-unknown otherwise (the gate could not tell)."""
+    made = b.get("created")
+    if made and now - made > BUILD_OLD_S:
+        return "b-old", f"hecha hace más de {BUILD_OLD_S // 86400} días"
+    return {False: ("b-behind", "atrasada"), True: ("b-ok", "la última")}.get(b.get("current"), ("b-unknown", "sin datos"))
+
+
+def build_ident(text, look):
+    """The build/image text in its colour; the word goes in the title (the text next to it says the same: age, atrasado, canario)."""
+    return f"<span class='b {look[0]}' title='{html.escape(look[1], quote=True)}'>{text}</span>"
+
+
+def build_legend():
+    return "<p class='legend blg'>" + "".join(f"<span class='lg {c}'>{html.escape(w)}</span>" for c, w in BUILD_LEGEND) + "</p>"
+
+
 def build_line(s, latest=None, now=None):
     """"build <rev> (hecha hace N d) · desde dd/mm", marked when older than BUILD_OLD_S or not the newest deployed image."""
     e = html.escape
     now = time.time() if now is None else now
-    what = f"build {e(s['build'])}" if s.get("build") else f"imagen {e(s['image'])}"
-    made = s.get("image_created")
+    what = build_ident(f"build {e(s['build'])}" if s.get("build") else f"imagen {e(s['image'])}", build_look(s, latest, now))
+    made = build_made(s, latest)
     if made:
         age = f"hecha hace {ago(now - made)}"
         what += f" ({age})" if now - made <= BUILD_OLD_S else f" (<span class=warn>{age}</span>)"
@@ -546,6 +610,8 @@ def build_line(s, latest=None, now=None):
         what += f" · desde {at(s['image_since'])}"
     if s.get("canary"):
         what += " · canario (imagen de prueba a propósito)"
+    elif build_ahead(s, latest):
+        what += " · más nueva que la última desplegada"
     elif latest and latest.get("image") and s.get("image") and s["image"] != latest["image"]:
         newest = f"build {e(latest['build'])}" if latest.get("build") else f"imagen {e(latest['image'])}"
         what += f" · <span class=warn>atrasado: la última es {newest}</span>"
@@ -608,7 +674,7 @@ def place_build_line(b, now):
         age = f" (<span class=warn>hecha hace {ago(now - made)}</span>)"
     since = f" · desde {at(b['since'])}" if b.get("since") else ""
     newer = " · <span class=warn>hay una imagen más nueva: recrearlo cerrado</span>" if b.get("current") is False else ""
-    return f"<div class=kv>imagen {html.escape(b['image'])}{age}{since}{newer}</div>"
+    return f"<div class=kv>{build_ident('imagen ' + html.escape(b['image']), place_build_look(b, now))}{age}{since}{newer}</div>"
 
 
 def at(t, fmt="%d/%m %H:%M"):
@@ -743,7 +809,7 @@ def page(d):
             mem = f"<p class=kv>Memoria libre en la máquina: {round(b['mem_available_mb'] / 1024, 1)} GB</p>" if b.get("mem_available_mb") is not None else ""
             cap = f" (máximo {b['max_awake']})" if b.get("max_awake") is not None else ""
             body += (f"<h2>Bots{where} · {n} de {len(b['stacks'])} despiertos{cap}, {turns} con un turno en curso</h2>"
-                     f"{legend(BOT_LEGEND)}{mem}<div class=grid>" + "".join(bot_card(s, b.get("latest"), d["ts"]) for s in b["stacks"]) + "</div>")
+                     f"{legend(BOT_LEGEND)}{build_legend()}{mem}<div class=grid>" + "".join(bot_card(s, b.get("latest"), d["ts"]) for s in b["stacks"]) + "</div>")
             body += models_block(b.get("models") or {}, d["ts"])
         elif bm["awake"] is None:
             body += f"<h2>Bots{where}</h2><p class=st>La máquina de los bots: estado desconocido (el servicio que despierta las máquinas no la conoce o no responde; no se la consulta).</p>"
@@ -756,7 +822,8 @@ def page(d):
         h = g.get("host") if isinstance(g.get("host"), dict) else {}
         body += (f"<h2>Escritorios · {g.get('running', 0)} prendidos, {g.get('watched', 0)} con alguien mirando</h2>"
                  f"<p class=kv>Máquina: CPU {h.get('cpu_pct', '…')}% · memoria {h.get('mem_used_gb', '?')}/{h.get('mem_total_gb', '?')} GB · placa {h.get('gpu_pct', '?')}% · "
-                 f"video {round((num(h.get('vram_used_mb')) or 0) / 1024, 1)}/{round((num(h.get('vram_total_mb')) or 0) / 1024, 1)} GB</p><div class=grid>")
+                 f"video {round((num(h.get('vram_used_mb')) or 0) / 1024, 1)}/{round((num(h.get('vram_total_mb')) or 0) / 1024, 1)} GB</p>"
+                 + (build_legend() if any(isinstance(p, dict) and isinstance(p.get("build"), dict) for p in g["places"]) else "") + "<div class=grid>")
         for p in g["places"]:
             cls = "watched" if p.get("running") and (p.get("viewers") or 0) > 0 else "on" if p.get("running") else ""
             if p.get("running"):
