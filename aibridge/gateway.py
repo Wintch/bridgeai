@@ -462,7 +462,10 @@ def ranked(kind, work=None, lane=None):
         h["_kind"] = kind
         h["_est"] = host_wait(h["_st"], kind, lane) + (work(h, h["_st"]) if work and h["_up"] else 0.0)
     order = sorted(range(len(hosts)), key=lambda i: (not hosts[i]["_up"], hosts[i]["_est"], i))
-    return [hosts[i] for i in order]
+    out = [hosts[i] for i in order]
+    for i, h in enumerate(out):
+        h["_last"] = i == len(out) - 1          # only the last host waits in a gate's shared line; a refusal elsewhere moves on to the next
+    return out
 
 
 def up(h):
@@ -476,6 +479,11 @@ def up(h):
 # editing is running, the operator marked the machine busy, no free VRAM, or the video model is exclusive). After the command, POST /done for each lease
 # (the gate stops a service after its idle time, or at once when a batch ends). A gate that does not answer changes nothing: the host
 # is used if it is up and "off" if not, as before. Every sentence about a refusal is fixed here: the host's own text is never shown.
+# The shared line (image, video, vidpost): the wake also sends "queue", a job id (one per command) and its size in units. When the service is
+# taken by another bot's job the gate answers 202 {"queued": true, ticket, position, eta_s, poll_s} instead of a refusal; the command polls with
+# the ticket until its turn comes (today's 200/202 with a lease), says once that it is in line, and sends /cancel if it ends while waiting. The
+# bots' jobs then start in arrival order across bots (round-robin between bots at the gate). Only the last host of a kind's list waits; the
+# others get "try" too (a slot only when that gate's line is empty, else 409 queue_busy). An older gate ignores the fields: today's answers.
 GATE_MARGIN = 1.1             # the wait for /healthz is the gate's ready budget plus this
 GATE_POLL = float(os.environ.get("GATEWAY_GATE_POLL", "1"))
 GATE_TIMEOUT = float(os.environ.get("GATEWAY_GATE_TIMEOUT", "5"))
@@ -513,9 +521,31 @@ GATE_SAYS_POWER = ("GPU: waiting for power. The machines share one power supply 
 
 GATE_SAYS["exclusive"] = ("GPU: busy. The GPU machine is still making a video or a picture (the video model needs the card to itself). If that was this "
                           "person's own earlier job and it is finished, `gateway gpu off` frees the card. Otherwise " + GATE_TRY_LATER)
+GATE_SAYS["queue_full"] = "GPU: busy. The GPU machine's waiting line is full right now: " + GATE_TRY_LATER
+GATE_SAYS["queue_busy"] = "GPU: busy. The GPU machine is working on other bots' jobs right now: " + GATE_TRY_LATER
+GATE_SAYS["queue_off"] = ("GPU: stopped. This job left the GPU machine's waiting line because the GPU was turned off for this bot (`gateway gpu off`): "
+                          "tell the person it was not made, and start it again only if they ask.")
+GATE_SAYS["queue_timeout"] = ("GPU: busy. The GPU machine is shared and works in arrival order; this job waited {span} in line behind other bots' jobs and "
+                              "did not get its turn: tell the person plainly and to ask again later. Do not retry in a loop.")
+# the shared line of a gate (gpu-host/gate "Shared line"): the kinds that wait in it, how long a command waits there, and what it says
+GATE_QUEUE_KINDS = ("image", "video", "vidpost")
+GATE_QUEUE_WAIT = {"image": 600, "video": 1800, "vidpost": 1800}
+GATE_QUEUE_SAY_S = 60            # a new position is said at most this often (the ledger line follows every change)
+GATE_QUEUE_POLL_MIN, GATE_QUEUE_POLL_MAX = float(os.environ.get("GATEWAY_GATE_QUEUE_POLL_MIN", "2")), 15.0
+GATE_QUEUE_NOTE = ("note: the GPU machine is shared with other bots and takes jobs in arrival order: this job is number {pos} in line, about {eta} "
+                   "before it starts. Nothing to do, it starts by itself: tell the person once that it is in line (its number and the time), "
+                   "do not retry and do not start it again.")
+GATE_QUEUE_MOVED = ("note: this job is now number {pos} in the GPU machine's line, about {eta} before it starts. It starts by itself; no need to "
+                    "tell the person again unless they ask.")
+GATE_QUEUE_DEAD_S = 120          # polls of the line with no answer this long in a row: the gate is gone, the command goes on as with no answer
+GATE_FG_HINT = (". A foreground command is cut at about 180 s: if this call times out, do NOT repeat it in the foreground, run it again with "
+                "background=true and notify_on_complete=true and tell the person it takes a few minutes")
+GATE_WAIT_NOTE = "waiting in the GPU machine's shared line"    # trabajos counts it as waiting, not as run time
 # what this command asked of the gates (reset by gate_finish); "alive"/"dead": gate URLs that answered / did not answer GET /healthz in this command
 # "woke": gate URLs this command already tried to wake (N7: once per command); "asleep": hosts that stayed asleep after that try
-GATE = {"leases": [], "refused": [], "error": None, "alive": set(), "dead": set(), "term": False, "filtered": [], "woke": set(), "asleep": set()}
+# "job": this command's job id in a gate's shared line, "units" its size (a chained video), "ticket": {"gate", "ticket"} while it waits in a line
+GATE = {"leases": [], "refused": [], "error": None, "alive": set(), "dead": set(), "term": False, "filtered": [], "woke": set(), "asleep": set(),
+        "job": None, "units": 1, "ticket": None}
 GATE_REACH_TIMEOUT = float(os.environ.get("GATEWAY_GATE_REACH_TIMEOUT", "3"))   # TCP check of a service port before a wake
 # What a bot says when it cannot do a GPU job at all (nothing set up for it, or its network cannot reach the machine): no promise,
 # no retry, and the two ways forward the operator chose: another bot that can (task board) or a machine connected for this bot.
@@ -794,11 +824,100 @@ def idle_here(host):
     return asked
 
 
-def gate_ready(h, kind=None, budget=None):
+def _qint(v, hi):
+    """A whole number from the gate's queued answer, only when it is one in range (host values are never printed as is)."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= hi else None
+
+
+def gate_cancel():
+    """Leave the gate's shared line (the command ends or gives up while waiting). Never raises."""
+    t, GATE["ticket"] = GATE.get("ticket"), None
+    if t:
+        with contextlib.suppress(Exception):
+            gate_call(t["gate"], "POST", "/cancel", {"ticket": t["ticket"]})
+
+
+def _queue_timeout(t0):
+    """Out of the wait budget (or dropped twice by the gate): leave the line, 409 queue_timeout with the time it waited."""
+    gate_cancel()
+    GATE["queue_span"] = time.time() - t0
+    return 409, {"why": "queue_timeout"}
+
+
+def gate_queue_wait(g, h, body, d, wait_s, timeout):
+    """The gate put this job in its shared line (202 queued): poll with the ticket every poll_s (clamped) until the turn comes, and say the
+    place once, then on a change at most every GATE_QUEUE_SAY_S. Returns the gate's answer to the poll that ended the wait (today's 200/202
+    with a lease, or a refusal); out of WAIT_S: /cancel and 409 queue_timeout. Only numbers from the gate are printed, never its text.
+    A poll with no answer (the gate restarting, or a grant slower than the call's timeout) is sent again with the same ticket, backing off:
+    the gate answers a ticket being granted with its place and a grant whose answer was lost with its lease, so the job never skips the
+    line; only GATE_QUEUE_DEAD_S with no answer at all returns None (a gate that does not answer). A ticket the gate no longer knows (it
+    restarted) goes back in line once, at the back; a second time ends the wait with queue_timeout."""
+    gate_term_handler()               # a killed command still runs main()'s finally: its ticket is cancelled there
+    t0, last, said_at, first, requeued = time.time(), (), 0.0, True, False     # last: () = nothing said yet (a position may be None)
+    tk, poll, misses, heard, nap = None, None, 0, time.time(), True
+    while True:
+        if d is not None:             # a queued answer: its ticket, its place
+            tk = d.get("ticket") if isinstance(d.get("ticket"), str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", d["ticket"]) else None
+            if tk is None:
+                GATE["ticket"] = None
+                return None, {}
+            GATE["ticket"] = {"gate": g, "ticket": tk}
+            pos, eta = _qint(d.get("position"), 1000), _qint(d.get("eta_s"), 86400)
+            if pos != last:
+                eta_say = "an unknown time" if eta is None else "a few seconds" if eta < 10 else _span(eta)
+                ledger_note(f"{GATE_WAIT_NOTE}: number {pos if pos is not None else '?'}, about {eta_say}")
+                if first or time.time() - said_at >= GATE_QUEUE_SAY_S:
+                    say = GATE_QUEUE_NOTE if first else GATE_QUEUE_MOVED
+                    print(say.format(pos=pos if pos is not None else "?", eta=eta_say)
+                          + (GATE_FG_HINT[1:] if first and eta is not None and eta > 120 else ""), file=sys.stderr, flush=True)
+                    said_at, first = time.time(), False
+                last = pos
+            poll = _qint(d.get("poll_s"), 3600)
+        left = wait_s - (time.time() - t0)
+        if left <= 0:
+            return _queue_timeout(t0)
+        if nap:
+            step = max(GATE_QUEUE_POLL_MIN, min(GATE_QUEUE_POLL_MAX, poll if poll is not None else 10))
+            if misses:                # no answer: back off, 2, 4, 8, then GATE_QUEUE_POLL_MAX
+                step = min(GATE_QUEUE_POLL_MAX, GATE_QUEUE_POLL_MIN * 2 ** min(misses - 1, 4))
+            time.sleep(min(left, step))
+        nap = True
+        code, x = gate_call(g, "POST", "/wake", dict(body, ticket=tk) if tk else body, timeout=timeout)
+        if code is None:
+            misses += 1
+            if time.time() - heard >= GATE_QUEUE_DEAD_S:
+                gate_cancel()
+                ledger_note("")
+                return None, {}
+            d = None
+            continue
+        misses, heard, d = 0, time.time(), None
+        if code == 202 and x.get("queued") is True:
+            d = x
+            continue
+        GATE["ticket"] = None
+        if code == 404 and x.get("why") == "unknown_ticket" and tk:
+            if requeued:              # dropped a second time: not back in again
+                return _queue_timeout(t0)
+            requeued, tk, nap = True, None, False     # the gate restarted or dropped the ticket: back in line once, at the back, now
+            continue
+        if code in (200, 202) and _lease(x.get("lease")) is not None:
+            print(f"note: its turn came after {time.time() - t0:.0f} s in the shared line", file=sys.stderr, flush=True)
+            ledger_note("", head=True)    # the ledger counts this job's run time from here
+        else:
+            ledger_note("")
+        return code, x
+
+
+def gate_ready(h, kind=None, budget=None, queue_wait=None):
     """Whether host entry H can take a job now. A host without a gate: whether it answered (up). With one: ask the gate to start the
     service (200 running, 202 wait for /healthz up to its ready budget, or BUDGET seconds when given, 409 refused: the reason is kept for
     gate_stop and the next host is tried); a gate that does not answer or does not know the service: whether the host answered.
-    A 200 only means the container was started: unless the host was seen up, /healthz is checked too and waited for like after a 202."""
+    A 200 only means the container was started: unless the host was seen up, /healthz is checked too and waited for like after a 202.
+    A job of GATE_QUEUE_KINDS asks for the gate's shared line. At the last host of the list, when the service is taken by another bot's job,
+    it waits there in arrival order up to QUEUE_WAIT seconds in all (default GATE_QUEUE_WAIT of its kind) instead of being refused; at
+    any other host it sends "try": a slot only when that gate's line is empty, else a refusal (queue_busy) and the next host is tried, so
+    it never goes ahead of the bots waiting there."""
     g = gate_of(h.get("name"))
     port = service_port(h)
     kind = kind or h.get("_kind")
@@ -819,11 +938,26 @@ def gate_ready(h, kind=None, budget=None):
     to = min(GATE_WAKE_TIMEOUT, budget) if budget else GATE_WAKE_TIMEOUT
     b = batch_load()
     body = {"port": port, "stack": stack_name(), "mode": "batch" if b else "interactive", "batch": b["id"] if b else None, "jobs": b["jobs"] if b else None}
-    code, d = gate_call(g, "POST", "/wake", body, timeout=to)
+    queued = kind in GATE_QUEUE_KINDS
+    if queued:
+        GATE["job"] = GATE.get("job") or os.urandom(8).hex()     # one id per command: chain segments and retries are one job at the gate
+        body.update(queue=True, job=GATE["job"], units=max(1, min(10, int(GATE.get("units") or 1))))
+        if not h.get("_last", True):
+            body["try"] = True        # not the last host: no waiting here, and never ahead of the bots in this gate's line
+    qend = time.time() + (GATE_QUEUE_WAIT.get(kind, 600) if queue_wait is None else max(0.0, queue_wait))
+
+    def wake():
+        c, x = gate_call(g, "POST", "/wake", body, timeout=to)
+        if queued and c == 202 and x.get("queued") is True:
+            c, x = gate_queue_wait(g, h, body, x, max(0.0, qend - time.time()), to)     # one budget, also across a second wake
+        return c, x
+    code, d = wake()
     if code == 409 and d.get("why") == "exclusive" and idle_here(h["name"]):
         # the video model and the other GPU services exclude each other, and this stack's own idle lease may be what holds the card
-        if gate_call(g, "POST", "/off", {"stack": stack_name(), "port": None}, timeout=to)[0] == 200:
-            code, d = gate_call(g, "POST", "/wake", body, timeout=to)
+        # (a gate with the shared line queues instead of this refusal; an older one ignores "queue" and still answers it)
+        # keep_queue: this stack's other jobs waiting in the gate's line stay there
+        if gate_call(g, "POST", "/off", {"stack": stack_name(), "port": None, "keep_queue": True}, timeout=to)[0] == 200:
+            code, d = wake()
     lease = _lease(d.get("lease")) if code in (200, 202) else None
     if lease is not None:
         gate_term_handler()
@@ -864,7 +998,7 @@ def gate_ready(h, kind=None, budget=None):
         if lease is not None:
             gone = [x for x in GATE["leases"] if x["host"] == h["name"] and x["lease"] == lease]
             GATE["leases"] = [x for x in GATE["leases"] if x not in gone]
-            gate_call(g, "POST", "/done", _done_body(lease, max([x.get("wakes", 1) for x in gone] or [1])))
+            gate_call(g, "POST", "/done", _done_body(lease, max([x.get("wakes", 1) for x in gone] or [1]), GATE.get("job") if queued else None))
             if b:
                 with batch_lock():
                     cur = batch_load()
@@ -884,9 +1018,7 @@ def gate_ready(h, kind=None, budget=None):
     wait = min(wait, GATE_WAIT_MAX)
     if budget:
         wait = min(wait, max(0.0, budget - (time.time() - t0)))
-    print(f"note: the GPU machine is starting this service (up to {wait:.0f} s)"
-          + (". A foreground command is cut at about 180 s: if this call times out, do NOT repeat it in the foreground, run it again with "
-             "background=true and notify_on_complete=true and tell the person it takes a few minutes" if wait > 120 else ""), file=sys.stderr, flush=True)
+    print(f"note: the GPU machine is starting this service (up to {wait:.0f} s)" + (GATE_FG_HINT if wait > 120 else ""), file=sys.stderr, flush=True)
     end = time.time() + wait
     while True:
         if healthy(h["url"], path=path):
@@ -966,10 +1098,12 @@ def no_host_say(kind, tried, default):
 def gate_refused():
     """(reason, fixed sentence) of the strongest refusal a gate gave in this command (the operator's maintenance first, then VR, busy, no
     room), else None."""
-    for why in ("maintenance", "vr", "busy", "vram", "exclusive"):
+    for why in ("maintenance", "vr", "busy", "queue_off", "vram", "exclusive", "queue_full", "queue_timeout", "queue_busy"):
         if why in GATE["refused"]:
             if why == "maintenance" and GATE.get("maint_owner") == "power":
                 return why, GATE_SAYS_POWER
+            if why == "queue_timeout":
+                return why, GATE_SAYS[why].format(span=_span(GATE.get("queue_span") or 0))
             return why, GATE_SAYS[why].format(until=maint_until(GATE.get("maint_until"))) if why == "maintenance" else GATE_SAYS[why]
     return None
 
@@ -984,22 +1118,28 @@ def gate_stop(gateway, t0, **extra):
     return 5
 
 
-def _done_body(lease, wakes):
+def _done_body(lease, wakes, job=None):
     """The /done of one job: a job that woke the gate more than once (a chained video wakes once per segment) says how many wakes the
-    one /done covers, so the gate's in-flight count for the lease returns to zero. One wake: the plain body, as always."""
-    return {"lease": lease, "wakes": min(int(wakes), 1000)} if wakes > 1 else {"lease": lease}
+    one /done covers, so the gate's in-flight count for the lease returns to zero. One wake: the plain body, as always. JOB: the id this
+    command woke the shared line with (its slot is freed and its time measured; an older gate ignores it)."""
+    d = {"lease": lease, "wakes": min(int(wakes), 1000)} if wakes > 1 else {"lease": lease}
+    if job:
+        d["job"] = job
+    return d
 
 
 def gate_finish():
     """End of a command: POST /done for each lease it used, and count one job in an open batch (the batch ends by itself at its last job).
     Never raises: it runs in main()'s finally and must not change the command's own exit code."""
+    gate_cancel()                     # still waiting in a shared line (cut, or out of its budget): leave it
     leases, GATE["leases"], GATE["refused"], GATE["error"], GATE["filtered"] = GATE["leases"], [], [], None, []
     GATE["alive"], GATE["dead"], GATE["woke"], GATE["asleep"] = set(), set(), set(), set()
-    GATE.pop("maint_until", None)
-    GATE.pop("maint_owner", None)
+    job, GATE["job"], GATE["units"] = GATE.get("job"), None, 1
+    for k in ("maint_until", "maint_owner", "queue_span"):
+        GATE.pop(k, None)
     try:
         for x in leases:
-            gate_call(x["gate"], "POST", "/done", _done_body(x["lease"], x.get("wakes", 1)))
+            gate_call(x["gate"], "POST", "/done", _done_body(x["lease"], x.get("wakes", 1), job))
         ids = {x["batch"] for x in leases if x["batch"]}
         if ids:
             with batch_lock():
@@ -1028,8 +1168,9 @@ def gate_finish():
 # number is the start order) and asks the GPU machine only when it is the oldest live ticket. A ticket is live while its process
 # lives AND keeps touching the file (a heartbeat thread), so a killed job never blocks the line. The time behind this bot's own
 # queue is NOT part of the wait budget (VIDEO_QUEUE_WAIT): that budget is for the machine being used by something else.
-# The GPU gate protocol is untouched: the gate only ever sees the one job at the head. Without a writable work folder the queue is
-# off and the verbs behave as before.
+# The gate only ever sees the one job at the head; across bots, the gate's own shared line orders the heads of every bot's queue (arrival
+# order, round-robin between bots), and the time in that line counts against VIDEO_QUEUE_WAIT. Without a writable work folder this queue
+# is off and the verbs behave as before.
 GPU_QUEUE = os.environ.get("GATEWAY_GPU_QUEUE", os.path.join(WORKDIR, ".gpu-queue"))
 GPU_QUEUE_POLL = float(os.environ.get("GATEWAY_GPU_QUEUE_POLL", "2"))
 GPU_QUEUE_BEAT = 10.0            # seconds between two touches of a ticket
@@ -1293,6 +1434,10 @@ def gpu_status():
         print(line)
         for w in gpu_watch_lines(d):
             print("  " + w)
+        q = d.get("queue") if isinstance(d.get("queue"), dict) else {}
+        waiting = _qint(q.get("waiting"), 1000)
+        if waiting:
+            print(f"  shared line: {waiting} job(s) waiting (jobs of the bots start in arrival order)")
         svcs = d.get("services") if isinstance(d.get("services"), dict) else {}
         run = [(k, v) for k, v in sorted(svcs.items()) if re.fullmatch(r"[a-z0-9-]{1,20}", k) and isinstance(v, dict) and v.get("running") is True]
         for k, v in run:
@@ -2199,13 +2344,14 @@ def _num(v):
 
 def _video_post(body, dest, sha, t0, turn=None):
     """One clip from the video hosts into DEST (streamed to DEST.part under the size cap), waiting while the machine is making a video
-    of someone else (429; this stack's own jobs are ordered by the GPU queue before they get here, so the wait budget VIDEO_QUEUE_WAIT
-    counts from T0, the moment this job's turn came, never the time behind its own queue). TURN only words the failure. Returns {"ok": True, "host", "secs", "seed", "length", "size"} or {"ok": False, "rc", "msg", "error"}:
+    of someone else (the gate's shared line, or a 429 from a host without it; this stack's own jobs are ordered by the GPU queue before
+    they get here, so the wait budget VIDEO_QUEUE_WAIT counts from T0, the moment this job's turn came, never the time behind its own queue). TURN only words the failure. Returns {"ok": True, "host", "secs", "seed", "length", "size"} or {"ok": False, "rc", "msg", "error"}:
     the fixed sentence to print, never host text."""
     while True:   # another video in progress (429): wait for our turn instead of failing, so several asked at once all get made
       tried, busy, refused, slow = [], [], [], []
       for h in ranked("video"):
-          if not gate_ready(h):
+          # time in the gate's shared line is time behind work that is not this bot's own: it counts against the same budget
+          if not gate_ready(h, queue_wait=VIDEO_QUEUE_WAIT - (time.time() - t0)):
               tried.append(h["name"])
               continue
           headers = {"Content-Type": "application/json"}
@@ -2422,6 +2568,7 @@ def _makevideo_run(opts, prompt, out, mute, seed, turn):
         return 5
     t0 = time.time()                  # the clock of the log and of the wait budget starts when this job's turn comes
     want = int(opts.get("secs", "3"))
+    GATE["units"] = len(CHAIN_PLAN.get(str(want), (1,)))       # its size in the gate's shared line (the estimate of the jobs behind it)
     if str(want) in CHAIN_PLAN:
         return _makevideo_chain(prompt, out, want, seed, mute, sha, t0, first, portrait, turn)
     body = {"prompt": prompt, "secs": want}

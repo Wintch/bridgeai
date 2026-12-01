@@ -43,6 +43,11 @@ gateway image [--quality better|photo|fast] [--size 1024x1024|832x1216|1216x832]
 - **How long.** One picture is seconds: say it plainly, no table needed. For a set, or when other jobs are already running or queued
   (the ledger block says), queue each with `trabajos plan "NAME" -- gateway image ...` and say the position and the "not before about HH:MM"
   that it prints (`trabajos eta` prints it again); never invent a time. The seconds in the list above are only the first guess behind it.
+- **The GPU machine's shared line.** Other bots use the same machine; it takes their jobs in arrival order. When the command prints
+  `note: the GPU machine is shared with other bots ... this job is number N in line, about T before it starts`, tell the person once, in
+  one line, that the picture is in line (its number and the time), then wait: it starts by itself. Do not retry, do not run it again, do
+  not make it another way. `GPU: busy. The GPU machine's waiting line is full` or `... did not get its turn` (exit 5): say it plainly and
+  that they can ask again later.
 - **One try at a time.** The machine makes one picture at a time. If the command says `GPU: busy`, tell the person to ask again in
   a few seconds (another picture) or minutes (the graphics card is in use for something else): do not loop, do not retry in a
   hurry. If it says `GPU: off`, the machine is switched off or unreachable: say so plainly. The home GPU is the operator's own and

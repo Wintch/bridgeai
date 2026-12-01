@@ -2038,8 +2038,423 @@ def run_services_scenario():
     check("no unexpected calls", env.calls("UNEXPECTED"), [])
 
 
+class QWorld:
+    """queue_unit: one in-process gate on the stubs, a fake clock, and each service's /status set by the test (IDLE unless told)."""
+    IDLE = {"busy": False, "eta_s": None, "avg_s": None}
+
+    def __init__(self, G, clock, **cfg_extra):
+        self.G, self.clock, self.env = G, clock, Env()
+        os.environ.update(PATH=self.env.bin + os.pathsep + self.path0, STUB_STATE=self.env.sp, HOME=self.env.d)
+        c = {"GATE_TOKEN": "x", "GATE_ENV_FILE": os.path.join(self.env.d, "none.env"), "GATE_STATE_DIR": self.env.state_dir,
+             "GATE_POWER_PROFILES": self.env.profiles, "GATE_PROC_DIR": self.env.proc, "GATE_IDLE_S": "600"}
+        c.update(cfg_extra)
+        self.cfg = G.Config(c)
+        self.status = {}
+        self.new_gate()
+
+    def new_gate(self):
+        self.gate = self.G.Gate(self.cfg)
+        self.gate.service_status = lambda s: dict(self.status.get(s, self.IDLE))
+        self.gate.service_healthy = lambda s: True
+        return self.gate
+
+    def body(self, svc, stack, job=None, ticket=None, units=1):
+        b = {"port": self.cfg.service_port(svc), "stack": stack, "mode": "interactive", "batch": None, "jobs": None, "bench": None}
+        if job:
+            b.update(queue=True, job=job, units=units, ticket=ticket)
+        return b
+
+    def wake(self, svc, stack, job=None, ticket=None, units=1):
+        return self.gate.wake(self.body(svc, stack, job, ticket, units))
+
+    def seen(self):
+        """What a tick does for the line: read every running service's /status (svc_seen)."""
+        for s in sorted(self.gate.running):
+            self.gate.service_busy(s)
+
+    def occ(self, svc):
+        with self.gate.lock:
+            return self.gate._occupied(svc, self.G.time.time())
+
+    def lease(self, stack, svc):
+        return next(l for l in self.gate.leases.values() if l.stack == stack and svc in l.svcs)
+
+    def ready(self, svc, stack="warm"):
+        """svc up and ready, with no job in flight."""
+        code, w = self.wake(svc, stack)
+        self.gate.wake(self.body(svc, stack))                # the probe answers (service_healthy is True): ready
+        self.gate.done(w["lease"], 2)
+        return code
+
+
+def queue_unit():
+    """The shared line inside the gate (opt-in by "queue" in /wake), in process: fake clock, docker and nvidia-smi stubs, /status set by the test."""
+    sys.path.insert(0, HERE)
+    import gate as G
+    keep = {k: os.environ.get(k) for k in ("PATH", "STUB_STATE", "HOME")}
+    QWorld.path0 = os.environ.get("PATH", "")
+    real_time = G.time
+    clock = G.time = FakeTime(real_time)
+    try:
+        # 1-3, 5: one slot, a second stack waits with a ticket, an older client is not queued, the head is granted when the slot frees
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        code, a = w.wake("imggen", "stackA", "jobA-0001")
+        check("line: queue + free slot + empty line: today's 200 at once", (code, sorted(a)), (200, ["eta_s", "lease", "running"]))
+        check("line: the job holds the slot (/state services.imggen.jobs 1 of 1)", (w.gate.state()["services"]["imggen"]["jobs"], w.gate.state()["services"]["imggen"]["slots"]), (1, 1))
+        ps0 = w.env.st().get("ps", 0)
+        code, b = w.wake("imggen", "stackB", "jobB-0001")
+        check("line: a second stack is queued: 202, position 1, ticket, eta, poll_s 3, no lease",
+              (code, b.get("queued"), b.get("position"), len(b.get("ticket", "")), b.get("poll_s"), isinstance(b.get("eta_s"), int), "lease" in b),
+              (202, True, 1, 16, 3, True, False))
+        check("line: queuing makes no docker call", w.env.st().get("ps", 0), ps0)
+        code, c = w.wake("imggen", "stackC")
+        check("line: an older client (no queue) on the running service gets today's 200, unchanged", (code, sorted(c), c["running"], c["eta_s"]),
+              (200, ["eta_s", "lease", "running"], True, 0))
+        w.gate.done(c["lease"])
+        code, b2 = w.wake("imggen", "stackB", "jobB-0002")
+        check("line: the same stack's next job goes behind it; the second polls as often as the head", (code, b2["position"], b2["poll_s"]), (202, 2, 3))
+        w.gate.done(a["lease"], 1, "jobA-0001")
+        check("line: the done frees the slot", w.occ("imggen"), 0)
+        check("line: a poll that is not the head stays queued when the slot frees", w.wake("imggen", "stackB", "jobB-0002", b2["ticket"])[1].get("position"), 2)
+        code, d = w.wake("imggen", "stackD", "jobD-0001")
+        check("line: a new arrival never goes ahead of the head", (code, d["position"] > 1), (202, True))
+        code, g = w.wake("imggen", "stackB", "jobB-0001", b["ticket"])
+        check("line: the head's poll gets today's 200 with a lease", (code, g.get("running"), "lease" in g, "queued" in g), (200, True, True, False))
+        check("line: the granted ticket left the line, the others moved up (B's next job first: both are first of their stack now, B's is older)",
+              (w.wake("imggen", "stackB", "jobB-0002", b2["ticket"])[1]["position"], w.wake("imggen", "stackD", "jobD-0001", d["ticket"])[1]["position"]), (1, 2))
+
+        # 4. round-robin: A1 A2 B1 is ordered A1, B1, A2
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        w.wake("imggen", "stackX", "jobX-0001")              # holds the slot
+        pos = {n: w.wake("imggen", st, j)[1]["position"] for n, st, j in (("A1", "stackA", "jobA-0001"), ("A2", "stackA", "jobA-0002"), ("B1", "stackB", "jobB-0001"))}
+        with w.gate.lock:
+            order = [(t["stack"], t["job"]) for t in w.gate._q_order()]
+        check("line: round-robin between bots, first come first served within a bot (A1, B1, A2)",
+              order, [("stackA", "jobA-0001"), ("stackB", "jobB-0001"), ("stackA", "jobA-0002")])
+
+        # 6. exclusive: a video while a picture is in flight is queued, not refused; after the done it is granted and the picture model evicted
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        code, a = w.wake("imggen", "stackA", "jobA-0001")
+        code, v = w.wake("vidgen", "stackB", "jobB-0001")
+        check("line: exclusive becomes a ticket at position 1, not a 409", (code, v.get("queued"), v.get("position")), (202, True, 1))
+        check("line: no docker start for a refused head", w.env.calls("docker start"), ["docker start imggen"])
+        clock.t += 1
+        smi, info0 = [0], w.gate.gpu.info
+        w.gate.gpu.info = lambda: (smi.__setitem__(0, smi[0] + 1), info0())[1]
+        ps0 = w.env.st().get("ps", 0)
+        check("line: the head refused for room is not tried again before GATE_HEAD_EVAL_S (queued, and no docker ps or nvidia-smi call)",
+              (w.wake("vidgen", "stackB", "jobB-0001", v["ticket"])[1].get("queued"), w.env.st().get("ps", 0) - ps0, smi[0]), (True, 0, 0))
+        w.gate.done(a["lease"], 1, "jobA-0001")
+        code, g = w.wake("vidgen", "stackB", "jobB-0001", v["ticket"])
+        check("line: after the done the video is granted (started: 202 with a lease)", (code, "lease" in g, g.get("running")), (202, True, False))
+        check("line: the idle picture model was evicted for it", ([x["stop_reason"] for x in w.env.ledger() if x["service"] == "imggen"], w.env.running("vidgen")), (["evicted"], True))
+        # vram: an older client's llm call holds memory; its service gives no status, so the line waits, then the done frees it
+        w = QWorld(G, clock)
+        w.env.mod(free=8000, use={"llm": 5200, "imggen": 6500})
+        w.status["llm"] = {"busy": None, "eta_s": None, "avg_s": None}
+        code, l = w.wake("llm", "router")                    # in flight, no done
+        code, q = w.wake("imggen", "stackB", "jobB-0001")
+        check("line: no room (vram) becomes a ticket at position 1", (code, q.get("queued"), q.get("position")), (202, True, 1))
+        check("line: refused for room by work with no estimate: the eta holds a fixed 60 s plus the model load", q["eta_s"], 60 + G.COLD_COST["imggen"])
+        w.gate.done(l["lease"])
+        code, g = w.wake("imggen", "stackB", "jobB-0001", q["ticket"])
+        check("line: after that done the head gets the card (llm evicted, imggen started)", (code, w.env.running("llm"), w.env.running("imggen")), (202, False, True))
+
+        # 7. never queued: vr, busy, maintenance, bench
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        w.wake("imggen", "stackX", "jobX-0001")
+        w.env.fake_proc(9301, "/usr/bin/vrserver")
+        check("line: vr is an immediate 409, no ticket", (w.wake("imggen", "stackB", "jobB-0001"), len(w.gate.queue)), ((409, {"why": "vr"}), 0))
+        w.env.drop_proc(9301)
+        clock.t += 3
+        code, b = w.wake("imggen", "stackB", "jobB-0001")
+        open(os.path.join(w.env.state_dir, "busy"), "w").close()
+        clock.t += 3
+        check("line: a waiting ticket gets busy on its next poll and leaves the line", (w.wake("imggen", "stackB", "jobB-0001", b["ticket"]), len(w.gate.queue)), ((409, {"why": "busy"}), 0))
+        os.unlink(os.path.join(w.env.state_dir, "busy"))
+        open(os.path.join(w.env.state_dir, "maintenance"), "w").write("{not json")
+        check("line: maintenance is an immediate 409 with its fields", w.wake("imggen", "stackB", "jobB-0002"), (409, {"why": "maintenance", "until": None, "owner": "operator"}))
+        os.unlink(os.path.join(w.env.state_dir, "maintenance"))
+        clock.t += 3
+        code, b = w.wake("imggen", "stackB", "jobB-0003")
+        check("line: no bench while a ticket waits", w.gate.bench_start("bench", 110), (409, {"why": "busy_jobs"}))
+        w.gate.cancel(b["ticket"])
+        w.gate.stop_service("imggen", "test")
+        code, bb = w.gate.bench_start("bench", 110)
+        check("line: during a bench a queued wake is the bench's 409", (w.wake("imggen", "stackB", "jobB-0004"), len(w.gate.queue)), ((409, {"why": "bench"}), 0))
+        w.gate.bench_end(bb["bench"])
+
+        # 8. TTL and cancel
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        w.wake("imggen", "stackX", "jobX-0001")
+        code, b = w.wake("imggen", "stackB", "jobB-0001")
+        code, c = w.wake("imggen", "stackC", "jobC-0001")
+        clock.t += 30
+        w.wake("imggen", "stackC", "jobC-0001", c["ticket"])
+        clock.t += 20                                        # B: 50 s without a poll; C polled 20 s ago
+        check("line: a ticket not polled for GATE_TICKET_TTL_S is gone: its poll is 404 unknown_ticket",
+              w.wake("imggen", "stackB", "jobB-0001", b["ticket"]), (404, {"why": "unknown_ticket"}))
+        check("line: the next ticket became the head", w.wake("imggen", "stackC", "jobC-0001", c["ticket"])[1]["position"], 1)
+        check("line: /cancel removes it, a second /cancel is fine too", (w.gate.cancel(c["ticket"]), w.gate.cancel(c["ticket"]), len(w.gate.queue)),
+              ((200, {"ok": True}), (200, {"ok": True}), 0))
+        check("line: a ticket of another stack is not found", w.wake("imggen", "stackB", "jobB-0009", w.wake("imggen", "stackD", "jobD-0001")[1]["ticket"])[0], 404)
+
+        # 9. a chained job: three wakes with one job id are one job; a poll after a lost grant answer is not queued twice
+        w = QWorld(G, clock)
+        w.ready("vidgen")
+        for _ in range(3):
+            code, a = w.wake("vidgen", "stackA", "jobA-0001", units=3)
+        la = w.lease("stackA", "vidgen")
+        check("line: 3 wakes of one job id are one hold of 3 wakes", (code, len(la.holds), la.holds["jobA-0001"]["wakes"], w.occ("vidgen")), (200, 1, 3, 1))
+        check("line: its /done with the job id frees the slot", (w.gate.done(a["lease"], 3, "jobA-0001")[0], w.occ("vidgen"), la.inflight), (200, 0, 0))
+        w.wake("vidgen", "stackA", "jobA-0002")
+        code, b = w.wake("vidgen", "stackB", "jobB-0001")
+        w.gate.done(a["lease"], 1, "jobA-0002")
+        code, g = w.wake("vidgen", "stackB", "jobB-0001", b["ticket"])
+        code2, g2 = w.wake("vidgen", "stackB", "jobB-0001", b["ticket"])      # the grant answer was lost: the client polls again
+        check("line: a poll after a lost grant gets the same lease, not a new ticket", (code, code2, g2.get("lease") == g.get("lease"), len(w.gate.queue)), (200, 200, True, 0))
+        check("line: and still one job", w.lease("stackB", "vidgen").holds["jobB-0001"]["wakes"], 2)
+
+        # 10. a killed client: its hold keeps the slot while /status says busy, and frees it about GATE_HOLD_GRACE_S after the service is idle
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        w.wake("imggen", "stackA", "jobA-0001")              # never says done
+        w.status["imggen"] = {"busy": True, "eta_s": 20.0, "avg_s": 30.0}
+        clock.t += 200
+        w.seen()
+        code, b = w.wake("imggen", "stackB", "jobB-0001")
+        check("line: a silent job whose service says busy still holds the slot", (code, b.get("position")), (202, 1))
+        check("line: the eta uses the service's own eta_s (20 s, rounded up to 10)", b["eta_s"], 20)
+        w.status["imggen"] = QWorld.IDLE
+        w.seen()
+        check("line: just after the service went idle the silent job still holds it (the grace counts from the last busy /status, not the last wake)",
+              w.wake("imggen", "stackB", "jobB-0001", b["ticket"])[1].get("queued"), True)
+        for _ in range(3):
+            clock.t += 31
+            w.seen()
+            last = w.wake("imggen", "stackB", "jobB-0001", b["ticket"])
+        check("line: past the grace with the service idle, the slot is free: the head is granted", last[0], 200)
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        w.wake("imggen", "stackX")                           # an older client, no job id, no done yet
+        check("line: an older client's job in flight occupies the slot for the line", w.wake("imggen", "stackB", "jobB-0001")[1].get("position"), 1)
+        clock.t += 100
+        w.seen()
+        check("line: and is free once it is past the grace and the service is idle", w.occ("imggen"), 0)
+
+        # 11. caps and the age limit
+        w = QWorld(G, clock, GATE_QUEUE_MAX="3", GATE_QUEUE_PER_STACK="2", GATE_TICKET_MAX_S="100", GATE_TICKET_TTL_S="100000")
+        w.ready("imggen")
+        w.wake("imggen", "stackX", "jobX-0001")
+        got = [w.wake("imggen", st, j)[0] for st, j in (("stackA", "jobA-0001"), ("stackA", "jobA-0002"), ("stackA", "jobA-0003"), ("stackB", "jobB-0001"), ("stackC", "jobC-0001"))]
+        check("line: queue_full per stack (3rd of A) and in total (C is the 4th)", got, [202, 202, 409, 202, 409])
+        check("line: queue_full is a fixed word", w.wake("imggen", "stackC", "jobC-0001"), (409, {"why": "queue_full"}))
+        t1 = next(t for t in w.gate.queue if t["job"] == "jobB-0001")["id"]
+        clock.t += 101
+        check("line: a ticket past GATE_TICKET_MAX_S gets queue_timeout", w.wake("imggen", "stackB", "jobB-0001", t1), (409, {"why": "queue_timeout"}))
+
+        # 12. ETA: in-flight remainder + est x units of the tickets ahead + the model load; ledger seed and job_s
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        w.wake("imggen", "stackX", "jobX-0001")
+        w.status["imggen"] = {"busy": True, "eta_s": 25.0, "avg_s": 30.0}
+        w.seen()
+        _, b1 = w.wake("imggen", "stackB", "jobB-0001", units=3)
+        _, c1 = w.wake("imggen", "stackC", "jobC-0001")
+        _, v1 = w.wake("vidgen", "stackD", "jobD-0001")
+        check("line: eta of the head = the service's own eta_s, rounded up to 10", b1["eta_s"], 30)
+        check("line: eta of the second = that + 30 s x 3 units", c1["eta_s"], 120)
+        check("line: eta of a video behind them = 25 + 30 x 3 + 30 + its model load (120), rounded up", v1["eta_s"], 270)
+        with open(os.path.join(w.env.state_dir, "usage.jsonl"), "a") as f:
+            f.write(json.dumps({"service": "vidgen", "job_s": 500, "job_n": 2}) + "\n" + "garbage\n")
+        check("line: a new gate takes job_s of the ledger as its estimate", w.new_gate().est_seed.get("vidgen"), 500)
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        code, a = w.wake("imggen", "stackA", "jobA-0001")
+        clock.t += 40
+        w.gate.done(a["lease"], 1, "jobA-0001")
+        w.gate.stop_service("imggen", "test")
+        rec = [x for x in w.env.ledger() if x["service"] == "imggen"][-1]
+        check("line: the ledger line of the run has job_s and job_n", (rec.get("job_s"), rec.get("job_n")), (40, 1))
+
+        # 13-14. /state in counts only; sleep, task and bench see the line; /off drops a stack's tickets
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        w.wake("imggen", "stackX", "jobX-0001")
+        _, q = w.wake("imggen", "stackB", "jobB-0001")
+        st = w.gate.state()
+        check("line: /state queue counts", (st["queue"]["waiting"], st["queue"]["services"]["imggen"], isinstance(st["queue"]["oldest_s"], int)), (1, 1, True))
+        check("line: no stack, ticket or job id in /state or a queued answer",
+              any(x in json.dumps(st) + json.dumps(q) for x in ("stackB", "stackX", "jobB", "jobX")), False)
+        check("line: the host may not sleep while a ticket waits", (st["sleep_ok"], "queue" in st["sleep_why"]), (False, True))
+        check("line: the gate's own task waits too", w.gate.task_busy(), "services")
+        check("line: /off of a stack drops its tickets", (w.gate.off("stackB", None)[0], len(w.gate.queue)), (200, 0))
+        check("line: an empty line: /state oldest_s null", w.gate.state()["queue"], {"waiting": 0, "services": {"imggen": 0, "vidgen": 0, "vidpost": 0}, "oldest_s": None})
+        # a service outside the line ignores "queue": today's path, no hold
+        code, l = w.wake("llm", "stackB", "jobB-0002")
+        check("line: llm ignores queue (no ticket, no hold)", (code in (200, 202), len(w.gate.queue), w.lease("stackB", "llm").holds), (True, 0, {}))
+
+        # 16. a batch lease holds the picture model: a video is refused at once (the line cannot free it), the batch's next picture goes on
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        bb = lambda job, ticket=None: dict(w.body("imggen", "stackA", job, ticket), mode="batch", batch="batchAAA1", jobs=5)
+        code, a1 = w.gate.wake(bb("jobA-0001"))
+        w.gate.done(a1["lease"], 1, "jobA-0001")
+        check("line: a video while a batch lease holds the picture model: today's 409 exclusive, no ticket",
+              (w.wake("vidgen", "stackB", "jobB-0001"), len(w.gate.queue)), ((409, {"why": "exclusive"}), 0))
+        code, a2 = w.gate.wake(bb("jobA-0002"))
+        check("line: and the batch's next picture is granted at once", (code, "lease" in a2), (200, True))
+        # the same when the memory missing is not the gate's (a process outside it)
+        w = QWorld(G, clock)
+        w.env.mod(free=3000)
+        check("line: no room and nothing of the gate's to free (memory used outside it): today's 409 vram, no ticket",
+              (w.wake("imggen", "stackB", "jobB-0001"), len(w.gate.queue)), ((409, {"why": "vram"}), 0))
+
+        # 17. a chain segment runs past the grace: one idle /status in the gap between two segments does not free its slot
+        w = QWorld(G, clock)
+        w.ready("vidgen")
+        w.wake("vidgen", "stackA", "jobA-0001", units=2)
+        w.status["vidgen"] = {"busy": True, "eta_s": 300.0, "avg_s": 420.0}
+        clock.t += 400
+        w.seen()
+        w.status["vidgen"] = QWorld.IDLE
+        w.seen()
+        code, b = w.wake("vidgen", "stackB", "jobB-0001")
+        check("line: another bot's video in the gap between two segments is queued (the grace counts from the last busy /status)",
+              (code, b.get("queued"), w.occ("vidgen")), (202, True, 1))
+        code, a = w.wake("vidgen", "stackA", "jobA-0001", units=2)
+        check("line: the chain's next segment goes on and the slot stays one job", (code, w.occ("vidgen")), (200, 1))
+
+        # 18. the eviction asked by a wake of the line keeps the strict in-flight test outside QUEUED (a transcode mid-upload says idle)
+        w = QWorld(G, clock)
+        w.ready("transcoder")
+        w.wake("transcoder", "stackA")                        # in flight, no done; its /status says idle meanwhile
+        clock.t += 100
+        w.seen()
+        code, v = w.wake("vidgen", "stackB", "jobB-0001")
+        check("line: a queued video does not evict a transcoder with a call in flight", (code, v.get("queued"), w.env.running("transcoder"),
+              [x["stop_reason"] for x in w.env.ledger() if x["service"] == "transcoder"]), (202, True, True, []))
+
+        # 19. try (a host that is not the client's last): a slot only when the line is empty, never a ticket
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        tb = lambda stack, job: dict(w.body("imggen", stack, job), **{"try": True})
+        code, a = w.gate.wake(tb("stackA", "jobA-0001"))
+        check("line: try + an empty line + a free slot: today's 200", (code, "lease" in a), (200, True))
+        check("line: try + the slot taken: 409 queue_busy, no ticket", (w.gate.wake(tb("stackB", "jobB-0001")), len(w.gate.queue)),
+              ((409, {"why": "queue_busy"}), 0))
+        code, c = w.wake("imggen", "stackC", "jobC-0001")
+        w.gate.done(a["lease"], 1, "jobA-0001")
+        check("line: try with a ticket waiting: 409 queue_busy even with the slot free (it never goes ahead of the line)",
+              (w.gate.wake(tb("stackB", "jobB-0001")), len(w.gate.queue)), ((409, {"why": "queue_busy"}), 1))
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        code, a = w.wake("imggen", "stackA", "jobA-0001")
+        check("line: try + exclusive: today's 409, no ticket", (w.gate.wake(dict(w.body("vidgen", "stackB", "jobB-0001"), **{"try": True})), len(w.gate.queue)),
+              ((409, {"why": "exclusive"}), 0))
+
+        # nit: a resend of the first wake of a job reuses its ticket; /off makes the next poll say queue_off
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        w.wake("imggen", "stackX", "jobX-0001")
+        code, b1 = w.wake("imggen", "stackB", "jobB-0001")
+        code, b2 = w.wake("imggen", "stackB", "jobB-0001")
+        check("line: a resent first wake of the same job gets the same ticket, not a second one", (b1["ticket"] == b2["ticket"], len(w.gate.queue)), (True, 1))
+        w.gate.off("stackB", None)
+        check("line: after /off of the stack its ticket's poll says queue_off", w.wake("imggen", "stackB", "jobB-0001", b1["ticket"]), (409, {"why": "queue_off"}))
+        code, b3 = w.wake("imggen", "stackB", "jobB-0002")
+        w.gate.off("stackB", None, keep_queue=True)
+        check("line: /off with keep_queue leaves the stack's tickets waiting", (len(w.gate.queue), w.wake("imggen", "stackB", "jobB-0002", b3["ticket"])[0]), (1, 202))
+
+        # nit: a head whose client stopped polling is passed over (it keeps its place) instead of stalling the line until its TTL
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        code, a = w.wake("imggen", "stackA", "jobA-0001")
+        code, b = w.wake("imggen", "stackB", "jobB-0001")     # head, then its client dies
+        code, c = w.wake("imggen", "stackC", "jobC-0001")
+        w.gate.done(a["lease"], 1, "jobA-0001")
+        clock.t += 4
+        check("line: the second does not overtake a head that still polls", w.wake("imggen", "stackC", "jobC-0001", c["ticket"])[1].get("position"), 2)
+        clock.t += 6
+        code, g = w.wake("imggen", "stackC", "jobC-0001", c["ticket"])
+        check("line: a head not polled for more than 2 x its poll_s is passed over", (code, "lease" in g), (200, True))
+
+        # nit: the job time ends at the service's last busy /status, not at the /done after the client's own work
+        w = QWorld(G, clock)
+        w.ready("imggen")
+        code, a = w.wake("imggen", "stackA", "jobA-0001")
+        w.status["imggen"] = {"busy": True, "eta_s": 10.0, "avg_s": None}
+        clock.t += 25
+        w.seen()
+        w.status["imggen"] = QWorld.IDLE
+        clock.t += 60                                         # the client converts and sends the picture, then says done
+        w.gate.done(a["lease"], 1, "jobA-0001")
+        check("line: the measured job time is the last busy read + one tick (35 s), not the 85 s to the /done", round(w.gate.est_ewma["imggen"]), 25 + int(w.cfg.tick_s))
+        w.gate.stop_service("imggen", "test")
+        w.ready("imggen", "warm2")
+        w.status["imggen"] = {"busy": False, "eta_s": None, "avg_s": None, "asleep": True}
+        w.seen()
+        code, a = w.wake("imggen", "stackA", "jobA-0002")
+        check("line: a job granted while the container is up but its model asleep is marked cold", w.lease("stackA", "imggen").holds["jobA-0002"]["cold"], True)
+    finally:
+        G.time = real_time
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    # 15. validate
+    good = {"port": 8660, "stack": "s", "mode": "interactive"}
+    check("validate: an old body is unchanged (no queue keys)", "queue" in G.validate("/wake", good), False)
+    check("validate: queue with a job, units and ticket", G.validate("/wake", dict(good, queue=True, job="abcdef0123", units=3, ticket="00ff"))["units"], 3)
+    check("validate: queue without a job, units 0 or 11, a short job, a bad ticket, a non-bool queue: rejected",
+          [G.validate("/wake", dict(good, **kw)) for kw in ({"queue": True}, {"queue": True, "job": "abcdef0123", "units": 0},
+                                                          {"queue": True, "job": "abcdef0123", "units": 11}, {"queue": True, "job": "abc"},
+                                                          {"queue": True, "job": "abcdef0123", "ticket": "../x"}, {"queue": "yes"})], [None] * 6)
+    check("validate: /done with a job; /cancel needs a ticket", (G.validate("/done", {"lease": "L1", "job": "abcdef0123"})["job"], G.validate("/cancel", {}),
+                                                                 G.validate("/cancel", {"ticket": "00ff"})), ("abcdef0123", None, {"ticket": "00ff"}))
+
+
+def queue_scenario():
+    """The shared line over HTTP on a real gate process: a slow docker start of the head never stalls the polls of the others; /cancel and the
+    new fields are checked at the door."""
+    env = Env()
+    g = Gate(env, extra={"STUB_START_DELAY": "2"})
+    fk = FakeService(g.ports["imggen"])
+    qb = lambda stack, job, ticket=None: dict({"port": g.ports["imggen"], "stack": stack, "mode": "interactive", "queue": True, "job": job},
+                                             **({"ticket": ticket} if ticket else {}))
+    box = {}
+    t = threading.Thread(target=lambda: box.update(a=g.j("/wake", qb("stackA", "jobA-0001"))))
+    t.start(); time.sleep(0.5)
+    t1 = time.time()
+    code, b = g.j("/wake", qb("stackB", "jobB-0001"))
+    check("http line: while the head's docker start runs, another wake is queued at once", (code, b.get("position"), time.time() - t1 < 1.0), (202, 2, True))
+    t1 = time.time()
+    code, b2 = g.j("/wake", qb("stackB", "jobB-0001", b["ticket"]))
+    check("http line: and its poll answers within a second", (code, time.time() - t1 < 1.0), (202, True))
+    t.join()
+    check("http line: the head got today's 202 with a lease", (box["a"][0], "lease" in box["a"][1]), (202, True))
+    check("http line: one docker start only", env.calls("docker start"), ["docker start imggen"])
+    check("http line: /state shows one job of one slot and one waiting", (g.state()["services"]["imggen"]["jobs"], g.state()["queue"]["waiting"]), (1, 1))
+    check("http line: /done with the job frees the slot", (g.j("/done", {"lease": box["a"][1]["lease"], "job": "jobA-0001"})[0], g.state()["services"]["imggen"]["jobs"]), (200, 0))
+    code, gb = g.j("/wake", qb("stackB", "jobB-0001", b["ticket"]))
+    check("http line: the head's next poll is granted", (code in (200, 202), "lease" in gb), (True, True))
+    code, c = g.j("/wake", qb("stackC", "jobC-0001"))
+    check("http line: /cancel 200, twice", (g.j("/cancel", {"ticket": c["ticket"]}), g.j("/cancel", {"ticket": c["ticket"]})), ((200, {"ok": True}),) * 2)
+    check("http line: bad fields are 400", [g.j("/wake", dict(qb("stackC", "jobC-0001"), **kw))[0] for kw in ({"job": None}, {"units": 11}, {"ticket": "a b"})]
+          + [g.j("/cancel", {"ticket": 5})[0], g.j("/done", {"lease": "x", "job": "short"})[0]], [400] * 5)
+    check("http line: an old body still gets today's answer on the running service", sorted(g.wake("imggen", stack="stackD")[1]), ["eta_s", "lease", "running"])
+    check("http line: no unexpected calls", env.calls("UNEXPECTED"), [])
+    fk.srv.shutdown(); g.stop()
+
+
 if __name__ == "__main__":
-    for fn in (power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
+    for fn in (queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
                busy_stop_scenario, evict_scenario, power_retry_scenario, block_match_scenario, socket_scenario, install_scenario,
                run_services_scenario):
         try:

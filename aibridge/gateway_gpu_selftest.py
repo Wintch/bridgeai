@@ -73,7 +73,7 @@ def fake_service():
 
 
 def fake_gate():
-    """A gate: records every call; /wake answers what st["wake"][port] says (default 200 with lease L<port>)."""
+    """A gate: records every call; /wake answers what st["wake"][port] says (default 200 with lease L<port>; a list is a script, one answer per wake)."""
     st = {"calls": [], "wake": {}, "on_wake": None, "on_off": None, "release": 200, "stopped": ["imggen"], "state": {}}
 
     class H(BaseHTTPRequestHandler):
@@ -95,7 +95,13 @@ def fake_gate():
             if self.path == "/wake":
                 if st["on_wake"]:
                     st["on_wake"](body)
-                code, obj = st["wake"].get(body["port"], (200, {"lease": f"L{body['port']}", "running": True, "eta_s": 0}))
+                ans = st["wake"].get(body["port"], (200, {"lease": f"L{body['port']}", "running": True, "eta_s": 0}))
+                if isinstance(ans, list):                    # a script of answers, one per /wake; the last one repeats
+                    ans = ans.pop(0) if len(ans) > 1 else ans[0]
+                if ans is None:                              # no answer at all: the connection is closed (a gate restarting)
+                    self.close_connection = True
+                    return
+                code, obj = ans
                 return self.reply(code, obj)
             if self.path == "/off" and st["on_off"]:
                 st["on_off"](body)
@@ -109,6 +115,11 @@ def fake_gate():
 
 def posts(gate, path):
     return [c[3] for c in gate["calls"] if c[0] == "POST" and c[1] == path]
+
+
+def plain(bodies):
+    """The bodies without the shared line's job id (a picture, a video and enhance send one; its own checks are in section 24)."""
+    return [{k: v for k, v in b.items() if k != "job"} for b in bodies]
 
 
 cfgp, logp, batchp = os.path.join(tmp, "gateways.json"), os.path.join(tmp, "log.jsonl"), os.path.join(tmp, "batch.json")
@@ -157,8 +168,10 @@ def image(out=IMG):
 setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk"})
 code, out, _ = image()
 check("200: the image is made", (code, os.path.exists(IMG)), (0, True))
-check("200: wake body has the port, the stack, interactive mode", posts(gate, "/wake"), [{"port": sport, "stack": "stk", "mode": "interactive", "batch": None, "jobs": None}])
-check("200: /done for the lease after the job", posts(gate, "/done"), [{"lease": f"L{sport}"}])
+check("200: wake body has the port, the stack, interactive mode (and the shared line's fields)", plain(posts(gate, "/wake")),
+      [{"port": sport, "stack": "stk", "mode": "interactive", "batch": None, "jobs": None, "queue": True, "units": 1}])
+check("200: /done for the lease after the job, with the job id of its wake", (plain(posts(gate, "/done")), posts(gate, "/done")[0]["job"] == posts(gate, "/wake")[0]["job"]),
+      ([{"lease": f"L{sport}"}], True))
 check("every gate call carries the Bearer token", {c[2] for c in gate["calls"]}, {f"Bearer {GT}"})
 check("a host with no stack name in the config sends 'stack'", (setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}}), image()[0], posts(gate, "/wake")[-1]["stack"])[1:], (0, "stack"))
 setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk"})
@@ -171,7 +184,7 @@ gate["on_wake"] = lambda b: threading.Timer(0.3, lambda: svc.update(up=True)).st
 t = time.time()
 code, out, err = image()
 check("202: waited for the service then made the image", (code, svc["posts"][-1], 0.25 < time.time() - t < 4), (0, "/image", True))
-check("202: /done sent for that lease", posts(gate, "/done"), [{"lease": "Lslow"}])
+check("202: /done sent for that lease", plain(posts(gate, "/done")), [{"lease": "Lslow"}])
 check("202: the wait is announced on stderr only", ("starting" in err, "starting" in out), (True, False))
 
 # 3. wake 202 but the service never answers within the ready budget: treated as off
@@ -181,7 +194,7 @@ gate["wake"][sport] = (202, {"lease": "Lnever", "running": False, "eta_s": 0.2})
 gate["on_wake"] = None
 code, out, _ = image()
 check("202 that never turns up: off, exit 3, fixed sentence", (code, out.startswith("GPU: off.")), (3, True))
-check("202 that never turns up: /done is still sent", posts(gate, "/done"), [{"lease": "Lnever"}])
+check("202 that never turns up: /done is still sent", plain(posts(gate, "/done")), [{"lease": "Lnever"}])
 
 # 4. every refusal reason has its fixed sentence and exit 5; host text is never shown
 svc["up"] = True
@@ -423,11 +436,12 @@ for _ in range(3):
     m.gate_ready(hh, "image")
 check("chain: three wakes of one lease, one entry kept with the count", [(x["lease"], x["wakes"]) for x in m.GATE["leases"]], [("Lchain", 3)])
 m.gate_finish()
-check("chain: one /done says how many wakes it covers", posts(gate, "/done"), [{"lease": "Lchain", "wakes": 3}])
+check("chain: one /done says how many wakes it covers", plain(posts(gate, "/done")), [{"lease": "Lchain", "wakes": 3}])
+check("chain: the three wakes and the /done carry one job id", len({b["job"] for b in posts(gate, "/wake") + posts(gate, "/done")}), 1)
 gate["calls"].clear()
 m.gate_ready(dict(hh), "image")
 m.gate_finish()
-check("one wake: the plain /done, as before", posts(gate, "/done"), [{"lease": "Lchain"}])
+check("one wake: the plain /done, as before", plain(posts(gate, "/done")), [{"lease": "Lchain"}])
 gate["wake"].pop(sport, None)
 
 # 13. garbage from a gate is never trusted
@@ -538,7 +552,7 @@ def exclusive_case(status, label, want_off):
     check(f"exclusive, {label}: /off sent {want_off} time(s)", (len(posts(gate, "/off")), len(posts(gate, "/wake"))), (want_off, 2 if want_off else 1))
     return code, out
 code, out = exclusive_case({"state": "idle", "busy": 0, "queued": 0}, "own service idle", 1)
-check("exclusive, own service idle: /off for this stack (all services) then the picture is made", (code, posts(gate, "/off")), (0, [{"stack": "stk", "port": None}]))
+check("exclusive, own service idle: /off for this stack (all services, its other jobs kept in the line) then the picture is made", (code, posts(gate, "/off")), (0, [{"stack": "stk", "port": None, "keep_queue": True}]))
 code, out = exclusive_case({"state": "running", "busy": 1, "queued": 0}, "own service working", 0)
 check("exclusive, own service working: refused, exit 5", code, 5)
 code, out = exclusive_case(None, "no status (older image)", 0)
@@ -603,7 +617,7 @@ svc["up"] = False
 gate["calls"].clear()
 code, out, err = image()
 check("silent before and after the start: the lease is given back, exit 3, 'not reachable from this bot' with the hand-off offer, a note",
-      (code, len(posts(gate, "/wake")), posts(gate, "/done"), "not reachable from this bot" in out, "ask the operator" in out, "cannot be reached" in err),
+      (code, len(posts(gate, "/wake")), plain(posts(gate, "/done")), "not reachable from this bot" in out, "ask the operator" in out, "cannot be reached" in err),
       (3, 1, [{"lease": f"L{sport}"}], True, True, True))
 check("no task board in the config: the hand-off through gateway tareas is not offered", "gateway tareas" in out, False)
 setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk", "tareas": {"url": "http://x", "repo": "o/t", "me": "b"}})
@@ -692,6 +706,151 @@ m.ensure_out_dir(os.path.join(wd, "a", "..", "b", "x.png"), m.IMAGE_OUT)
 check("ensure_out_dir: nothing for a path with '..'", (os.path.exists(os.path.join(wd, "a")), os.path.exists(os.path.join(wd, "b"))), (False, False))
 code, out, _ = run(["image", "--", "a red square", os.path.join(wd, "imagenes", "y.png")])
 check("image into a missing folder of the work dir: made", (code, os.path.exists(os.path.join(wd, "imagenes", "y.png"))), (0, True))
+
+# 24. the gate's shared line: a picture, a video and enhance ask for it; a queued answer is waited out with the ticket, polls follow poll_s
+# (clamped), the place is said once and then on a change (numbers only), the budget ends in /cancel and the queue_timeout sentence
+def Q(pos, eta=30, poll=3, ticket="T1"):
+    return (202, {"queued": True, "ticket": ticket, "position": pos, "eta_s": eta, "poll_s": poll})
+
+
+OK200 = (200, {"lease": "Lq", "running": True, "eta_s": 0})
+setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk"})
+svc["up"], svc["status"], gate["on_wake"], gate["on_off"] = True, None, None, None
+real_sleep, slept = time.sleep, []
+
+
+def fake_sleep(x):
+    slept.append(x)
+    real_sleep(0.01)
+
+
+time.sleep = fake_sleep
+try:
+    gate["calls"].clear(); slept.clear()
+    gate["wake"][sport] = [Q(2, 90, 10), Q(2, 80, 99), Q(1, 30, 0), OK200]
+    m.GATE_QUEUE_SAY_S = 0
+    code, out, err = image()
+    w = posts(gate, "/wake")
+    check("line: queued, then its turn: the picture is made", (code, os.path.exists(IMG), svc["posts"][-1]), (0, True, "/image"))
+    check("line: the first wake asks for the line with a job id; the polls carry the ticket and the same job",
+          (w[0].get("queue"), len(w[0].get("job", "")), "ticket" in w[0], [x.get("ticket") for x in w[1:]], len({x["job"] for x in w})), (True, 16, False, ["T1"] * 3, 1))
+    check("line: the polls follow poll_s, clamped to 2-15 s", [x for x in slept if x >= 1], [10, 15, 2])
+    check("line: the place is said on a change only (number 2 once, then number 1 in the shorter note that does not ask to tell the person again)",
+          (err.count("this job is number 2 in line"), err.count("now number 1 in the GPU machine's line"), err.count("tell the person once")), (1, 1, 1))
+    check("line: the turn is said, the note asks not to retry", ("its turn came after" in err, "do not retry" in err, "in line" in out), (True, True, False))
+    check("line: /done carries the job, no /cancel", (posts(gate, "/done")[0].get("job") == w[0]["job"], posts(gate, "/cancel")), (True, []))
+    # host junk in the numbers is never printed; a first estimate over 2 minutes adds the background hint once
+    gate["calls"].clear()
+    gate["wake"][sport] = [(202, {"queued": True, "ticket": "T1", "position": "<b>SECRET</b>", "eta_s": "SECRET2", "poll_s": "x"}), Q(3, 400), Q(2, 300), OK200]
+    code, out, err = image()
+    check("line: junk position and eta are printed as ? and an unknown time, never the host text", ("SECRET" in err + out, "number ? in line" in err, "an unknown time" in err), (False, True, True))
+    check("line: a first estimate over 2 minutes does not add the hint later (only on the first note)", err.count("background=true"), 0)
+    gate["calls"].clear()
+    gate["wake"][sport] = [Q(1, 400), OK200]
+    code, out, err = image()
+    check("line: a first estimate over 2 minutes adds the background hint once", (code, err.count("background=true"), "about 7 minutes" in err), (0, 1, True))
+    m.GATE_QUEUE_SAY_S = 60
+    # the budget runs out: /cancel with the ticket, exit 5, the fixed sentence, logged as gate_queue_timeout
+    gate["calls"].clear()
+    gate["wake"][sport] = [Q(1, 30, 0, "Tbud")]
+    m.GATE_QUEUE_WAIT["image"] = 0.3
+    t = time.time()
+    code, out, err = image()
+    m.GATE_QUEUE_WAIT["image"] = 600
+    check("line: out of its budget: /cancel with the ticket, exit 5, the queue_timeout sentence",
+          (code, posts(gate, "/cancel"), "did not get its turn" in out, "SECRET" in out, posts(gate, "/done")), (5, [{"ticket": "Tbud"}], True, False, []))
+    check("line: logged as gate_queue_timeout", logs()[-1].get("error"), "gate_queue_timeout")
+    # refusals: queue_full at once, vr while waiting
+    gate["calls"].clear()
+    gate["wake"][sport] = (409, {"why": "queue_full"})
+    code, out, _ = image()
+    check("line: queue_full: exit 5 and its sentence", (code, "waiting line is full" in out), (5, True))
+    gate["wake"][sport] = [Q(1), (409, {"why": "vr"})]
+    code, out, _ = image()
+    check("line: vr while waiting: exit 5 and the vr sentence, no /cancel needed", (code, "in use right now (VR, a game or video editing)" in out, posts(gate, "/cancel")), (5, True, []))
+    # the gate lost the ticket (a restart): back in line once, then the turn
+    gate["calls"].clear()
+    gate["wake"][sport] = [Q(1, ticket="Told"), (404, {"why": "unknown_ticket"}), Q(1, ticket="Tnew"), OK200]
+    code, out, _ = image()
+    w = posts(gate, "/wake")
+    check("line: unknown_ticket: one new wake without a ticket, then polls with the new one, and the picture is made",
+          (code, [x.get("ticket") for x in w]), (0, [None, "Told", None, "Tnew"]))
+    # a poll with no answer (the gate restarting, a slow grant) is sent again with the same ticket: the job never skips the line
+    gate["calls"].clear()
+    n_img = len(svc["posts"])
+    gate["wake"][sport] = [Q(1, ticket="Tn"), None, None, Q(1, ticket="Tn"), OK200]
+    code, out, _ = image()
+    check("line: polls with no answer are sent again with the same ticket, then the turn comes and the picture is made",
+          (code, [x.get("ticket") for x in posts(gate, "/wake")], len(svc["posts"]) - n_img), (0, [None, "Tn", "Tn", "Tn", "Tn"], 1))
+    check("line: and it backed off between the polls with no answer", [x for x in slept[-4:]], [3, 2, 4, 3])
+    # dropped twice by the gate: the second unknown_ticket ends the wait, never a job straight into the service
+    gate["calls"].clear()
+    n_img = len(svc["posts"])
+    gate["wake"][sport] = [Q(1, ticket="Ta"), (404, {"why": "unknown_ticket"}), Q(1, ticket="Tb"), (404, {"why": "unknown_ticket"})]
+    code, out, _ = image()
+    check("line: a second unknown_ticket: exit 5 with the queue_timeout sentence, the service never asked",
+          (code, "did not get its turn" in out, [x.get("ticket") for x in posts(gate, "/wake")], len(svc["posts"]) - n_img), (5, True, [None, "Ta", None, "Tb"], 0))
+    # a gate that stays silent for GATE_QUEUE_DEAD_S: polled with the same ticket until then, then the command goes on as with no answer
+    gate["calls"].clear()
+    m.GATE_QUEUE_DEAD_S = 0.2
+    gate["wake"][sport] = [Q(1, ticket="Td"), None]
+    code, out, _ = image()
+    m.GATE_QUEUE_DEAD_S = 120
+    w = posts(gate, "/wake")
+    check("line: a gate gone for GATE_QUEUE_DEAD_S: every poll kept the ticket, then the dead-gate fallback (the host was up)",
+          (len(w) >= 3, {x.get("ticket") for x in w[1:]}, code), (True, {"Td"}, 0))
+    # the person turned the GPU off while it waited: queue_off, its own sentence
+    gate["wake"][sport] = [Q(1, eta=0), (409, {"why": "queue_off"})]
+    code, out, err = image()
+    check("line: queue_off: exit 5 and its sentence; an eta of 0 is 'a few seconds', never 'about 0 s'",
+          (code, "turned off for this bot" in out, "about a few seconds" in err, "about 0 s" in err), (5, True, True, False))
+    check("line: queue_full does not blame other bots (it can be this bot's own cap)", "other bots" in m.GATE_SAYS["queue_full"], False)
+    # killed while it waits: main()'s finally sends /cancel
+    gate["calls"].clear()
+    gate["wake"][sport] = [Q(1, ticket="Tkill"), Q(1, ticket="Tkill")]
+    n_wake = []
+    gate["on_wake"] = lambda b: n_wake.append(1) or (len(n_wake) == 2 and os.kill(os.getpid(), signal.SIGTERM))
+    code, out, _ = image()
+    gate["on_wake"] = None
+    check("line: SIGTERM while waiting: /cancel with its ticket, no /done", (code, posts(gate, "/cancel"), posts(gate, "/done")), (143, [{"ticket": "Tkill"}], []))
+    m.GATE["ticket"] = {"gate": G, "ticket": "Tfin"}
+    gate["calls"].clear()
+    m.gate_finish()
+    check("line: gate_finish with a ticket left sends /cancel and forgets it", (posts(gate, "/cancel"), m.GATE["ticket"]), ([{"ticket": "Tfin"}], None))
+finally:
+    time.sleep = real_sleep
+    gate["wake"].pop(sport, None)
+# only image, video and vidpost ask for the line; a host that is not the last of the list adds "try" (never waits, never goes ahead)
+gate["calls"].clear()
+for kind in ("stt", "tts", "llm", "transcode", "upscale", "mosh"):
+    m.gate_ready({"name": "box", "url": url, "_up": True, "_kind": kind}, kind)
+m.gate_ready({"name": "box", "url": url, "_up": True, "_kind": "image", "_last": False}, "image")
+m.gate_ready({"name": "box", "url": url, "_up": True, "_kind": "video", "_last": True}, "video")
+check("line: stt, tts, llm, transcode, upscale and mosh never send queue; an image host that is not the last sends queue + try; the last video host queue only",
+      [(b.get("queue"), b.get("try")) for b in posts(gate, "/wake")], [(None, None)] * 6 + [(True, True), (True, None)])
+m.GATE["leases"].clear()
+m.gate_finish()
+# two image hosts: the first answers queue_busy to its "try", the picture is made at the second
+setconf({"image": [{"name": "a", "url": url}, {"name": "b", "url": url}], "gates": {"a": G, "b": G}, "stack": "stk"})
+gate["calls"].clear()
+gate["wake"][sport] = [(409, {"why": "queue_busy"}), (200, {"lease": "Lb", "running": True, "eta_s": 0})]
+code, out, _ = image()
+gate["wake"].pop(sport, None)
+check("line: queue_busy at a host that is not the last moves on to the next one, which is asked without try",
+      (code, [b.get("try") for b in posts(gate, "/wake")]), (0, [True, None]))
+setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk"})
+m.GATE["leases"].clear()
+m.gate_finish()
+check("line: ranked marks only its last entry", [h.get("_last") for h in (setconf({"image": [{"name": "a", "url": url}, {"name": "b", "url": url}], "gates": {"box": G}}), m.ranked("image"))[1]], [False, True])
+setconf({"image": [{"name": "box", "url": url}], "gates": {"box": G}, "stack": "stk"})
+# gpu status shows the line in counts only
+gate["state"] = {"blocked": None, "gpu": {}, "services": {}, "queue": {"waiting": 2, "services": {"imggen": 2}, "oldest_s": 40}}
+code, out, _ = run(["gpu", "status"])
+check("line: gpu status says how many jobs wait in the shared line", "shared line: 2 job(s) waiting" in out, True)
+gate["state"] = {"blocked": None, "gpu": {}, "services": {}, "queue": {"waiting": "<script>", "services": {}}}
+code, out, _ = run(["gpu", "status"])
+check("line: a junk count is not shown", ("shared line" in out, "<script>" in out), (False, False))
+gate["state"] = {}
 
 print("gateway_gpu_selftest: " + ("FAILED: " + "; ".join(FAIL) if FAIL else "all ok"))
 sys.exit(1 if FAIL else 0)

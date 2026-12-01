@@ -96,6 +96,12 @@ A clock thread (every `PLACE_TICK_S`, 60) closes a place after `PLACE_IDLE_S` (1
 | `GATE_BENCH_TTL_S` | 3600 | a bench that is not ended restores the old limit after this long |
 | `GATE_STATE_DIR` | `~/.local/state/bridgeai-gate` | busy switch, saved power limit, usage ledger |
 | `GATE_POWER_PROFILES` | `gpu-host/power_profiles.conf` | per-GPU limits |
+| `GATE_SLOTS_<SERVICE>` | 1 | jobs at once of a service in the shared line (imggen, vidgen, vidpost) |
+| `GATE_QUEUE_MAX`, `GATE_QUEUE_PER_STACK` | 32, 8 | tickets waiting in the shared line, in all and of one stack; more get `409 queue_full` |
+| `GATE_TICKET_TTL_S` | 45 | a ticket not polled for this long is dropped (its client is gone) |
+| `GATE_TICKET_MAX_S` | 10800 | a ticket older than this gets `409 queue_timeout` (a backstop; the client's own budget ends first) |
+| `GATE_HOLD_GRACE_S` | 90 | a job with no `/done` stops holding its slot this long after the service went idle (the later of its last wake and the last `/status` that said busy) |
+| `GATE_HEAD_EVAL_S` | 5 | the head of the line, refused for room, is tried again at most this often (at once after a `/done` or a start/stop) |
 
 ## Rules
 
@@ -105,6 +111,9 @@ A clock thread (every `PLACE_TICK_S`, 60) closes a place after `PLACE_IDLE_S` (1
   `evicted`). A service with a job in flight, one that works according to its own `/status`, one under a batch lease and one
   started by hand (no lease) are never evicted.
 - Refused with `bench` while a power bench runs (see Bench), unless the wake carries the bench id.
+- Shared line (imggen, vidgen, vidpost): see "Shared line" below. A client that sends `"queue": true` waits in arrival order instead of
+  getting `vram` or `exclusive`, and instead of colliding with another bot's job inside a running service (those services take one job
+  and answer 429 to a second). `vr`, `busy`, `maintenance` and `bench` are never queued, nor a refusal for room the line cannot free.
 - A wake on a service that was started a moment ago answers 202 with the time left of its ready budget until the service's own
   `/healthz` answers, so a second caller never posts to a service that is still loading.
 - Interactive work (a person's one-off request) stays up until `gateway gpu off` or until `GATE_IDLE_S` without activity. A job in
@@ -119,6 +128,61 @@ A clock thread (every `PLACE_TICK_S`, 60) closes a place after `PLACE_IDLE_S` (1
   is kept and the restore is retried every tick (logged once).
 - Docker start and stop, nvidia-smi and the HTTP probes never run under the state lock, so a slow `docker stop` does not stall
   other requests. Connections that stay idle are closed after `GATE_SOCKET_TIMEOUT_S`.
+
+## Shared line
+
+The services the bots share answer one job at a time: imggen, vidgen and vidpost take a lock that is not waited for (a second job gets
+429 at once), mosher has a semaphore of 1 (429), the transcoder 2 NVENC slots and 1 AV1 slot (429), the upscaler and tts a lock that is
+waited for, stt waits a little then answers 429, llm (llama.cpp `-np 2`) queues by itself. Before the line a running service was "never
+refused": a second bot got 200 from the gate and then 429 from the service, and every bot retried on its own, so whoever asked first
+after the slot freed won.
+
+With `"queue": true` and a `job` id in the `/wake` body (one id per client command, 8-64 chars; `units` 1-10 is its size, a chained
+video's segments) a QUEUED service (`imggen`, `vidgen`, `vidpost`; `GATE_SLOTS_<SERVICE>`, default 1) gets:
+
+| answer | when |
+|---|---|
+| today's `200` / `202` with a lease | the slot is free and nobody waits, or it is this ticket's turn |
+| `202 {"queued": true, "ticket", "position", "eta_s", "poll_s"}` | the slot is taken, or someone waits, or the card has no room for it yet (`vram`, `exclusive`) |
+| today's `409` `vram` / `exclusive`, no ticket | the room cannot be freed by waiting: a service in the way is held by a batch lease (never evicted; the batch's own next jobs would wait behind this one), or the memory missing is not the gate's (free + every running service not under a batch is still short) |
+| `409 {"why": "queue_busy"}`, no ticket | the wake also has `"try": true` (a client with another host to try) and the line is not empty or the slot is taken |
+| `409 {"why": "queue_full"}` | `GATE_QUEUE_MAX` tickets wait, or `GATE_QUEUE_PER_STACK` of that stack |
+| `409 {"why": "queue_timeout"}` | the ticket is older than `GATE_TICKET_MAX_S` |
+| `409 {"why": "queue_off"}` | the stack's tickets were dropped by `/off` (the person turned the GPU off) |
+| `404 {"why": "unknown_ticket"}` | the ticket was dropped (no poll for `GATE_TICKET_TTL_S`) or the gate restarted: wake again without it |
+| `409` `vr` / `busy` / `maintenance` / `bench` | never queued: on the first wake or on any poll (the ticket is dropped) |
+
+The client polls with the same body plus `ticket` every `poll_s` (3 s at positions 1 and 2, else 10 s) and sends `POST /cancel {"ticket"}`
+when it gives up; `/off` of a stack drops its tickets (unless `"keep_queue": true`, the gateway freeing its own idle lease). A first wake
+sent again for a job that already has a ticket gets that ticket. Then `POST /done {lease, wakes, job}` frees the slot.
+
+- One line per gate, so per card: a picture and a video are ordered in the same line (they exclude each other through VRAM and the
+  video model). Only the next ticket is granted, on its own poll, through the normal wake path (evictions, start, probe). A ticket not
+  polled for more than twice its `poll_s` (+2 s) keeps its place but is passed over meanwhile, so a dead client does not stall the line
+  for `GATE_TICKET_TTL_S`.
+- Order: (rank within its stack, arrival). Round-robin between bots, first come first served within one bot: a burst of twenty
+  pictures from one bot costs another bot's single job at most one job per round. A ticket's rank only falls, so nobody starves.
+- A slot is held by each job id with no `/done` (all of its wakes are one job: chain segments, retries, a poll whose grant answer was lost
+  never queue twice) and by each lease of an older client with wakes in flight. Either stops counting `GATE_HOLD_GRACE_S` after the
+  service went idle: the later of its last wake and the last `/status` that said busy, read every tick (an unreadable one counts as
+  busy), so a killed client frees the slot in about 90-100 s with no heartbeat, and a chain segment that runs for minutes keeps it. For a
+  queued wake the same rule decides whether a job held by a job id still keeps a QUEUED service from an eviction; wakes of no job id and
+  every other service keep the strict in-flight test (a transcoder's `/status` says idle during a large upload).
+- `eta_s`: what is left of the jobs in flight (the service's own `/status` `eta_s`, else the estimate minus the time already run) +
+  the jobs ahead (estimate x units) + a model load (40 / 120 / 60 s) where the line moves to a service that is not up, rounded up to
+  10 s; plus 60 s when the head waits for room taken by something with no estimate. The estimate of one job: the service's `/status`
+  `avg_s`, else the time measured here from grant to the service's last busy `/status` plus one tick, or to `/done` when none was seen
+  (per unit, without the model load, also when the container was up with its model asleep), else the ledger's last `job_s`, else
+  30 / 420 / 300 s.
+- Waiting tickets keep `sleep_ok` false (`sleep_why` has `queue`), refuse a bench (`busy_jobs`) and the gate's own tasks (`services`).
+  `GET /state` shows the line in counts only: `queue: {waiting, services, oldest_s}` and `jobs` / `slots` per queued service.
+- Every step of the line is dict work under the state lock; docker, nvidia-smi, `/proc` and HTTP stay outside it, and a non-head poll
+  never makes a docker call.
+- Left out on purpose: the transcoder (two lanes and a local CPU fallback) and mosher (CPU, no `/status`); the upscaler, stt, tts and
+  llm already run jobs one after another and are latency-bound. A client without `queue` (an older gateway, the router) still goes
+  straight to a running service. A gate restart loses the line: each client goes back in once, at the back (a poll with no answer is sent
+  again with the same ticket; a second `unknown_ticket` ends the wait).
+- Next step: the broker's work queues (`aibridge/workers/WORKERS.md` §9), where the ticket becomes the message.
 
 ## llm prompt cache
 
@@ -163,8 +227,8 @@ restore fails it is retried every tick. The tick also ends a running bench (and 
 ## Watch fields
 
 `GET /state` carries `sleep_ok` and `sleep_why` for a host that suspends itself: `sleep_ok` is false while any service runs or is
-starting (loading its model), any lease is held or a bench is open, and `sleep_why` lists those (`running:llm`, `starting:imggen`,
-`lease:llm`, `bench`). The host's sleeper asks it before suspending; when the gate does not answer it keeps its own GPU check.
+starting (loading its model), any lease is held, a bench is open or a ticket waits in the shared line, and `sleep_why` lists those
+(`running:llm`, `starting:imggen`, `lease:llm`, `bench`, `queue`). The host's sleeper asks it before suspending; when the gate does not answer it keeps its own GPU check.
 
 `GET /state` also carries `selfcheck` and `driver_watch`: the last results of `gpu_selfcheck.py` and `driver_watch.py` (`gpu-host/GPU_WATCH.md`), read from
 `selfcheck.json` and `driver_watch.json` in `GATE_STATE_DIR` and cut down to fixed words and numbers (verdict, reason words, ages in seconds, driver
@@ -174,13 +238,16 @@ with `GATE_BENCH_TOKEN` (it refuses to run without it).
 
 ## API
 
-JSON in and out, `Authorization: Bearer <token>`. `GET /healthz`, `GET /state`, `POST /wake`, `/done`, `/beat`, `/down`, `/release`,
-`/off`, `/bench/start`, `/bench/watts`, `/bench/end`; the exact fields and status codes are in the docstring of `gate.py`.
+JSON in and out, `Authorization: Bearer <token>`. `GET /healthz`, `GET /state`, `POST /wake`, `/done`, `/cancel`, `/beat`, `/down`, `/release`,
+`/off`, `/bench/start`, `/bench/watts`, `/bench/end`; the exact fields and status codes are in the docstring of `gate.py`. The shared
+line's fields (`queue`, `job`, `units`, `ticket`, `try` on `/wake`, `job` on `/done`, `keep_queue` on `/off`, `/cancel`) are optional: a body
+without them gets today's answers.
 
 ## Usage ledger
 
 `$GATE_STATE_DIR/usage.jsonl`: one line per service run (`service`, `start`, `end`, `seconds`, `wh`, `limit_w`, per-stack job
-counts and batch ids, `stop_reason`, and `bench` when written during a bench). Energy comes from `power.draw` sampled every 10 s, split evenly among the services running
+counts and batch ids, `stop_reason`, `bench` when written during a bench, and `job_s` / `job_n` when jobs of the shared line said
+`/done` in that run: seconds of one job per unit, measured from grant to the end of its work, the estimate a fresh gate starts from). Energy comes from `power.draw` sampled every 10 s, split evenly among the services running
 at that moment. No file names and no person data.
 
 ## Test
@@ -188,4 +255,8 @@ at that moment. No file names and no person data.
 `python3 -I gpu-host/gate/place_control_selftest.py` for the places (fake docker, a real gate process).
 
 `python3 -I gpu-host/gate/gate_selftest.py` (about a minute): fake `docker`, `nvidia-smi`, `sudo`, `systemctl` and `crontab` first in
-PATH, fake service servers and a fake `/proc`. Nothing real is touched.
+PATH, fake service servers and a fake `/proc`. Nothing real is touched. `queue_unit` (in process, fake clock) and `queue_scenario` (a real
+gate process) cover the shared line: slots, round-robin order, no overtaking, exclusive and vram as tickets, never-queued refusals, TTL,
+cancel, chained and lost-grant jobs, a killed client, a chain segment past the grace, batch leases and outside memory (immediate
+refusal), no eviction of a transcoder mid-call, `try`, `queue_off`, a passed-over dead head, the job time, caps, ETA and the ledger seed,
+`/state` in counts only, and a slow head start that never stalls the other polls.
