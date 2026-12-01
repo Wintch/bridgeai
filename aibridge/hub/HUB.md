@@ -264,5 +264,5 @@ and the per-site politeness stays. No code change is needed. The steps, for whoe
 6. **Check:** `python3 ~/aibridge/hub/hub_start.py` once by hand on the VM; then `hub status` from a stack shows the next run and
    the feed's age.
 
-Jobs that move here next: the shared job fetch (jobfinder module, Chromium), novedades' magazine gathering (news and telegram modules),
+Jobs that move here next: the shared job fetch (jobfinder module, Chromium), the morning magazine's gathering (`hub revista`) (news and telegram modules),
 and hernik's YouTube follow-ups.

@@ -197,7 +197,7 @@ These are the lines to research, most useful first.
     A short clip is not proportionally cheaper: model load and steps dominate. So 5 s clips are the better value, not 2 s.
   - **One card, in series:** 3 × 6.5 ≈ 20 min for 5 s clips, or 3 × 4.4 ≈ 13 min for 2 s clips, plus ~1 min to join.
   - **Two cards with the weights already on disk** (e.g. a 24 GB card next to the 8 GB one): scenes 2 and 3 run at once, and scene 4 goes to whichever is free first. That is about 7 min for three 5 s clips, about 3× faster. A 24 GB card alone would make a 5 s clip in about 3 min [E].
-  - **A rented second card starting cold:** boot takes 2-5 min, plus downloading about 40 GB of H3 weights, 6-30 min depending on the link [E]. That is not worth it for 3 clips. It pays from a batch of about 10 clips, or with a provider volume that keeps the weights between rentals [E]. tecnico must do this sum before renting (MULTI_BOT_TASKS.md, GPU sourcing).
+  - **A rented second card starting cold:** boot takes 2-5 min, plus downloading about 40 GB of H3 weights, 6-30 min depending on the link [E]. That is not worth it for 3 clips. It pays from a batch of about 10 clips, or with a provider volume that keeps the weights between rentals [E]. The admin bot must do this sum before renting (MULTI_BOT_TASKS.md, GPU sourcing).
   - **What the code needs:** nothing new for the parallel part. `gateway makevideo` tries the video hosts in order and moves to the next on a busy answer, so two background calls land on two hosts. The ops work:
     1. vidgen on the second machine, with the weights (about 45 GB of disk, about 18 GB of RAM);
     2. a second "video" host in the private master for the designer stack;

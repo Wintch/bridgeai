@@ -104,8 +104,8 @@ The cost is up to one minute of delay and a few small reads per minute. Nothing 
 
 When the assignee closes a task, or sets it `estado/bloqueado`, the receiver wakes the bot that **filed** it, under `"done"` in that bot's
 request file. That run gets its own fixed prompt (`tareas_run.DONE_PROMPT`): read the result with `gateway tareas ver N` and go on with your
-part. The waker also sends the person one fixed line through that bot, for example "🔔 bot-disenador cerró la tarea #1 que pedí en el
-tablero", in the stack's language. The line carries only the number and the closer's login.
+part. The waker also sends the person one fixed line through that bot, for example "🔔 bot-designer closed task #1 that I filed on the
+board", in the stack's language. The line carries only the number and the closer's login.
 
 Rules:
 - The closer must be an assignee of the task and in the author's `peers`, `accept_from` or `humans`.

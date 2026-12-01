@@ -3,7 +3,7 @@
  "profile": "accounting",
  "title": "Accounting office (invented)",
  "bots": [
-  "novedades",
+  "news",
   "sysadmin",
   "backupbot"
  ],
@@ -90,7 +90,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "at": [
     "08:00"
    ]
@@ -116,7 +116,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "windows": [
     "08:15-08:45"
    ],
@@ -136,7 +136,7 @@
     "zabbix": 2
    },
    "chain": [
-    "novedades",
+    "news",
     "sysadmin",
     "backupbot"
    ]
@@ -163,8 +163,8 @@
    },
    "fresh_session": true,
    "roles": [
-    "novedades",
-    "novedades",
+    "news",
+    "news",
     "sysadmin"
    ],
    "windows": [
@@ -191,7 +191,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "windows": [
     "09:00-17:00"
    ],
@@ -212,7 +212,7 @@
    ],
    "plan": {},
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "windows": [
     "10:00-18:00"
    ],
@@ -329,7 +329,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "windows": [
     "10:00-20:00"
    ],

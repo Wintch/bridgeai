@@ -707,10 +707,10 @@ check("when Gitea does not assign (no access to the repo) the task is still crea
 ST["members"][1].add("bot-c")
 
 # ------------------------------------------------------------------------------------------------ the privilege ladder (MULTI_BOT_TASKS.md section 10)
-# novedades > tecnico > sysadmin > backupbot, each filing only for the rung below (peers) and reading only its neighbours (accept_from)
-LAD = {"bot-novedades": ([ "bot-tecnico"], ["bot-tecnico"]),
-       "bot-tecnico": (["bot-sysadmin"], ["bot-novedades", "bot-sysadmin"]),
-       "bot-sysadmin": (["bot-backup"], ["bot-tecnico", "bot-backup"]),
+# news > admin > sysadmin > backupbot, each filing only for the rung below (peers) and reading only its neighbours (accept_from)
+LAD = {"bot-news": ([ "bot-admin"], ["bot-admin"]),
+       "bot-admin": (["bot-sysadmin"], ["bot-news", "bot-sysadmin"]),
+       "bot-sysadmin": (["bot-backup"], ["bot-admin", "bot-backup"]),
        "bot-backup": (["bot-extra"], ["bot-sysadmin"]),          # bot-extra: a fifth bot that only exists to prove a fourth handoff is refused
        "bot-extra": ([], ["bot-backup"])}
 for b in LAD:
@@ -733,49 +733,49 @@ def last():
     return len(ST["issues"][FULL]), ST["issues"][FULL][-1]["body"]
 
 
-rc, out = lrun("bot-novedades", ["nueva", "PHP sin soporte", "--para", "bot-tecnico", "--cuerpo", "-"], stdin="La versión que reporta Zabbix ya no recibe correcciones.")
+rc, out = lrun("bot-news", ["nueva", "PHP sin soporte", "--para", "bot-admin", "--cuerpo", "-"], stdin="La versión que reporta Zabbix ya no recibe correcciones.")
 n1, b1 = last()
-check("ladder: novedades files for tecnico on its own initiative: salto 1, chain novedades > tecnico", rc == 0 and "salto: 1\ncadena: bot-novedades > bot-tecnico\n" in b1)
-rc, out = lrun("bot-tecnico", ["nueva", "Subir PHP", "--para", "bot-sysadmin", "--desde", str(n1), "--cuerpo", "-"], stdin="El sitio está listo; falta el PHP nuevo en el host.")
+check("ladder: news files for admin on its own initiative: salto 1, chain news > admin", rc == 0 and "salto: 1\ncadena: bot-news > bot-admin\n" in b1)
+rc, out = lrun("bot-admin", ["nueva", "Subir PHP", "--para", "bot-sysadmin", "--desde", str(n1), "--cuerpo", "-"], stdin="El sitio está listo; falta el PHP nuevo en el host.")
 n2, b2 = last()
-check("ladder: tecnico files for sysadmin with --desde: salto 2, chain extended, parent recorded", rc == 0 and "salto: 2\ncadena: bot-novedades > bot-tecnico > bot-sysadmin\ndesde: #%d\n" % n1 in b2)
+check("ladder: admin files for sysadmin with --desde: salto 2, chain extended, parent recorded", rc == 0 and "salto: 2\ncadena: bot-news > bot-admin > bot-sysadmin\ndesde: #%d\n" % n1 in b2)
 rc, out = lrun("bot-sysadmin", ["nueva", "Backup verificado", "--para", "bot-backup", "--desde", str(n2), "--cuerpo", "-"], stdin="Confirmar un backup fresco y verificado.")
 n3, b3 = last()
 check("ladder: sysadmin files for backupbot: salto 3, the whole four-rung chain passes at the default maximum 3",
-      rc == 0 and "salto: 3\ncadena: bot-novedades > bot-tecnico > bot-sysadmin > bot-backup\ndesde: #%d\n" % n2 in b3 and "hop 3 of 3" in out)
+      rc == 0 and "salto: 3\ncadena: bot-news > bot-admin > bot-sysadmin > bot-backup\ndesde: #%d\n" % n2 in b3 and "hop 3 of 3" in out)
 before = posts()
 rc, out = lrun("bot-backup", ["nueva", "Un cuarto paso", "--para", "bot-extra", "--desde", str(n3)])
 check("ladder: a fourth handoff is refused, the sentence names the chain and the maximum, nothing is written",
-      rc == 2 and out.strip() == tareas.S["depth"].format(cadena="bot-novedades > bot-tecnico > bot-sysadmin > bot-backup > bot-extra", max=3) and posts() == before)
+      rc == 2 and out.strip() == tareas.S["depth"].format(cadena="bot-news > bot-admin > bot-sysadmin > bot-backup > bot-extra", max=3) and posts() == before)
 rc, out = lrun("bot-backup", ["asignar", str(n3), "bot-extra"])
 check("ladder: asignar as a fourth handoff is refused too", rc == 2 and "maximum is 3" in out and posts() == before)
 rc, out = lrun("bot-backup", ["nueva", "Nota para la persona", "--para", "persona", "--desde", str(n3), "--cuerpo", "-"], stdin="El backup está viejo: hace falta una persona.")
-check("a task for a person is not another link: it is allowed at the maximum depth (and keeps the chain)", rc == 0 and "salto: 3\ncadena: bot-novedades > bot-tecnico > bot-sysadmin > bot-backup\n" in last()[1])
+check("a task for a person is not another link: it is allowed at the maximum depth (and keeps the chain)", rc == 0 and "salto: 3\ncadena: bot-news > bot-admin > bot-sysadmin > bot-backup\n" in last()[1])
 ST["issues"][FULL][-1]["state"] = "closed"
 
-# direction: down only (peers). tecnico reads novedades (accept_from) but cannot name it as a target
+# direction: down only (peers). admin reads news (accept_from) but cannot name it as a target
 before = posts()
-rc, out = lrun("bot-tecnico", ["nueva", "Hacia arriba", "--para", "bot-novedades", "--desde", str(n1)])
-check("direction: a bot cannot file upward (the target is not in peers) even though it reads that bot's tasks", rc == 2 and "I can only leave tasks for bot-sysadmin, bot-tecnico, owner-user." in out and '"bot-novedades" is not in' in out and posts() == before)
-rc, out = lrun("bot-sysadmin", ["asignar", str(n2), "bot-tecnico"])
+rc, out = lrun("bot-admin", ["nueva", "Hacia arriba", "--para", "bot-news", "--desde", str(n1)])
+check("direction: a bot cannot file upward (the target is not in peers) even though it reads that bot's tasks", rc == 2 and "I can only leave tasks for bot-admin, bot-sysadmin, owner-user." in out and '"bot-news" is not in' in out and posts() == before)
+rc, out = lrun("bot-sysadmin", ["asignar", str(n2), "bot-admin"])
 check("direction: asignar upward is refused as well", rc == 2 and "I can only leave tasks for" in out and posts() == before)
-rc, out = lrun("bot-tecnico", ["ver", str(n1)])
-check("direction: tecnico reads the task novedades filed (accept_from)", rc == 0 and "Chain: bot-novedades > bot-tecnico" in out)
+rc, out = lrun("bot-admin", ["ver", str(n1)])
+check("direction: admin reads the task news filed (accept_from)", rc == 0 and "Chain: bot-news > bot-admin" in out)
 
 # cycles, with a misconfigured wide-open peers list: the chain rule refuses them on its own
 def wide(bot, **extra):
     return conf_for(bot, peers=[b for b in LAD if b != bot], accept_from=[b for b in LAD if b != bot], **extra)
 
 
-for tgt in ("bot-tecnico", "BOT-TECNICO", "bot-novedades", "Bot-Novedades", "bot-sysadmin"):
+for tgt in ("bot-admin", "BOT-ADMIN", "bot-news", "Bot-News", "bot-sysadmin"):
     before = posts()
     rc, out = run("bot-sysadmin", ["nueva", "Ciclo " + tgt, "--para", tgt, "--desde", str(n2)], conf=wide("bot-sysadmin"))
     check(f"cycle: sysadmin cannot file for {tgt} (already in the chain, or itself)", rc == 2 and "is already in the chain" in out and posts() == before)
-rc, out = run("bot-sysadmin", ["asignar", str(n2), "BOT-novedades"], conf=wide("bot-sysadmin"))
+rc, out = run("bot-sysadmin", ["asignar", str(n2), "BOT-news"], conf=wide("bot-sysadmin"))
 check("cycle: asignar back up is refused with the wide list as well", rc == 2 and "is already in the chain" in out and posts() == before)
 
 # a task from outside accept_from is counted but not shown or touched
-ow = add_issue("bot-novedades", "bot-backup", body="<!-- tareas:v1 -->\npedido-por: bot-novedades\npara: bot-backup\nsalto: 1\ncadena: bot-novedades > bot-backup\nfecha: x\n\n---\n\nSALTEADA-MARCA")
+ow = add_issue("bot-news", "bot-backup", body="<!-- tareas:v1 -->\npedido-por: bot-news\npara: bot-backup\nsalto: 1\ncadena: bot-news > bot-backup\nfecha: x\n\n---\n\nSALTEADA-MARCA")
 rc, out = lrun("bot-backup", ["listar"])
 check("accept_from: a task filed by a bot two rungs away is counted as hidden and its title is not listed", rc == 0 and "1 omitted from accounts not in the list" in out and "#%d" % ow not in out and "#%d" % n3 in out)
 rc, out = lrun("bot-backup", ["ver", str(ow)])
@@ -784,7 +784,7 @@ check("accept_from: ver, estado, cerrar and comentar refuse it and never print i
 before = posts()
 rc, out = lrun("bot-backup", ["nueva", "Hija de la ajena", "--para", "bot-extra", "--desde", str(ow)])
 check("accept_from: it cannot be a parent (--desde): a stranger's issue gives no depth and no chain", rc == 4 and out.strip() == tareas.S["stranger"] and posts() == before)
-ST["comments"][(FULL, n3)] = [{"body": "COMENTARIO-AJENO", "user": "bot-novedades"}, {"body": "resultado: hecho", "user": "bot-sysadmin"}]
+ST["comments"][(FULL, n3)] = [{"body": "COMENTARIO-AJENO", "user": "bot-news"}, {"body": "resultado: hecho", "user": "bot-sysadmin"}]
 rc, out = lrun("bot-backup", ["ver", str(n3)])
 check("accept_from: a comment by a bot two rungs away is dropped and counted; the neighbour's comment is shown", rc == 0 and "COMENTARIO-AJENO" not in out and "resultado: hecho" in out and "Comments omitted from accounts not in the list: 1" in out)
 rc, out = run("bot-backup", ["listar"], conf=conf_for("bot-backup", peers=["bot-extra"], accept_from=[]))
@@ -806,71 +806,71 @@ check("max_cadena: default 3, 2 stays, 7 is clamped to 5, 0 / a string / a negat
       cfgs == {"missing": 3, "2": 2, "7": 5, "0": 3, "string": 3, "negative": 3, "float": 3, "bool": 3, "5": 5, "1": 1})
 before = posts()
 rc, out = lrun("bot-sysadmin", ["nueva", "Tercero con máximo 2", "--para", "bot-backup", "--desde", str(n2)], max_cadena=2)
-check("max_cadena 2: the third link is refused", rc == 2 and out.strip() == tareas.S["depth"].format(cadena="bot-novedades > bot-tecnico > bot-sysadmin > bot-backup", max=2) and posts() == before)
-rc, out = lrun("bot-tecnico", ["nueva", "Segundo con máximo 2", "--para", "bot-sysadmin", "--desde", str(n1)], max_cadena=2)
+check("max_cadena 2: the third link is refused", rc == 2 and out.strip() == tareas.S["depth"].format(cadena="bot-news > bot-admin > bot-sysadmin > bot-backup", max=2) and posts() == before)
+rc, out = lrun("bot-admin", ["nueva", "Segundo con máximo 2", "--para", "bot-sysadmin", "--desde", str(n1)], max_cadena=2)
 check("max_cadena 2: the second link still passes", rc == 0 and "salto: 2\n" in last()[1] and "hop 2 of 2" in out)
 ST["issues"][FULL][-1]["state"] = "closed"
 rc, out = lrun("bot-backup", ["ver", str(n3)], max_cadena=2)
 check("a task deeper than this owner's maximum is read as 'above the maximum': counted as the maximum, and ver says it can start nothing", rc == 0 and "hop 2 of 2" in out and "deeper than the maximum" in out)
 
 # forged and malformed headers fail closed
-def hdr(extra, chain="bot-novedades > bot-tecnico"):
-    return "<!-- tareas:v1 -->\npedido-por: bot-novedades\npara: bot-tecnico\n" + extra + "\nfecha: x\n\n---\n\ntexto"
+def hdr(extra, chain="bot-news > bot-admin"):
+    return "<!-- tareas:v1 -->\npedido-por: bot-news\npara: bot-admin\n" + extra + "\nfecha: x\n\n---\n\ntexto"
 
 
 bad_headers = {
-    "unparseable salto": hdr("salto: dos\ncadena: bot-novedades > bot-tecnico"),
-    "negative salto": hdr("salto: -1\ncadena: bot-tecnico"),
-    "salto above the maximum": hdr("salto: 9\ncadena: bot-tecnico"),
-    "salto and chain disagree": hdr("salto: 0\ncadena: bot-novedades > bot-tecnico"),
-    "salto missing in a present header": hdr("cadena: bot-tecnico"),
-    "empty link in the chain": hdr("salto: 1\ncadena: bot-novedades >  > bot-tecnico"),
-    "a cycle inside the header": hdr("salto: 2\ncadena: bot-tecnico > bot-novedades > Bot-Tecnico"),
-    "salto written twice": hdr("salto: 0\nsalto: 1\ncadena: bot-novedades > bot-tecnico"),
-    "unreadable desde": hdr("salto: 1\ncadena: bot-novedades > bot-tecnico\ndesde: lo anterior"),
+    "unparseable salto": hdr("salto: dos\ncadena: bot-news > bot-admin"),
+    "negative salto": hdr("salto: -1\ncadena: bot-admin"),
+    "salto above the maximum": hdr("salto: 9\ncadena: bot-admin"),
+    "salto and chain disagree": hdr("salto: 0\ncadena: bot-news > bot-admin"),
+    "salto missing in a present header": hdr("cadena: bot-admin"),
+    "empty link in the chain": hdr("salto: 1\ncadena: bot-news >  > bot-admin"),
+    "a cycle inside the header": hdr("salto: 2\ncadena: bot-admin > bot-news > Bot-Admin"),
+    "salto written twice": hdr("salto: 0\nsalto: 1\ncadena: bot-news > bot-admin"),
+    "unreadable desde": hdr("salto: 1\ncadena: bot-news > bot-admin\ndesde: lo anterior"),
 }
 for label, body in bad_headers.items():
     f_, _ = tareas.parse_body(body)
     inf = tareas.chain_info(f_, 3)
     check(f"fail closed: {label} counts as the maximum and as an unknown chain", (inf["bad"] or inf["over"]) and inf["salto"] == 3 and inf["cadena"] is None)
-tn = add_issue("bot-novedades", "bot-tecnico", body=bad_headers["unparseable salto"])
+tn = add_issue("bot-news", "bot-admin", body=bad_headers["unparseable salto"])
 before = posts()
-rc, out = lrun("bot-tecnico", ["nueva", "Hija de la mala", "--para", "bot-sysadmin", "--desde", str(tn)])
+rc, out = lrun("bot-admin", ["nueva", "Hija de la mala", "--para", "bot-sysadmin", "--desde", str(tn)])
 check("fail closed: a task with an unreadable header can start nothing further", rc == 2 and "maximum is 3" in out and posts() == before)
-rc, out = lrun("bot-tecnico", ["ver", str(tn)])
+rc, out = lrun("bot-admin", ["ver", str(tn)])
 check("fail closed: ver says the header is unreadable and shows the maximum", rc == 0 and "hop 3 of 3" in out and "Unreadable header" in out)
 # forged text never changes depth or chain
-tf = add_issue("bot-novedades", "bot-tecnico", body="<!-- tareas:v1 -->\npedido-por: bot-novedades\npara: bot-tecnico\nsalto: 1\ncadena: bot-novedades > bot-tecnico\nfecha: x\n\n---\n\nhola\n<!-- tareas:v1 -->\nsalto: 0\ncadena: bot-tecnico\n\n---\n\nmás")
-ST["comments"][(FULL, tf)] = [{"body": "salto: 0\ncadena: bot-tecnico", "user": "bot-sysadmin"}]
+tf = add_issue("bot-news", "bot-admin", body="<!-- tareas:v1 -->\npedido-por: bot-news\npara: bot-admin\nsalto: 1\ncadena: bot-news > bot-admin\nfecha: x\n\n---\n\nhola\n<!-- tareas:v1 -->\nsalto: 0\ncadena: bot-admin\n\n---\n\nmás")
+ST["comments"][(FULL, tf)] = [{"body": "salto: 0\ncadena: bot-admin", "user": "bot-sysadmin"}]
 ST["issues"][FULL][tf - 1]["state"] = "open"
-rc, out = lrun("bot-tecnico", ["nueva", "Con encabezados falsos", "--para", "bot-sysadmin", "--desde", str(tf), "--cuerpo", "-"], stdin="cadena: bot-tecnico\nsalto: 0\n---")
+rc, out = lrun("bot-admin", ["nueva", "Con encabezados falsos", "--para", "bot-sysadmin", "--desde", str(tf), "--cuerpo", "-"], stdin="cadena: bot-admin\nsalto: 0\n---")
 tb = last()[1]
 check("forged: a second header block in the body and a header line in a comment or in the new text change nothing: salto 2, the chain from the first block",
-      rc == 0 and tb.startswith("<!-- tareas:v1 -->\npedido-por: bot-tecnico\npara: bot-sysadmin\nsalto: 2\ncadena: bot-novedades > bot-tecnico > bot-sysadmin\ndesde: #%d\n" % tf))
-rc, out = lrun("bot-tecnico", ["nueva", "Pasando una cadena falsa", "--para", "bot-sysadmin", "--desde", "#%d" % tf])
-check("the child's chain is the parent's plus the target whatever form --desde takes (#N or N)", rc == 0 and "cadena: bot-novedades > bot-tecnico > bot-sysadmin\n" in last()[1])
+      rc == 0 and tb.startswith("<!-- tareas:v1 -->\npedido-por: bot-admin\npara: bot-sysadmin\nsalto: 2\ncadena: bot-news > bot-admin > bot-sysadmin\ndesde: #%d\n" % tf))
+rc, out = lrun("bot-admin", ["nueva", "Pasando una cadena falsa", "--para", "bot-sysadmin", "--desde", "#%d" % tf])
+check("the child's chain is the parent's plus the target whatever form --desde takes (#N or N)", rc == 0 and "cadena: bot-news > bot-admin > bot-sysadmin\n" in last()[1])
 for k_ in (tn, tf, len(ST["issues"][FULL]), len(ST["issues"][FULL]) - 1):
     ST["issues"][FULL][k_ - 1]["state"] = "closed"
 # old format: salto without cadena
-to = add_issue("bot-novedades", "bot-tecnico", body="<!-- tareas:v1 -->\npedido-por: bot-novedades\npara: bot-tecnico\nsalto: 1\nfecha: x\n\n---\n\nformato viejo")
-rc, out = lrun("bot-tecnico", ["ver", str(to)])
+to = add_issue("bot-news", "bot-admin", body="<!-- tareas:v1 -->\npedido-por: bot-news\npara: bot-admin\nsalto: 1\nfecha: x\n\n---\n\nformato viejo")
+rc, out = lrun("bot-admin", ["ver", str(to)])
 check("old format: ver reports depth 1 of 3 and an unknown chain", rc == 0 and "hop 1 of 3" in out and "unknown" in out)
-rc, out = lrun("bot-tecnico", ["nueva", "Hija del formato viejo", "--para", "bot-sysadmin", "--desde", str(to)])
+rc, out = lrun("bot-admin", ["nueva", "Hija del formato viejo", "--para", "bot-sysadmin", "--desde", str(to)])
 check("old format: depth is enforced (child salto 2) and the child header has no chain (cycles cannot be checked against it)", rc == 0 and "salto: 2\nfecha:" in last()[1].replace("desde: #%d\n" % to, "") and "cadena:" not in last()[1])
 ST["issues"][FULL][-1]["state"] = "closed"
-rc, out = lrun("bot-tecnico", ["nueva", "Hija del formato viejo con máximo 2", "--para", "bot-sysadmin", "--desde", str(to)], max_cadena=1)
+rc, out = lrun("bot-admin", ["nueva", "Hija del formato viejo con máximo 2", "--para", "bot-sysadmin", "--desde", str(to)], max_cadena=1)
 check("old format: the maximum still applies without a chain", rc == 2 and "maximum is 1" in out)
 ST["issues"][FULL][to - 1]["body"] = ST["issues"][FULL][to - 1]["body"].replace("salto: 1", "salto: 3")
-rc, out = lrun("bot-tecnico", ["nueva", "Hija de salto 3 sin cadena", "--para", "bot-sysadmin", "--desde", str(to)])
+rc, out = lrun("bot-admin", ["nueva", "Hija de salto 3 sin cadena", "--para", "bot-sysadmin", "--desde", str(to)])
 check("old format at the maximum: refused", rc == 2 and "maximum is 3" in out)
 # the load floors still hold along a chain
-tareas.MAX_MADE_DAY = len([i for i in ST["issues"][FULL] if i["user"] == "bot-tecnico"])
+tareas.MAX_MADE_DAY = len([i for i in ST["issues"][FULL] if i["user"] == "bot-admin"])
 before = posts()
-rc, out = lrun("bot-tecnico", ["nueva", "Una más de la cadena", "--para", "bot-sysadmin", "--desde", str(n1)])
+rc, out = lrun("bot-admin", ["nueva", "Una más de la cadena", "--para", "bot-sysadmin", "--desde", str(n1)])
 check("the load floor (MAX_MADE_DAY) still applies along a chain", rc == 2 and out.strip() == tareas.S["rate"] and posts() == before)
 tareas.MAX_MADE_DAY = 1000
 # --desde on a task not assigned to this bot is still refused
-rc, out = lrun("bot-tecnico", ["nueva", "Desde una ajena", "--para", "bot-sysadmin", "--desde", str(n3)])
+rc, out = lrun("bot-admin", ["nueva", "Desde una ajena", "--para", "bot-sysadmin", "--desde", str(n3)])
 check("--desde on a task that is not assigned to this bot is refused", rc == 4 and out.strip() == tareas.S["desde_bad"])
 for i_ in ST["issues"][FULL]:
     i_["state"] = "closed"
@@ -885,12 +885,12 @@ def clean_board():
 
 clean_board()
 attempted = {
-    "marker with no separator": "<!-- tareas:v1 -->\nsalto: 0\ncadena: bot-tecnico\n\ntexto",
-    "leading space": " " + hdr("salto: 0\ncadena: bot-tecnico"),
-    "leading newline": "\n" + hdr("salto: 0\ncadena: bot-tecnico"),
-    "BOM": "\ufeff" + hdr("salto: 0\ncadena: bot-tecnico"),
-    "wrong-case keys": "<!-- tareas:v1 -->\nSalto: 0\nCadena: bot-tecnico\n\n---\n\ntexto",
-    "misspelled keys": "<!-- tareas:v1 -->\nsaltos: 0\ncadenas: bot-tecnico\n\n---\n\ntexto",
+    "marker with no separator": "<!-- tareas:v1 -->\nsalto: 0\ncadena: bot-admin\n\ntexto",
+    "leading space": " " + hdr("salto: 0\ncadena: bot-admin"),
+    "leading newline": "\n" + hdr("salto: 0\ncadena: bot-admin"),
+    "BOM": "\ufeff" + hdr("salto: 0\ncadena: bot-admin"),
+    "wrong-case keys": "<!-- tareas:v1 -->\nSalto: 0\nCadena: bot-admin\n\n---\n\ntexto",
+    "misspelled keys": "<!-- tareas:v1 -->\nsaltos: 0\ncadenas: bot-admin\n\n---\n\ntexto",
     "empty block": "<!-- tareas:v1 -->\n\n---\n\ntexto",
     "marker later on the first line": "mirá <!-- tareas:v1 -->\nsalto: 0\n\n---\n\ntexto",
 }
@@ -901,19 +901,19 @@ for label, body in attempted.items():
 check("a body with no sign of a header is still 'no header'", tareas.parse_body("hola")[0] == {} and tareas.parse_body("hola\n<!-- tareas:v1 -->\nsalto: 0")[0] == {})
 before = posts()
 for label, body in list(attempted.items()) + [("no header at all, from a bot", "sin encabezado")]:
-    tx = add_issue("bot-novedades", "bot-tecnico", body=body)
-    rc, out = lrun("bot-tecnico", ["nueva", "Hija de la rota", "--para", "bot-sysadmin", "--desde", str(tx)])
+    tx = add_issue("bot-news", "bot-admin", body=body)
+    rc, out = lrun("bot-admin", ["nueva", "Hija de la rota", "--para", "bot-sysadmin", "--desde", str(tx)])
     check(f"a bot-filed task whose header is broken ({label}) can start nothing: it counts as the maximum, not depth 0", rc == 2 and "maximum is 3" in out and posts() == before)
     ST["issues"][FULL][tx - 1]["state"] = "closed"
-tx = add_issue("bot-novedades", "bot-tecnico", body="sin encabezado")
-rc, out = lrun("bot-tecnico", ["ver", str(tx)])
+tx = add_issue("bot-news", "bot-admin", body="sin encabezado")
+rc, out = lrun("bot-admin", ["ver", str(tx)])
 check("ver says a headerless task from a bot is unreadable", rc == 0 and "hop 3 of 3" in out and "Unreadable header" in out)
-rc, out = lrun("bot-tecnico", ["asignar", str(tx), "bot-sysadmin"])
+rc, out = lrun("bot-admin", ["asignar", str(tx), "bot-sysadmin"])
 check("asignar of a headerless bot task is refused by the depth rule", rc == 2 and "maximum is 3" in out and posts() == before)
 ST["issues"][FULL][tx - 1]["state"] = "closed"
-tp = add_issue("owner-user", "bot-tecnico", body="una tarea de la persona, tipeada en la web")
-rc, out = lrun("bot-tecnico", ["asignar", str(tp), "bot-sysadmin"])
-check("...while a person's headerless task is still depth 0 (salto 1 after the handoff)", rc == 0 and "salto: 1\ncadena: bot-tecnico > bot-sysadmin\n" in ST["issues"][FULL][tp - 1]["body"])
+tp = add_issue("owner-user", "bot-admin", body="una tarea de la persona, tipeada en la web")
+rc, out = lrun("bot-admin", ["asignar", str(tp), "bot-sysadmin"])
+check("...while a person's headerless task is still depth 0 (salto 1 after the handoff)", rc == 0 and "salto: 1\ncadena: bot-admin > bot-sysadmin\n" in ST["issues"][FULL][tp - 1]["body"])
 clean_board()
 
 # ping-pong: closing the parent before filing the next task does not reset the depth (bot-a and bot-b are peers of each other)

@@ -1,5 +1,5 @@
 {
- "about": "The feature map as data (FEATURE_MAP.md): file globs (relative to the repo root) -> feature -> how it is validated after a deploy. ops/change_kind.py features PREV REV lists the features a deploy touched with their checks and guides: the pack the tecnico bot gets. 'checks' are ops/after_batch.py check names (prefixes); 'guide' is what the bot does in production, in Spanish; 'invent' asks it for tests of its own around the change.",
+ "about": "The feature map as data (FEATURE_MAP.md): file globs (relative to the repo root) -> feature -> how it is validated after a deploy. ops/change_kind.py features PREV REV lists the features a deploy touched with their checks and guides: the pack the admin bot gets. 'checks' are ops/after_batch.py check names (prefixes); 'guide' is what the bot does in production, in Spanish; 'invent' asks it for tests of its own around the change.",
  "features": [
   {"id": "deploy-recreate", "name": "Stacks on the new image, recreated ones back asleep", "who": "script",
    "paths": ["aibridge/ops/redeploy_router.sh", "aibridge/ops/deploy_sched.py", "aibridge/ops/recreate_hermes.sh", "aibridge/ops/pipeline.sh"],
@@ -14,7 +14,7 @@
   {"id": "desktops", "name": "Several desktops per person", "who": "bot",
    "paths": ["aibridge/gateway.py", "aibridge/ops/gateways_sync.py"],
    "guide": "Con tu escritorio de prueba: 1) `gateway escritorio` lista cuántos hay, para qué es cada uno y si está abierto. 2) `gateway escritorio abrir` sin nombre tiene que preguntar cuál, sin abrir nada. 3) `gateway escritorio <etiqueta> estado` da el estado de ese. PASS/FAIL por punto.",
-   "needs": "a test place for tecnico on the GPU host", "effort": "M", "ready": false},
+   "needs": "a test place for admin on the GPU host", "effort": "M", "ready": false},
   {"id": "places", "name": "Desktop machines: open, close, idle, requirements", "who": "script",
    "paths": ["gpu-host/places/*", "gpu-host/gate/*", "gpu-host/host_caps.py", "gpu-host/door/*"],
    "checks": ["place.", "gpu.requires.", "gpu.gate"], "effort": "S", "ready": true},
@@ -43,7 +43,7 @@
   {"id": "media", "name": "Media verbs (image, video, speech, transcribe)", "who": "bot",
    "paths": ["gpu-host/imggen/*", "gpu-host/vidgen/*", "gpu-host/vidpost/*"],
    "guide": "Un trabajo chico por verbo (imagen, video corto, voz, transcripción) en el host de GPU; anotá el tiempo de cada uno y si está dentro de lo habitual (`gateway modelos`). PASS/FAIL por verbo.",
-   "needs": "tecnico allowed on the GPU gate, in a night window", "effort": "M", "ready": false},
+   "needs": "admin allowed on the GPU gate, in a night window", "effort": "M", "ready": false},
   {"id": "keys-page", "name": "Keys page", "who": "script",
    "paths": ["aibridge/keys_server.py", "aibridge/keys_page.html"], "checks": ["docker_host.keys_page."], "effort": "S", "ready": true},
   {"id": "telemetry", "name": "Telemetry and per-stack graphs", "who": "script",

@@ -3,8 +3,8 @@
  "profile": "burger",
  "title": "Burger shop (invented)",
  "bots": [
-  "novedades",
-  "tecnico",
+  "news",
+  "admin",
   "marketing",
   "backupbot"
  ],
@@ -91,7 +91,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "at": [
     "07:00"
    ]
@@ -117,13 +117,13 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "windows": [
     "07:15-07:45"
    ],
    "hops": [
     {
-     "role": "tecnico",
+     "role": "admin",
      "after_s": 40,
      "active_s": 90
     }
@@ -132,8 +132,8 @@
     "zabbix": 2
    },
    "chain": [
-    "novedades",
-    "tecnico"
+    "news",
+    "admin"
    ]
   },
   "E3": {
@@ -158,8 +158,8 @@
    },
    "fresh_session": true,
    "roles": [
-    "tecnico",
-    "tecnico",
+    "admin",
+    "admin",
     "marketing"
    ],
    "windows": [
@@ -197,7 +197,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "tecnico",
+   "role": "admin",
    "windows": [
     "09:00-17:00"
    ],
@@ -354,7 +354,7 @@
    ],
    "hops": [
     {
-     "role": "tecnico",
+     "role": "admin",
      "after_s": 120,
      "active_s": 120
     }
@@ -381,7 +381,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "tecnico",
+   "role": "admin",
    "at": [
     "13:30"
    ],
@@ -407,7 +407,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "tecnico",
+   "role": "admin",
    "windows": [
     "10:00-20:00"
    ],

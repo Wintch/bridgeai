@@ -7,9 +7,9 @@ turn it on without a bot. The door is one small web front, always on, that every
 ## What the person sees
 
 1. `https://<door>/_door` asks for their door password (and later a second factor); the bare front page is only a welcome with no links. Wrong attempts are limited per address.
-2. A page with their place: **asleep / off / starting / open**, the time left before it closes when idle, and buttons: **Encender** (wakes the host if it
-   sleeps, then opens the place), **Entrar** (when open), **Apagar**.
-3. **Entrar** shows the desktop through the door itself. The browser never talks to the place's port directly, and never needs the place's own password
+2. A page with their place: **asleep / off / starting / open**, the time left before it closes when idle, and buttons: **Switch on** (wakes the host if it
+   sleeps, then opens the place), **Enter** (when open), **Switch off**.
+3. **Enter** shows the desktop through the door itself. The browser never talks to the place's port directly, and never needs the place's own password
    (the door adds it on the way).
 
 ## What runs where
@@ -22,7 +22,7 @@ turn it on without a bot. The door is one small web front, always on, that every
 - **Entering:** the door reverse-proxies the person's session (HTTPS and the WebSocket that carries the stream) to the place's LAN address and port,
   adding the place's basic-auth header. The place ports stop being forwarded by the router: they answer only on the LAN, from the door.
 - **Night:** a schedule on the door (or the gate) closes places at a set hour unless a game is open or the operator holds them, and the host then sleeps
-  on its own. The door's Encender still works at night when the operator allows it.
+  on its own. The door's Switch on still works at night when the operator allows it.
 
 ## One gate, many fronts
 
@@ -41,7 +41,7 @@ same gate endpoints with the same per-place token, so the state is the same ever
 
 The door runs on the always-on VM of the wake service. Its own subdomain, a DNS record straight to the home address kept current by a
 DDNS updater, Let's Encrypt certificate, the router forwarding 443 to the door. People may wake the host at any hour. The operator sets the door
-passwords. Encender wakes the GPU host through the wake service (it was added there), not through the machine-power provider.
+passwords. Switch on wakes the GPU host through the wake service (it was added there), not through the machine-power provider.
 
 ## Questions to decide (were)
 
@@ -52,7 +52,7 @@ passwords. Encender wakes the GPU host through the wake service (it was added th
 
 ## Build list
 
-1. Door service: login, state page, Encender/Entrar/Apagar via the gate and the wake service (stdlib or a tiny framework), selftests.
+1. Door service: login, state page, Switch on/Enter/Switch off via the gate and the wake service (stdlib or a tiny framework), selftests.
 2. Reverse proxy of the place's HTTPS and WebSocket with the basic-auth header injected.
 3. Router: one forward to the door; remove the per-place web forwards.
 4. Night schedule.
@@ -68,8 +68,8 @@ copying it; which way pays off is decided then, by measurement. Listing a person
 ## Planned: switch off from inside, and the session's summary
 
 Today XFCE's own shut-down is greyed out inside a place (no session manager to act on), so switching off means going back to the door.
-Planned, without any token inside the desktop: (1) an "Apagar el escritorio" launcher in the place image that leaves a request file in the
-person's home; (2) the gate's idle loop sees it and stops that place like the door's Apagar; (3) the gate keeps each session's start, end and
+Planned, without any token inside the desktop: (1) a "Switch the desktop off" launcher in the place image that leaves a request file in the
+person's home; (2) the gate's idle loop sees it and stops that place like the door's Switch off; (3) the gate keeps each session's start, end and
 what its telemetry already measures (GPU average and peak watts, GPU Wh over the session, the place's CPU), returned as `last_session` and
 shown by the door only to that person; (4) the desktop's tab goes back to the door by itself when the place is no longer open (a small
 script nginx adds to the stream page). (1) needs the place images rebuilt; (2) and (3) do not.
@@ -93,6 +93,6 @@ Each place has two passwords, and a person knows only one:
 
 The internal one can be rotated without the person noticing:
 1. **On each recreate, or monthly (simple).** `place.py` makes a new one and the door gets it in the same step.
-2. **On each start.** The desktop reads its password from a file at start instead of an environment variable fixed at create time, and the door asks the gate for the current one at each Encender instead of keeping it. The password then lives only as long as the session.
+2. **On each start.** The desktop reads its password from a file at start instead of an environment variable fixed at create time, and the door asks the gate for the current one at each Switch on instead of keeping it. The password then lives only as long as the session.
 
 Level 2 makes most sense once the per-place router forwards are gone and the door is the only way in.

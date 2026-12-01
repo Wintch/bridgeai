@@ -3,8 +3,8 @@
  "profile": "design",
  "title": "Design studio (invented)",
  "bots": [
-  "novedades",
-  "disenador",
+  "news",
+  "designer",
   "marketing",
   "developer",
   "backupbot"
@@ -92,7 +92,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "at": [
     "07:30"
    ]
@@ -118,7 +118,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "windows": [
     "07:15-07:45"
    ],
@@ -133,7 +133,7 @@
     "zabbix": 2
    },
    "chain": [
-    "novedades",
+    "news",
     "developer"
    ]
   },
@@ -159,8 +159,8 @@
    },
    "fresh_session": true,
    "roles": [
-    "disenador",
-    "disenador",
+    "designer",
+    "designer",
     "marketing"
    ],
    "windows": [
@@ -186,7 +186,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "disenador",
+   "role": "designer",
    "windows": [
     "09:00-17:00"
    ],
@@ -207,7 +207,7 @@
    ],
    "plan": {},
    "fresh_session": true,
-   "role": "disenador",
+   "role": "designer",
    "windows": [
     "09:30-18:30"
    ],
@@ -348,7 +348,7 @@
      "active_s": 120
     },
     {
-     "role": "disenador",
+     "role": "designer",
      "after_s": 120,
      "active_s": 120
     }
@@ -375,7 +375,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "disenador",
+   "role": "designer",
    "at": [
     "13:30"
    ],
@@ -401,7 +401,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "disenador",
+   "role": "designer",
    "windows": [
     "10:00-20:00"
    ],

@@ -327,7 +327,7 @@ Which of these are owner keys that the pool may hold, and which are never pooled
 | Sysadmin | LLM key, Zabbix and Proxmox values as the owner has them | no media or personal-assistant keys |
 | Designer (17) | LLM key, plus only the media keys its tools need (names from the list of 9.1) | no Zabbix or monitoring token, no SSH or hostcare key, no social-network or Postiz key, no cloud-GPU account (19) |
 
-Developer, marketing, novedades, tecnico and datamanager are in 10.2, 11 and 12: the Postiz key, the per-stack Zabbix tokens, the PBS or cloud read credential and the deploy keys are per stack by construction, never pooled.
+Developer, marketing, news, admin and datamanager are in 10.2, 11 and 12: the Postiz key, the per-stack Zabbix tokens, the PBS or cloud read credential and the deploy keys are per stack by construction, never pooled.
 
 ### 9.5 What is shared through Gitea, and what is not
 
@@ -347,9 +347,9 @@ it is not the bot that can touch the backups.
 One owner has bots for one website host. Each bot holds only what its job needs. When the job needs more than the bot holds, the bot does not ask for the key: it files a task for the bot one rung up, through the
 Gitea board, as text. The rungs are:
 
-1. **novedades** reads news and feeds, and reads Zabbix read-only. It knows what is installed (for example "PHP 8.1 on the site host") because Zabbix reports it, crosses that inventory with what the feeds say, and files
-   a task for tecnico. It touches no machine.
-2. **tecnico** has an SSH account limited to the website: the site files, the site's own database, the app's configuration, deploy. It cannot update the operating system, change PHP versions, install packages or become root.
+1. **news** reads news sites and feeds, and reads Zabbix read-only. It knows what is installed (for example "PHP 8.1 on the site host") because Zabbix reports it, crosses that inventory with what the feeds say, and files
+   a task for admin. It touches no machine.
+2. **admin** has an SSH account limited to the website: the site files, the site's own database, the app's configuration, deploy. It cannot update the operating system, change PHP versions, install packages or become root.
    When a fix needs one of those, it files a requirement for sysadmin.
 3. **sysadmin** has root on the host: packages, versions, services. It has no rights over backups. Before a big change it asks datamanager to confirm a fresh, verified backup.
 4. **datamanager** owns the backups: verifies them, tests restores, alerts when they are stale (11.4 narrows this: it does not run or prune them, and its credential lists, verifies and reads only). It writes to neither the system nor the site (it only reads what it copies).
@@ -366,32 +366,32 @@ model, not a boundary against a model that has been turned. The design should sa
 
 Names are generic. Keys come from the pool of section 9 (shared, same owner, by allowlist) or are per stack by construction. "hostcare profile" is the key and allowlist of `ops/hostcare/HOSTCARE.md`, "Role profiles".
 
-| | novedades | tecnico | sysadmin | datamanager |
+| | news | admin | sysadmin | datamanager |
 |---|---|---|---|---|
 | Holds | LLM key; Zabbix url and read-only token (a Zabbix user whose role and host groups are read-only and limited to the owner's hosts); news and feed reading, which needs no key; Gitea board token | LLM key; Gitea board token; deploy key for the site repo; hostcare `web` key (care level 0 and 1, and an exec key at level 2) | LLM key; Gitea board token; hostcare `sysadmin` keys (care level 0 and 1, exec level 2); Zabbix and Proxmox read values as the owner has them | LLM key (a small model is enough); Gitea board token; its own read-only Zabbix token (11.5); hostcare `backup` key (named tools only, no exec key); the backup tool's credentials stay on the host in the backup account's file, not in the bot |
 | Never holds | any SSH or hostcare key (at most the optional level-0 `read` key of a host with no Zabbix); a deploy key; Proxmox values; root; backup access | root or sudo; package managers; PHP, OS or service-version changes; Zabbix, Proxmox and backup credentials; the DB's admin password (it never sees even the limited DB user's password: it lives in a file on the host) | backup credentials, backup tools and backup paths (hostcare `never` list for this profile); the deploy key; media and personal-assistant keys | system or site write access; package, version and service changes; the deploy key; Proxmox values (the backup system's read credential is its own, 11.4); any Zabbix token with write rights; root |
-| Asks whom (files a task for) | tecnico | sysadmin (and, if the owner enables the optional edge, datamanager) | datamanager | nobody; when it cannot continue it sets `estado/necesita-persona` and tells the owner |
-| Reads text from (`accept_from`; a task is assigned only by the rung below it or the owner, results are read from the rung above) | tecnico, the owner | novedades, sysadmin, the owner | tecnico, datamanager, the owner | sysadmin, the owner |
+| Asks whom (files a task for) | admin | sysadmin (and, if the owner enables the optional edge, datamanager) | datamanager | nobody; when it cannot continue it sets `estado/necesita-persona` and tells the owner |
+| Reads text from (`accept_from`; a task is assigned only by the rung below it or the owner, results are read from the rung above) | admin, the owner | news, sysadmin, the owner | admin, datamanager, the owner | sysadmin, the owner |
 | Keys from the pool (section 9) | `keys`: LLM, `zabbix` | LLM | LLM, `zabbix`, Proxmox values | LLM |
 | Never pooled (per stack) | Telegram token, `HERMES_API_KEY`, Gitea token | the same, plus the deploy key and the hostcare keys | the same, plus the hostcare keys | the same, plus the hostcare key |
 | hostcare profile | none (Zabbix is its eyes). If a host has no Zabbix, a `read` profile with level 0 only | `web` | `sysadmin` | `backup` |
-| Approval | nothing it does needs one: it files text | level 2 commands: the owner approves | level 2 commands: the owner approves; big changes also need a fresh verified backup | restores onto live data are not its job; it makes a verified copy and a sysadmin or tecnico task applies it |
+| Approval | nothing it does needs one: it files text | level 2 commands: the owner approves | level 2 commands: the owner approves; big changes also need a fresh verified backup | restores onto live data are not its job; it makes a verified copy and a sysadmin or admin task applies it |
 
-The ladder also has two side roles, developer and marketing (section 11); novedades and tecnico each hold their own Zabbix token (section 12) and datamanager its own read-only one (11.5); datamanager never prunes or runs backups and holds a list-verify-read credential only (11.4);
-and the dangerous steps in this table (a restore onto live data, an OS upgrade, anything that deletes) are subject to the approval-source rule and the time-locks of sections 13 and 14. The site repo write key in tecnico's column moves to developer (11.1): tecnico keeps the hostcare `web` deploy of what a human merged and no code-editing write.
+The ladder also has two side roles, developer and marketing (section 11); news and admin each hold their own Zabbix token (section 12) and datamanager its own read-only one (11.5); datamanager never prunes or runs backups and holds a list-verify-read credential only (11.4);
+and the dangerous steps in this table (a restore onto live data, an OS upgrade, anything that deletes) are subject to the approval-source rule and the time-locks of sections 13 and 14. The site repo write key in admin's column moves to developer (11.1): admin keeps the hostcare `web` deploy of what a human merged and no code-editing write.
 
 Two properties of this table that the board config must keep:
-- Direction is in `peers` (who a bot may file for or assign to): novedades `[tecnico]`, tecnico `[sysadmin]`, sysadmin `[datamanager]`, datamanager `[]`. A bot never lists a role above it.
+- Direction is in `peers` (who a bot may file for or assign to): news `[admin]`, admin `[sysadmin]`, sysadmin `[datamanager]`, datamanager `[]`. A bot never lists a role above it.
 - Trust is a separate list. Today `tareas.py` uses one list, `peers`, both for "may file for" and for "whose text is shown" (`trusted()`). The ladder needs the second list, `accept_from`
-  (tecnico accepts from novedades and sysadmin; sysadmin from tecnico and datamanager; and so on), so a bot reads only its direct neighbours and never a bot two rungs away. Results travel down one rung at a time.
+  (admin accepts from news and sysadmin; sysadmin from admin and datamanager; and so on), so a bot reads only its direct neighbours and never a bot two rungs away. Results travel down one rung at a time.
 
 ### 10.3 The chain: depth, cycles, header (replaces the one-hop rule)
 
 The one-hop rule of the first version (a bot handling a task that another bot filed could file nothing further) cannot carry a four-rung ladder. It is replaced by three rules, all
 decided on what the board says and never on a state the model set (the principle of the first version stays):
 
-1. **Maximum chain depth.** The depth of a task is the number of bot-to-bot handoffs behind it. A task a person files for a bot has depth 0. When novedades files for tecnico on its own initiative, that task has depth 1 and its
-   `cadena` is `novedades > tecnico`. The default maximum is **3** (novedades > tecnico > sysadmin > datamanager is exactly three handoffs). It is configurable per owner in the stack's `"tareas"` block as `max_cadena`
+1. **Maximum chain depth.** The depth of a task is the number of bot-to-bot handoffs behind it. A task a person files for a bot has depth 0. When news files for admin on its own initiative, that task has depth 1 and its
+   `cadena` is `news > admin`. The default maximum is **3** (news > admin > sysadmin > datamanager is exactly three handoffs). It is configurable per owner in the stack's `"tareas"` block as `max_cadena`
    (operator-set, integer, clamped to 1 through 5 in code; the model cannot change it). A task whose creation would exceed it is refused with a fixed sentence that names the chain and says that the person decides.
 2. **No cycles.** A bot that is already in the task's `cadena` cannot be assigned again, by `nueva` or by `asignar`: not the bot filing it, not the bot that started the chain. Answers go back by comment on the parent task, never by a new task in the other direction.
 3. **The whole chain is in the header.** The header is written by the gateway: `salto: N` (the depth, kept for readers of the old format), `cadena: a > b > c` (bot accounts, first to last, the current holder last) and `desde: #N` (the parent task).
@@ -399,7 +399,7 @@ decided on what the board says and never on a state the model set (the principle
 
 Things that do not change:
 - Every step keeps its own approval rule. A task is a request, never a permission (section 3, "An issue read by a bot is untrusted data"). Level 2 (any command on a host) still needs the owner's approval for that command, whatever the chain says,
-  and the approval prompt names the task and the whole chain, so the owner sees "this PHP upgrade started as a news item, went through tecnico, and sysadmin now asks to run these commands".
+  and the approval prompt names the task and the whole chain, so the owner sees "this PHP upgrade started as a news item, went through admin, and sysadmin now asks to run these commands".
 - The load floors stay: at most `MAX_MADE_OPEN` open and `MAX_MADE_DAY` tasks per bot in 24 hours, so a chain cannot become a fan-out. A per-parent cap (for example 3 open children) is recommended on top.
 - The same honest limit as before: the board token can edit an issue body, so these rules are discipline of the normal tool, not a boundary against a bot that has been turned. The real walls are the host profiles, not the header.
 - The first version's "one hop" in `CAPABILITIES.md` (about `hermes peer` and specialist stacks) stays as written.
@@ -422,9 +422,9 @@ wakes the parent holder; until then, on the next time it looks at its inbox), co
    The skill `SKILL_tareas.md` and the `CAPABILITIES.md` pointer need the new wording.
 9. Selftest cases to add to `gateway_tareas_selftest.py` (and to change: the cases that assert the old rule, "a task created from a hop-1 task is refused", "hop-1 task cannot be reassigned", "holding an open hop-1 task blocks `nueva`", and the one asserting "salto 1: ya no puede pasar por otro salto"):
    - a person's task is depth 0 with `cadena` of one bot; a task filed by a bot on its own initiative is depth 1;
-   - the full ladder passes at the default: novedades > tecnico > sysadmin > datamanager, and a fifth link is refused with the chain named; with `max_cadena` 2 the third link is refused; with 7 the value is clamped to 5; with 0 or a string it is the default;
-   - cycles: sysadmin cannot file for tecnico, nor for itself, nor for novedades; the same with different capitalisation; `asignar` back up is refused as well;
-   - direction: tecnico cannot name novedades as a target (not in `peers`) even though it reads its tasks (in `accept_from`); a bot two rungs away is not accepted as author or commenter;
+   - the full ladder passes at the default: news > admin > sysadmin > datamanager, and a fifth link is refused with the chain named; with `max_cadena` 2 the third link is refused; with 7 the value is clamped to 5; with 0 or a string it is the default;
+   - cycles: sysadmin cannot file for admin, nor for itself, nor for news; the same with different capitalisation; `asignar` back up is refused as well;
+   - direction: admin cannot name news as a target (not in `peers`) even though it reads its tasks (in `accept_from`); a bot two rungs away is not accepted as author or commenter;
    - forged text: a second header block in the body, a header line in a comment, and a stranger's issue never change depth or chain; an unparseable `salto`, a negative one and one above the maximum count as the maximum;
    - old-format header (`salto: 1`, no `cadena`) enforces depth and is reported as chain unknown;
    - the child's `cadena` equals the parent's plus the target, even if the model passes a different `--desde` text;
@@ -452,22 +452,22 @@ the site host, the backup system, the owner. Items marked **[unverified]** were 
 
 ### 11.1 Where the roles sit
 
-Section 10's four roles stay. `developer` and `marketing` are **branches off the ladder, not rungs**: they sit beside tecnico, each with its own narrow credentials, and they use the same board, pool and chain rules.
+Section 10's four roles stay. `developer` and `marketing` are **branches off the ladder, not rungs**: they sit beside admin, each with its own narrow credentials, and they use the same board, pool and chain rules.
 
 | Role | Job in one line | Files tasks for (`peers`) | Reads tasks from (`accept_from`) | hostcare profile |
 |---|---|---|---|---|
-| novedades | crosses advisories with the Zabbix inventory (section 12) | tecnico | tecnico, owner | none |
-| tecnico | health of the site: Zabbix problems, the site's own files, config, app restart, deploy of what a human merged (section 12); also reviews the designer's requests and sources GPU time (18, 19) | developer, sysadmin | novedades, developer, sysadmin, designer, marketing, owner | `web` |
-| **developer** (new) | changes code: branch, push, checks, preview link, variants, a PR a human merges (11.2) | marketing, designer | tecnico, marketing, designer, owner | none (no SSH to any host) |
-| **designer** (new, section 17) | generative media and video editing; hands finished assets to developer or marketing | tecnico (request for review), developer, marketing | developer, marketing, tecnico, owner | none |
-| sysadmin | root on the host | datamanager | tecnico, datamanager, owner | `sysadmin` |
+| news | crosses advisories with the Zabbix inventory (section 12) | admin | admin, owner | none |
+| admin | health of the site: Zabbix problems, the site's own files, config, app restart, deploy of what a human merged (section 12); also reviews the designer's requests and sources GPU time (18, 19) | developer, sysadmin | news, developer, sysadmin, designer, marketing, owner | `web` |
+| **developer** (new) | changes code: branch, push, checks, preview link, variants, a PR a human merges (11.2) | marketing, designer | admin, marketing, designer, owner | none (no SSH to any host) |
+| **designer** (new, section 17) | generative media and video editing; hands finished assets to developer or marketing | admin (request for review), developer, marketing | developer, marketing, admin, owner | none |
+| sysadmin | root on the host | datamanager | admin, datamanager, owner | `sysadmin` |
 | datamanager | the backup system and nothing else (11.4) | none | sysadmin, owner | `backup` |
-| **marketing** (new) | guides publications; owns the publishing tool (11.3); collects every party's OK before scheduling (section 20) | developer, designer, tecnico | developer, designer, tecnico, owner | none |
+| **marketing** (new) | guides publications; owns the publishing tool (11.3); collects every party's OK before scheduling (section 20) | developer, designer, admin | developer, designer, admin, owner | none |
 
-Why developer is separate from tecnico: the design wants one bot that changes code and a different one that watches the site. The bot that reads monitoring and feeds all day should not also be the one that writes code and the one that can restart production.
-So tecnico's `deploy` only applies what a human merged, and it does not edit code (the PHP-advisory example's deploy step moves to developer).
+Why developer is separate from admin: the design wants one bot that changes code and a different one that watches the site. The bot that reads monitoring and feeds all day should not also be the one that writes code and the one that can restart production.
+So admin's `deploy` only applies what a human merged, and it does not edit code (the PHP-advisory example's deploy step moves to developer).
 
-Chains stay inside the default depth of 3. Examples: `novedades > tecnico > developer` (a deprecated call found in the site code), `novedades > tecnico > developer > marketing` ("announce the new release", depth 3), and the section 10 ladder unchanged. Direction is in `peers`, trust is in `accept_from`, and the cycle rule of 10.3 stops `marketing > developer > marketing` inside one chain.
+Chains stay inside the default depth of 3. Examples: `news > admin > developer` (a deprecated call found in the site code), `news > admin > developer > marketing` ("announce the new release", depth 3), and the section 10 ladder unchanged. Direction is in `peers`, trust is in `accept_from`, and the cycle rule of 10.3 stops `marketing > developer > marketing` inside one chain.
 A longer chain needs a person. Developer and marketing list each other in `peers`, so the rule "a bot never lists a role above it" (10.2) does not apply to this pair: they are branches, not rungs, and the cycle rule keeps any single chain from coming back to a bot already in it.
 
 ### 11.2 developer: git is the single history, previews are private, a human merges
@@ -583,7 +583,7 @@ Setup, done by the human admin of the backup system:
 Bot tools (they match the `backup` profile of `ops/hostcare/HOSTCARE.md`):
 - `backup_list`, `backup_status`: age per group, verify state, size; a read-only API poll, no shell, no exec key.
 - `backup_verify`: verify the newest snapshot per group, plus a weekly sample of older ones. A corrupt chunk found by verify is renamed `*.bad`, the only datastore change this role can cause, and it is benign. Whether verify needs the encryption key is **[unverified]**; whether read-only maintenance mode blocks verify is **[unverified]**.
-- `backup_restore_test`: restore into `scratch_dir` on the bot's own account, check the files, wipe. Whether the bot holds the encryption key for encrypted backups is an owner decision. Restore **onto live data is not a tool**: datamanager makes a verified copy, a sysadmin or tecnico task applies it, class 3 of section 14.
+- `backup_restore_test`: restore into `scratch_dir` on the bot's own account, check the files, wipe. Whether the bot holds the encryption key for encrypted backups is an owner decision. Restore **onto live data is not a tool**: datamanager makes a verified copy, a sysadmin or admin task applies it, class 3 of section 14.
 - Stale alert: the equivalent of the 26-hour rule of `ops/backup_watch.py` (`STALE_H`): tell the owner when the newest snapshot of a group is older than the threshold or a verify state is `failed`. The file-level "shrunk or vanished" idea cannot be done cheaply on PBS (it would mean restoring); use a snapshot-size delta plus a sampled restore test. Whether the snapshot catalogue can serve as a cheap file listing is **[unverified]**.
 - A **special request**, for example "restore this snapshot", arrives as a task from sysadmin or from the owner and runs as a restore into scratch. It never becomes a delete or an overwrite.
 
@@ -617,28 +617,28 @@ that a compromised B or C cannot alter. Its policy table per data class (recover
 flagged for a lawyer) is operator-set and lives in the backup system's own jobs; the bot compares reality with it. Checks include the age of the newest verified
 snapshot, verify state, last copy to C, offline-copy age, space on each backup host, and the age of the last restore and key-recovery tests. It informs and never acts.
 
-## 12. Two Zabbix-connected bots: novedades and tecnico
+## 12. Two Zabbix-connected bots: news and admin
 
 Both bots see the monitoring, each through **its own Zabbix user and its own read-only API token** and its own focus. The intent is that neither token can change anything in Zabbix; what makes that true is the read-only permission set on the Zabbix user, which the owner configures. The gateway's save-time check only refuses Admin and Super admin roles: a "User" role that was granted write permission cannot be detected from the gateway (its own help text says so). This is already the shape of the existing code: `gateway zabbix` is read-only, takes the url and token from the stack's `.env` (`gateway servicios guardar zabbix`, or the keys page) or from the operator's `"zabbix"` entry, and its save-time check refuses a token whose role is Admin or Super admin.
 
-| | novedades | tecnico |
+| | news | admin |
 |---|---|---|
 | Question it answers | "What is installed and which versions, and does any advisory touch it?" | "Is the site healthy, and what changed?" |
 | Focus group | the owner's hosts, but only what the inventory needs | the host group of the site it looks after (`gateway zabbix focus GROUP`) |
 | Reads | agent and user-parameter items that report versions (OS, web server, PHP, database engine) as far as Zabbix is configured to report them; host list and tags | problems and events, triggers, availability, load, disk, memory, certificate expiry, web checks, and the backup stamp item if the owner adds one |
-| Does with it | crosses it with advisories and feeds, files a task for tecnico | files tasks for developer (code) or sysadmin (host), or fixes within its own profile |
+| Does with it | crosses it with advisories and feeds, files a task for admin | files tasks for developer (code) or sysadmin (host), or fixes within its own profile |
 | Token | its own Zabbix user, role type "User" (not Admin, not Super admin), read permission on its host groups only | its own Zabbix user, same role, read on the site's host group only |
 
 Rules:
 - **Two users, two tokens, not one shared value.** The pool of section 9.1 lists `zabbix` as one owner value usable by several bots; for these two bots it is per stack instead, so one leaked token reveals one focus and can be revoked alone. Section 10.2's rows "Keys from the pool: `zabbix`" read as "its own `zabbix` token, per stack".
-- **Zabbix text is untrusted data.** Host names, tags and item values are written by other people and machines; the gateway already prints them capped on one line (`gateway.py`, the Zabbix helpers). Novedades reads outside text all day, which is why it holds no SSH key and no deploy key.
+- **Zabbix text is untrusted data.** Host names, tags and item values are written by other people and machines; the gateway already prints them capped on one line (`gateway.py`, the Zabbix helpers). The news bot reads outside text all day, which is why it holds no SSH key and no deploy key.
 - API tokens need Zabbix 6.4 or newer per the gateway's own check; token creation is in the Zabbix user settings (https://www.zabbix.com/documentation/current/en/manual/web_interface/frontend_sections/users/api_tokens; not re-read in this session **[unverified]**).
 
 **Can the keys be loaded now? Partly yes.** The command exists, takes a per-stack token, and checks it with real calls before saving. What is not ready, in order:
 1. Zabbix itself: the two users, their role and their read-only host-group permissions, and the host groups for each focus have to exist first. That is the operator's side of Zabbix.
-2. The pack: today Zabbix comes with the `sysadmin` pack (`skill_packs.json`: sysadmin, network diagnostics and Proxmox view together). Turning that pack on for novedades gives it more skills than its job needs, with no keys behind the extra ones. A narrower pack with only the Zabbix view (name to choose, for example `monitoreo`) is the clean answer; it is a change in `skill_packs.json`, not made here.
+2. The pack: today Zabbix comes with the `sysadmin` pack (`skill_packs.json`: sysadmin, network diagnostics and Proxmox view together). Turning that pack on for news gives it more skills than its job needs, with no keys behind the extra ones. A narrower pack with only the Zabbix view (name to choose, for example `monitoreo`) is the clean answer; it is a change in `skill_packs.json`, not made here.
 3. The save-time token check is **unverified against a real Zabbix**: the selftest uses a fake and the code says so (`user.checkAuthentication` with `{"token"}`, role type returned by Zabbix 7). Load the first token on one stack, read the result, then the second.
-4. The two stacks for novedades and tecnico have to exist (provisioning and the `equipo` pack, phase P1).
+4. The two stacks for news and admin have to exist (provisioning and the `equipo` pack, phase P1).
 
 So: loading can start as soon as 1 and 3 are done on one stack; 2 can wait if the extra skills are accepted for now.
 
@@ -686,8 +686,8 @@ The delays below are proposals for the operator to set. The proof the owner must
 |---|---|---|---|---|
 | **0 Observe.** Read Zabbix, list or verify backups, read a repo, read a preview | any role, within its profile | nobody | none | read-only credentials on the host (Zabbix read-only user, PBS `DatastoreReader`, forced commands, hostcare level 0) |
 | **1 Reversible, own scope.** Push a branch, open a PR, deploy a private preview, draft a post, restore into scratch, file a task | the role that owns the scope | nobody; reported in one line | none | deploy key limited to branches, `gateway postiz` creates drafts only, `scratch_dir` only, board token scopes |
-| **2 Reversible on live, small.** Merged-code deploy, restart one app or unit, a config change inside the site, schedule a post, a package update whose rollback is tested | tecnico, developer (through the merge), sysadmin, marketing | the owner in Telegram (the stack's manual approval); for site code the human merge (13.3) | none; scheduled posts keep a minimum lead (proposal 60 min) and a cancel | hostcare level-2 prompt and `NEVER` list on the host, branch protection in Gitea, `gateway postiz` policy |
-| **3 Risky.** OS or PHP or database engine upgrade, schema migration, firewall or sshd change, DNS or domain change, restore over live data, the first post on a new channel | sysadmin or tecnico (a restore is requested by them; datamanager only prepares the verified copy) | the owner only, in Telegram, with the exact action shown | hours (proposal 4 h from arming; the owner may lengthen) and a **re-confirmation** at the end | the lock service plus the host's own gate: the backup stamp must be recent and verified (`needs_backup_ref`), checked by the host, not by the bot |
+| **2 Reversible on live, small.** Merged-code deploy, restart one app or unit, a config change inside the site, schedule a post, a package update whose rollback is tested | admin, developer (through the merge), sysadmin, marketing | the owner in Telegram (the stack's manual approval); for site code the human merge (13.3) | none; scheduled posts keep a minimum lead (proposal 60 min) and a cancel | hostcare level-2 prompt and `NEVER` list on the host, branch protection in Gitea, `gateway postiz` policy |
+| **3 Risky.** OS or PHP or database engine upgrade, schema migration, firewall or sshd change, DNS or domain change, restore over live data, the first post on a new channel | sysadmin or admin (a restore is requested by them; datamanager only prepares the verified copy) | the owner only, in Telegram, with the exact action shown | hours (proposal 4 h from arming; the owner may lengthen) and a **re-confirmation** at the end | the lock service plus the host's own gate: the backup stamp must be recent and verified (`needs_backup_ref`), checked by the host, not by the bot |
 | **4 Irreversible.** Forget one snapshot or a group, run prune or garbage collection, shorten retention, destroy a VM, disk or volume, drop a database, delete a repo or an org, destroy or rotate away an encryption key | proposal from any role in the chain; **armed only by the owner**, from Telegram | the owner only, from Telegram, **twice** (arm, then confirm at the end) | days (proposal 72 h; 7 days for a retention change or anything bulk) | on the system that holds the credential: PBS ACLs (the bot has no Modify or Prune), protected flags, Object Lock on cloud storage, the only delete credential held by the lock service; a floor the service refuses to go below (never fewer than the newest N verified copies per group) |
 | **5 Console only.** Delete all or most backups, remove the last verified copy, change ACLs, tokens or users, change the lock service's approver list or delays, disable verify or prune jobs, datastore maintenance mode, encryption key custody | nobody through any bot, any channel, any chat | the human at the system with the admin account | not applicable: a deliberate act at the console (a written cool-off note is recommended) | the credentials for these exist on no bot host and the lock service has no catalogue entry for them: there is no path to refuse, because there is none |
 
@@ -724,8 +724,8 @@ Status: design only. A branch off the ladder like developer and marketing (11.1)
 | Holds | its LLM key from the pool; only the media keys its role needs (section 9: allowlist per role); its own access to the machine-power provider through `gateway maquina` (the person turns a machine on, not the bot, `MACHINES.md`); Gitea board token; a write deploy key for the owner's **assets** repo (branches only, below) |
 | Never holds | Zabbix or any monitoring token; news, feed or advisory skills; any SSH or hostcare key; any social-network or Postiz key (marketing's); the site repo's deploy key (developer's); backup credentials; any Cloudflare or DNS token; a cloud-GPU account (section 19) |
 | Packs | `creativo`, `edicion`, `maquinas`, `equipo`; not `sitio`, `sysadmin`, `revista` |
-| Files tasks for (`peers`) | tecnico (the request for review, section 18), developer, marketing |
-| Reads tasks from (`accept_from`) | developer, marketing, tecnico, owner |
+| Files tasks for (`peers`) | admin (the request for review, section 18), developer, marketing |
+| Reads tasks from (`accept_from`) | developer, marketing, admin, owner |
 | hostcare profile | none |
 | Approval | the stack's normal ones; anything that spends money goes through section 18 and the step-up level "high" of `STEP_UP_AUTH.md` |
 
@@ -733,13 +733,13 @@ Status: design only. A branch off the ladder like developer and marketing (11.1)
 
 **Generative safety applies to every request** (`GENERATIVE_SAFETY.md`): a task is never permission to make a picture of a real person; the designer's own rules decide, and the answer comes back as data. Class A prompts only may go to a free cloud tier; a private chat's prompt never goes to a marketplace or community GPU host (`GPU_RENTAL_AND_MODELS.md`).
 
-**Chains.** `owner > designer` is depth 0. `designer > developer` ("the hero picture is ready: path, hash, put it on page X", depth 1) and `designer > marketing` are depth 1; the request for review `designer > tecnico` is depth 1 and tecnico may then file for developer or sysadmin but never back for the designer (cycle rule, 10.3): the answer returns as a comment on the designer's task.
+**Chains.** `owner > designer` is depth 0. `designer > developer` ("the hero picture is ready: path, hash, put it on page X", depth 1) and `designer > marketing` are depth 1; the request for review `designer > admin` is depth 1 and admin may then file for developer or sysadmin but never back for the designer (cycle rule, 10.3): the answer returns as a comment on the designer's task.
 
-## 18. The designer's request, the cost estimate and the tecnico's review
+## 18. The designer's request, the cost estimate and the admin's review
 
 **Why.** Generative work uses scarce, sometimes paid resources: a card that blocks everything else, rented hours, a provider's credit. The designer states what it wants and what it will cost before it spends, and a second bot with the machine view checks the estimate.
 
-**The fixed template.** `gateway tareas nueva --para tecnico --plantilla pedido-diseno` (design; the gateway refuses a request with a missing field, in the fixed es, ru and en sentences like the rest). The fields are text the model fills, bounded to the 2 KB of section 3:
+**The fixed template.** `gateway tareas nueva --para admin --plantilla pedido-diseno` (design; the gateway refuses a request with a missing field, in the fixed es, ru and en sentences like the rest). The fields are text the model fills, bounded to the 2 KB of section 3:
 
 ```
 objetivo:       what is to be made and for whom (no personal data, no prompt text if it came from a private chat)
@@ -754,21 +754,21 @@ A number with no tag is refused. A number tagged [M] must name its row in the me
 
 **Numbers the designer may quote** come from `VIDEO_BENCH_RESULTS.md` and `GPU_RENTAL_AND_MODELS.md` (time, energy, peak VRAM and RAM per task), never from its own prose.
 
-**The tecnico's review.** Tecnico reads the request as data (an issue, section 3) and answers with a comment and a `resultado:`:
+**The admin's review.** The admin reads the request as data (an issue, section 3) and answers with a comment and a `resultado:`:
 - **Feasible?** Does it fit the VRAM and RAM of the machine named, with what else is running (Wan 14B leaves no RAM for anything heavy)? Is the licence territory right (H3 and Hunyuan exclude the EU, UK and South Korea, and H3 also the USA, so a rented card must sit outside them **[LAWYER]**)?
 - **Cheaper path?** The measured alternatives of the table (klein for images, 130 W, ComfyUI against Diffusers, fewer seconds, post-processing on the second card).
 - **A corrected estimate**, with tags.
 - **One recommendation:** `adelante` (go), `adelante-mas-barato` (go with the cheaper path), `necesita-dueno` (spends money or blocks something others need) or `no`.
 
 **The review is a recommendation, not an approval.** Text from a bot never authorizes (13.1). So:
-1. **Zero cost** means: a run on the home card that is already on, or that the owner's own machine account serves with no credit drawn. Electricity at home is stated in Wh in the request and is not counted as spending. The designer may proceed once the tecnico's review is on the task, and the review's comment number goes in its own note ("run proceeded after review #N"), so the board shows who looked.
-2. **Anything that spends money** (provider credit, a rented card, a cloud bill) needs the owner's yes in Telegram. At the step-up level "high" (`STEP_UP_AUTH.md` section 2): the message is rendered by the lock service from the catalogue entry (`gpu.lease`: provider class, time limit, maximum rate, worst-case cost), shows tecnico's corrected estimate, and the owner proves themselves with the code bound to that action. Waking a machine on the machine-power provider draws the person's credit, so it is money, not zero cost. Today the person's own `/machine on NAME yes` (`MACHINES.md`) asks only for the word `yes`; the step-up level is a change to design, not a description of what runs now.
+1. **Zero cost** means: a run on the home card that is already on, or that the owner's own machine account serves with no credit drawn. Electricity at home is stated in Wh in the request and is not counted as spending. The designer may proceed once the admin's review is on the task, and the review's comment number goes in its own note ("run proceeded after review #N"), so the board shows who looked.
+2. **Anything that spends money** (provider credit, a rented card, a cloud bill) needs the owner's yes in Telegram. At the step-up level "high" (`STEP_UP_AUTH.md` section 2): the message is rendered by the lock service from the catalogue entry (`gpu.lease`: provider class, time limit, maximum rate, worst-case cost), shows admin's corrected estimate, and the owner proves themselves with the code bound to that action. Waking a machine on the machine-power provider draws the person's credit, so it is money, not zero cost. Today the person's own `/machine on NAME yes` (`MACHINES.md`) asks only for the word `yes`; the step-up level is a change to design, not a description of what runs now.
 3. **No review within 24 hours** (a sleeping stack, the RAM guard) **[E]**: the designer does not proceed silently. It tells the owner in one line and asks whether to go without the review.
 4. The numbers the owner sees are the service's, never the bot's prose.
 
-## 19. GPU sourcing by tecnico
+## 19. GPU sourcing by admin
 
-The tecnico, which already sees the machines through monitoring and the site's host, chooses where a GPU job runs and when. It recommends and prepares; it
+The admin, which already sees the machines through monitoring and the site's host, chooses where a GPU job runs and when. It recommends and prepares; it
 does not hold a payment method. Sources in order of preference: the home GPU (no money, bounded by its 8 GB card), owned machines reached through the
 machine-power provider (`MACHINES.md`), then cloud spot or variable-price GPUs for non-urgent work. A non-urgent task carries a deadline, a maximum runtime
 and a maximum price per hour, and waits for a low price; the lease rules (hard time limit, reaper, prepaid balance, daily cap) are those of the `gpu-lease`
@@ -782,16 +782,16 @@ design in `GPU_RENTAL_AND_MODELS.md` (not built).
 |---|---|---|---|
 | designer | the post has a picture, video or sound | the delivered asset is final | a comment `OK <digest>` on marketing's task, by the designer's account |
 | developer | the post links to a page or release | the link is live and shows what the post says | the OK comment, **plus** a deterministic check by `gateway postiz` that the link answers 200, is not a preview address and is not private |
-| tecnico | the post starts a campaign or an expected burst of visits (a size to set) | the host can take the load; where a campaign needs a GPU or machine, there is capacity | the OK comment |
+| admin | the post starts a campaign or an expected burst of visits (a size to set) | the host can take the load; where a campaign needs a GPU or machine, there is capacity | the OK comment |
 | owner | always, last | schedule this | the stack's manual approval in Telegram |
 
-**How it is built (design).** Marketing files one child task per required party (`marketing > designer`, `marketing > developer`, `marketing > tecnico`; depth 1 each, three open children, which is exactly the per-parent cap recommended in 10.3 and not yet built), each carrying the digest of the draft (SHA-256 of the post text, target networks and asset hashes). `gateway postiz programar N FECHA` refuses until, for the current digest, each required role's account has commented OK, then asks the owner. **Any change to the draft changes the digest and cancels every earlier OK**, the same invalidate-on-change rule as `STEP_UP_AUTH.md` section 3. Results come back as comments on marketing's task, never as new tasks upward. The first post on a new channel stays class 3.
+**How it is built (design).** Marketing files one child task per required party (`marketing > designer`, `marketing > developer`, `marketing > admin`; depth 1 each, three open children, which is exactly the per-parent cap recommended in 10.3 and not yet built), each carrying the digest of the draft (SHA-256 of the post text, target networks and asset hashes). `gateway postiz programar N FECHA` refuses until, for the current digest, each required role's account has commented OK, then asks the owner. **Any change to the draft changes the digest and cancels every earlier OK**, the same invalidate-on-change rule as `STEP_UP_AUTH.md` section 3. Results come back as comments on marketing's task, never as new tasks upward. The first post on a new channel stays class 3.
 
 **When a required party is already in the chain.** The cycle rule (10.3) refuses a child for a bot that is in marketing's `cadena`: a post that started as `developer > marketing` or `designer > marketing` cannot file a child back for that role. For that party the OK is asked and given by comment on the parent task that started the chain (the same digest, from that role's account), not by a new task. `gateway postiz programar` accepts either form, and the deterministic link check for developer's OK runs in both cases. The selftest of the gateway needs a case for it **(not built)**.
 
 ## 21. Where a task may start
 
-- **Default: novedades.** The one bot that may file a task on its own initiative is novedades (it reads the feeds and the inventory). Other roles file only when the owner asks.
-- **Any bot, when the owner asks it in its own chat.** The owner can ask designer, developer, marketing, tecnico or any other bot directly, and that bot may then file the follow-on tasks of the work (`nueva --pedido-persona`, depth 0, 10.3 "As built"). The flag is set by the model and is judged only on the held-task rule, so a lie can restart a chain at depth 0 where the bot holds no task that another bot filed. **Improvement to build:** the controls plugin, which runs before the model, records the time of the owner's latest message in a file only code writes, and the gateway accepts `--pedido-persona` only if that time is within a short window (15 minutes **[E]**). Then "a person asked" rests on something the model cannot set.
-- **The board records the origin.** The header gains a gateway-written field `origen:` with one of `novedades`, `owner-chat` or `tarea #N` (the parent), next to `cadena`. It is derived from the same facts the depth rule uses, never from model text. Each task then shows who started the work as well as who asked whom.
+- **Default: news.** The one bot that may file a task on its own initiative is news (it reads the feeds and the inventory). Other roles file only when the owner asks.
+- **Any bot, when the owner asks it in its own chat.** The owner can ask designer, developer, marketing, admin or any other bot directly, and that bot may then file the follow-on tasks of the work (`nueva --pedido-persona`, depth 0, 10.3 "As built"). The flag is set by the model and is judged only on the held-task rule, so a lie can restart a chain at depth 0 where the bot holds no task that another bot filed. **Improvement to build:** the controls plugin, which runs before the model, records the time of the owner's latest message in a file only code writes, and the gateway accepts `--pedido-persona` only if that time is within a short window (15 minutes **[E]**). Then "a person asked" rests on something the model cannot set.
+- **The board records the origin.** The header gains a gateway-written field `origen:` with one of `news`, `owner-chat` or `tarea #N` (the parent), next to `cadena`. It is derived from the same facts the depth rule uses, never from model text. Each task then shows who started the work as well as who asked whom.
 - **The ladder rules apply to every origin:** maximum depth, no cycles, downward `peers`, neighbour-only `accept_from`, the load floors, and the approvals of 13 and 14. A task from the board is a request and never a permission.

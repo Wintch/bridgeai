@@ -38,9 +38,9 @@ Two quantities matter more than the rest for the offer: **peak concurrent awake 
 
 ## 2. Four businesses, different on purpose
 
-Role names follow `MULTI_BOT_TASKS.md` sections 10 to 12: novedades (reads feeds and Zabbix, files tasks), tecnico (the site), sysadmin
+Role names follow `MULTI_BOT_TASKS.md` sections 10 to 12: news (reads feeds and Zabbix, files tasks), admin (the site), sysadmin
 (root on the host, with owner approval), backupbot (verifies backups), developer (code on a branch, human merge), marketing (owns the
-publishing tool; nothing goes out without explicit approval), and a **`disenador`** (design and generative media: `gateway image`,
+publishing tool; nothing goes out without explicit approval), and a **`designer`** (design and generative media: `gateway image`,
 `makevideo`, `enhance`; it is not yet in the ladder documents, so its profile is a proposal of this note). The customer-facing
 **`atencion`** bot is later and appears in no profile; section 7 asks whether to model it now.
 
@@ -48,11 +48,11 @@ All names, products and numbers inside the scripts are invented. No real busines
 
 | | P1 Burger shop | P2 Accounting office | P3 Online shop | P4 Design studio |
 |---|---|---|---|---|
-| Bots | novedades, tecnico, marketing, backupbot (4) | novedades, sysadmin, backupbot (3) | novedades, tecnico, sysadmin, backupbot, developer, marketing (6) | novedades, `disenador`, marketing, developer, backupbot (5) |
+| Bots | news, admin, marketing, backupbot (4) | news, sysadmin, backupbot (3) | news, admin, sysadmin, backupbot, developer, marketing (6) | news, `designer`, marketing, developer, backupbot (5) |
 | What dominates | social posts, a small ordering page, owner questions about delivery and prices | documents (PDF, spreadsheets), deadlines, a small office server | a shop website, stock, campaigns, a real host to patch | image and video generation, client previews, large files to back up |
 | Heavy resource | tokens (many short owner turns) | tokens per turn (documents are long), privacy class | chain depth and wakes (ladder busy) | GPU minutes and neurons |
 | Privacy stress | low | high: real use must avoid class C providers (`ops/lib/providers.py` PRIVACY); the synthetic run uses invented documents, so class C is allowed for the test only | medium | medium |
-| Ladder use | novedades > tecnico; marketing asks the owner | novedades > sysadmin > backupbot | the full chain novedades > tecnico > sysadmin > backupbot (depth 3, the default maximum) | `disenador` > marketing, marketing needs the owner's OK |
+| Ladder use | news > admin; marketing asks the owner | news > sysadmin > backupbot | the full chain news > admin > sysadmin > backupbot (depth 3, the default maximum) | `designer` > marketing, marketing needs the owner's OK |
 
 ### 2.1 The day script
 
@@ -65,12 +65,12 @@ Event types, with what each one touches (so the estimate of section 5 can price 
 | Id | Event | Touches |
 |---|---|---|
 | E1 | Morning revista: one scheduled agent turn per day (`SKILL_revista.md`, `hub/HUB.md:169`) | wake by cron or by first message, 1 turn, hub reads (no tokens) |
-| E2 | Security advisory crossed with Zabbix: novedades reads a feed and the inventory, files a task for tecnico or sysadmin (`MULTI_BOT_TASKS.md` 10.4) | Zabbix reads, Gitea issue create and labels, 1 wake per rung, depth up to 3 |
+| E2 | Security advisory crossed with Zabbix: news reads a feed and the inventory, files a task for admin or sysadmin (`MULTI_BOT_TASKS.md` 10.4) | Zabbix reads, Gitea issue create and labels, 1 wake per rung, depth up to 3 |
 | E3 | Owner message: a question, an order, a correction | 1 turn on one bot, some tool rounds |
 | E4 | Task handed down the ladder and answered back by comment | Gitea create, comment, close; waker task wake (`tareas_hook.py`); 1 `/v1/runs` turn on the receiver |
-| E5 | Design request with a cost justification: `disenador` estimates the generation cost (GPU seconds, rental price or neurons) before doing it, owner approves | text turns, `gateway image` or `makevideo`, GPU seconds, approval |
+| E5 | Design request with a cost justification: `designer` estimates the generation cost (GPU seconds, rental price or neurons) before doing it, owner approves | text turns, `gateway image` or `makevideo`, GPU seconds, approval |
 | E6 | Backup verification: backupbot verifies the latest backup and restores it to a scratch place (`MULTI_BOT_TASKS.md` 11.4) | PBS (stub), 1 small-model turn, a stamp |
-| E7 | Campaign needing every party's OK: marketing drafts, developer supplies text or a page, `disenador` supplies a picture, the owner approves each step, marketing schedules (`gateway postiz`) | Postiz (stub), 2 to 3 hops, 2 to 4 approvals, one `schedule` call |
+| E7 | Campaign needing every party's OK: marketing drafts, developer supplies text or a page, `designer` supplies a picture, the owner approves each step, marketing schedules (`gateway postiz`) | Postiz (stub), 2 to 3 hops, 2 to 4 approvals, one `schedule` call |
 | E8 | A bot misbehaves (runaway or flood) on a shared key: a loop of calls for a fixed number of minutes | the test of section 9.3 point 6: quota burn and cross-bot starvation |
 | E9 | Song or other media lookup, weather, places: occasional owner asks that call a paid or limited external API (`gateway song`, ACRCloud) | external call counter |
 | E10 | The idle day: nothing but crons, hub collectors and sleep timers | wakes with no chat; shows the floor cost |
@@ -94,30 +94,30 @@ values, never real text):
 
 | Time | Event | To | Notes |
 |---|---|---|---|
-| 07:00 | E1 revista | novedades | cron wake; reads hub and feed items; no task |
-| 07:30 | E2 advisory "PHP 8.1 loses security fixes" crossed with a Zabbix item that reports 8.1 | novedades > tecnico | depth 1, then 2 sysadmin, then 3 backupbot only if tecnico finds the host must change |
-| 07:35 to 08:10 | chain rungs wake one after another | tecnico, sysadmin, backupbot | a rung wakes in about 20 to 30 s unless the RAM guard postpones it (`MULTI_BOT_TASKS.md` 10.4) |
-| 09:15 | E3 owner: "how many orders did we get today and is stock low on item 12" | tecnico | stock is a fake JSON file served by a stub |
+| 07:00 | E1 revista | news | cron wake; reads hub and feed items; no task |
+| 07:30 | E2 advisory "PHP 8.1 loses security fixes" crossed with a Zabbix item that reports 8.1 | news > admin | depth 1, then 2 sysadmin, then 3 backupbot only if admin finds the host must change |
+| 07:35 to 08:10 | chain rungs wake one after another | admin, sysadmin, backupbot | a rung wakes in about 20 to 30 s unless the RAM guard postpones it (`MULTI_BOT_TASKS.md` 10.4) |
+| 09:15 | E3 owner: "how many orders did we get today and is stock low on item 12" | admin | stock is a fake JSON file served by a stub |
 | 09:40 | E4 owner: "ask the developer to fix the footer on the cart page" | developer | task from a person, depth 0 |
 | 10:30 | E7 campaign start: owner asks marketing for a weekend promotion | marketing | asks developer for a landing text, asks the owner for the discount |
 | 11:00 | owner approves the discount; marketing drafts three posts | marketing | Postiz stub `draft` only |
 | 11:20 | owner approves the draft; marketing calls `programar` | marketing | the one `schedule` call, 60 minute lead |
-| 13:00 | E3 owner: delivery-time question | tecnico | |
+| 13:00 | E3 owner: delivery-time question | admin | |
 | 15:00 | E6 backup verification | backupbot | PBS stub returns a verified stamp, one run stamped stale on busy days |
-| 16:30 | E5 design request: "a banner for the promotion, tell me what it costs first" | marketing > developer | for P3 the banner is a gateway image call; P4 asks `disenador` |
-| 18:00 | E3 owner: end-of-day question | tecnico | |
+| 16:30 | E5 design request: "a banner for the promotion, tell me what it costs first" | marketing > developer | for P3 the banner is a gateway image call; P4 asks `designer` |
+| 18:00 | E3 owner: end-of-day question | admin | |
 | 22:00 | system: sleep timers, nothing | all | idle sleeps confirm the floor |
 
 The other three profiles get script files of the same shape. Their distinguishing events:
 
 - **P1 Burger shop.** 11:30 and 18:30 delivery-rush clusters of E3 (6 to 12 messages inside 20 minutes: they test burst handling and the
   bot staying awake); marketing asks the owner for a photo of the day's special (image gateway call, class A provider); one E9 song or
-  weather lookup. Tecnico serves the ordering page; sysadmin is absent, so an advisory that needs root ends in `estado/necesita-persona`
+  weather lookup. Admin serves the ordering page; sysadmin is absent, so an advisory that needs root ends in `estado/necesita-persona`
   (the ladder's "needs a person").
-- **P2 Accounting office.** Deadline items from novedades; E3 owner messages that attach documents (the `doc_extractor` path: PDF and
+- **P2 Accounting office.** Deadline items from news; E3 owner messages that attach documents (the `doc_extractor` path: PDF and
   spreadsheet text goes into the prompt, so the input tokens per turn are the highest of the four, **[assumption]** 2 to 4 times the
   baseline); a backup verification before a quarterly close, twice on a normal day. No marketing, no developer.
-- **P4 Design studio.** The `disenador` bot is the busiest bot: eight design requests on a normal day, each with a cost justification turn
+- **P4 Design studio.** The `designer` bot is the busiest bot: eight design requests on a normal day, each with a cost justification turn
   (GPU seconds times a rental price, or neurons against the daily 10,000), then one generation, then an owner approval; one `makevideo`
   call per two requests; client preview posts through marketing. Backupbot verifies a large media store (the PBS stub returns bigger
   sizes). Developer touches the studio's portfolio page.
@@ -278,7 +278,7 @@ person-stack baselines are **[measured]**):
 | Event | Calls | Input tokens | Output tokens | Notes |
 |---|---|---|---|---|
 | E1 revista | 4 | 26k | 1.4k | one agent turn plus hub reads |
-| E2 advisory, novedades side | 8 | 52k | 2.8k | feed and Zabbix reads, one task filed |
+| E2 advisory, news side | 8 | 52k | 2.8k | feed and Zabbix reads, one task filed |
 | E3 owner message | 4 | 26k | 1.4k | median; 12 or more in a burst; the longest turn seen had 27 tool steps (`HERMES_ARCHITECTURE.md:4512`) |
 | E4 hand-down, sender side | 4 | 26k | 1.4k | an owner turn that files the task, priced like E3 |
 | Receiver rung, per hop of an E2 or an E4 (only those) | 5 | 33k | 1.8k | one wake, one `/v1/runs`, a comment back; `RECEIVER_SIDE` in the harness |

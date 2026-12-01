@@ -45,4 +45,4 @@ without waking this bot (the operator's rule: this bot wakes only because a pers
 5. If they need something near real time ("avisame apenas termine el render", "avisame cuando llegue"), do not schedule anything:
    `gateway aviso fin|llegada` (the `job-notify` skill).
 6. A single reminder ("avisame a las 18", "en 20 minutos", "mañana a las 9") is `gateway aviso hora|en` (a one-shot
-   `recordatorio` in this same agenda, with its id): simpler than `agenda add --once`, and listed with the other avisos.
+   `recordatorio` in this same agenda, with its id): simpler than `agenda add --once`, and listed with the other notices.

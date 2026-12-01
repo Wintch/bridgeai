@@ -13,7 +13,7 @@ Some people get more than a chat: a desktop in the browser on the GPU host, with
 | `STUDIO_PIPELINE.md` | design: free-Resolve editors handing projects to one Resolve Studio seat through their places |
 | `DYNAMIC_FIREWALL.md` | design: per-service presets, rules only while a place runs, place-to-place matches, port conflicts, way in from outside |
 | `EPHEMERAL_GAMES.md` | design: throwaway game sessions (N web seats, e.g. the Quake III demo) on the bots' machine, only the players' game settings kept |
-| `DOOR.md` | the always-on web door (login at `/_door`, state, desktop showroom, Encender/Entrar/Apagar, the machine's load, reverse proxy), built in `../door/`; what is still to do is listed there |
+| `DOOR.md` | the always-on web door (login at `/_door`, state, desktop showroom, Switch on/Enter/Switch off, the machine's load, reverse proxy), built in `../door/`; what is still to do is listed there |
 | `games/` | one JSON profile per game (detect patterns, ports, discovery, kept files, dedicated server): a catalogue the code will read instead of its own constants |
 | `lan-discovery.py`, `bridgeai-lan-discovery.service`, `lan_discovery_selftest.py` | relays games' LAN broadcast discovery between places (see Network) |
 | `q3ded/Dockerfile`, `q3ded/run.sh` | a headless Quake III demo LAN server for another Docker host (see Network) |
@@ -254,7 +254,7 @@ Docker fixes the published ports when a container is created, so "open the port 
 
 ## Choosing the desktop at the door (design, not built; tried 2026-11-26)
 
-The person picks the desktop when entering: Encender becomes Encender with a choice that remembers the last one. Each choice is an image of the same family, and the place is recreated on it when the choice changes. A recreate takes seconds, and the home folder, ports, login and Moonlight pairing stay. Every choice runs the same rules (profile, limits, network), so trying them is also the compatibility test.
+The person picks the desktop when entering: Switch on becomes Switch on with a choice that remembers the last one. Each choice is an image of the same family, and the place is recreated on it when the choice changes. A recreate takes seconds, and the home folder, ports, login and Moonlight pairing stay. Every choice runs the same rules (profile, limits, network), so trying them is also the compatibility test.
 
 What was tried, in throwaway containers with no ports and no GPU, with screenshots taken from inside:
 
@@ -327,10 +327,10 @@ the host may not enter), at most every 10 minutes. And `cause`, against the same
 (`update`, `driver`, `steam`) for the person's line below.
 
 **What the person sees while Steam compiles.** When the gate's live `shaders` state has a replay, the door's page (the place open) and the bot's
-`gateway escritorio estado` add one line: "CoD: World at War actualizó: compilando shaders, ~2 min" (es/ru/en at the door; the bot's
+`gateway escritorio estado` add one line, in English "CoD: World at War updated: compiling shaders, ~2 min" (es/ru/en at the door; the bot's
 status is in Spanish like the rest of it). The game's name comes from the place's Steam appmanifest (the one the gate already reads for
-`prep`), else "el juego"; "actualizó" only when a game download came before the replay, "(cambió el driver de video)" or "(Steam se
-actualizó)" when that is the cause; no estimate yet / paused are said as such. Everybody sees it, not only the diagnostic mode.
+`prep`), else "the game"; "updated" only when a game download came before the replay, "(the video driver changed)" or "(Steam
+updated)" when that is the cause; no estimate yet / paused are said as such. Everybody sees it, not only the diagnostic mode.
 
 **The web stream (`gpu-host/gate/stream_stats.py`).** Selkies has two transports (`SELKIES_ENABLE_DUAL_MODE`, the person switches in the page) and
 they are measured differently:
@@ -393,7 +393,7 @@ does both while nobody uses the host.
   names: a third-party tool that edits the same switch (github.com/L4M3573R/ow-shader-precache, `LaunchOptions.cs`); to be confirmed on the
   first real run by toggling the setting in a place and reading the file.
 - **Every `PLACE_PREP_POLL_S` (15 s) it looks**, in this order:
-  1. the place stopped from outside (the door's Apagar): the run for it ends;
+  1. the place stopped from outside (the door's Switch off): the run for it ends;
   2. **somebody arrives** (a web or Moonlight viewer, a touch of the screen, or the door / the bot opening the place, which `Places.start`
      tells the prep at once): **handed over**: the place stays on, its idle clock starts from now as if the person had opened it, and no other
      place is prepared that night;

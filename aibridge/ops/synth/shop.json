@@ -3,14 +3,14 @@
  "profile": "shop",
  "title": "Online shop (invented)",
  "bots": [
-  "novedades",
-  "tecnico",
+  "news",
+  "admin",
   "sysadmin",
   "backupbot",
   "developer",
   "marketing"
  ],
- "notes": "The full chain novedades > tecnico > sysadmin > backupbot reaches depth 3, the default maximum.",
+ "notes": "The full chain news > admin > sysadmin > backupbot reaches depth 3, the default maximum.",
  "invented": "Every name, product and number in this file is invented. No real business, person or host.",
  "loads": {
   "quiet": {
@@ -93,7 +93,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "at": [
     "07:00"
    ]
@@ -119,13 +119,13 @@
     ]
    },
    "fresh_session": true,
-   "role": "novedades",
+   "role": "news",
    "windows": [
     "07:15-07:45"
    ],
    "hops": [
     {
-     "role": "tecnico",
+     "role": "admin",
      "after_s": 40,
      "active_s": 90
     },
@@ -144,8 +144,8 @@
     "zabbix": 2
    },
    "chain": [
-    "novedades",
-    "tecnico",
+    "news",
+    "admin",
     "sysadmin",
     "backupbot"
    ]
@@ -172,8 +172,8 @@
    },
    "fresh_session": true,
    "roles": [
-    "tecnico",
-    "tecnico",
+    "admin",
+    "admin",
     "marketing",
     "developer"
    ],
@@ -186,7 +186,7 @@
    "source": "owner",
    "kind": "task",
    "templates": [
-    "Ask the tecnico to handle request {n}."
+    "Ask the admin to handle request {n}."
    ],
    "plan": {
     "rounds": 2,
@@ -206,7 +206,7 @@
    ],
    "hops": [
     {
-     "role": "tecnico",
+     "role": "admin",
      "after_s": 30,
      "active_s": 90
     }
@@ -417,7 +417,7 @@
     ]
    },
    "fresh_session": true,
-   "role": "tecnico",
+   "role": "admin",
    "windows": [
     "10:00-20:00"
    ],

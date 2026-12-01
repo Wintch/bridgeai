@@ -402,7 +402,7 @@ zab = stubs.start("zabbix", 0)
 h1 = start_hermes(ping=f"http://127.0.0.1:{zab.server_port}/api_jsonrpc.php")
 out1 = os.path.join(tmp, "out1")
 cfg1 = write_cfg("t1.json", {"syn-burger-main": target(h1, label="burger-all", model_tier="cheap")},
-                 stubs={"zabbix": f"http://127.0.0.1:{zab.server_port}"}, keys=[{"label": "test key 1", "provider": "fakeprov", "roles": ["tecnico"]}])
+                 stubs={"zabbix": f"http://127.0.0.1:{zab.server_port}"}, keys=[{"label": "test key 1", "provider": "fakeprov", "roles": ["admin"]}])
 llm.fake.reset()
 rc = run(["--profile", "burger", "--load", "normal", "--mode", "a", "--speed", "0", "--seed", "5", "--targets", cfg1, "--out", out1, "--price", "tier=1.0/2.0",
           "--session-header", "X-Hermes-Session-Id"])
@@ -443,7 +443,7 @@ check("dollar arithmetic: tier 1.0/2.0 per million", abs(pn["usd"]["tier"] - rou
 check("month = 4 quiet + 22 normal + 4 busy", rep["projection_from_unit_costs"]["month_4q_22n_4b"]["input_tokens"] ==
       4 * rep["projection_from_unit_costs"]["quiet"]["input_tokens"] + 22 * pn["input_tokens"] + 4 * rep["projection_from_unit_costs"]["busy"]["input_tokens"])
 check("peak awake bots and capacity are computed", rep["awake"]["peak_concurrent_awake_bots"] >= 1 and rep["capacity"]["businesses_by_vm_gb"]["16"]["f_1.0"] >= 1)
-check("key manifest has labels only", rep["key_manifest"] == [{"label": "test key 1", "provider": "fakeprov", "used_by_roles": ["tecnico"]}])
+check("key manifest has labels only", rep["key_manifest"] == [{"label": "test key 1", "provider": "fakeprov", "used_by_roles": ["admin"]}])
 check("default caps come from the plan: planned 20 + margin, nothing truncated", T["planned_turns"] == T["turns_sent"] + 0 and T["cap_turns"] == math.ceil(T["planned_turns"] * 1.2) + 3 and T["turns_skipped"] == vols["E2"] + vols["E4"] + vols["E7"], str(T))
 check("awake figures say how many steps were assumed (the skipped task steps)", rep["awake"]["steps_assumed"] == vols["E2"] + vols["E4"] + vols["E7"] and any("ASSUMED" in w for w in rep["warnings"]), str(rep["awake"]))
 
@@ -781,13 +781,13 @@ def command_at(srv_url, tag, k):
 
 
 check("placeholders are filled by the fake: round 4 of advisory E2-03 files a task titled with the event number for the first hop's role",
-      command_at(LLM, "[SYN:burger-normal-a-r1-zz:E2-03]", 3) == 'gateway tareas nueva "Synthetic advisory task 3" --para tecnico')
-peer_srv = fl.make_server(fl.parser().parse_args(["--peer", "tecnico=bot-tec"]))
+      command_at(LLM, "[SYN:burger-normal-a-r1-zz:E2-03]", 3) == 'gateway tareas nueva "Synthetic advisory task 3" --para admin')
+peer_srv = fl.make_server(fl.parser().parse_args(["--peer", "admin=bot-adm"]))
 threading.Thread(target=peer_srv.serve_forever, daemon=True).start()
 check("--peer ROLE=BOT maps a role to the bot's name on the board",
-      command_at(f"http://127.0.0.1:{peer_srv.server_port}", "[SYN:burger-normal-a-r1-zz:E2-03]", 3).endswith("--para bot-tec"))
+      command_at(f"http://127.0.0.1:{peer_srv.server_port}", "[SYN:burger-normal-a-r1-zz:E2-03]", 3).endswith("--para bot-adm"))
 check("a hand-down by the owner is filed as a person's request, for the next rung", command_at(LLM, "[SYN:shop-normal-a-r1-zz:E4-02]", 1) ==
-      'gateway tareas nueva "Synthetic hand-down 2" --para tecnico --pedido-persona')
+      'gateway tareas nueva "Synthetic hand-down 2" --para admin --pedido-persona')
 tf = fl.make_server(fl.parser().parse_args([]))
 threading.Thread(target=tf.serve_forever, daemon=True).start()
 TF = f"http://127.0.0.1:{tf.server_port}/v1/chat/completions"

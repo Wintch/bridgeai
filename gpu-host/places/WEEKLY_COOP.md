@@ -53,8 +53,8 @@ This is a fix the current dedupe design needs anyway, guests or not.
 - The announcement goes out once at the start of the week, through each member's own bot, in their language, only to people who opted in (the same rule as the daily ad). It is never a test message through someone's bot.
 - The bots learn about the game the same way the door does: from the gate, never from free text.
 
-**At the door.** Next to Encender there is a box: "This week: GAME (2 to 4 players), seats left N, Play it". One click does this:
-1. Wakes the host if it sleeps, and opens the place (as Encender does now).
+**At the door.** Next to Switch on there is a box: "This week: GAME (2 to 4 players), seats left N, Play it". One click does this:
+1. Wakes the host if it sleeps, and opens the place (as Switch on does now).
 2. Runs the seed if this place does not have the game yet. It says so, with the progress.
 3. Starts the game through a new gate endpoint, `/place/launch?game=ID`. The endpoint uses the place's own token, accepts only an id that is both in `weekly.json` and in the place's allowed list, and runs the profile's `launch` (no free-form command). This is the door launcher already sketched in `games/README.md`.
 4. Enters the desktop.
