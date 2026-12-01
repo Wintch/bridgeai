@@ -217,6 +217,9 @@ if sel llm && [ "${LLM:-1}" = 1 ]; then
   [ -f "$MODELS_DIR/$LLM_MODEL" ] || { echo "llm: $MODELS_DIR/$LLM_MODEL missing (NVMe not mounted?)" >&2; exit 1; }
   mm=(); [ -n "$LLM_MMPROJ" ] && mm=(--mmproj "/m/$LLM_MMPROJ")
   # -np 2 -kvu: Hermes's small calls (title, memory) take the second slot instead of evicting the conversation cache.
+  # --no-cache-idle-slots: with a unified KV, llama.cpp (v0.7.0) otherwise saves the idle slot to its RAM prompt cache and CLEARS it when the
+  # other slot gets a task, and Gemma's slot did not come back from there: every small call on slot 1 made the next turn re-read the whole
+  # conversation (51k tokens, ~170 s on the 1070 Ti; measured 2026-12-01: 20k tokens re-read in 40 s, 14 tokens in 0.3 s with this flag).
   # 80k shared: Hermes needs >= 64k; 96k + vision left too little VRAM for the upscaler and NVENC.
   # LLM_SLOTS_DIR (host.env, a local folder): the gate saves the prompt cache there before the idle stop and puts it back after the
   # next start (a 32k-token conversation is ~3 min of prefill on a 6 GB card, a restore under a second). The container then runs as
@@ -235,7 +238,7 @@ if sel llm && [ "${LLM:-1}" = 1 ]; then
   lu=(); [ -n "${GPU_SVC_UID:-}" ] && lu=("${SVC[@]}")
   run llm --gpus all "${HARDEN[@]}" -p 8630:8630 -v "$MODELS_DIR":/m:ro "${lu[@]}" "${sl[@]}" llm:cuda \
     -m "/m/$LLM_MODEL" "${mm[@]}" --alias "${LLM_ALIAS:-gemma-4-e4b}" \
-    -ngl 99 -fa on -c "${LLM_CTX:-81920}" -np "${LLM_SLOTS:-2}" -kvu --jinja "${sp[@]}"
+    -ngl 99 -fa on -c "${LLM_CTX:-81920}" -np "${LLM_SLOTS:-2}" -kvu --no-cache-idle-slots --jinja "${sp[@]}"
 fi
 tu=(); [ -n "${GPU_SVC_UID:-}" ] && tu=("${SVC[@]}" -e HOME=/tmp)
 sel tts && run tts --init "${HARDEN[@]}" "${tu[@]}" -p 8640:5002 --cpus 4 --memory 1g -e VOICE_ES="$VOICE_ES" -e VOICE_RU="$VOICE_RU" tts-piper:multi
