@@ -3,6 +3,26 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## fc98d0a — 2026-12-01
+
+Image 2782d31486b5. Replaces b1d9f38.
+
+**For the bots (in the image: what people may notice)**
+
+- Boot config: the hermes config sets and gets of start_hermes.sh run in one Python process (`5d9bfe2`)
+- Agenda reminders cannot get lost quietly: a failed send is tried again after 1, 5 and 15 min (a try in progress is leased for 15 min so no second tick sends it again, and a chat that already got it is not sent it twice), then given up (paused when once, one ledger line, one message to the operator's ops bot, never the person); a reminder sent 5 min or more late says "programado HH:MM · enviado HH:MM" in the person's zone and language, and one more than 24 h late (MAX_LATE_S) is not sent and leaves a FAILED ledger line for the bot; the runner checks every 30 min that it can deliver through each stack's bot (persist read and getMe, no_route only after two failed checks in a row) and writes .agenda-send, so gateway aviso hora|en and agenda add recordatorio|revista refuse at once on no_bot or no_route (an unknown or stale state is not a refusal); the agenda tick runs every minute (AccuracySec=1s) and reads an agenda only when it changed, an entry is due or 10 min passed; backup-watch starts on backup-stacks success (OnSuccess=) and its 06:00 timer is a fallback that ExecCondition skips when the last good run already saw the newest backup (`ba97835`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Agenda send route: one protected bot file per stack, send-only Bot API calls (`a076946`)
+- Gate batch 2: read-only view token, ready_s per service start, unlock drift alert (`b32e8c8`)
+- Ops visibility: build age per stack and place, and the first slice of degraded mode (`31fcb2b`)
+- Guest battery: a delivered file is counted the three ways the API front returns it. The API replaces the MEDIA: line of a small picture with an inline data-URL image, which is now decoded in memory so its size and dimensions (PNG, GIF, JPEG, WebP, BMP headers, stdlib only) feed the media count and the scale_of check without reading the guest. A bare /workdir path to a file that exists in the guest counts only when the reply has neither a MEDIA: line nor an inline image, and the task result notes it (Telegram attaches such a path, the API does not). The guest inspection treats anything but a regular file as missing. video2 accepts 2 s ± 0.4: the video model snaps frames to 17k+5 at 24 fps, so a 2 s clip is 56 frames, 2.33 s. Selftest cases cover each (`afd1943`)
+
+**Docs and tests**
+
+- CHANGELOG: batch b1d9f38 deployed (gate arrival-order queue, stage thresholds, router budget + lan-tools + claimed-work guard, prefix shrink) (`3ed7dbd`)
+
 ## b1d9f38 — 2026-12-01
 
 Image 42325eb2be1d. Replaces cff9b51. Some stacks were awake and update when idle.
