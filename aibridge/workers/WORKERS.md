@@ -449,5 +449,5 @@ are the operator's (private notes).
 machine's state to the overview page once a minute (`aibridge-status.timer`): the watched systemd units, NFS counts and, with
 `"workers": true`, per type and stack the last run (`meta.json`), per person the agenda counts the agenda tick keeps in its cache
 (`agenda_counts`: entries, paused, reminders still to send, retrying, running), the delivery state, the notices waiting in
-`.worker-notices/` and the job ledger's counts. Names, fixed words, times and counts only. Why a push and how it is installed:
+`.worker-notices/` and the job ledger's counts. Names, fixed words, times and counts only. The files it reads in a person's workdir (which the bot can write) are opened without following a final link and without blocking, and only a regular file of at most 2 MB is read: a FIFO or a link to a device is "unreadable", never a hung or swollen push; a notices folder is counted up to 5000 entries. Step 8 needs the drop token file (`token_file`, made 600) and writes `WORKERS_CONFIG`/`STATUS_CONFIG` into the unit. Why a push and how it is installed:
 `gpu-host/overview/README.md`, "How the always-on machines' state reaches the page". Test: `python3 -I aibridge/worker_status_selftest.py`.

@@ -202,6 +202,23 @@ for bad in ({"label": "x"}, {"label": "data", "system_units": "a"}):
         sp.load_config(p); ok(False, f"config refused: {bad}")
     except ValueError:
         ok(True, f"config refused: {bad}")
+# a bot writes its own workdir: a link or a special file at the ledger's place must neither hang the push nor fill its memory
+hw = os.path.join(tmp, "hostile"); os.makedirs(os.path.join(hw, ".trabajos"))
+lp = os.path.join(hw, ".trabajos", "ledger.json")
+for what, make in (("a FIFO", lambda: os.mkfifo(lp)), ("a link to /dev/zero", lambda: os.symlink("/dev/zero", lp)),
+                   ("a link to a readable regular file", lambda: os.symlink(tokf, lp)),
+                   ("a file nested too deep", lambda: open(lp, "w").write("[" * 200000 + "]" * 200000))):
+    if os.path.lexists(lp):
+        os.remove(lp)
+    make()
+    res = {}
+    th = threading.Thread(target=lambda: res.update(r=sp.ledger_counts(hw, int(time.time()))), daemon=True)
+    th.start(); th.join(5)
+    ok(res.get("r") == {"unreadable": True}, f"ledger: {what} is unreadable, at once", res)
+os.makedirs(os.path.join(hw, ".worker-notices"))
+for i in range(sp.MAX_SCAN + 50):
+    open(os.path.join(hw, ".worker-notices", f"n{i}"), "w").close()
+ok(sp.notices_waiting(hw) == sp.MAX_SCAN, "notices: a folder the bot filled is counted up to MAX_SCAN only", sp.notices_waiting(hw))
 srv.shutdown()
 shutil.rmtree(tmp, ignore_errors=True)
 print("all status push checks passed" if not FAILS else f"{len(FAILS)} FAILED")

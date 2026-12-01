@@ -133,10 +133,15 @@ SCONF="${STATUS_CONFIG:-$HOME/.config/aibridge-status/status.json}"
 if [ -f "$SCONF" ]; then
   CHANGED=
   [ "$(stat -c %a "$SCONF")" = 600 ] || run chmod 600 "$SCONF"
-  STATUS_CONFIG="$SCONF" python3 "$SRC/status_push.py" snapshot >/dev/null || die "status_push.py snapshot failed with $SCONF (above)"
-  for f in aibridge-status.service aibridge-status.timer; do
-    unit "$f" "$(cat "$SRC/status_units/$f")"
-  done
+  STOK=$(python3 -c 'import json,os,sys; print(os.path.expanduser(json.load(open(sys.argv[1])).get("token_file") or ""))' "$SCONF")
+  [ -n "$STOK" ] && [ -f "$STOK" ] || die "the drop token file named in $SCONF (token_file) is missing: pipe the overview's drop token into it, mode 600"
+  [ "$(stat -c %a "$STOK")" = 600 ] || run chmod 600 "$STOK"
+  WORKERS_CONFIG="$CONF" STATUS_CONFIG="$SCONF" python3 "$SRC/status_push.py" snapshot >/dev/null || die "status_push.py snapshot failed with $SCONF (above)"
+  # the push reads worker.py's config like the worker units do (WORKERS_CONFIG=$CONF), and its own from the default path or $SCONF
+  unit aibridge-status.service "$(cat "$SRC/status_units/aibridge-status.service")
+Environment=WORKERS_CONFIG=$CONF
+Environment=STATUS_CONFIG=$SCONF"
+  unit aibridge-status.timer "$(cat "$SRC/status_units/aibridge-status.timer")"
   [ -n "$CHANGED" ] && run systemctl --user daemon-reload
   systemctl --user is-active --quiet aibridge-status.timer && echo "   on aibridge-status.timer" || run systemctl --user enable --now aibridge-status.timer
 else

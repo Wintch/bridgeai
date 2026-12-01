@@ -1025,6 +1025,14 @@ WAKE4["gpuA"]["despierta"] = True
 ROUTES["/g4/host/inventory"] = (403, {"why": "view_only"})
 check("inventory: a gate without /host/inventory yet: said so", "el gate todavía no da el inventario" in ov.page(ov.collect()))
 ROUTES["/g4/host/inventory"] = (200, INV4)
+ov.collect()                                       # a good read in the cache
+ROUTES["/g4/host/inventory"] = (200, ["not", "an", "inventory"])
+d = ov.collect(); h = ov.page(d)
+check("inventory: a 200 the page cannot read is not live: the cached read is shown with its age, the page still renders",
+      (d["inventory"]["live"], "Lectura de hace" in h and "main.gguf" in h), (False, True))
+ov.CACHE.update(inv=None, inv_at=0)
+check("inventory: a 200 the page cannot read and nothing cached: one line, no error", "Sin inventario: el gate no respondió" in ov.page(ov.collect()))
+ROUTES["/g4/host/inventory"] = (200, INV4)
 
 # ==== Permanente and Tareas: the always-on machines' pushes (drop listener) ====
 ddir = tempfile.mkdtemp(prefix="overview-drop-")
@@ -1033,7 +1041,7 @@ for lab, t in DTOK.items():
     open(os.path.join(ddir, lab), "w").write(t + "\n")
     os.environ[ov.DROP_LABELS[lab]] = os.path.join(ddir, lab)
 ov.DROP_LISTEN = "127.0.0.1:0"
-dsrv = ThreadingHTTPServer(("127.0.0.1", 0), ov.DropHandler); dsrv.daemon_threads = True
+dsrv = ov.DropServer(("127.0.0.1", 0), ov.DropHandler)
 threading.Thread(target=dsrv.serve_forever, daemon=True).start()
 DP = dsrv.server_address[1]
 
@@ -1079,6 +1087,29 @@ check("drop: no token 401, the other label's token 401, a wrong path 404, GET 40
 check("drop: not JSON 400, a payload of another label 400, over 64 KB 413, a query string refused",
       (drop_post("/drop/waker", None, DTOK["waker"], raw=b"{nope")[0], drop_post("/drop/waker", PUSH_ES, DTOK["waker"])[0],
        drop_post("/drop/waker", None, DTOK["waker"], raw=b"x" * 70000)[0], drop_post("/drop/waker?a=1", PUSH_VM, DTOK["waker"])[0]), (400, 400, 413, 404))
+import socket
+t0 = time.time()
+sk = socket.create_connection(("127.0.0.1", DP), timeout=5)
+sk.sendall(b"POST /drop/waker HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer wrong\r\nContent-Length: 60000\r\n\r\n")
+first = sk.recv(64); sk.close()
+check("drop: a wrong token is refused before any body is read (no wait for the 60 KB it announced)",
+      (first.startswith(b"HTTP/1.0 401"), time.time() - t0 < 3), (True, True))
+idle = [socket.create_connection(("127.0.0.1", DP), timeout=5) for _ in range(8)]
+time.sleep(0.3)
+extra = socket.create_connection(("127.0.0.1", DP), timeout=5)
+t0 = time.time()
+try:
+    got = extra.recv(64)
+except OSError:
+    got = b""
+check("drop: at most 8 connections at once: one more is closed at once (no thread piles up)", (got, time.time() - t0 < 3), (b"", True))
+extra.close()
+for x in idle:
+    x.close()
+time.sleep(0.3)
+check("drop: the slots come back once those connections close", drop_post("/drop/waker", None, DTOK["waker"], raw=b"{nope")[0], 400)
+check("drop: an error field of the wrong type is a word, never a crash of the listener",
+      ov.clean_status({"v": 1, "label": "data", "at": NOW, "units": [], "workers": {"error": ["x"]}}, "data")["workers"]["error"], "unknown")
 check("drop: nothing taken from the refused pushes", ov.DROP, {})
 check("drop: the right token and payload are taken (200)", (drop_post("/drop/waker", PUSH_VM, DTOK["waker"]), drop_post("/drop/data", PUSH_ES, DTOK["data"])[0]),
       ((200, b'{"ok": true}'), 200))

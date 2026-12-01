@@ -397,6 +397,8 @@ def gate_host():
     if inv is not None:
         with LOCK:
             CACHE["inv"], CACHE["inv_at"] = inv, time.time()
+    elif icode == 200:
+        icode = "bad"           # a 200 this page cannot read is not a live inventory (the cached one is shown, with its age)
     return {"token": True, "kind": kind, "code": code, "overview": overview, "state": state, "inv_code": icode,
             "maintenance": state["maintenance"] if state else clean_maint(maint.get("maintenance")) if isinstance(maint, dict) else None,
             "heat": last if last and time.time() - last["t"] <= 180 else None, "run": awake_run(thermal, time.time())}
@@ -964,7 +966,7 @@ def clean_status(d, label):
         lst = lambda k: [x for x in (w.get(k) if isinstance(w.get(k), list) else [])[:100] if isinstance(x, dict)
                          and isinstance(x.get("stack"), str) and STACK_RE.fullmatch(x["stack"])]
         out["workers"] = {
-            "error": word_or_none((w.get("error") or "").lower()[:24]) if w.get("error") else None,
+            "error": (word_or_none(w["error"].lower()[:24]) if isinstance(w["error"], str) else None) or "unknown" if w.get("error") else None,
             "runs": [{"type": r["type"], "stack": r["stack"], "last_run": num(r.get("last_run")), "result": word_or_none(r.get("result")),
                       "rc": num(r.get("rc")), "secs": num(r.get("secs")), "waiting": num(r.get("waiting"))}
                      for r in lst("runs") if r.get("type") in JOB_TYPES],
@@ -976,13 +978,21 @@ def clean_status(d, label):
     return out
 
 
-def drop_take(label, auth, body, now=None):
-    """(HTTP code, word) for one push: the label's own token (a token opens only its label), at most DROP_MAX bytes, a clean payload."""
+def drop_auth(label, auth):
+    """None when the label exists and auth is its own token (a token opens only its label), else (HTTP code, word)."""
     if label not in DROP_LABELS:
         return 404, "not_found"
     tok = read_token(os.environ.get(DROP_LABELS[label], ""))
     if not tok or not hmac.compare_digest((auth or "").encode(), ("Bearer " + tok).encode()):
         return 401, "token"
+    return None
+
+
+def drop_take(label, auth, body, now=None):
+    """(HTTP code, word) for one push: the label's own token, at most DROP_MAX bytes, a clean payload."""
+    refused = drop_auth(label, auth)
+    if refused:
+        return refused
     if body is None or len(body) > DROP_MAX:
         return 413, "too_big"
     try:
@@ -1009,6 +1019,29 @@ def drop_view(now):
     return out
 
 
+class DropServer(ThreadingHTTPServer):
+    """The drop's server: at most 8 connections at once (a thread each, even before its headers arrive); one more is closed at
+    once, so a slow or stuck sender can never pile up threads under MemoryMax."""
+    daemon_threads = True
+    conns = threading.BoundedSemaphore(8)
+
+    def process_request(self, request, client_address):
+        if not self.conns.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.conns.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.conns.release()
+
+
 class DropHandler(BaseHTTPRequestHandler):
     """The drop listener: POST /drop/<label> and nothing else (no page, no JSON of the page: a pushing machine reads nothing here)."""
     timeout = 10                # a half-sent push is dropped, never held
@@ -1026,6 +1059,10 @@ class DropHandler(BaseHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length", ""))
             except ValueError:
                 n = -1
+            refused = drop_auth(label, self.headers.get("Authorization"))
+            if refused:                 # the label and its token first: no body is read for a sender without the token
+                self.close_connection = True
+                return self._reply(*refused)
             body = self.rfile.read(n) if 0 < n <= DROP_MAX else None
             if body is not None and len(body) != n:
                 body = None
@@ -1578,7 +1615,7 @@ border-bottom:1px solid var(--line)}.m .node{width:.7rem;height:.7rem;border-rad
 .m .mw{grid-column:2/4;color:var(--muted);font-size:.85rem}
 .units{list-style:none;margin:.4rem 0 0;padding:0}.units li{border-left:3px solid var(--c,var(--line));padding:.15rem 0 .15rem .5rem;margin:.25rem 0;
 font-size:.9rem}.units li b{font-weight:500}.units .s-sleep{border-left-style:dashed}
-.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(19rem,1fr));gap:.8rem}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(19rem,100%),1fr));gap:.8rem}.units li{overflow-wrap:anywhere}
 @media (max-width:30rem){body{padding:1rem}td,th{padding-right:.4rem}}"""
 
 SVC_LOOK = {"stopped": ("s-sleep", "parado"), "starting": ("s-wake", "arrancando"), "ready": ("s-on", "listo"), "busy": ("s-busy", "trabajando"),
@@ -1586,7 +1623,7 @@ SVC_LOOK = {"stopped": ("s-sleep", "parado"), "starting": ("s-wake", "arrancando
 STOP_ES = {"idle": "por inactividad", "evicted": "desalojado para dar lugar a otro", "off": "apagado por un bot", "released": "liberado",
            "batch_done": "terminó su tanda", "gate_stop": "parado fuera del gate", "other": "otro motivo"}
 PLACE_TYPE_ES = {"steam": "juegos (Steam)", "resolve": "edición (Resolve)", "quake": "servidor Quake", "desktop": "escritorio", "other": "otro"}
-INV_LEGEND = (("s-sleep", "parado o cerrado"), ("s-wake", "arrancando"), ("s-on", "listo o abierto"), ("s-busy", "trabajando o en uso"),
+INV_LEGEND = (("s-sleep", "parado o cerrado"), ("s-wake", "arrancando, apagándose o reiniciando"), ("s-on", "listo o abierto"), ("s-busy", "trabajando o en uso"),
               ("s-hold", "desalojado o congelado"), ("s-alert", "caído o sin contenedor"))
 PERM_LEGEND = (("s-on", "activo o esperando su hora"), ("s-busy", "corriendo ahora"), ("s-wake", "arrancando o parando"),
                ("s-sleep", "no instalado"), ("s-alert", "falló, parado o sin datos"))
@@ -1711,7 +1748,7 @@ def inventory_block(d):
                  + prow + "</table></div>")
     other = [c for c in conts if c["kind"] == "other"]
     if other:
-        orow = "".join(f"<tr><td>{e(c['name'])}</td><td>{chip(*(('s-on', 'corriendo') if c['state'] == 'running' else ('s-sleep', c['state'])))}</td>"
+        orow = "".join(f"<tr><td>{e(c['name'])}</td><td>{chip(*(('s-on', 'corriendo') if c['state'] == 'running' else place_look(c, None)))}</td>"
                        f"<td>{image_cell(c, now)}</td></tr>" for c in other)
         body += "<h3>Otros contenedores</h3><div class=scroll><table><tr><th>Contenedor</th><th>Estado</th><th>Imagen</th></tr>" + orow + "</table></div>"
     ms = data["models"]
@@ -1719,7 +1756,7 @@ def inventory_block(d):
     scan = f" · carpetas leídas hace {ago(now - data['models_at'])}" if data.get("models_at") else ""
     more = f" · {data['skipped']} archivo{'' if data['skipped'] == 1 else 's'} sin listar (nombre raro o más de la cuenta)" if data.get("skipped") else ""
     body += (f"<h3>Modelos · {len(ms)} en disco, {inram} en VRAM ahora</h3><p class=sub>Nombre y tamaño solamente{scan}{more}. "
-             "Relleno: en la memoria de la placa; contorno: solo en disco.</p>" + models_shelf(ms, now))
+             "Relleno: en la memoria de la placa; medio relleno azul: su servicio está arriba y elige el modelo en cada trabajo; contorno: solo en disco.</p>" + models_shelf(ms, now))
     return head + body
 
 
@@ -2078,8 +2115,7 @@ def main():
     print(f"overview on {LISTEN}", flush=True)
     if DROP_LISTEN:     # the always-on machines' status pushes: POST /drop/<label> only, on its own port (never the page's)
         dh, _, dp = DROP_LISTEN.rpartition(":")
-        drop = ThreadingHTTPServer((dh, int(dp)), DropHandler)
-        drop.daemon_threads = True
+        drop = DropServer((dh, int(dp)), DropHandler)
         threading.Thread(target=drop.serve_forever, daemon=True).start()
         print(f"drop on {DROP_LISTEN}", flush=True)
     if ZBX_URL:

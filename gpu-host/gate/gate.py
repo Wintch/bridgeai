@@ -95,7 +95,7 @@ flight, then every /wake without the bench id gets 409 "bench", the cap is the b
 /bench/end (or GATE_BENCH_TTL_S, default 3600 s, or a person's session starting) restores the limit found before.
 
 Config: gpu-host/host.env (KEY=VALUE lines, never sourced here) and the environment (wins). Keys: GATE_TOKEN (required), GATE_BENCH_TOKEN (for /bench/*; unset = bench mode off),
-GATE_VIEW_TOKEN (read-only overview; unset = off), GATE_INVENTORY_S 60 (the overview's container read, 0 = off; it runs only with a
+GATE_VIEW_TOKEN (read-only overview; unset = off), GATE_INVENTORY_S 60 (the overview's container read, 0 = off; skipped while a power bench runs; it runs only with a
 host or view token), GATE_MODELS_SCAN_S 600 (the model folders' listing), GATE_READY_POLL_S 1 (how often a fresh start's /healthz is asked to time ready_s),
 GATE_PORT 8700, GATE_BIND (default GPU_BIND_ADDR or 0.0.0.0), GATE_IDLE_S 600, GATE_IDLE_<SERVICE> (e.g. GATE_IDLE_VIDGEN),
 GATE_BATCH_TTL_S 7200, GATE_EXT_CLOSE_WAIT_S 60, GATE_BENCH_TTL_S 3600, GATE_IDLE_RESOLVE 300, GATE_BLOCK_PROCS (comma-separated regexes; each is matched against the program path, argv[0], and
@@ -1767,6 +1767,9 @@ class Gate:
         """One read of the containers (docker) and, every models_scan_s, of the model folders. Call without the lock; never raises."""
         inv = _inventory()
         now = time.time() if now is None else now
+        with self.lock:
+            if self.bench:                                   # nothing of ours runs on top of a power bench: the last read stays
+                return
         try:
             conts = inv.containers(run_cmd, set(SERVICES))
         except Exception as e:                           # a docker oddity must not end the loop

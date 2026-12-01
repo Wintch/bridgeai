@@ -2621,6 +2621,19 @@ def inventory_states_unit():
           (int(now - 50), int(now - 30), "evicted", True, None))
     g.start_run("llm"); g.end_run("llm", "something odd")
     check("inventory states: an unknown stop reason is kept as 'other'", g.last_stop["llm"]["reason"], "other")
+    calls = []
+    real = G.run_cmd
+    G.run_cmd = lambda argv, timeout=60: (calls.append(argv), (1, ""))[1]
+    try:
+        g.bench = {"id": "b1", "watts": 200, "t0": now, "stack": "x"}
+        g.inventory_refresh(now)
+        check("inventory: nothing runs on top of a power bench (no docker, no disk scan; the last read stays)",
+              (calls, g.inv["at"], g.inv["models_at"]), ([], None, None))
+        g.bench = None
+        g.inventory_refresh(now)
+        check("inventory: without a bench the loop reads again", bool(calls), True)
+    finally:
+        G.run_cmd = real
     shutil.rmtree(d, ignore_errors=True)
 
 

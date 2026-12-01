@@ -31,6 +31,7 @@ import glob
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -45,6 +46,7 @@ STACK_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 PROPS = ("Id", "LoadState", "ActiveState", "SubState", "Result", "StateChangeTimestamp", "ExecMainStatus", "NRestarts",
          "LastTriggerUSec", "NextElapseUSecRealtime")
 MAX_OUT = 64_000
+MAX_SCAN = 5000         # entries of one person's notices folder looked at, at most
 DAY = 86400
 STATE_DIR = os.path.expanduser("~/.local/state/aibridge-status")
 
@@ -158,14 +160,26 @@ def nfs_state(runner=run, etab="/var/lib/nfs/etab"):
 
 
 def _json(path, limit=2_000_000):
+    """The JSON of a regular file of at most `limit` bytes, else None. Some of these files sit in a person's workdir, which the bot can
+    write: a link to a FIFO or a device (/dev/zero) must neither hang this push nor fill its memory, so the last part is never followed,
+    the open never blocks, and only a regular file is read, `limit` + 1 bytes at most."""
     try:
-        if os.path.getsize(path) > limit:
-            return None
-        with open(path) as f:
-            d = json.load(f)
-        return d
-    except (OSError, ValueError):
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+    except OSError:
         return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+            return None
+        with os.fdopen(fd, "rb") as f:
+            fd = None
+            raw = f.read(limit + 1)
+        return json.loads(raw) if len(raw) <= limit else None
+    except (OSError, ValueError, RecursionError):
+        return None
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 def _num(v):
@@ -198,7 +212,13 @@ def notices_waiting(lwd):
     """How many notices wait in <workdir>/.worker-notices/ (files at its top; sent/ and skipped/ are done), or None if unreadable."""
     d = os.path.join(lwd, ".worker-notices")
     try:
-        return sum(1 for e in os.scandir(d) if e.is_file(follow_symlinks=False) and not e.name.startswith("."))
+        n = 0
+        with os.scandir(d) as it:
+            for i, e in enumerate(it):
+                if i >= MAX_SCAN:              # a folder the bot filled: counted up to here, never a long walk every minute
+                    break
+                n += e.is_file(follow_symlinks=False) and not e.name.startswith(".")
+        return n
     except FileNotFoundError:
         return 0
     except OSError:
