@@ -302,5 +302,13 @@ s = Svc(idle=60)
 st = s.req({"prompt": "orphan check"})[0]; alive = s.comfy_alive(); s.close(); time.sleep(0.5)
 check("SIGTERM to the service stops its ComfyUI too (no orphan holding RAM, VRAM and the port)", (st, alive, s.comfy_alive()), (200, True, False))
 
+# COMFY_ARGS (run_services.sh VIDGEN_COMFY_ARGS): flags and plain values only, appended to the ComfyUI command; anything else is dropped
+code = ("import importlib.util, sys; sp = importlib.util.spec_from_file_location('v', sys.argv[1]); m = importlib.util.module_from_spec(sp); "
+        "sp.loader.exec_module(m); print(' '.join(m.Comfy().command()[-3:]) if hasattr(m, 'Comfy') else ' '.join(m.COMFY_ARGS))")
+env = dict(os.environ, VIDEO_TOKEN="t", COMFY_CMD="", COMFY_ARGS="--disable-pinned-memory --reserve-vram 0.5 ;rm $(x) `y` /etc/passwd")
+r = subprocess.run([sys.executable, "-c", code, os.path.join(HERE, "server.py")], env=env, capture_output=True, text=True, timeout=20)
+check("COMFY_ARGS: flags and plain values pass, shell or path text is dropped", r.stdout.strip().endswith("--disable-pinned-memory --reserve-vram 0.5"),
+      True)
+
 print("vidgen server_selftest: " + ("FAILED: " + "; ".join(FAIL) if FAIL else "all ok"))
 sys.exit(1 if FAIL else 0)

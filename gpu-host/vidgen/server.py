@@ -42,6 +42,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import signal
 import shutil
@@ -59,6 +60,9 @@ WORK = os.environ.get("WORK", "/work")
 COMFY_DIR = os.environ.get("COMFY_DIR", "/w/ComfyUI")
 COMFY_PORT = int(os.environ.get("COMFY_PORT", "8190"))
 COMFY_CMD = os.environ.get("COMFY_CMD", "")               # tests replace ComfyUI with a fake
+# Extra ComfyUI flags from the host (run_services.sh VIDGEN_COMFY_ARGS), e.g. --disable-pinned-memory: only flags (each starts with "--")
+# and their plain values, so the host file cannot turn this into another command
+COMFY_ARGS = [a for a in os.environ.get("COMFY_ARGS", "").split() if re.fullmatch(r"--[a-z][a-z0-9-]*|[A-Za-z0-9.,_-]+", a)]
 EXTRA_PATHS = os.environ.get("EXTRA_PATHS", "/app/extra_paths.yaml")
 IDLE_S = float(os.environ.get("IDLE_S", "120"))
 JOB_TIMEOUT = float(os.environ.get("JOB_TIMEOUT", "900"))
@@ -367,7 +371,7 @@ class Comfy:
         return [sys.executable, "main.py", "--listen", "127.0.0.1", "--port", str(COMFY_PORT),
                 "--output-directory", f"{WORK}/out", "--temp-directory", f"{WORK}/tmp", "--input-directory", f"{WORK}/in",
                 "--user-directory", f"{WORK}/user", "--extra-model-paths-config", EXTRA_PATHS, "--disable-auto-launch",
-                "--disable-metadata", "--disable-all-custom-nodes", "--disable-partner-nodes", "--cache-classic"]
+                "--disable-metadata", "--disable-all-custom-nodes", "--disable-partner-nodes", "--cache-classic"] + COMFY_ARGS
 
     def ensure(self):
         if self.alive():

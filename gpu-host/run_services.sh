@@ -27,7 +27,7 @@
 #                    load + GPU warm-up, not disk I/O, so this one never gets faster on a warm host) -- and Pascal cards
 #                    can't run it at all, recent PyTorch dropped Pascal support.
 # 8660  imggen       text to image (klein/Z-Image/SDXL, IMAGE_TOKEN)        0 idle, ~7.5 GB during a job and IDLE_S after it
-# 8670  vidgen       text to video with sound (MiniMax H3, VIDEO_TOKEN)    0 idle, ~7.6 GB + ~18 GB RAM during a job (minutes)
+# 8670  vidgen       text to video with sound (MiniMax H3, VIDEO_TOKEN)    0 idle, ~7.6 GB + ~11 GB RAM during a job (minutes)
 # 8680  vidpost      2x upscale and 48 fps for a short video (VIDPOST_TOKEN) 0 idle, ~6 GB RAM during a job (in pieces); Pascal: vidpost/run_venv.sh
 # 8690  mosher       datamosh with FFglitch (MOSH_TOKEN), CPU only            0 VRAM; work in a 1 GB tmpfs (RAM), no disk writes
 # llm + tts-hq together need ~8.6 GB: never fits on an 8 GB card. Set LLM=0 in host.env to dedicate a host to voice
@@ -153,14 +153,17 @@ fi
 # vidgen (8670): text to video with sound (MiniMax H3, aibridge/SKILL_video_generation.md). VIDEO_TOKEN is required (host.env); the weights
 # (videobench/fetch_models.sh h3, ~45 GB) are read from VIDGEN_MODELS, the ComfyUI code from IMGGEN_COMFY. Idle, the wrapper holds no
 # VRAM: ComfyUI starts on a request only when ~7 GB of VRAM and 16 GB of RAM are free (else 503), and exits after VIDGEN_IDLE_S.
-# A job peaks at ~18 GB of RAM: the container is capped at 26 GB (+18 GB swap) so a runaway is killed here, not the desktop.
+# RAM: ComfyUI's pinned memory is off by default (VIDGEN_COMFY_ARGS, default --disable-pinned-memory; set it empty to turn it back on):
+# with it a 2 s clip held ~24-26 GB and left 6 GB of the 31 GB host free (a person's desktop could not start), without it ~11 GB at the
+# same speed (96.2 s against 94.8-96.4 s, 2026-12-01). The container is capped at VIDGEN_MEM (16g, + 8 GB swap) so a runaway is killed
+# here, not the desktop.
 # A 5 s clip took 395 s at 130 W (VIDEO_BENCH_RESULTS.md, B4b); nothing raises the power cap for it yet.
 if sel vidgen && [ -n "${VIDEO_TOKEN:-}" ]; then
   # Triton (the nvfp4 text encoder on cards before Blackwell) compiles a small CUDA helper and loads it: Docker mounts a tmpfs noexec, so
   # it gets its own small one with exec (TRITON_CACHE_DIR) instead of /work (2026-12-01: "failed to map segment from shared object").
   run vidgen --gpus all -p 8670:8670 -e VIDEO_TOKEN="$VIDEO_TOKEN" -e IDLE_S="${VIDGEN_IDLE_S:-120}" --cap-drop ALL --security-opt no-new-privileges \
-    --pids-limit 512 --memory 26g --memory-swap 44g --tmpfs /work:rw,size=3g,uid=$SVC_UID,gid=$SVC_GID "${SVC[@]}" \
-    -e TRITON_CACHE_DIR=/triton --tmpfs /triton:rw,exec,size=512m,uid=$SVC_UID,gid=$SVC_GID \
+    --pids-limit 512 --memory "${VIDGEN_MEM:-16g}" --memory-swap "${VIDGEN_MEM_SWAP:-24g}" --tmpfs /work:rw,size=3g,uid=$SVC_UID,gid=$SVC_GID "${SVC[@]}" \
+    -e COMFY_ARGS="${VIDGEN_COMFY_ARGS---disable-pinned-memory}" -e TRITON_CACHE_DIR=/triton --tmpfs /triton:rw,exec,size=512m,uid=$SVC_UID,gid=$SVC_GID \
     -v "${IMGGEN_COMFY:-$HOME/imggen/ComfyUI}":/w/ComfyUI:ro -v "${VIDGEN_MODELS:-$MODELS_DIR/../videogen/models}":/models:ro \
     --log-opt max-size=1m --log-opt max-file=2 vidgen:latest
 elif sel vidgen && [ ${#SEL[@]} -gt 0 ]; then

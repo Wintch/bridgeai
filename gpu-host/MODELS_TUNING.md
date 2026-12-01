@@ -65,7 +65,7 @@ and `Ready budget` are what the gate uses to admit a start.
 | `tts` | 8640 | none | CPU service, no GPU | 0 | 20 | 0 (CPU) | to measure |
 | `tts-hq` | 8650 | 130 | gate profile | 5300 | 90 | 4613-5033 MiB card use (up to 4606 MiB over rest) (S11) | measured |
 | `imggen` | 8660 | 130 | gate profile | 6500 | 150 | 7.5-7.8 GiB card use (S7, S12) | measured |
-| `vidgen` | 8670 | 130 | gate profile | 7000 | 360 | 7.58-7.81 GiB, 18 GB RAM (S7, S12) | measured |
+| `vidgen` | 8670 | 130 | gate profile | 7000 | 360 | 7.58-7.81 GiB; RAM 10.5-11.4 GB without pinned memory (2026-12-01), 18-26 GB with it (S7, S12) | measured |
 | `vidpost` | 8680 | 100 | gate profile | 2500 | 150 | 1317 MiB card use for a 5 s 832x480 clip, both steps (S11); 1.3-2.2 GB (S2, S7) | measured |
 | `mosher` | 8690 | none | CPU service, no GPU | 0 | 30 | 0 (CPU) | measured |
 | `resolve` | 8695 | none | external service, no profile yet | 2500 | 120 | provisional 2500 MB need, not measured | to measure |
@@ -78,6 +78,50 @@ found. Anything started outside the gate (Resolve, Blender, manual tests) runs a
 | Card section | Service | Cap (W) | Source |
 |---|---|---|---|
 | `GTX 1070 Ti` | `llm` | 100 | S9: Pascal sweep 2026-10-09, Gemma turn 100 W 16.7 s / 0.46 Wh, 180 W 14.5 s / 0.66 Wh |
+
+### 3.2 By what they make
+
+The same models grouped by what comes out, for choosing one. Times are warm, through the gate on the RTX 3060 Ti at the production cap,
+unless the row says otherwise; section 4 has the details and sources. Checked against the containers on the GPU host on 2026-12-01. "On disk" means the file is there but no service runs it.
+
+**Text (and pictures read by the text model)**
+
+| Model | Where | Measured | Licence | Status |
+|---|---|---|---|---|
+| Gemma 4 E4B Q4_0 + vision (`llm`) | RTX 3060 Ti (GPU host: container created 2026-12-01, not yet offered to the bots); GTX 1070 Ti (operator's PC, stopped since 2026-10-27) | 3060 Ti: prompt 2870-3070 tok/s, 75-79 tok/s written, a Hermes turn 5.7 s at 130 W (before the gate). 1070 Ti: a turn 16.7 s at 100 W | Apache-2.0 | re-measure through the gate |
+| Qwen3.5-4B Q4_K_M | GTX 1660 SUPER until 2026-11-30 (the card left the Docker host); file on the GPU host and the PC | 1660 SUPER: prompt 211-220 tok/s at 14k, 53-70 tok/s written, a Hermes compaction 170 s | Apache-2.0 | on disk |
+| Qwen3.5-4B and Gemma 4 E4B, abliterated (huihui-ai, refusals removed) | GPU host and the PC | not measured | Apache-2.0 | on disk: candidates for the home fallback |
+| Qwen3.5-9B Q4_K_M | the PC | not measured | Apache-2.0 | on disk |
+
+**Sound**
+
+| Model | Makes | Measured | Licence | Status |
+|---|---|---|---|---|
+| Whisper large-v3-turbo int8 (`stt`) | text from speech (es, ru, en) | a 12 s voice note 0.7 s (production median); 161 s of audio in 2.5 s | MIT | in service |
+| Kokoro (`tts-hq` on the GPU host, image `tts-kokoro`) | natural speech | not measured here | Apache-2.0 | in service, to measure |
+| Chatterbox Multilingual fp32 | speech in a chosen voice | about 65 s of speech in 40.2 s at 130 W; ready 35 s after the wake (section 4, `tts-hq`) | MIT | measured before the GPU host's reinstall (2026-11-23); **not installed now** |
+| Piper (`tts`) | speech, quick (CPU) | 2.6 s for 88 characters on another machine's CPU | MIT (voices vary) | in service on the GPU host, to measure there |
+| MiniMax H3 (with the video, `vidgen`) | the clip's sound, made with the picture | part of the video time below | MiniMax H3 Community | in service |
+
+**Pictures**
+
+| Model | Mode | Measured | Licence | Status |
+|---|---|---|---|---|
+| SDXL-Lightning 4 steps (`imggen fast`, the gateway's default since 2026-12-01) | quick | 1024x1024 2.25-2.7 s; about 15 s when the service first has to swap from another tier's model (2026-12-01) | OpenRAIL++ (use restrictions) | in service |
+| FLUX.2 klein 4B (`imggen better`) | follows the request and the style; edits a photo (`--ref`) | 1024x1024 6.5 s, 19 s cold | Apache-2.0 | in service |
+| Z-Image Turbo bf16 (`imggen photo`) | the most realistic | 1024x1024 21.1 s; 832x1216 15.4-15.6 s in production (2026-12-01, n=13), 34 s for the first after an idle stop | Apache-2.0 | in service |
+| Real-ESRGAN general-x4v3 (`upscaler`) | bigger picture (x4) | a 640x360 photo 0.1 s at 100 W | BSD-3 | **not available**: only on the operator's PC, stopped since early November (not reinstalled on the GPU host) |
+| MiniMax H3-Image w4a8 | pictures with the video model's encoder | 52-94 s per picture | MiniMax H3 Community | evaluated, not installed (section 7) |
+
+**Video**
+
+| Model | Makes | Measured | Licence | Status |
+|---|---|---|---|---|
+| MiniMax H3 fl2va int8 + turbo LoRA (`vidgen`) | video with sound from text or a photo | 2 s: 94.8-97.9 s (2026-12-01, n=4, ComfyUI 0.46, torch 2.14 CUDA 13; RAM 10.5-11.4 GB without pinned memory); before, 209-213 s on the older stack. 5 s about 395-418 s (older stack, not re-measured) | MiniMax H3 Community | in service |
+| RIFE v4.26 + Real-ESRGAN general-x4v3 (`vidpost`) | smoother (48 fps) and bigger video | a 5 s 832x480 clip, both steps, 59 s at 100 W | MIT, BSD-3 | **not available**: no container on any host since the GPU host's reinstall |
+| NVENC / SVT-AV1 (`transcoder`) | the same video lighter | 20 s of 1080p: 2.5 s (NVENC), 7.3 s (AV1 on the CPU) | not a model | in service on the GPU host |
+| Datamosh effect (`mosher`) | a glitch effect (CPU) | measured | not a model | **not reinstalled** after the GPU host's reinstall (2026-11-23): no use from 11-12 to 11-30 |
+| Wan 2.2 14B I2V, Wan 2.2 TI2V-5B, SeedVR2 3B, ComfyUI-H3-FaceRefine | video without sound, premium upscale, face repair | section 7 | Apache-2.0 (Wan, SeedVR2) | evaluated, not installed |
 
 ## 4. Per service
 
@@ -121,7 +165,7 @@ Text or picture to video with sound, MiniMax H3 through the stock ComfyUI nodes,
 | Power | 130 W from the gate (`vidgen = 130`): a 5 s clip took 562-579 s at 100 W and 395 s at 130 W; 250 W gave no further gain (S2, S7) |
 | NVIDIA tuning | `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (image environment), dynamic VRAM by default, no `--fast`. gpu-unlock was on for every H3 run (S7), but H3 was never compared against a stock boot: effect **not measured** |
 | Model-specific settings | 8 steps with the turbo LoRA (20 without), sampler res_multistep, scheduler simple, no CFG, 24 fps. Frames snap to 17k+5: 2 s = 56, 3 s = 73, 5 s = 124, 8 s = 192, 10 s = 243. Sizes: 832x480 for 2, 3 and 5 s, 704x384 for 8 s, 608x352 for 10 s and for chained segments (5 or 10 s each). A chained segment anchors the last 5 frames of the previous one; clips longer than 10 s are chained |
-| VRAM | declared 7000 MB; measured 7.58-7.81 GiB with dynamic loading. RAM: the service waits for 16000 MB free, measured peak about 18 GB; container memory 26 GB (swap to 44 GB total) with a 3 GB tmpfs (S1, S7) |
+| VRAM | declared 7000 MB; measured 7.58-7.81 GiB with dynamic loading. RAM: the service waits for 16000 MB free. With ComfyUI's pinned memory (on until 2026-12-01) a job held 18-26 GB and left about 6 GB of the 31 GB host free; with `--disable-pinned-memory` (the default since) the peak is 10.5-11.4 GB at the same speed (2 s: 96.2 s with, 94.8 and 96.4 s without). Container memory 16 GB (+8 GB swap, none used) (S1, S7, 2026-12-01) |
 | Timings, warm, 130 W (production) | 2 s about 213 s, 3 s about 256 s, 5 s about 418 s, 8 s about 434 s, 10 s about 446 s; chained 15 s 706 s, 20 s about 946 s, 30 s about 1301 s. A cleaner 5 s figure from the bench is 395 s (about 395-421 s in production). Rough model: about 45 s fixed plus about 72 s per second of output at 832x480; the smaller sizes at 8 and 10 s are why those times are not linear. Waking the container adds only 12-20 s (S5, S7, S2) |
 | Timings, other caps | 2 s clip (56 frames, 832x480) through the gate (S12): 294.6 s at 100 W, 209.3 s at 130 W, 190.5 s at 170 W (one valid job; the other had a thermal slowdown). Earlier: 5 s clip at 100 W 562-579 s (S2) |
 | Energy per job | 5.2 s clip (124 frames) at 130 W: gross 13.72 Wh, net of 18 W idle 11.75 Wh (2.3 Wh per second of video), recalculated from the raw record. The 7.62 Wh printed in `VIDEO_BENCH_RESULTS.md` subtracted the 55.7 W loaded-idle draw instead of 18 W and is not comparable with the other rows of that file. The 2.3 s clip prints 3.72 Wh at 130 W with the same method as the 7.62 Wh row; not recomputed. The gate ledger shows about 14.7 Wh per job gross, which includes queue and idle wait (S2, S7) |
