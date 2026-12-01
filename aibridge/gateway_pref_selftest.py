@@ -1133,7 +1133,7 @@ if _cv2 is None:
     rc, out = qr(f"{tmp}/x.png")
     check("qr without the readers: says what is missing, exit 3", (rc, "Falta" in out), (3, True))
 else:
-    rc, out = qr("crear", "https://example.org/a-1")
+    rc, out = qr("create", "https://example.org/a-1")
     pic = out.split("MEDIA:")[1].split()[0]
     check("qr crear: a picture, checked by reading it back", (rc, "verificado" in out, os.path.exists(pic)), (0, True, True))
     rc, out = qr(pic)
@@ -1156,13 +1156,16 @@ else:
     check("qr video: no single frame reads, the aligned average of the zone does",
           (single, rc, "https://example.org/a-1" in out, "+pila" in out), (0, 0, True, True))
     rc, out = qr(f"{tmp}/clip.mkv")
-    check("qr video without a zone, nothing seen: says so and how to give the zone", (rc, "--zona" in out), (1, True))
+    check("qr video without a zone, nothing seen: says so and how to give the zone (English flag)", (rc, "--zone" in out), (1, True))
     rc, out = qr(f"{tmp}/clip.mkv", "--zona", "1,2")
     check("qr: a bad zone is refused", rc, 2)
+    rc, out = qr(f"{tmp}/clip.mkv", "--zone", "0.35,0.25,0.3,0.5")
+    check("qr --zone (English for --zona) reads the same code", (rc, "https://example.org/a-1" in out), (0, True))
     saved = open(f"{tmp}/codigos/codigos.jsonl").read()
     check("qr: what was read is kept for the person", saved.count("https://example.org/a-1"), 2)
     rc, out = qr("lista")
-    check("qr lista: the last codes read", (rc, out.count("https://example.org/a-1")), (0, 2))
+    check("qr lista: the last codes read", (rc, out.count("https://example.org/a-1")), (0, 3))
+    check("qr list (English) = qr lista", qr("list") == (rc, out), True)
     # the grid reader: a curved, unevenly inked, blurred code on skin colour:
     # zxing and WeChat read nothing, the grid with its bent mesh and soft decoding does
     m = _np.array(_sg.make("https://example.org/tattoo", version=3, error="m", boost_error=False).matrix, dtype=_np.float32)

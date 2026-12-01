@@ -136,12 +136,12 @@
                                               goes to ACRCloud, with the person's own key (never the whole file);
                                               fixed sentences only, never a title from memory or from a model's guess;
                                               says which windows of the file were tried, refuses an identical repeat
-  gateway qr FOTO|VIDEO|LINK [--desde S] [--hasta S] [--zona x,y,w,h] [--todo]
+  gateway qr PHOTO|VIDEO|LINK [--from S] [--to S] [--zone x,y,w,h] [--all]
                                               read QR codes and barcodes (zxing-cpp, WeChat QR, zbar); when no frame
                                               reads, the code is cut from every frame, aligned, averaged and read again
-  gateway qr crear TEXT [--micro]             a QR code picture, checked by reading it back; `gateway qr lista`: the
+  gateway qr create TEXT [--micro]            a QR code picture, checked by reading it back; `gateway qr list`: the
                                               last codes read (kept in /workdir/codigos)
-  gateway proxmox [--host NAME] [estado|vms|vm ID|backups]
+  gateway proxmox [--host NAME] [status|vms|vm ID|backups]
                                               read-only view of the Proxmox VE hosts (all configured, or one): nodes,
                                               machines, RAM, disks, failed tasks, backup jobs and runs (PVEAuditor
                                               token, GET only, pinned certificate); a host that fails is named
@@ -6568,20 +6568,20 @@ def pve_backups():
 
 
 def cmd_proxmox(argv):
-    """`gateway proxmox [--host NAME] [estado|vms|vm ID|backups]`: read-only view of the Proxmox VE hosts (nodes,
+    """`gateway proxmox [--host NAME] [status|vms|vm ID|backups]` (status: older name estado): read-only view of the Proxmox VE hosts (nodes,
     machines, disks, backups, failed tasks), every configured host unless --host. Only on a stack the operator
     configured (PROXMOX_* in its .env)."""
     only = None
     if len(argv) > 1 and argv[0] == "--host":
         only, argv = argv[1], argv[2:]
-    sub = argv[0] if argv else "estado"
+    sub = {"status": "estado"}.get(argv[0], argv[0]) if argv else "estado"
     hosts = [h for h in pve_hosts() if not only or h["name"].lower() == only.lower()]
     if not hosts:
         print(f"No hay ningún Proxmox llamado «{only}» en este stack: " + (", ".join(h["name"] for h in pve_hosts()) or "ninguno")
               if only and pve_hosts() else "Proxmox no está configurado en este stack (lo hace el administrador). No tengo cómo ver las máquinas.")
         return 1
     if sub not in ("estado", "vms", "vm", "backups") or (sub == "vm" and not (len(argv) > 1 and argv[1].isdigit())):
-        return usage_hint("proxmox", sub, ("estado", "vms", "vm", "backups"))
+        return usage_hint("proxmox", argv[0] if argv else "", ("status", "estado", "vms", "vm", "backups"))
     t0, rcs, seen_nodes, found = time.time(), [], {}, False
     for h in hosts:
         print(f"{chr(10) if rcs else ''}== {h['name']} (en Zabbix: grupo bridgeai/{h['name']})")
@@ -9177,11 +9177,11 @@ def qr_photo_tips(rd, img):
 
 
 def qr_make(argv):
-    """`gateway qr crear TEXT [--micro]`: a QR code picture (segno), checked by reading it back."""
+    """`gateway qr create TEXT [--micro]`: a QR code picture (segno), checked by reading it back."""
     micro = "--micro" in argv
     text = " ".join(a for a in argv if a != "--micro").strip()
     if not text:
-        print("Falta el texto: gateway qr crear \"https://...\"")
+        print("Falta el texto: gateway qr create \"https://...\"")
         return 2
     try:
         import segno
@@ -9205,14 +9205,15 @@ def qr_make(argv):
 
 
 def cmd_qr(argv):
-    """`gateway qr FOTO [FOTO...]|VIDEO|LINK [--desde S] [--hasta S] [--zona x,y,w,h] [--todo]`, `gateway qr crear TEXT
-    [--micro]`, `gateway qr lista`: read QR codes and barcodes (several photos of one code are read together), make a QR,
+    """`gateway qr PHOTO [PHOTO...]|VIDEO|LINK [--from S] [--to S] [--zone x,y,w,h] [--all]`, `gateway qr create TEXT
+    [--micro]`, `gateway qr list` (older names: crear, lista, --desde, --hasta, --zona, --todo): read QR codes and barcodes (several photos of one code are read together), make a QR,
     list what was read before."""
     if os.path.isdir(QR_LIBS) and QR_LIBS not in sys.path:
         sys.path.insert(0, QR_LIBS)
-    if argv[:1] == ["crear"]:
+    argv = [{"--from": "--desde", "--to": "--hasta", "--zone": "--zona", "--all": "--todo"}.get(a, a) for a in argv]   # English flags (shown)
+    if argv[:1] in (["create"], ["crear"]):
         return qr_make(argv[1:])
-    if argv[:1] == ["lista"]:
+    if argv[:1] in (["list"], ["lista"]):
         try:
             rows = [json.loads(x) for x in open(os.path.join(QR_DIR, "codigos.jsonl"))][-10:]
         except (OSError, ValueError):
@@ -9239,7 +9240,7 @@ def cmd_qr(argv):
         if zona and (len(zona) != 4 or not all(0 <= z <= 1 for z in zona)):
             raise ValueError
     except ValueError:
-        print("--desde/--hasta van en segundos; --zona son 4 fracciones del cuadro: x,y,ancho,alto (ej. 0.4,0.3,0.2,0.25).")
+        print("--from/--to van en segundos; --zone son 4 fracciones del cuadro: x,y,ancho,alto (ej. 0.4,0.3,0.2,0.25).")
         return 2
     if not srcs:
         print(cmd_qr.__doc__)
@@ -9430,7 +9431,7 @@ def cmd_qr(argv):
               + (f", {stacked} combinados" if stacked else "") + ").")
         if best is None:
             print("Ningún lector vio un código. Si se ve a simple vista, ubicalo (vision_analyze) y repetí con "
-                  "--zona x,y,ancho,alto en fracciones del cuadro, un poco más grande que el código.")
+                  "--zone x,y,ancho,alto en fracciones del cuadro, un poco más grande que el código.")
         if tips:
             print("Para otra foto que se lea:\n" + "\n".join(f"- {t}" for t in tips))
     if pic:

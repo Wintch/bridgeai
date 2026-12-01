@@ -44,7 +44,7 @@ ROWS = [
         ("speech to text", "gateway transcribe FILE [es|ru|en]", "audio-transcription"),
         ("which song plays in a clip", "gateway song FILE (never gateway video for this)", "audio-identify"),
         ("what a video shows and says", "gateway video FILE \"question\" [--audio-only]", "video-understanding"),
-        ("read or make a QR code or barcode", "gateway qr FILE|LINK; gateway qr crear TEXT", "codes"),
+        ("read or make a QR code or barcode", "gateway qr FILE|LINK; gateway qr create TEXT", "codes"),
         ("electrical sums; plans from a survey", "gateway electricity current|drop|size|rule; electricidad-plan", "electricidad"),
         ("cars in Argentina: law, fines, tolls, papers, trips", "gateway vehicles rule|search|fine|trip; vehiculos", "vehiculos"),
         ("is a downloaded file known malware", "gateway virus --deep FILE", "file-check"),
@@ -84,7 +84,7 @@ ROWS = [
     ]),
     ("The person and this bot", [
         ("what works now and where; their commands", "gateway estado; gateway ayuda", ""),
-        ("language, voice, alerts, verbosity", "gateway pref lang|voice|avisos|verbosidad", ""),
+        ("language, voice, alerts, verbosity", "gateway pref lang|voice|alerts|verbosity", ""),
         ("optional services and keys (keys only via the /keys/ page)", "gateway services", ""),
         ("skill packs", "packs list|on|off", ""),
         ("welcome guide PDF", "manual --pdf", ""),
