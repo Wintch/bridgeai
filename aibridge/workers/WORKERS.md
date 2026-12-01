@@ -313,7 +313,10 @@ workers.json.
 The person's repeating work is an entry in their agenda, `/workdir/.agenda.json`, which their bot writes with `gateway agenda`
 (AGENDA.md has the format, the lock and the contract). `worker.py agenda-tick` runs those entries here, **local data mode only**
 (section 2b: the person's space lives on this machine), so nothing wakes the Docker host. Its timer, `aibridge-worker-agenda.timer`,
-fires every `agenda_every_min` (top level of workers.json, default 5) and is installed by install.sh with the others.
+fires every `agenda_every_min` (top level of workers.json, default 1; `AccuracySec=1s`, a 5 s spread) and is installed by install.sh
+with the others. A tick reads an agenda only when its file changed (inode, mtime, size), an entry is due, or the last read is 10 min
+old (`READ_EVERY_S`, which also renews `.agenda-runner`): with `apply: docker` a read of the stack's root file is a container, and a
+1-min tick would otherwise start one per person per minute. The cache is `<state_dir>/agenda-cache-<stack>.json`.
 
 **One tick.** For each person with `local_workdir`: read the agenda (no lock: the gateway replaces it atomically) and the person's
 `lang` (`/workdir/.prefs.json`); for each entry not paused, its due time (workers/agenda_file.py `due_at`: a cron at its next match in
@@ -327,7 +330,12 @@ ticks never run one due time twice, and a time missed while this machine was off
 | `subs`, `jobnight`, `revista` | detached (`worker.py agenda-run`, its own process, so a reminder due meanwhile is not held up; the unit has `KillMode=process`), through the worker type of the same name, with that type's caps, timeout and lock | `done` / its `failed` reason / `not_configured` (no `types.<type>` or no `people.<stack>.jobs.<type>`), `job_active` (subs, jobnight: the stack's own cron `subs-nuevos` / `jobnight` is still on in `persist/cron/jobs.json`), `busy` (another run of the type holds its lock), the revista's own skips (`already_sent`, `not_moved`, `job_active`, `no_job`, `local_only`) |
 
 At the end, under the lock: `last_state` (only for the run that started at that `last_run`; a removed entry changes nothing) and
-`paused: true` after a `once` entry. A `listo` or `fallo` run is recorded in the person's ledger, `trabajos registrar --origen
+`paused: true` after a `once` entry; a failed reminder first gets its tries (AGENDA.md section 4: 1, 5, 15 min; then given up, the
+operator told through ops/lib/notify.py, installed beside bus.py). A reminder sent 5 min or more late carries both times in its header,
+one more than 24 h late is not sent (`omitido too_late`, a FAILED ledger line for the bot). Every 30 min (5 min after a failed check)
+the runner checks it can deliver through each stack with `bot_api` (persist read + `getMe`; `no_route` only after two failed
+checks in a row) and writes `.agenda-send` in the workdir for `gateway aviso`. A given-up reminder is one `notify.send` message,
+never an open alert. A `listo` or `fallo` run (the last try of a reminder) is recorded in the person's ledger, `trabajos registrar --origen
 programado --agenda ID --etiqueta LABEL --estado listo|fallo --inicio START --fin END --tipo subs|other [--motivo REASON]`, as a
 one-shot of `host_image` (root, `--network none`, the workdir at `/workdir`, the caps of apply.py); with `apply: direct`, the
 `trabajos.py` install.sh puts next to worker.py, with `TRABAJOS_DIR=<local_workdir>/.trabajos`. An `omitido` run did nothing and is not

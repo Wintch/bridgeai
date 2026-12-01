@@ -10,6 +10,10 @@ on .agenda.lock (held by another process) and never starts one due time twice; a
 one-shot without network with the right arguments and lands in the person's ledger; the omitido reasons (not_configured, job_active,
 busy, bad_entry) and fallo no_bot; the fixed timer goes quiet while the agenda holds its type; a long type runs detached; the agenda
 writes through a container when the file is not this user's; no reminder text, token or label in the events.
+2026-12-01: a failed send is tried again after 1, 5 and 15 min (a chat already sent is not sent twice), then given up: paused, one
+ledger line, the operator told (never the person); a late reminder says when it was due and when it went out, one more than 24 h
+late is not sent and leaves a FAILED line for the bot; .agenda-send says whether the runner can deliver (ok, no_bot, no_route from
+getMe), checked every 30 min; the 1-min tick skips reading an agenda that did not change and has nothing due.
 Run: python3 -I worker_agenda_selftest.py
 """
 import datetime
@@ -89,6 +93,8 @@ sys.exit(125)
 
 class Fake(http.server.BaseHTTPRequestHandler):
     seen = []
+    fail_chats = set()      # sendMessage to these chats answers ok: false
+    getme_ok = True
 
     def log_message(self, *a):
         pass
@@ -96,7 +102,8 @@ class Fake(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         Fake.seen.append({"path": self.path, "body": body})
-        data = json.dumps({"ok": True, "result": {}}).encode()
+        good = Fake.getme_ok if self.path.endswith("/getMe") else str(body.get("chat_id")) not in Fake.fail_chats
+        data = json.dumps({"ok": good, "result": {}}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -109,6 +116,13 @@ def ts(y, mo, d, h, mi, tz):
 
 
 BA = "America/Argentina/Buenos_Aires"
+
+
+def due_now(minutes_ago=0):
+    """(schedule, created, HH:MM) of a daily cron whose time was `minutes_ago` minutes ago (whole minutes, Buenos Aires)."""
+    due = (int(time.time()) // 60 - minutes_ago) * 60
+    d = datetime.datetime.fromtimestamp(due, agenda_file.zone(BA))
+    return f"{d.minute} {d.hour} * * *", due - 60, d.strftime("%H:%M")
 
 
 def entry(aid, typ, schedule, **kw):
@@ -288,17 +302,17 @@ def run_all(tmp, bot_api):
         Fake.seen.clear()
 
     # --- 1. a reminder: the header, the bot, the ledger, once -> paused ------------------------------------------------------------
-    created = int(time.time()) - 2 * 86400
-    write_agenda("ana", [entry("a1", "recordatorio", "0 9 * * *", params={"text": TEXT_MARK + " tomar agua"}, label=LABEL_MARK,
+    sched, created, hm_due = due_now()
+    write_agenda("ana", [entry("a1", "recordatorio", sched, params={"text": TEXT_MARK + " tomar agua"}, label=LABEL_MARK,
                                created=created, once=True)])
     reset_logs()
     rc = worker.cmd_agenda_tick(cfg, spawn=False)
     sends = [x for x in Fake.seen if "/sendMessage" in x["path"]]
-    want_head = f"🕖 Programado · {LABEL_MARK} 09:00\n\n"
+    want_head = f"🕖 Programado · {LABEL_MARK} {hm_due}\n\n"
     ok(rc == 0 and len(sends) == 2 and {x["body"]["chat_id"] for x in sends} == {"111", "222"},
        "reminder: sent once to each allowed user through the stack's bot", (rc, len(sends)))
     ok(all(x["body"]["text"] == (want_head + TEXT_MARK + " tomar agua").strip() for x in sends) and all(TG_TOKEN in x["path"] for x in sends),
-       "reminder: the first line is '🕖 Programado · <label> 09:00', then the text", sends[:1])
+       "reminder: the first line is '🕖 Programado · <label> HH:MM' (on time: no late mark), then the text", sends[:1])
     a1 = agenda("ana")["a1"]
     ok(a1["last_state"] == "listo" and a1["paused"] is True and a1["last_run"] and a1["last_run"] >= created,
        "reminder: last_run set, last_state listo, a `once` entry is paused after its run", a1)
@@ -356,11 +370,12 @@ def run_all(tmp, bot_api):
 
     # --- 4. the language of the header ---------------------------------------------------------------------------------------------
     json.dump({"lang": "ru"}, open(os.path.join(wd["ana"], ".prefs.json"), "w"))
-    write_agenda("ana", [entry("a5", "recordatorio", "0 9 * * *", params={"text": "вода"}, label="вода", created=created)])
+    sched, created, hm_due = due_now()
+    write_agenda("ana", [entry("a5", "recordatorio", sched, params={"text": "вода"}, label="вода", created=created)])
     reset_logs()
     worker.cmd_agenda_tick(cfg, spawn=False)
     texts = [x["body"]["text"] for x in Fake.seen if "/sendMessage" in x["path"]]
-    ok(texts and texts[0].startswith("🕖 По расписанию · вода 09:00\n\nвода"), "the header in the person's language (.prefs.json lang ru)", texts[:1])
+    ok(texts and texts[0].startswith(f"🕖 По расписанию · вода {hm_due}\n\nвода"), "the header in the person's language (.prefs.json lang ru)", texts[:1])
     json.dump({"lang": "es"}, open(os.path.join(wd["ana"], ".prefs.json"), "w"))
 
     # --- 5. fallo no_bot: a person without bot_api ---------------------------------------------------------------------------------
@@ -372,8 +387,17 @@ def run_all(tmp, bot_api):
     reg = [c for c in docker_calls() if "/usr/local/bin/trabajos" in c]
     ok(not Fake.seen and b1["last_state"] == "fallo" and last["subject"] == "ev.worker.agenda.failed" and last["data"].get("reason") == "no_bot",
        "reminder without bot_api: nothing sent, fallo, event failed reason=no_bot", (b1, last))
-    ok(reg and reg[0][-4:] == ["--tipo", "other", "--motivo", "no_bot"] and "fallo" in reg[0],
-       "a failed run is recorded too, with its short reason (--estado fallo --motivo no_bot)", reg)
+    ok(not reg and b1.get("retry", {}).get("n") == 1 and not b1.get("paused") and last["data"].get("retry_in") == 60,
+       "a failed send waits for another try in 1 min: not in the ledger yet, not paused", (reg, b1))
+    for _ in range(3):
+        bb = json.load(open(os.path.join(wd["bob"], ".agenda.json")))
+        bb["entries"][0]["retry"]["at"] = int(time.time()) - 1
+        write_agenda("bob", bb["entries"])
+        worker.cmd_agenda_tick(cfg, only="bob", spawn=False)
+    b1 = agenda("bob")["a1"]
+    reg = [c for c in docker_calls() if "/usr/local/bin/trabajos" in c]
+    ok(reg and reg[0][-4:] == ["--tipo", "other", "--motivo", "no_bot"] and "fallo" in reg[0] and len(reg) == 1 and "retry" not in b1,
+       "after the last try the failed run is recorded once, with its short reason (--estado fallo --motivo no_bot)", (reg, b1))
 
     # --- 6. omitido: the type is not configured for the person; a bad entry is said once -------------------------------------------
     write_agenda("bob", [entry("a2", "subs", "every 3h"), entry("a3", "recordatorio", "bogus", params={"text": "x"})])
@@ -465,10 +489,208 @@ def run_all(tmp, bot_api):
 
     # --- 12. the timer -------------------------------------------------------------------------------------------------------------
     r = subprocess.run([sys.executable, os.path.join(HERE, "workers", "worker.py"), "schedule", "agenda"], capture_output=True, text=True)
-    ok(r.stdout.strip() == "*:0/5", "worker.py schedule agenda: every 5 minutes by default", r.stdout + r.stderr)
+    ok(r.stdout.strip() == "*:0/1", "worker.py schedule agenda: every minute by default", r.stdout + r.stderr)
     inst = open(os.path.join(HERE, "workers", "install.sh")).read()
-    ok("sync agenda; do" in inst and "KillMode=process" in inst and "agenda_file.py" in inst,
-       "install.sh writes the agenda timer (KillMode=process) and installs agenda_file.py")
+    ok("sync agenda; do" in inst and "KillMode=process" in inst and "agenda_file.py" in inst and "AccuracySec=1s" in inst
+       and "ops/lib/notify.py" in inst, "install.sh writes the agenda timer (KillMode=process, AccuracySec=1s), installs agenda_file.py and notify.py")
+    ex = json.load(open(os.path.join(HERE, "workers", "workers.json.example")))
+    ok(ex.get("agenda_every_min") == 1, "the example config ticks every minute")
+
+    run_new(cfg, wd, persist, write_agenda, agenda, events, docker_calls, ledger, reset_logs)
+
+
+def run_new(cfg, wd, persist, write_agenda, agenda, events, docker_calls, ledger, reset_logs):
+    """2026-12-01: retries, the operator alert, late marks, the 24 h limit, .agenda-send, the read cache."""
+    alerts = []
+    saved_alert = worker.ops_alert
+    worker.ops_alert = lambda text: alerts.append(text) or True
+    try:
+        _run_new(cfg, wd, persist, write_agenda, agenda, events, docker_calls, ledger, reset_logs, alerts)
+    finally:
+        worker.ops_alert = saved_alert
+        Fake.fail_chats, Fake.getme_ok = set(), True
+
+
+def _run_new(cfg, wd, persist, write_agenda, agenda, events, docker_calls, ledger, reset_logs, alerts):
+    def force_retry(s, aid):
+        es = json.load(open(os.path.join(wd[s], ".agenda.json")))["entries"]
+        for e in es:
+            if e["id"] == aid:
+                e["retry"]["at"] = int(time.time()) - 1
+        write_agenda(s, es)
+
+    def sends():
+        return [x for x in Fake.seen if "/sendMessage" in x["path"]]
+
+    # --- 13. one chat fails: another try 1 min later, to that chat only, with the first due time ------------------------------------
+    sched, created, hm_due = due_now()
+    write_agenda("ana", [entry("c1", "recordatorio", sched, params={"text": "pastilla"}, label="pastilla", created=created, once=True)])
+    Fake.fail_chats = {"222"}
+    reset_logs()
+    t0 = int(time.time())
+    worker.cmd_agenda_tick(cfg, spawn=False)
+    c1 = agenda("ana")["c1"]
+    r = c1.get("retry") or {}
+    ok(c1["last_state"] == "fallo" and not c1.get("paused") and r.get("n") == 1 and 59 <= r.get("at", 0) - t0 <= 62
+       and len(r.get("done") or []) == 1 and r.get("due") == created + 60,
+       "one chat failed: fallo, not paused, another try in 1 min, the chat that got it remembered (as a hash)", c1)
+    ok("111" not in json.dumps(c1) and "222" not in json.dumps(c1), "the agenda keeps a hash of the chat, never its id")
+    ok(not [c for c in docker_calls() if "/usr/local/bin/trabajos" in c] and not alerts,
+       "a try that will be repeated is not in the ledger and tells nobody")
+    Fake.fail_chats = set()
+    force_retry("ana", "c1")
+    reset_logs()
+    worker.cmd_agenda_tick(cfg, spawn=False)
+    c1 = agenda("ana")["c1"]
+    got = sends()
+    ok(len(got) == 1 and got[0]["body"]["chat_id"] == "222" and got[0]["body"]["text"].startswith(f"🕖 Programado · pastilla {hm_due}\n\n"),
+       "the second try goes only to the chat that missed it, with the first due time in the header", got)
+    led = [x for x in ledger("ana") if x.get("agenda_id") == "c1"]
+    ok(c1["last_state"] == "listo" and c1.get("paused") is True and "retry" not in c1 and len(led) == 1 and led[0]["state"] == "listo",
+       "then listo, paused (once), the retry state gone, one ledger line", (c1, led))
+
+    # --- 13b. a try in progress is leased: a second tick (or a manual one) does not take it again -----------------------------------
+    sched, created, _ = due_now()
+    write_agenda("ana", [entry("c7", "recordatorio", sched, params={"text": "x"}, created=created, once=True, last_run=created + 60,
+                               last_state="fallo", retry={"n": 1, "at": int(time.time()) - 1, "due": created + 60, "done": []})])
+    now = int(time.time())
+    first, second = agenda_file.start(wd["ana"], "c7", now), agenda_file.start(wd["ana"], "c7", now + 60)
+    r = agenda("ana")["c7"]["retry"]
+    ok(first and first["due"] == created + 60 and second is None and r["at"] == now + agenda_file.RETRY_LEASE_S and r["n"] == 1,
+       "a retry being sent is leased: no second start (no double send); a run that dies is tried again after the lease", (first, second, r))
+    later = agenda_file.start(wd["ana"], "c7", now + agenda_file.RETRY_LEASE_S)
+    ok(later and later["due"] == created + 60, "after the lease the same try is taken again (a run that died is not lost)", later)
+
+    # --- 14. every try fails: 1, 5, 15 min, then given up, paused, one ledger line, the operator told ------------------------------
+    sched, created, _ = due_now()
+    write_agenda("ana", [entry("c2", "recordatorio", sched, params={"text": TEXT_MARK}, label=LABEL_MARK, created=created, once=True)])
+    Fake.fail_chats = {"111", "222"}
+    reset_logs()
+    gaps = []
+    for i in range(4):
+        t0 = int(time.time())
+        worker.cmd_agenda_tick(cfg, spawn=False)
+        c2 = agenda("ana")["c2"]
+        if c2.get("retry"):
+            gaps.append(c2["retry"]["at"] - t0)
+            force_retry("ana", "c2")
+    ok([g // 60 for g in gaps] == [1, 5, 15], "the tries come 1, 5 and 15 min apart", gaps)
+    led = [x for x in ledger("ana") if x.get("agenda_id") == "c2"]
+    ok(c2["last_state"] == "fallo" and c2.get("paused") is True and "retry" not in c2 and len(led) == 1 and led[0]["reason"] == "send",
+       "after the 4th failed try: paused, one FAILED ledger line (send)", (c2, led))
+    ok(len(alerts) == 1 and "agenda ana: reminder c2 " in alerts[0] and "4 tries" in alerts[0] and "paused" in alerts[0]
+       and TEXT_MARK not in alerts[0] and LABEL_MARK not in alerts[0] and TG_TOKEN not in alerts[0],
+       "the operator is told once (stack, entry id, tries, reason; never the text, label or token)", alerts)
+    ok(any(e["subject"] == "ev.worker.agenda.gave_up" and e["data"].get("tries") == 4 for e in events()), "event gave_up tries=4")
+    ok(len(sends()) == 8, "each of the 4 tries went to both chats (neither got it)", len(sends()))
+    Fake.fail_chats = set()
+    alerts.clear()
+
+    # --- 15. late: both times in the header; more than 24 h late: not sent, a FAILED line for the bot, the operator told -------------
+    sched, created, hm_due = due_now(180)
+    write_agenda("ana", [entry("c3", "recordatorio", sched, params={"text": "tarde"}, label="tarde", created=created, once=True)])
+    reset_logs()
+    worker.cmd_agenda_tick(cfg, spawn=False)
+    got = sends()
+    want_d, _ = worker.late_marks(created + 60, int(time.time()), BA)
+    ok(got and got[0]["body"]["text"].startswith(f"🕖 Programado · tarde · programado {want_d} · enviado ")
+       and "\n\ntarde" in got[0]["body"]["text"], "3 h late: '🕖 Programado · <label> · programado HH:MM · enviado HH:MM', no reason given", got[:1])
+    ok(worker.late_marks(ts(2026, 11, 30, 9, 0, BA), ts(2026, 12, 1, 8, 10, BA), BA) == ("30/11 09:00", "01/12 08:10")
+       and worker.late_marks(ts(2026, 12, 1, 9, 0, BA), ts(2026, 12, 1, 11, 20, BA), BA) == ("09:00", "11:20"),
+       "late marks: HH:MM the same day, dd/mm HH:MM when the day differs")
+    ok(revista_text("en", "x", "09:00", "11:20") == "🕖 Scheduled · x · scheduled 09:00 · sent 11:20"
+       and revista_text("ru", "x", "09:00", "11:20").startswith("🕖 По расписанию · x · "), "the late header in en and ru")
+    old = int(time.time()) - 25 * 3600
+    d_old = datetime.datetime.fromtimestamp(old, agenda_file.zone(BA))
+    write_agenda("ana", [entry("c4", "recordatorio", f"{d_old.minute} {d_old.hour} {d_old.day} {d_old.month} *", params={"text": "viejo"},
+                               label="viejo", created=old - 120, once=True)])
+    reset_logs()
+    worker.cmd_agenda_tick(cfg, spawn=False)
+    c4 = agenda("ana")["c4"]
+    led = [x for x in ledger("ana") if x.get("agenda_id") == "c4"]
+    ok(not sends() and c4["last_state"] == "omitido" and c4.get("paused") is True and "retry" not in c4,
+       "25 h late: not sent, omitido, paused, no retry", c4)
+    ok(len(led) == 1 and led[0]["state"] == "fallo" and "24 h late" in led[0]["reason"] and led[0]["notified"] is True,
+       "a one-line FAILED note for the bot's next turn (ledger, already 'notified': no notice to the person)", led)
+    ok(len(alerts) == 1 and "c4" in alerts[0] and "late" in alerts[0], "the operator is told", alerts)
+    alerts.clear()
+
+    # --- 16. .agenda-send: what the runner can deliver, for gateway aviso --------------------------------------------------------------
+    for s in ("ana", "bob"):
+        for f in (worker._send_file(cfg, s), worker._cache_file(cfg, s)):
+            if os.path.exists(f):
+                os.remove(f)
+    reset_logs()
+    worker.cmd_agenda_tick(cfg, spawn=False)
+    marks = {s: json.load(open(os.path.join(wd[s], ".agenda-send"))) for s in ("ana", "bob")}
+    ok(marks["ana"]["send"] == "ok" and marks["bob"]["send"] == "no_bot" and abs(marks["ana"]["ts"] - time.time()) < 30,
+       ".agenda-send: ok for a stack whose bot answers getMe, no_bot for one without bot_api", marks)
+    ok(len([x for x in Fake.seen if x["path"].endswith("/getMe")]) == 1, "getMe once (only the stack with a bot_api)")
+    reset_logs()
+    worker.cmd_agenda_tick(cfg, spawn=False)
+    ok(not [x for x in Fake.seen if x["path"].endswith("/getMe")], "the check is not repeated within 30 min")
+    def age_check(by):
+        p = worker._send_file(cfg, "ana")
+        c = json.load(open(p))
+        c["ts"] -= by
+        json.dump(c, open(p, "w"))
+
+    Fake.getme_ok = False
+    age_check(worker.SEND_CHECK_S)
+    worker.cmd_agenda_tick(cfg, spawn=False)
+    c = json.load(open(worker._send_file(cfg, "ana")))
+    ok(json.load(open(os.path.join(wd["ana"], ".agenda-send")))["send"] == "ok" and c["send"] == "ok" and c["fails"] == 1,
+       "one getMe that fails is a blip: still ok (no false 'cannot deliver'), checked again sooner", c)
+    reset_logs()
+    worker.cmd_agenda_tick(cfg, spawn=False)
+    ok(not [x for x in Fake.seen if x["path"].endswith("/getMe")], "not re-checked before SEND_RECHECK_S")
+    age_check(worker.SEND_RECHECK_S)
+    worker.cmd_agenda_tick(cfg, spawn=False)
+    ok(json.load(open(os.path.join(wd["ana"], ".agenda-send")))["send"] == "no_route",
+       "a Bot API that does not answer getMe twice in a row: no_route")
+    ok(json.load(open(worker._send_file(cfg, "ana")))["send"] == "no_route", "and it is kept for SEND_RECHECK_S")
+    Fake.getme_ok = True
+    age_check(worker.SEND_RECHECK_S)
+    worker.cmd_agenda_tick(cfg, spawn=False)
+    ok(json.load(open(os.path.join(wd["ana"], ".agenda-send")))["send"] == "ok", "the route back: ok again on the next check")
+    ok(open(os.path.join(wd["ana"], ".agenda-runner")).read().strip().isdigit(), ".agenda-runner stays a bare number (older gateways read it so)")
+    raw = open(os.path.join(wd["ana"], ".agenda-send")).read()
+    ok(TG_TOKEN not in raw and "111" not in raw, ".agenda-send holds no token and no chat")
+
+    # --- 17. the 1-min tick: an unchanged agenda with nothing due is not read again (no container per person per minute) -----------
+    sched, created, _ = due_now(-30)                    # due in 30 min
+    write_agenda("ana", [entry("c5", "recordatorio", sched, params={"text": "x"}, created=created)])
+    saved = worker.agenda_in_process
+    worker.agenda_in_process = lambda cfg_, lwd, write: False
+    try:
+        def reads():
+            return len([c for c in docker_calls() if f"{wd['ana']}:/workdir" in c and "read" in c])
+        reset_logs()
+        worker.cmd_agenda_tick(cfg, only="ana", spawn=False)
+        worker.cmd_agenda_tick(cfg, only="ana", spawn=False)
+        worker.cmd_agenda_tick(cfg, only="ana", spawn=False)
+        ok(reads() == 1, "three ticks, nothing due, file unchanged: one read (a container), not three", reads())
+        write_agenda("ana", [entry("c5", "recordatorio", sched, params={"text": "x"}, created=created),
+                             entry("c6", "recordatorio", "every 30m", params={"text": "y"}, label="y")])
+        reset_logs()
+        worker.cmd_agenda_tick(cfg, only="ana", spawn=False)
+        ok(reads() == 1 and agenda("ana")["c6"]["last_state"] == "listo", "a changed file (the bot added an entry) is read on the next tick")
+        reset_logs()
+        c = worker.agenda_cache(cfg, "ana")
+        worker.agenda_cache(cfg, "ana", dict(c, read=c["read"] - worker.READ_EVERY_S))
+        worker.cmd_agenda_tick(cfg, only="ana", spawn=False)
+        ok(reads() == 1, "read again after READ_EVERY_S anyway (the heartbeat for gateway agenda/aviso)")
+        reset_logs()
+        c = worker.agenda_cache(cfg, "ana")
+        worker.agenda_cache(cfg, "ana", dict(c, next=int(time.time()) - 1))
+        worker.cmd_agenda_tick(cfg, only="ana", spawn=False)
+        ok(reads() == 1, "read again when an entry is due")
+    finally:
+        worker.agenda_in_process = saved
+
+
+def revista_text(lang, label, hm, sent):
+    return worker.revista_job.scheduled_header(label, hm, lang, sent).strip()
 
 
 if __name__ == "__main__":

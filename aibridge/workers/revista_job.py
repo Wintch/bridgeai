@@ -251,8 +251,16 @@ def split_text(text, limit=TG_LIMIT):
 SCHEDULED = {"es": "🕖 Programado · {label} {hm}", "ru": "🕖 По расписанию · {label} {hm}", "en": "🕖 Scheduled · {label} {hm}"}
 
 
-def scheduled_header(label, hm, lang="es"):
-    """The first line of anything a scheduled run sends (NOTICES.md): it was a schedule, not the bot answering in a chat."""
+SCHEDULED_LATE = {"es": "🕖 Programado · {label} · programado {hm} · enviado {sent}",
+                  "ru": "🕖 По расписанию · {label} · по плану {hm} · отправлено {sent}",
+                  "en": "🕖 Scheduled · {label} · scheduled {hm} · sent {sent}"}
+
+
+def scheduled_header(label, hm, lang="es", sent=None):
+    """The first line of anything a scheduled run sends (NOTICES.md): it was a schedule, not the bot answering in a chat. `sent`: the
+    time it went out, when that was late (a reminder after a machine was off): both times, never why."""
+    if sent:
+        return SCHEDULED_LATE.get(lang, SCHEDULED_LATE["es"]).format(label=label, hm=hm, sent=sent).strip() + "\n\n"
     return SCHEDULED.get(lang, SCHEDULED["es"]).format(label=label, hm=hm).strip() + "\n\n"
 
 

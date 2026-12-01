@@ -7,5 +7,8 @@ Description=Compare each person's newest nightly backup with the last 14 days (f
 Type=oneshot
 Nice=19
 IOSchedulingClass=idle
+# Started by backup-stacks.service (OnSuccess=) and by the 06:00 fallback timer: skipped only when the last good run already saw
+# the newest backup (backup_watch.py due exits 3); any other answer, a crash included, runs the watch
+ExecCondition=/bin/sh -c '/usr/bin/python3 %h/aibridge/ops/backup_watch.py due; [ $$? -ne 3 ]'
 ExecStart=/usr/bin/python3 %h/aibridge/ops/backup_watch.py run
 ExecStartPost=-/usr/bin/python3 %h/aibridge/ops/lib/notify.py resolve unit:%n "%n is working again"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline checks for `gateway aviso` (a promise to write later, backed by a real watcher): the kinds hora/en (a one-shot agenda
 recordatorio with its due time), fin (pid, file, ledger job) and llegada (the live location track), lista and borrar; the refusals
-(no Telegram, no agenda runner, no jobwatch, no live location, bad times); the jobs block that lists every live aviso; jobwatch
+(no Telegram, no agenda runner, a runner that cannot deliver through this bot, no jobwatch, no live location, bad times); the jobs block that lists every live aviso; jobwatch
 reporting each kind in the person's language; and the metadata-only log line. Fake HERMES_HOME, workdir, jobs dir, track and ledger;
 no network. Run: python3 -I gateway_aviso_selftest.py"""
 import contextlib, datetime, importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, time
@@ -100,6 +100,25 @@ open(f"{HH}/.env", "w").write("TELEGRAM_BOT_TOKEN=123:abc\n")
 rc, out = run("en", "20m", "sacar la pizza")
 check("no agenda runner: refused (exit 3), nothing saved", rc == 3 and "administrador" in out and not entries(), out)
 open(f"{W}/.agenda-runner", "w").write(str(int(time.time())))
+# the runner says it cannot deliver through this bot (workers/worker.py send_state -> .agenda-send): refused at once, nothing saved
+SEND = f"{W}/.agenda-send"
+for state in ("no_bot", "no_route"):
+    json.dump({"ts": int(time.time()), "send": state}, open(SEND, "w"))
+    rc, out = run("en", "20m", "sacar la pizza")
+    check(f"runner cannot deliver ({state}): refused (exit 3), says so, tells the model not to promise, nothing saved",
+          rc == 3 and "no puede escribirle por este bot" in out and "Do not promise" in out and not entries(), out)
+lang("ru")
+rc, out = run("hora", "10:00", "x")
+check("the refusal in the person's language (ru)", rc == 3 and "через этого бота" in out, out)
+lang("es")
+json.dump({"ts": int(time.time()) - 4 * 3600, "send": "no_bot"}, open(SEND, "w"))
+check("a check older than the runner's mark limit is not known: not a refusal", gw.agenda_runner_send() is None and gw.agenda_can_deliver())
+os.remove(SEND)
+check("no .agenda-send (an older runner): not a refusal", gw.agenda_runner_send() is None and gw.agenda_can_deliver())
+open(SEND, "w").write("{bad")
+check("an unreadable .agenda-send: not a refusal", gw.agenda_can_deliver())
+json.dump({"ts": int(time.time()), "send": "ok"}, open(SEND, "w"))
+check("ok: delivered", gw.agenda_runner_send() == "ok" and gw.agenda_can_deliver())
 t0 = time.time()
 rc, out = run("en", "20", "min", "sacar la pizza")
 e = entries()[-1] if entries() else {}
