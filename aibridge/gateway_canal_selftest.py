@@ -709,7 +709,7 @@ check("the pack difusion: title, skill canal, gated on the canal config", packs[
 skill = open(os.path.join(HERE, "SKILL_canal.md"), encoding="utf-8").read()
 check("the skill has the frontmatter name canal", re.match(r'---\nname: canal\ndescription: "', skill) is not None)
 check("the skill never asks for the code, never claims publication early, and names the limits", "Never ask the person to type, paste, read out or send you the approval code" in skill
-      and "Never claim it is published until it is" in skill and "4096" in skill and "1024" in skill and "Postiz" in skill and "gateway tareas" in skill and "never a permission" in skill)
+      and "Never claim it is published until it is" in skill and "4096" in skill and "1024" in skill and "Postiz" in skill and "gateway tasks" in skill and "never a permission" in skill)
 # a 5xx or a non-Telegram body is "unsure", never a refusal: the post may have been made
 for kind in ("502", "503json"):
     reset_calls()

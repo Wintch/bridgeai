@@ -155,7 +155,7 @@ clips in front of it the right way and says "not before", since they run one aft
 - `GPU: in use` (exit 5): someone is using the GPU machine right now (VR, a game or video editing). `GPU: reserved` (exit 5): the operator marked it busy.
   Tell them to ask again later; do not loop and do not make the video another way.
 - `GPU: off` (exit 3): the machine is switched off or unreachable. Say so plainly; the home GPU is the operator's own and is often off.
-- `GPU: not on this bot` or `GPU: not reachable from this bot` (exit 3): this bot has no video machine, or its network cannot reach it. Say no in one line and offer what the sentence names (the operator connects a machine; another bot through `gateway tareas` only if this bot has a board); no machine is switched off, so do not say so. Offer a picture or a code animation only if the person asks.
+- `GPU: not on this bot` or `GPU: not reachable from this bot` (exit 3): this bot has no video machine, or its network cannot reach it. Say no in one line and offer what the sentence names (the operator connects a machine; another bot through `gateway tasks` only if this bot has a board); no machine is switched off, so do not say so. Offer a picture or a code animation only if the person asks.
 - The video service is started by the GPU machine when the job arrives, so a clip asked after a quiet while takes up to about six minutes longer
   to begin (the command waits by itself: run it once). It needs the whole card, so the machine refuses while another GPU service runs (`GPU: busy`).
 - **A planned run of clips** (a task from the board, several scenes): `gateway gpu batch start --jobs N` before the first (or `--until-end`, then

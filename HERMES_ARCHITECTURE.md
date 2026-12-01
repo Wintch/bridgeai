@@ -160,7 +160,7 @@ Per-stack configuration and operator scripts:
 
 - Master config is `ops/gateways.json` (untracked; format in `gateways.json.example`). `ops/gateways_sync.py` writes each stack's own entry to its `gateways.json`, mounted read-only at
   `/etc/aibridge`. A stack dropped from the master loses its file.
-- Per-stack keys include `llm`, `gpu`, `stt`, `voice`, `cpu`, `lang`, `tts_voice`, `tts_voices`, `cloud_direct`, `cloud_mode`, `cloud_order`, `aux_order`, `reasoning_budget`, `subagent_spread`, `subagent_pool`, `job_decide`, `tareas`, `web`.
+- Per-stack keys include `llm`, `gpu`, `stt`, `voice`, `cpu`, `lang`, `tts_voice`, `tts_voices`, `cloud_direct`, `cloud_mode`, `cloud_order`, `aux_order`, `reasoning_budget`, `subagent_spread`, `subagent_pool`, `job_decide`, `tasks`, `web`.
 
 Skill packs:
 
@@ -860,13 +860,13 @@ Memory and conversations:
   - Order: (a) the per-installation map in the stack's `gateways.json`, `"public_urls": {"http://host:port": "https://public"}` (also at the top level of the master for the whole
     installation; `ops/gateways_sync.py` copies it, a stack's own entry wins per key). The key is a URL prefix (scheme, host, port, optional path), the longest prefix wins, the match ends on
     a path boundary, the rest of the URL is kept, a value that is itself private is ignored. (b) No entry: the URL becomes a short note in the person's language (their `/settings` language,
-    else the script of the answer): "internal link, it cannot be opened from outside". For the task board (the `tareas` block) the note gives the issue or pull number and the command, `gateway
-    tareas ver N` (the repo page: `gateway tareas listar`). A repeated note in one answer is shortened. (c) Not touched: fenced code, inline code (unless the span is exactly one URL, a link in
+    else the script of the answer): "internal link, it cannot be opened from outside". For the task board (the `tasks` block) the note gives the issue or pull number and the command, `gateway
+    tasks show N` (the repo page: `gateway tasks list`). A repeated note in one answer is shortened. (c) Not touched: fenced code, inline code (unless the span is exactly one URL, a link in
     backticks), `MEDIA:` lines, file paths and `file:` URLs, public URLs, bare IP addresses with no scheme (network diagnostics talk about those). Markdown links and `<url>` are one unit and keep
     their text.
   - Counter: one line per changed answer in `/workdir/.gateway-log.jsonl`, `{"cmd": "links", "sub": "filter", "platform", "mapped", "noted", "classes": {"loopback"|"lan"|"name"|"board": n}}`;
     never a URL, host or port. `grep '"cmd": "links"'` shows how often it happens. A high count means the model keeps learning an internal address: map it, or find where it reads it.
-  - At the source: `gateway tareas` prints a task's link only when the map covers the board (or the board's server is public); otherwise it prints "no public link, say task #N" and no
+  - At the source: `gateway tasks` prints a task's link only when the map covers the board (or the board's server is public); otherwise it prints "no public link, say task #N" and no
     address. The SOUL has one line against writing private URLs. Without the module in the image the command prints no address (fails closed) and the hook returns the answer unchanged.
   - Selftests: `public_links_selftest.py` (IPv4/IPv6, ports, markdown, angle brackets, fences, precedence, es/ru/en, hostile inputs, the jobs notice first), `gateway_tareas_selftest.py`.
 - Delivered files: `archivo` (`/usr/local/bin/archivo`) answers `buscar WORDS` from the disk and every `MEDIA:` path in the history: EXISTE, PERDIDO (sent once, gone), BORRADO (deleted on
@@ -910,7 +910,7 @@ on a stack with a monitoring token. An `/idioma` sent during a running turn can 
 - `web estado|publicar|verificar|deshacer|descartar|avif` (config `"web"` in `gateways.json`, private): the agent clones a repo with a deploy key, commits and pushes; the operator's existing webhook publishes. No shell and no hosting token in the container. `publicar` refuses deleted files without `--borrar`, temp files, files over 25 MiB, a changed `.css` or `.js` with an unchanged `?v=`, and conflict markers; it then waits up to 4 min until the live site serves the change ("UNVERIFIED", never "verified", for files it cannot poll). `deshacer` reverts only Hermes's own last publish. Setup: `ops/install_git_key.sh`; details in `aibridge/SKILL_website.md`. `reemplazar OLD PHOTO [--nombre NEW] [--probar]` changes one work's picture in one step on the working copy (nothing is published): new AVIF pair under a new name, every page or script that named the old file renamed, the numeric `?v=` of a changed script raised in the pages that load it, the old pair deleted when nothing names it; a failure restores every text file. `avif` and `reemplazar` print an `aviso:` line when the photo's long side is under 70 % of the site's own large images (never enlarged), and `--probar` prints both sizes so the bot can compare with what the person named.
 - `qr FILE|LINK` and `qr crear TEXT`: several readers plus a grid reader for curved or faded codes, with libraries in `/opt/qrlibs` (pinned by hash, so the agent's own pip cannot break them). A vision model cannot decode a code: only `gateway qr` output counts.
 - `proxmox` (operator's stack only): read-only, a token-only user with `PVEAuditor`, GET only on a path allowlist, TLS pinned to the host certificate before the token is sent, several hosts, a failing host named while the rest answer.
-- `claude` (stdin to the person's Claude machine, restricted key), `zabbix` (see Ops), `tareas` (task board), `canal` (channel posts: `aibridge/CANAL.md`), `maquina` (machine power and
+- `claude` (stdin to the person's Claude machine, restricted key), `zabbix` (see Ops), `tasks` (task board), `canal` (channel posts: `aibridge/CANAL.md`), `maquina` (machine power and
   sessions: `aibridge/MACHINES.md`).
 - `electricidad current|drop|size|coordinate|demand|building|earth|tables|rule|search` (pack `electricidad`, `aibridge/electricidad.py`): offline electrical sums for Argentina, each finding
   with the AEA clause it applies; `electricidad plan new|validate|draw|single-line|sheets|dxf|status|summary|symbols` (`aibridge/electricidad_plan.py`, installed as

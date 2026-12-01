@@ -101,7 +101,7 @@ no published-port rule and a host firewall that drops (instead of rejecting) is 
 is checked again once the service is started. If it is still silent, this stack's network has no opening to that port (a guest stack needs one
 `GUEST_PINHOLES` line per service port): the lease is given back at once and the command answers "GPU: not reachable from this bot".
 A kind with no host in the stack's config answers "GPU: not on this bot". Both sentences tell the agent to say no at once and offer a machine
-connected by the operator, and another bot (`gateway tareas`) only when the stack has a task board. `gpu_only` in the master list (ops/gateways_sync.py) limits a host to some services for one
+connected by the operator, and another bot (`gateway tasks`) only when the stack has a task board. `gpu_only` in the master list (ops/gateways_sync.py) limits a host to some services for one
 stack. A missing output folder inside /workdir is created by image, makevideo, enhance and mosh. `gateway gpu off [KIND]` ends this stack's interactive leases on every gate (or only the service of that kind); it is for when the
 person asks, and it never touches a batch.
 

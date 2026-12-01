@@ -29,7 +29,7 @@ Per bot and per business, per day, for a quiet, a normal and a busy day:
 | Memory | footprint per awake bot (MB), peak concurrent awake bots, evictions and postponed wakes | waker `footprint` lines (`waker.py:1041`); **[measured]** brain 600-700 MB, web tier 300 MB (`MULTI_BOT_TASKS.md:245`) |
 | GPU | minutes, watts, Wh | gateway log `gpu_seconds`, `cpu_seconds` (`gateway.py:202-205`); watts and Wh only from bench runs (`VIDEO_BENCH_RESULTS.md`), no production meter |
 | External API calls | count per service per day | ACRCloud, Zabbix, Postiz, PBS, Gitea: not logged as a total today; the stubs of section 3 count them |
-| Gitea | tasks created, hops, comments, depth reached, tasks refused by the depth or cycle rule | the board itself plus the gateway's `tareas` log lines (no titles or bodies) |
+| Gitea | tasks created, hops, comments, depth reached, tasks refused by the depth or cycle rule | the board itself plus the gateway's `tasks` log lines (no titles or bodies) |
 | Money | dollars per day and month where a price exists | none in our code (no cost column is read); computed with the formula of section 5.3 |
 | Free-tier burn | percent of each provider's daily or windowed allowance | Cloudflare neurons (10,000 a day), OpenRouter free-model requests (`keys_usage.py:79-91`), Token Harbor 60 requests a minute and 1,800 an hour (`ops/lib/providers.py`, tokenharbor comment) |
 
@@ -112,7 +112,7 @@ The other three profiles get script files of the same shape. Their distinguishin
 
 - **P1 Burger shop.** 11:30 and 18:30 delivery-rush clusters of E3 (6 to 12 messages inside 20 minutes: they test burst handling and the
   bot staying awake); marketing asks the owner for a photo of the day's special (image gateway call, class A provider); one E9 song or
-  weather lookup. Admin serves the ordering page; sysadmin is absent, so an advisory that needs root ends in `estado/necesita-persona`
+  weather lookup. Admin serves the ordering page; sysadmin is absent, so an advisory that needs root ends in `state/needs-person`
   (the ladder's "needs a person").
 - **P2 Accounting office.** Deadline items from news; E3 owner messages that attach documents (the `doc_extractor` path: PDF and
   spreadsheet text goes into the prompt, so the input tokens per turn are the highest of the four, **[assumption]** 2 to 4 times the
@@ -132,8 +132,8 @@ give and the harness can match every log line back to its event.
 
 An OpenAI-compatible stub (proposed `aibridge/synthetic/fake_llm.py`, one small container) answers `/v1/chat/completions`, streaming and
 not, with scripted text and scripted tool calls chosen by the `[SYN:...]` tag in the latest user message and by the step number inside the
-turn. The tool calls it emits are complete command lines with the arguments the real command needs (`gateway tareas nueva "TITLE" --para BOT
-[--pedido-persona]`, `hub feed --new`, `gateway zabbix problems`, `gateway image ... -- PROMPT OUT`), with `{n}`, `{event}` and `{next}` (the role of
+turn. The tool calls it emits are complete command lines with the arguments the real command needs (`gateway tasks new "TITLE" --to BOT
+[--person-asked]`, `hub feed --new`, `gateway zabbix problems`, `gateway image ... -- PROMPT OUT`), with `{n}`, `{event}` and `{next}` (the role of
 the event's first hop) filled in by the fake; the real gateway, the real Gitea board, the waker, the receiver hook, the RAM guard and the router
 all run. Two honest limits: `gateway postiz` and `gateway pbs` are only PROPOSED (`MULTI_BOT_TASKS.md` 11.3, 11.4), so their arguments follow that
 design and on a stack without them the call fails; and the fake READS the tool results, counting every one that looks like a usage error or a failed
@@ -465,8 +465,8 @@ Decisions taken in v1 that the design left open:
   and the run ends. Ctrl-C does the same and still writes a partial report. A turn already running is not interrupted (a `/v1/runs` poll stops).
 - One session id per EVENT (its steps share it), so a unit cost is a **fresh-session cost**, not the cost of a long owner conversation with history and
   compaction; the E3 variant `--continue-e3` puts all E3 turns of a role in one session. Whether the stack honours the header is unverified.
-- A task event (a bot files a task for the next rung) is driven only against a target with `"tareas": true`; otherwise its first step is
-  skipped with the reason `target_has_no_tareas` and the estimate fills that event type from the first-order table of 5.1 and says so. A
+- A task event (a bot files a task for the next rung) is driven only against a target with `"tasks": true`; otherwise its first step is
+  skipped with the reason `target_has_no_tasks` and the estimate fills that event type from the first-order table of 5.1 and says so. A
   guest has no waker and no task hook (open decision 3), so on a guest the E2, E4 and E7 numbers are assumed, not measured. **Skipped steps still
   count in the awake model**: the sender at the script's `active_s` (default 60 s), every hop at its `active_s`, all marked assumed, and the summary
   warns how many steps were assumed; the capacity table is therefore never built from fewer events than the script has. A task event whose first step
@@ -518,7 +518,7 @@ All on the VM, from `~/aibridge`, and the writes are the operator's (the harness
    Then write `ops/synth_targets.json` from the example: the guest as a target with `"guest": true`, `"no_telegram": true` (your statement after the
    preflight; the harness refuses a target without it), `"api"`, `"key_file"`, `"roles": ["*"]`, `"fake_llm": "http://<host address>:8700"` at the top
    level (required in mode a), the stubs, and optionally `logs` (copies of `.model-eval.jsonl`, `.gateway-log.jsonl` and a text export of the waker
-   journal). Task events need `"tareas": true` on a stack whose tasks config names the role names as peers (or start the fake with `--peer ROLE=BOT`).
+   journal). Task events need `"tasks": true` on a stack whose tasks config names the role names as peers (or start the fake with `--peer ROLE=BOT`).
 5. Look at the plan: `python3 ops/synth_day.py --profile burger --load normal --dry-run`.
 6. One event first, then the day: `python3 ops/synth_day.py --profile burger --load idle --mode a`, then
    `python3 ops/synth_day.py --profile burger --load normal --mode a --speed 600 --repeats 5 --price cheap=0.1/0.4 --price mid=0.5/2.0`.

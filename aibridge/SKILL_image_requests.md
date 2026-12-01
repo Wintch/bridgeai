@@ -13,7 +13,7 @@ metadata:
 # Picture requests ("generame una imagen de un gatito")
 
 **First try the real thing.** If this assistant has an image machine, `gateway image` makes a picture from text in a few
-seconds. Not every assistant has one: when it does not, the command says `GPU: not on this bot` (or `GPU: not reachable from this bot`): say no in one line and offer the operator or another bot (`gateway tareas`, only if this bot has a board); the fallback below only if the person asks.
+seconds. Not every assistant has one: when it does not, the command says `GPU: not on this bot` (or `GPU: not reachable from this bot`): say no in one line and offer the operator or another bot (`gateway tasks`, only if this bot has a board); the fallback below only if the person asks.
 A moving clip or a video is a different request: use the `video-generation` skill, never frames drawn in code.
 
 ```

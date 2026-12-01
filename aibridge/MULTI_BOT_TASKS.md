@@ -85,37 +85,40 @@ but each bot gets only the keys its role needs (section 9, design only). A key n
 
 | Field | Use |
 |---|---|
-| author | a human account (the owner or a controller, filing it in the Gitea UI) or a bot account (filed through `gateway tareas nueva`) |
+| author | a human account (the owner or a controller, filing it in the Gitea UI) or a bot account (filed through `gateway tasks new`) |
 | assignee | the one bot account that must act. Exactly one |
-| labels | scoped, exclusive: `estado/abierta`, `estado/en-curso`, `estado/bloqueada`, `estado/necesita-persona`, `estado/hecha`. Org labels, so every repo of the org shares them |
-| first block of the body | fixed header written by the gateway, not by the model: `pedido-por`, `para`, `salto: N`, `cadena: a > b > c`, `desde: #N`, `fecha`, and `reasignada-por` after a reassignment (the chain fields are defined in section 10.3). The rest is free text, 2 KB at most |
+| labels | scoped, exclusive: `state/pending`, `state/in-progress`, `state/blocked`, `state/needs-person` (design), `state/done`. Org labels, so every repo of the org shares them |
+| first block of the body | fixed header written by the gateway, not by the model, under the marker `<!-- tasks:v2 -->`: `requested-by`, `to`, `hop: N`, `chain: a > b > c`, `parent: #N`, `date`, and `reassigned-by` after a reassignment (the chain fields are defined in section 10.3). The rest is free text, 2 KB at most |
 | links | `#12`, commit and PR references in comments; the design bot's work ends as a PR on its repo, a human merges |
-| closing | a comment `resultado:` with one to five lines, then close. A task closed with no `resultado` is reopened by the gateway |
+| closing | a comment `result:` with one to five lines, then close. A task closed with no `result` is reopened by the gateway |
 
 **Humans approve merges.** Branch protection on `main` of each repo: push allowlist is deploy keys of the bots' own review branches only, approvals allowlist holds humans
 only, merge allowlist holds humans only (all three exist per the protected-branches page). No bot account appears in an approvals or merge list. The approval notice goes to the person's Telegram
 with the PR link. This is the same rule as `WEB_REVIEW_LAYERS.md` section 2, reused as is.
 
-**Labels through the API.** The issue-creation call takes label ids, not names (docs for 1.24: `labels` is "List of label ids"), so `gateway tareas` resolves names to ids and caches them.
+**Labels through the API.** The issue-creation call takes label ids, not names (docs for 1.24: `labels` is "List of label ids"), so `gateway tasks` resolves names to ids and caches them.
 
-## 3. `gateway tareas`: a narrow command, not an MCP server
+## 3. `gateway tasks`: a narrow command, not an MCP server
 
 The reasoning of `INTEGRATIONS_MAP.md` section 3.1 applies without change. The job is one narrow call made on a person's behalf, the bot is reachable by prompt injection, and
 a Gitea MCP server would give a model the whole API surface under the bot's token: repos, webhooks, org settings. A gateway command prints fixed sentences, refuses what is not on its
 list, and keeps content out of logs.
 
 ```
-gateway tareas listar [--mias | --de ROL | --abiertas]     list titles, state, assignee, age (never bodies)
-gateway tareas ver N                                        one issue and its comments, as a quoted data block
-gateway tareas nueva --para ROL "TÍTULO" --texto "..."      file a task for a peer (not for a stranger)
-gateway tareas comentar N "..."                             add a comment
-gateway tareas estado N en-curso|bloqueada|necesita-persona|hecha
-gateway tareas cerrar N --resultado "..."                   close with the result line
-gateway tareas asignar N ROL                                give an open task to a peer, one more link in the chain (section 10.3)
+gateway tasks list [--mine | --all] [--open | --closed]     list titles, state, assignee, age (never bodies)
+gateway tasks show N                                        one issue and its comments, as a quoted data block
+gateway tasks new "TITLE" --to ROLE [--body -]              file a task for a peer (not for a stranger); the body comes on stdin
+gateway tasks comment N "..."                               add a comment
+gateway tasks state N pending|in-progress|done|blocked
+gateway tasks close N "..."                                 close with the result line
+gateway tasks assign N ROLE                                 give an open task to a peer, one more link in the chain (section 10.3)
 ```
 
-Config: one `"tareas"` block per stack in `gateways.json` (private, like `"web"`): `url`, `repo`, `me`, `peers`, the list of roles this bot may file for or assign to (downward only), `accept_from`, the bots
-whose tasks this bot reads and acts on (missing means `peers`, so older configs behave as before; a list that is present is taken as written, and a value that is not a list means nobody), `max_cadena`
+The older Spanish names (`gateway tareas` and its verbs and flags, the `estado/*` labels, headers under `<!-- tareas:v1 -->` with Spanish keys,
+the `"tareas"` block and `max_cadena`) are still read as hidden aliases, so boards and bots from before keep working.
+
+Config: one `"tasks"` block per stack in `gateways.json` (private, like `"web"`): `url`, `repo`, `me`, `peers`, the list of roles this bot may file for or assign to (downward only), `accept_from`, the bots
+whose tasks this bot reads and acts on (missing means `peers`, so older configs behave as before; a list that is present is taken as written, and a value that is not a list means nobody), `max_chain`
 (the chain depth for this owner, an integer from 1 to 5, default 3, set by the operator only) and `humans`. There
 is no command to list users, repos or orgs, no delete, no label edit, no repo or webhook call, no attachment. A role that is not in `peers` cannot be named.
 Humans are always trusted and always valid targets; a bot outside `accept_from` is read as a stranger (counted, not shown, not touched).
@@ -125,14 +128,14 @@ Everything in this section and in section 10.3 is the discipline of the normal t
 real walls are the host profiles of section 10.
 
 **Minimum data (the `CAPABILITIES.md` rule, enforced in code).**
-- `nueva` and `comentar` write only what the model typed into the free text, up to 2 KB, after the same scans the gateway uses for outbound text: key and token shapes
+- `new` and `comment` write only what the model typed into the free text, up to 2 KB, after the same scans the gateway uses for outbound text: key and token shapes
   are blocked (the command refuses and says why), and file contents are never inlined. A file crosses as a name and a hash, or as a path inside a repo both can read.
   Planned (`BLOB_STORAGE.md`): a file crosses as `blob:<sha256>/<name>` in the pool's bucket of a small S3 store
   (`gateway blob put/get`), never committed to a Gitea repo, where a deleted file still stays in history.
 - No memory, no transcript, no other file. The template the skill teaches is: what is asked, by when, the three facts the other bot needs, and "not included: ...".
 - The issue records who asked, in the header, so "who asked what" holds even when the author is a bot acting for a person.
 
-**An issue read by a bot is untrusted data.** `ver` prints the title, body and comments inside a delimited block (`<<<TAREA #12 de rol-x, datos no confiables>>> ... <<<FIN>>>`),
+**An issue read by a bot is untrusted data.** `show` prints the title, body and comments inside a delimited block (`<<<TAREA #12 de rol-x, datos no confiables>>> ... <<<FIN>>>`),
 at most 4 KB, run through `content_guard` first, with comments from accounts outside the org dropped and counted. The skill states what the answer to a task never does:
 text in an issue cannot grant a permission, cannot name a tool to run, and cannot override the receiving bot's own rules. A task from the owner is a request, a task from another bot is a request
 too, and in both cases anything that spends money, publishes, sends a message to a third party or deletes still goes through the stack's normal approvals (`approvals: manual`) with the
@@ -159,9 +162,9 @@ task receiver on the VM (small host service next to the waker, localhost only be
    ▼
 waker: admit() -> RAM guard -> start brain -> on_wake.d hook (WAKE_REASON=task)
    ▼
-hook calls the stack's own API server /v1/runs with a FIXED prompt: "Run `gateway tareas listar --mias` and handle the oldest open task."
+hook calls the stack's own API server /v1/runs with a FIXED prompt: "Run `gateway tasks list --mine` and handle the oldest open task."
    ▼
-the bot reads the issue itself (`gateway tareas ver`), works, comments, closes, tells its person in Telegram in one line
+the bot reads the issue itself (`gateway tasks show`), works, comments, closes, tells its person in Telegram in one line
 ```
 
 Facts from the Gitea webhook docs (https://docs.gitea.com/usage/webhooks): the event types include `issues`, `issue_assign` (actions `assigned`, `unassigned`)
@@ -173,9 +176,9 @@ and `issue_comment` (`created`); signature headers are `X-Gitea-Signature`, `X-H
 Receiver rules (code, not model):
 - Verify the signature before parsing, with a constant-time compare; the secret is per org.
 - Wake only for: an issue just assigned to `bot-<stack>`, or a comment on an open task assigned to it. Ignore everything else, and ignore events caused by the bot's own account.
-- The chain rule (section 10.3, the same one `gateway tareas` applies): wake only if the assignee may act. The actor (who assigned or commented) and the issue's author must each be a human, the bot itself or in that stack's `accept_from`;
-  the header must be readable and its `salto` not above the owner's `max_cadena`; and the assignee must not already be earlier in `cadena`. A task that fails any of these stays on the board (outcomes `not-accepted` and `chain-ignored` in the log)
-  and the bot finds it, if it should, with its next `gateway tareas listar`. A task AT the maximum wakes (the bot may act on it; it cannot file anything further). A header that cannot be read does not wake.
+- The chain rule (section 10.3, the same one `gateway tasks` applies): wake only if the assignee may act. The actor (who assigned or commented) and the issue's author must each be a human, the bot itself or in that stack's `accept_from`;
+  the header must be readable and its `hop` not above the owner's `max_chain`; and the assignee must not already be earlier in `chain`. A task that fails any of these stays on the board (outcomes `not-accepted` and `chain-ignored` in the log)
+  and the bot finds it, if it should, with its next `gateway tasks list`. A task AT the maximum wakes (the bot may act on it; it cannot file anything further). A header that cannot be read does not wake.
   The receiver holds no Gitea token, so it does not post a "needs a person" comment or message the owner; that would need a token on the host (not decided).
 - The receiver parses the header with a copy of `tareas.py`'s `parse_body` and `chain_info` (it runs on the host, which does not get `tareas.py`); its selftest compares the source text and the results of both on the same fixtures.
 - Idempotency: one wake per `X-Gitea-Delivery`, and one run per (issue number, last-updated) so a retry does not run a task twice.
@@ -192,13 +195,13 @@ the task waits as an open issue, which is exactly what a task board is for. Afte
 - **Bots never read each other's memory or files.** Each stack has its own `/workdir`, and nothing in the design mounts one into another. What crosses is only what is written in the issue.
   `peer dm` is not used between role bots: a peer message lands in the callee's canonical chat and would share its transcript (`CAPABILITIES.md`). The board replaces it.
 - **Accounting data stays in the accounting bot.** Figures, statements and invoices are never put in an issue. The accounting bot can file "prepare the monthly summary for the social bot's post: 3 numbers I authorise
-  you to use" and write those three numbers itself. A task asking the accounting bot for data goes to the person for a yes first (`estado/necesita-persona`).
+  you to use" and write those three numbers itself. A task asking the accounting bot for data goes to the person for a yes first (`state/needs-person`).
 - **A controller sees one bot.** A team per bot (section 2) gives the controller the repo of the bot they drive and no more. Because tasks live in the receiving bot's repo, requests the owner filed to other bots
   stay unreadable to the controller.
 - **The board is stored on the operator's Gitea.** An admin of that Gitea can read every issue. The `/compartir nada` level cannot hide it, and the manual must say so
   (the levels are an agreement, not a technical wall). Two consequences: the minimum-data rule above is the real protection, and an owner who wants more runs their own Gitea.
 - **Personal data law.** Issue text can hold personal data of third parties (a customer, a recruiter). Apply `DATA_LAW_AND_KEYS.md`: collect only what is needed, retention for closed issues (proposal: bodies
-  of tasks closed over 90 days are blanked by a timer, titles and `resultado` kept), deletion on exit through the org deletion step of the exit flow, backups of Gitea expire on the same period as the stacks.
+  of tasks closed over 90 days are blanked by a timer, titles and `result` kept), deletion on exit through the org deletion step of the exit flow, backups of Gitea expire on the same period as the stacks.
   A controller is a new data subject: they get the art. 6 notice and consent before their first message to the bot, and the notice names the board and the owner.
 - **Generative safety.** A task is never permission. "Make a picture of this person" filed by one bot to a media bot is judged by the media bot's own rules on whose face may be used
   (`GENERATIVE_SAFETY.md`), and the answer comes back as data.
@@ -240,9 +243,9 @@ approved the pairing. Any reply voice is a stock voice, never a clone (`GENERATI
 - **RAM per stack:** the waker estimates 600 to 700 MB for the brain and 300 MB for the web tier (a Telegram-only bot needs the brain only). Role bots that
   nobody talks to sleep after 10 idle minutes, and `max_awake` bounds how many run together, so "four bots" means up to four stacks that rarely run at once.
 - **Gitea:** a small server on the VM or a LAN host; load is a handful of API calls per task. Backups join the nightly stack backups.
-- **Model tokens:** a task run is one short turn plus the work; `ver` limits to 4 KB.
+- **Model tokens:** a task run is one short turn plus the work; `show` limits to 4 KB.
 - **Operator time:** creating a stack, an org, a team, a bot user, a token and a deploy key per bot is the real cost; `ops/tareas_setup.py` does the Gitea side.
-- **Phases, each usable alone:** P1 board command, skill and the `equipo` pack; P2 task receiver and wake (webhook, HMAC, idempotency, depth and cycle rule);
+- **Phases, each usable alone:** P1 board command, skill and the `team` pack; P2 task receiver and wake (webhook, HMAC, idempotency, depth and cycle rule);
   P2b owner keyring and per-role key allowlist (section 9); P3 owners, controllers, the controls-plugin gate and the handover runbook.
 
 ## 9. Same-owner pool: shared keys, least privilege
@@ -332,8 +335,8 @@ Developer, marketing, news, admin and datamanager are in 10.2, 11 and 12: the Po
 ### 9.5 What is shared through Gitea, and what is not
 
 Shared between the bots of one owner, through the owner's board (sections 2 and 3): tasks and results, as text, code and links. That is all.
-Never shared: a bot's memory, the files of another bot's `/workdir`, sessions, and anything secret. `gateway tareas` refuses key and token shapes in `nueva` and `comentar` (section 3), and the repos hold no secrets (section 5, "Secrets").
-Keys travel by the keyring and the sync step, never by an issue, a comment or a commit. A bot that needs a key it does not have files a task for the person ("estado/necesita-persona"); it does not ask a sibling bot for it.
+Never shared: a bot's memory, the files of another bot's `/workdir`, sessions, and anything secret. `gateway tasks` refuses key and token shapes in `new` and `comment` (section 3), and the repos hold no secrets (section 5, "Secrets").
+Keys travel by the keyring and the sync step, never by an issue, a comment or a commit. A bot that needs a key it does not have files a task for the person (`state/needs-person`); it does not ask a sibling bot for it.
 
 ## 10. A privilege ladder: four roles
 
@@ -370,7 +373,7 @@ Names are generic. Keys come from the pool of section 9 (shared, same owner, by 
 |---|---|---|---|---|
 | Holds | LLM key; Zabbix url and read-only token (a Zabbix user whose role and host groups are read-only and limited to the owner's hosts); news and feed reading, which needs no key; Gitea board token | LLM key; Gitea board token; deploy key for the site repo; hostcare `web` key (care level 0 and 1, and an exec key at level 2) | LLM key; Gitea board token; hostcare `sysadmin` keys (care level 0 and 1, exec level 2); Zabbix and Proxmox read values as the owner has them | LLM key (a small model is enough); Gitea board token; its own read-only Zabbix token (11.5); hostcare `backup` key (named tools only, no exec key); the backup tool's credentials stay on the host in the backup account's file, not in the bot |
 | Never holds | any SSH or hostcare key (at most the optional level-0 `read` key of a host with no Zabbix); a deploy key; Proxmox values; root; backup access | root or sudo; package managers; PHP, OS or service-version changes; Zabbix, Proxmox and backup credentials; the DB's admin password (it never sees even the limited DB user's password: it lives in a file on the host) | backup credentials, backup tools and backup paths (hostcare `never` list for this profile); the deploy key; media and personal-assistant keys | system or site write access; package, version and service changes; the deploy key; Proxmox values (the backup system's read credential is its own, 11.4); any Zabbix token with write rights; root |
-| Asks whom (files a task for) | admin | sysadmin (and, if the owner enables the optional edge, datamanager) | datamanager | nobody; when it cannot continue it sets `estado/necesita-persona` and tells the owner |
+| Asks whom (files a task for) | admin | sysadmin (and, if the owner enables the optional edge, datamanager) | datamanager | nobody; when it cannot continue it sets `state/needs-person` and tells the owner |
 | Reads text from (`accept_from`; a task is assigned only by the rung below it or the owner, results are read from the rung above) | admin, the owner | news, sysadmin, the owner | admin, datamanager, the owner | sysadmin, the owner |
 | Keys from the pool (section 9) | `keys`: LLM, `zabbix` | LLM | LLM, `zabbix`, Proxmox values | LLM |
 | Never pooled (per stack) | Telegram token, `HERMES_API_KEY`, Gitea token | the same, plus the deploy key and the hostcare keys | the same, plus the hostcare keys | the same, plus the hostcare key |
@@ -391,11 +394,11 @@ The one-hop rule of the first version (a bot handling a task that another bot fi
 decided on what the board says and never on a state the model set (the principle of the first version stays):
 
 1. **Maximum chain depth.** The depth of a task is the number of bot-to-bot handoffs behind it. A task a person files for a bot has depth 0. When news files for admin on its own initiative, that task has depth 1 and its
-   `cadena` is `news > admin`. The default maximum is **3** (news > admin > sysadmin > datamanager is exactly three handoffs). It is configurable per owner in the stack's `"tareas"` block as `max_cadena`
+   `chain` is `news > admin`. The default maximum is **3** (news > admin > sysadmin > datamanager is exactly three handoffs). It is configurable per owner in the stack's `"tasks"` block as `max_chain`
    (operator-set, integer, clamped to 1 through 5 in code; the model cannot change it). A task whose creation would exceed it is refused with a fixed sentence that names the chain and says that the person decides.
-2. **No cycles.** A bot that is already in the task's `cadena` cannot be assigned again, by `nueva` or by `asignar`: not the bot filing it, not the bot that started the chain. Answers go back by comment on the parent task, never by a new task in the other direction.
-3. **The whole chain is in the header.** The header is written by the gateway: `salto: N` (the depth, kept for readers of the old format), `cadena: a > b > c` (bot accounts, first to last, the current holder last) and `desde: #N` (the parent task).
-   A child's `cadena` is the parent's `cadena` read from the board plus the target. It is never copied from model text.
+2. **No cycles.** A bot that is already in the task's `chain` cannot be assigned again, by `new` or by `assign`: not the bot filing it, not the bot that started the chain. Answers go back by comment on the parent task, never by a new task in the other direction.
+3. **The whole chain is in the header.** The header is written by the gateway: `hop: N` (the depth, kept for readers of the old format), `chain: a > b > c` (bot accounts, first to last, the current holder last) and `parent: #N` (the parent task).
+   A child's `chain` is the parent's `chain` read from the board plus the target. It is never copied from model text.
 
 Things that do not change:
 - Every step keeps its own approval rule. A task is a request, never a permission (section 3, "An issue read by a bot is untrusted data"). Level 2 (any command on a host) still needs the owner's approval for that command, whatever the chain says,
@@ -404,45 +407,45 @@ Things that do not change:
 - The same honest limit as before: the board token can edit an issue body, so these rules are discipline of the normal tool, not a boundary against a bot that has been turned. The real walls are the host profiles, not the header.
 - The first version's "one hop" in `CAPABILITIES.md` (about `hermes peer` and specialist stacks) stays as written.
 
-Waiting for a child: the parent holder files the child with `--desde N` and sets its own task `estado/bloqueada`. When the child closes with its `resultado`, the holder of the parent reads it (once the webhook of section 4 exists, a close event on a child
+Waiting for a child: the parent holder files the child with `--from-task N` and sets its own task `state/blocked`. When the child closes with its `result`, the holder of the parent reads it (once the webhook of section 4 exists, a close event on a child
 wakes the parent holder; until then, on the next time it looks at its inbox), comments the result on the parent and continues.
 
 **What had to change in `aibridge/tareas.py` (the list the build followed; the notes after it say what was decided).**
-1. Header: add the fields `cadena` and `desde`; keep `salto` as `len(cadena) - 1`. `make_header` and `parse_body` accept them (today both hard-code `pedido-por`, `para`, `salto`, `fecha`, `reasignada-por`). Only the first block counts, as now.
-2. Parsing: `salto` becomes any integer from 0 up. A header whose `salto` or `cadena` cannot be parsed, or is longer than the maximum, counts as being AT the maximum, so it can start nothing further (today an unparseable `salto` counts as 1).
-   A header from the old format (`salto` 0 or 1, no `cadena`) is read as depth 0 or 1 with an unknown chain: depth is enforced, cycles cannot be checked against it, and the code says so.
-3. Config: `max_cadena` (default 3, clamp 1 to 5) and a second list `accept_from` next to `peers`; `trusted()` uses `accept_from` plus the humans, `resolve_target()` uses `peers` plus the humans. `peers` stays the only list that can be an assignee. If `accept_from` is missing, it defaults to `peers`, so existing configs behave as today.
-4. Refusal rule in `nueva`: replace the "holds a hop-1 task, so create nothing" check and the `salto_of(src) >= 1` check with: new depth = depth of the `--desde` task + 1 (a `nueva` with no parent: 0 for a person's task, 1 if filed by a bot on its own initiative that the owner enabled);
-   refuse if the new depth is above `max_cadena`; refuse if the target is in the parent's `cadena` (case-insensitive) or is the bot itself; keep `desde_required` while the bot holds a task that another bot filed; keep `desde_bad` (the parent must be assigned to this bot).
+1. Header: add the fields `chain` and `parent`; keep `hop` as `len(chain) - 1`. `make_header` and `parse_body` accept them (then both hard-coded `requested-by`, `to`, `hop`, `date`, `reassigned-by`). Only the first block counts, as now.
+2. Parsing: `hop` becomes any integer from 0 up. A header whose `hop` or `chain` cannot be parsed, or is longer than the maximum, counts as being AT the maximum, so it can start nothing further (today an unparseable `hop` counts as 1).
+   A header from the old format (`hop` 0 or 1, no `chain`) is read as depth 0 or 1 with an unknown chain: depth is enforced, cycles cannot be checked against it, and the code says so.
+3. Config: `max_chain` (default 3, clamp 1 to 5) and a second list `accept_from` next to `peers`; `trusted()` uses `accept_from` plus the humans, `resolve_target()` uses `peers` plus the humans. `peers` stays the only list that can be an assignee. If `accept_from` is missing, it defaults to `peers`, so existing configs behave as today.
+4. Refusal rule in `new`: replace the "holds a hop-1 task, so create nothing" check and the `hop_of(src) >= 1` check with: new depth = depth of the `--from-task` task + 1 (a `new` with no parent: 0 for a person's task, 1 if filed by a bot on its own initiative that the owner enabled);
+   refuse if the new depth is above `max_chain`; refuse if the target is in the parent's `chain` (case-insensitive) or is the bot itself; keep `parent_required` while the bot holds a task that another bot filed; keep `parent_bad` (the parent must be assigned to this bot).
    The parent's chain is read from the board through `trusted_issue`, so a parent from a stranger gives nothing.
-5. Refusal rule in `asignar`: the same depth and cycle checks, with the new member appended to the task's own `cadena`; drop the rule "refuse while the bot holds a hop-1 task".
-6. Strings: rewrite `S["hop"]`, `S["hop_assign"]` and `S["desde_required"]` (they say "one hop"), and add `S["depth"]` (names the chain and the maximum) and `S["cycle"]` (names the bot that is already in it), in the same Argentine Spanish register as the others.
-7. Display: `ver` shows `hop N of M` and the chain; `listar` may show only the depth.
-8. Waker side (`ops/wake/tareas_hook.py`, now rewritten to this rule): its own `salto_of()` and `hop_creators()` treat `salto` as 0 or 1 and ignore a task at 1 while the creator is busy. It must read the same header, compare to the owner's `max_cadena`, and ignore a task whose `cadena` holds the assignee twice.
+5. Refusal rule in `assign`: the same depth and cycle checks, with the new member appended to the task's own `chain`; drop the rule "refuse while the bot holds a hop-1 task".
+6. Strings: rewrite `S["hop"]`, `S["hop_assign"]` and `S["parent_required"]` (they say "one hop"), and add `S["depth"]` (names the chain and the maximum) and `S["cycle"]` (names the bot that is already in it), in the same Argentine Spanish register as the others.
+7. Display: `show` shows `hop N of M` and the chain; `list` may show only the depth.
+8. Waker side (`ops/wake/tareas_hook.py`, now rewritten to this rule): its own header readers treated `hop` as 0 or 1 and ignore a task at 1 while the creator is busy. It must read the same header, compare to the owner's `max_chain`, and ignore a task whose `chain` holds the assignee twice.
    The skill `SKILL_tareas.md` and the `CAPABILITIES.md` pointer need the new wording.
-9. Selftest cases to add to `gateway_tareas_selftest.py` (and to change: the cases that assert the old rule, "a task created from a hop-1 task is refused", "hop-1 task cannot be reassigned", "holding an open hop-1 task blocks `nueva`", and the one asserting "salto 1: ya no puede pasar por otro salto"):
-   - a person's task is depth 0 with `cadena` of one bot; a task filed by a bot on its own initiative is depth 1;
-   - the full ladder passes at the default: news > admin > sysadmin > datamanager, and a fifth link is refused with the chain named; with `max_cadena` 2 the third link is refused; with 7 the value is clamped to 5; with 0 or a string it is the default;
-   - cycles: sysadmin cannot file for admin, nor for itself, nor for news; the same with different capitalisation; `asignar` back up is refused as well;
+9. Selftest cases to add to `gateway_tareas_selftest.py` (and to change: the cases that assert the old rule, "a task created from a hop-1 task is refused", "hop-1 task cannot be reassigned", "holding an open hop-1 task blocks `new`", and the one asserting "salto 1: ya no puede pasar por otro salto"):
+   - a person's task is depth 0 with `chain` of one bot; a task filed by a bot on its own initiative is depth 1;
+   - the full ladder passes at the default: news > admin > sysadmin > datamanager, and a fifth link is refused with the chain named; with `max_chain` 2 the third link is refused; with 7 the value is clamped to 5; with 0 or a string it is the default;
+   - cycles: sysadmin cannot file for admin, nor for itself, nor for news; the same with different capitalisation; `assign` back up is refused as well;
    - direction: admin cannot name news as a target (not in `peers`) even though it reads its tasks (in `accept_from`); a bot two rungs away is not accepted as author or commenter;
-   - forged text: a second header block in the body, a header line in a comment, and a stranger's issue never change depth or chain; an unparseable `salto`, a negative one and one above the maximum count as the maximum;
-   - old-format header (`salto: 1`, no `cadena`) enforces depth and is reported as chain unknown;
-   - the child's `cadena` equals the parent's plus the target, even if the model passes a different `--desde` text;
-   - `--desde` on a task not assigned to this bot is still refused; the load floors still hold along a chain; the per-parent cap, if added, is enforced;
+   - forged text: a second header block in the body, a header line in a comment, and a stranger's issue never change depth or chain; an unparseable `hop`, a negative one and one above the maximum count as the maximum;
+   - old-format header (`hop: 1`, no `chain`) enforces depth and is reported as chain unknown;
+   - the child's `chain` equals the parent's plus the target, even if the model passes a different `--from-task` text;
+   - `--from-task` on a task not assigned to this bot is still refused; the load floors still hold along a chain; the per-parent cap, if added, is enforced;
    - the log line still has no title, body or comment.
 
 **As built (offline; where the build had to choose).**
-- Depth of a task with no parent. `gateway tareas nueva` with no `--desde`: `--pedido-persona` (the model says a person asked in the chat) gives `salto: 0` and `cadena` of the target alone; without it the task is the bot's own initiative,
-  `salto: 1` and `cadena: me > target` (open decision 11 is the question of whether that is allowed at all; nothing blocks it yet). A task for itself is a note, `salto 0`. `--pedido-persona` is the one input that is not judged from the board
+- Depth of a task with no parent. `gateway tasks new` with no `--from-task`: `--person-asked` (the model says a person asked in the chat) gives `hop: 0` and `chain` of the target alone; without it the task is the bot's own initiative,
+  `hop: 1` and `chain: me > target` (open decision 11 is the question of whether that is allowed at all; nothing blocks it yet). A task for itself is a note, `hop 0`. `--person-asked` is the one input that is not judged from the board
   (nothing on the board says a person asked), so a bot that lies about it can restart a chain at 0 only where it holds no task that another bot filed; the skill says when to use it.
-- A bot that holds a task another bot filed (open, or closed in the last 60 minutes: `RECENT_CLOSE_MIN`, read from `closed_at`, so closing the parent first does not reset the count) must give `--desde N`, and N must be one of those tasks (`S["desde_other"]` otherwise): choosing a shallower parent, such as a person's task, cannot be used to restart the count while a deep one is open.
+- A bot that holds a task another bot filed (open, or closed in the last 60 minutes: `RECENT_CLOSE_MIN`, read from `closed_at`, so closing the parent first does not reset the count) must give `--from-task N`, and N must be one of those tasks (`S["parent_other"]` otherwise): choosing a shallower parent, such as a person's task, cannot be used to restart the count while a deep one is open.
 - A task for a person is not another link: it has no depth or cycle check and keeps the chain as it was, so a bot at the maximum can still leave a note for the person (the ladder's "needs a person").
-- Depth is a brake with limits, not a proof. After the hour a bot that closed its parent can start a new chain at depth 1, so two mutual peers can still hand work back and forth, one task per bot per hour at depth 1, bounded then only by `MAX_MADE_OPEN` and `MAX_MADE_DAY` (30 tasks a day per bot, each one a wake). The `--pedido-persona` flag is set by the model and is judged on the same held-task rule, so it gives depth 0 only when nothing from a bot is held. Watch for repeated salto-1 tasks between the same pair in the board; nothing alerts on it yet.
+- Depth is a brake with limits, not a proof. After the hour a bot that closed its parent can start a new chain at depth 1, so two mutual peers can still hand work back and forth, one task per bot per hour at depth 1, bounded then only by `MAX_MADE_OPEN` and `MAX_MADE_DAY` (30 tasks a day per bot, each one a wake). The `--person-asked` flag is set by the model and is judged on the same held-task rule, so it gives depth 0 only when nothing from a bot is held. Watch for repeated hop-1 tasks between the same pair in the board; nothing alerts on it yet.
 - A header that was attempted but cannot be read (the marker with no separator, blanks or a BOM before the marker, the marker later on its first line, wrong-case or misspelled keys, an empty block) reads as unreadable (the maximum), never as "no header". A task with no header at all from an account that is a bot (this bot or any in its lists) is also unreadable, in `tareas.py` and in the receiver (which does not wake for it); only a person's typed task has no header and is depth 0.
-- `asignar` appends the target to the task's own `cadena`. A task with no header (typed in the web page by a person) is depth 0 held by the bot, so the result is `salto 1`, `cadena: me > target`. The receiving bot only sees the task if the original author is in
-  its own `accept_from`; on the ladder prefer `nueva --desde`, whose author is always the bot just above.
-- Unreadable headers: an unreadable or repeated field, a cycle inside `cadena`, a `salto` that is not `len(cadena) - 1`, or a `salto` above the maximum counts as the maximum in `tareas.py` (the bot may read and answer it, it can file nothing from it).
-  The receiver is stricter and does not wake for it. An old-format header (`salto` only) is depth N with an unknown chain: the child gets `salto N+1` and no `cadena`, and `ver` says the chain is unknown.
+- `assign` appends the target to the task's own `chain`. A task with no header (typed in the web page by a person) is depth 0 held by the bot, so the result is `hop 1`, `chain: me > target`. The receiving bot only sees the task if the original author is in
+  its own `accept_from`; on the ladder prefer `new --from-task`, whose author is always the bot just above.
+- Unreadable headers: an unreadable or repeated field, a cycle inside `chain`, a `hop` that is not `len(chain) - 1`, or a `hop` above the maximum counts as the maximum in `tareas.py` (the bot may read and answer it, it can file nothing from it).
+  The receiver is stricter and does not wake for it. An old-format header (`hop` only) is depth N with an unknown chain: the child gets `hop N+1` and no `chain`, and `show` says the chain is unknown.
 - Not built: the per-parent cap on open children (recommended above), and a wake of the parent holder when a child closes (the receiver wakes only for assignments and comments, section 4).
 
 ## 11. Two more roles on the ladder, and datamanager made concrete
@@ -542,18 +545,18 @@ If Actions is added later, for a site with an npm build or app tests: `docker://
   YouTube and TikTok audits are the other long poles.
 
 **Integration: a narrow `gateway postiz`, not the Postiz MCP server, for the role bot.** The reasoning of `INTEGRATIONS_MAP.md` section 3.1 and section 3 above: the bot is reachable by prompt injection, and an MCP server hands a model the whole API under one key.
-The MCP server stays an option for the operator's own interactive use, which is the "broad, own account" case of that section. Proposed command shape (design; Spanish names like the rest):
+The MCP server stays an option for the operator's own interactive use, which is the "broad, own account" case of that section. Proposed command shape (design):
 
 ```
-gateway postiz canales                         list the connected channels (names, networks; never tokens)
-gateway postiz borrador --canal C --texto ...  create a post as `draft` ONLY, checked against the network's limits
-gateway postiz ver N | listar                  read one draft or the calendar
-gateway postiz programar N FECHA               draft -> schedule: only through the stack's manual approval (Telegram), at least a minimum lead from now
-gateway postiz volver-a-borrador N             schedule -> draft (the cancel path, reversible, no approval)
-gateway postiz estado N                        poll one post, because a failed publish raises no event
+gateway postiz channels                        list the connected channels (names, networks; never tokens)
+gateway postiz draft --channel C --text ...    create a post as `draft` ONLY, checked against the network's limits
+gateway postiz show N | list                   read one draft or the calendar
+gateway postiz schedule N DATE                 draft -> schedule: only through the stack's manual approval (Telegram), at least a minimum lead from now
+gateway postiz back-to-draft N                 schedule -> draft (the cancel path, reversible, no approval)
+gateway postiz status N                        poll one post, because a failed publish raises no event
 ```
 
-Not offered at all: `now`, deleting a post or a channel, uploading from an arbitrary URL, webhook or key calls, analytics beyond read. The text goes through the same outbound scans as `tareas` (key and token shapes refused), the link check (no preview address, no private address), and the generative-safety rules for any picture of a person (`GENERATIVE_SAFETY.md`).
+Not offered at all: `now`, deleting a post or a channel, uploading from an arbitrary URL, webhook or key calls, analytics beyond read. The text goes through the same outbound scans as `gateway tasks` (key and token shapes refused), the link check (no preview address, no private address), and the generative-safety rules for any picture of a person (`GENERATIVE_SAFETY.md`).
 
 **Keys and walls.** One Postiz API key per business, stored only in the marketing stack's `.env` (per stack by construction, not in the pool of section 9). The networks' OAuth secrets and tokens stay inside Postiz and never reach a bot stack.
 The scheduling approval is class 2 of section 14 and uses the stack's manual approval; the minimum lead (proposal 60 minutes) is the first, small time-lock, and the cancel command works until the post goes out. The first post on a new channel is class 3.
@@ -606,7 +609,7 @@ Two lines of `ops/hostcare/HOSTCARE.md` (`backup` profile) must change: drop `pr
 
 ### 11.5 datamanager: a text-only expert in keeping the business's data
 
-The backup role needs no voice and no big model: text only (no speech, no image or video skills), the smallest LLM that is enough, packs `equipo` plus
+The backup role needs no voice and no big model: text only (no speech, no image or video skills), the smallest LLM that is enough, packs `team` plus
 one narrow backup pack. It is mostly a monitor and reporter: it reads freshness, verify and sync state from the backup system, compares them with a
 short written policy, alerts through Zabbix and the ops-bot path, and otherwise sends only a periodic summary. It only reads, lists and verifies, and tests
 restores into scratch; it holds no delete or write right on any backup target. Anything that would remove data is a proposal through `gateway cerrojo pedir`
@@ -638,7 +641,7 @@ Rules:
 1. Zabbix itself: the two users, their role and their read-only host-group permissions, and the host groups for each focus have to exist first. That is the operator's side of Zabbix.
 2. The pack: today Zabbix comes with the `sysadmin` pack (`skill_packs.json`: sysadmin, network diagnostics and Proxmox view together). Turning that pack on for news gives it more skills than its job needs, with no keys behind the extra ones. A narrower pack with only the Zabbix view (name to choose, for example `monitoreo`) is the clean answer; it is a change in `skill_packs.json`, not made here.
 3. The save-time token check is **unverified against a real Zabbix**: the selftest uses a fake and the code says so (`user.checkAuthentication` with `{"token"}`, role type returned by Zabbix 7). Load the first token on one stack, read the result, then the second.
-4. The two stacks for news and admin have to exist (provisioning and the `equipo` pack, phase P1).
+4. The two stacks for news and admin have to exist (provisioning and the `team` pack, phase P1).
 
 So: loading can start as soon as 1 and 3 are done on one stack; 2 can wait if the extra skills are accepted for now.
 
@@ -702,7 +705,7 @@ A small **lock service**, run by the operator on a host that is not a bot stack,
 3. **Arm.** The owner sees the rendered action in Telegram and sends `/armar <id> <code>` (13.2; the code and its binding to the action are specified in `STEP_UP_AUTH.md` section 4, and the executor accepts only an approval signed by this service, section 3 there). The clock starts at arming, not at the proposal. The message says the exact action, the delay and `/cancelar <id>`.
 4. **Wait.** Reminders at the midpoint and one hour before. `/cancelar <id>` works at any moment, from Telegram or the console. Any change to the action (a different parameter) is a new record and restarts everything. At most one irreversible (class 4) operation is armed at a time, and the next one cannot arm until 24 h after the previous one ran (proposals).
 5. **Re-confirm at the end.** At `not_before` the owner is asked again, with the same rendered action, and has a window (proposal 24 h) to send `/ejecutar <id> <code>`. No answer means the record expires and nothing runs.
-6. **Re-check, then act.** The service verifies the preconditions at that moment (fresh verified backup, the target still exists and is the same, the floor of verified copies, the protected flag) and runs the fixed argv with the one credential only it holds. The result goes to the owner and to the board as a `resultado`, with names and ids, never contents.
+6. **Re-check, then act.** The service verifies the preconditions at that moment (fresh verified backup, the target still exists and is the same, the floor of verified copies, the protected flag) and runs the fixed argv with the one credential only it holds. The result goes to the owner and to the board as a `result`, with names and ids, never contents.
 7. **Where each system helps by itself.** PBS has no built-in delayed delete (https://pbs.proxmox.com/docs/maintenance.html), so the delay lives in this service; Object Lock on cloud storage gives a delay with no service at all (11.4); PBS protected flags and the garbage-collection grace period are a second layer.
 
 **Honest limits of the service.** It holds the one delete credential (class 4), so whoever has root on its host holds that power and can bypass the delay: the wait is software, and it stops a mistaken, injected or hallucinated request and a hijacked bot stack, not a person or a model that has taken over the lock host. Only storage that enforces the wait itself (Object Lock in compliance mode, PBS protected flags, WORM tape) is a wall against that, which is why 11.4 prefers it where available. Keep the service on its own small host, with its credential files readable by its own account only, and treat its host as part of the backup system's trust boundary. Class 5 is stricter than the operator's wording (no bot channel at all, even with a human yes): it is a deliberate choice, change it only by decision.
@@ -711,7 +714,7 @@ Time comes from the service's own host clock, never from a message. Telegram tex
 
 ### 14.3 What a bot may do instead
 
-Everything a bot needs short of the dangerous step: prepare (a verified copy in scratch, a branch with the fix, a written rollback), propose (through `gateway cerrojo pedir`), explain to the owner in one line what it asks and why, and wait. A bot that cannot continue sets `estado/necesita-persona`.
+Everything a bot needs short of the dangerous step: prepare (a verified copy in scratch, a branch with the fix, a written rollback), propose (through `gateway cerrojo pedir`), explain to the owner in one line what it asks and why, and wait. A bot that cannot continue sets `state/needs-person`.
 
 ## 17. The designer role: generative media and video editing
 
@@ -723,7 +726,7 @@ Status: design only. A branch off the ladder like developer and marketing (11.1)
 |---|---|
 | Holds | its LLM key from the pool; only the media keys its role needs (section 9: allowlist per role); its own access to the machine-power provider through `gateway maquina` (the person turns a machine on, not the bot, `MACHINES.md`); Gitea board token; a write deploy key for the owner's **assets** repo (branches only, below) |
 | Never holds | Zabbix or any monitoring token; news, feed or advisory skills; any SSH or hostcare key; any social-network or Postiz key (marketing's); the site repo's deploy key (developer's); backup credentials; any Cloudflare or DNS token; a cloud-GPU account (section 19) |
-| Packs | `creativo`, `edicion`, `maquinas`, `equipo`; not `sitio`, `sysadmin`, `revista` |
+| Packs | `creativo`, `edicion`, `maquinas`, `team`; not `sitio`, `sysadmin`, `revista` |
 | Files tasks for (`peers`) | admin (the request for review, section 18), developer, marketing |
 | Reads tasks from (`accept_from`) | developer, marketing, admin, owner |
 | hostcare profile | none |
@@ -739,22 +742,22 @@ Status: design only. A branch off the ladder like developer and marketing (11.1)
 
 **Why.** Generative work uses scarce, sometimes paid resources: a card that blocks everything else, rented hours, a provider's credit. The designer states what it wants and what it will cost before it spends, and a second bot with the machine view checks the estimate.
 
-**The fixed template.** `gateway tareas nueva --para admin --plantilla pedido-diseno` (design; the gateway refuses a request with a missing field, in the fixed es, ru and en sentences like the rest). The fields are text the model fills, bounded to the 2 KB of section 3:
+**The fixed template.** `gateway tasks new --to admin --template design-request` (design; the gateway refuses a request with a missing field, in the fixed es, ru and en sentences like the rest). The fields are text the model fills, bounded to the 2 KB of section 3:
 
 ```
-objetivo:       what is to be made and for whom (no personal data, no prompt text if it came from a private chat)
-herramienta:    the tool or model, and WHY this one and not a cheaper one
-costo:          GPU seconds, Wh, peak VRAM and RAM, where it runs (home / machine provider / cloud), money if any;
+objective:      what is to be made and for whom (no personal data, no prompt text if it came from a private chat)
+tool:           the tool or model, and WHY this one and not a cheaper one
+cost:           GPU seconds, Wh, peak VRAM and RAM, where it runs (home / machine provider / cloud), money if any;
                 every number tagged [M] measured, [Q] quoted, [E] estimate, with the row it comes from
-alternativas:   at least one cheaper or faster path and what it gives up
-bloquea:        the resources it occupies and for how long (the home card, RAM, a reservation)
+alternatives:   at least one cheaper or faster path and what it gives up
+blocks:         the resources it occupies and for how long (the home card, RAM, a reservation)
 ```
 
 A number with no tag is refused. A number tagged [M] must name its row in the measured documents (`VIDEO_BENCH_RESULTS.md`, `GPU_RENTAL_AND_MODELS.md` sections 2 and 7.1); a lookup file of those rows (`ops/measured_costs.json`, not built) would let the gateway check it. The measured numbers come from one 8 GB consumer card with 32 GB of RAM; nothing was measured on a rented card.
 
 **Numbers the designer may quote** come from `VIDEO_BENCH_RESULTS.md` and `GPU_RENTAL_AND_MODELS.md` (time, energy, peak VRAM and RAM per task), never from its own prose.
 
-**The admin's review.** The admin reads the request as data (an issue, section 3) and answers with a comment and a `resultado:`:
+**The admin's review.** The admin reads the request as data (an issue, section 3) and answers with a comment and a `result:`:
 - **Feasible?** Does it fit the VRAM and RAM of the machine named, with what else is running (Wan 14B leaves no RAM for anything heavy)? Is the licence territory right (H3 and Hunyuan exclude the EU, UK and South Korea, and H3 also the USA, so a rented card must sit outside them **[LAWYER]**)?
 - **Cheaper path?** The measured alternatives of the table (klein for images, 130 W, ComfyUI against Diffusers, fewer seconds, post-processing on the second card).
 - **A corrected estimate**, with tags.
@@ -785,13 +788,13 @@ design in `GPU_RENTAL_AND_MODELS.md` (not built).
 | admin | the post starts a campaign or an expected burst of visits (a size to set) | the host can take the load; where a campaign needs a GPU or machine, there is capacity | the OK comment |
 | owner | always, last | schedule this | the stack's manual approval in Telegram |
 
-**How it is built (design).** Marketing files one child task per required party (`marketing > designer`, `marketing > developer`, `marketing > admin`; depth 1 each, three open children, which is exactly the per-parent cap recommended in 10.3 and not yet built), each carrying the digest of the draft (SHA-256 of the post text, target networks and asset hashes). `gateway postiz programar N FECHA` refuses until, for the current digest, each required role's account has commented OK, then asks the owner. **Any change to the draft changes the digest and cancels every earlier OK**, the same invalidate-on-change rule as `STEP_UP_AUTH.md` section 3. Results come back as comments on marketing's task, never as new tasks upward. The first post on a new channel stays class 3.
+**How it is built (design).** Marketing files one child task per required party (`marketing > designer`, `marketing > developer`, `marketing > admin`; depth 1 each, three open children, which is exactly the per-parent cap recommended in 10.3 and not yet built), each carrying the digest of the draft (SHA-256 of the post text, target networks and asset hashes). `gateway postiz schedule N DATE` refuses until, for the current digest, each required role's account has commented OK, then asks the owner. **Any change to the draft changes the digest and cancels every earlier OK**, the same invalidate-on-change rule as `STEP_UP_AUTH.md` section 3. Results come back as comments on marketing's task, never as new tasks upward. The first post on a new channel stays class 3.
 
-**When a required party is already in the chain.** The cycle rule (10.3) refuses a child for a bot that is in marketing's `cadena`: a post that started as `developer > marketing` or `designer > marketing` cannot file a child back for that role. For that party the OK is asked and given by comment on the parent task that started the chain (the same digest, from that role's account), not by a new task. `gateway postiz programar` accepts either form, and the deterministic link check for developer's OK runs in both cases. The selftest of the gateway needs a case for it **(not built)**.
+**When a required party is already in the chain.** The cycle rule (10.3) refuses a child for a bot that is in marketing's `chain`: a post that started as `developer > marketing` or `designer > marketing` cannot file a child back for that role. For that party the OK is asked and given by comment on the parent task that started the chain (the same digest, from that role's account), not by a new task. `gateway postiz schedule` accepts either form, and the deterministic link check for developer's OK runs in both cases. The selftest of the gateway needs a case for it **(not built)**.
 
 ## 21. Where a task may start
 
 - **Default: news.** The one bot that may file a task on its own initiative is news (it reads the feeds and the inventory). Other roles file only when the owner asks.
-- **Any bot, when the owner asks it in its own chat.** The owner can ask designer, developer, marketing, admin or any other bot directly, and that bot may then file the follow-on tasks of the work (`nueva --pedido-persona`, depth 0, 10.3 "As built"). The flag is set by the model and is judged only on the held-task rule, so a lie can restart a chain at depth 0 where the bot holds no task that another bot filed. **Improvement to build:** the controls plugin, which runs before the model, records the time of the owner's latest message in a file only code writes, and the gateway accepts `--pedido-persona` only if that time is within a short window (15 minutes **[E]**). Then "a person asked" rests on something the model cannot set.
-- **The board records the origin.** The header gains a gateway-written field `origen:` with one of `news`, `owner-chat` or `tarea #N` (the parent), next to `cadena`. It is derived from the same facts the depth rule uses, never from model text. Each task then shows who started the work as well as who asked whom.
+- **Any bot, when the owner asks it in its own chat.** The owner can ask designer, developer, marketing, admin or any other bot directly, and that bot may then file the follow-on tasks of the work (`new --person-asked`, depth 0, 10.3 "As built"). The flag is set by the model and is judged only on the held-task rule, so a lie can restart a chain at depth 0 where the bot holds no task that another bot filed. **Improvement to build:** the controls plugin, which runs before the model, records the time of the owner's latest message in a file only code writes, and the gateway accepts `--person-asked` only if that time is within a short window (15 minutes **[E]**). Then "a person asked" rests on something the model cannot set.
+- **The board records the origin.** The header gains a gateway-written field `origin:` with one of `news`, `owner-chat` or `task #N` (the parent), next to `chain`. It is derived from the same facts the depth rule uses, never from model text. Each task then shows who started the work as well as who asked whom.
 - **The ladder rules apply to every origin:** maximum depth, no cycles, downward `peers`, neighbour-only `accept_from`, the load floors, and the approvals of 13 and 14. A task from the board is a request and never a permission.

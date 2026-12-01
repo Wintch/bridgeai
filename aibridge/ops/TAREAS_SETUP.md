@@ -1,6 +1,6 @@
 # Setting up the task board (Gitea) for one owner's bots
 
-Operator runbook. The code is already in the image: `gateway tareas`, the `tareas` skill, the `equipo` pack, `ops/tareas_setup.py` and the wake receiver. This page is the part that only the operator can do.
+Operator runbook. The code is already in the image: `gateway tasks`, the `tareas` skill, the `team` pack, `ops/tareas_setup.py` and the wake receiver. This page is the part that only the operator can do.
 
 Design: `aibridge/MULTI_BOT_TASKS.md`. Wake receiver: `ops/wake/TAREAS_HOOK.md`.
 
@@ -34,7 +34,7 @@ read -rsp 'admin token: ' A; echo; printf '%s' "$A" | ssh <user>@<docker-host> '
 If the output looks right, repeat the same command without `--dry-run`. The script then:
 
 - creates the private organisation and its private `tareas` repository;
-- adds the labels `estado/pendiente`, `en-curso`, `hecho` and `bloqueado`;
+- adds the labels `state/pending`, `in-progress`, `done` and `blocked`;
 - creates the team `bots-tareas`, which can read code and write issues on that one repository only;
 - creates one user per bot, `bot-<stack>`, with a random password that is never shown;
 - gives each bot a token with only `write:issue` and `read:repository`, and writes it into that stack's persisted `.env` (and the live one if the container runs), without printing it.
@@ -63,11 +63,13 @@ Edit the file with a small script that backs it up, adds only the missing lines 
 
 ## 4. Who files for whom (private master `ops/gateways.json`)
 
-Step 2 prints one `"tareas"` block per stack (`url`, `repo`, `me`, `peers`, `humans`), with no token in it. Add each block to its stack in the master. Shape the ladder with `peers`, `accept_from` and `max_cadena`:
+Step 2 prints one `"tasks"` block per stack (`url`, `repo`, `me`, `peers`, `humans`), with no token in it. Add each block to its stack in the master. Shape the ladder with `peers`, `accept_from` and `max_chain`:
 
 - **`peers`:** who this bot may file a task for. Tasks go downward or sideways only, never up the ladder.
 - **`accept_from`:** whose tasks this bot reads and acts on. The owner is always trusted.
-- **`max_cadena`:** how many bot-to-bot handoffs a task may make. The default is 3.
+- **`max_chain`:** how many bot-to-bot handoffs a task may make. The default is 3.
+
+Older names still read: the block `"tareas"`, the key `max_cadena`, the `estado/*` labels of a board set up before, and the Spanish verbs and flags. `gateways_sync.py` passes the block under the name the master uses: keep a stack on `"tareas"` until its image has the English names (an older image reads only that one).
 
 Example for three bots, where `stack-c` is the most technical one:
 
@@ -79,19 +81,19 @@ Example for three bots, where `stack-c` is the most technical one:
 
 A task filed for a peer reaches it only if the target lists the sender in its `accept_from`. Edit both sides together.
 
-Then run `python3 ops/gateways_sync.py`. `gateway tareas` reads the synced file live, so no restart is needed.
+Then run `python3 ops/gateways_sync.py`. `gateway tasks` reads the synced file live, so no restart is needed.
 
 ## 5. Switch the pack on
 
 ```
-python3 ops/stack_packs.py on <stack> equipo
+python3 ops/stack_packs.py on <stack> team
 ```
 
-Do this for each stack. The pack exists only where the `tareas` block is configured. The person sends `/new` in each chat.
+Do this for each stack. The pack exists only where the `tasks` block is configured. The person sends `/new` in each chat.
 
 ## 6. Test
 
-Ask one bot to hand a small task to another. It should run `gateway tareas nueva … --para bot-<other>` and answer with the task number. Then ask the other bot what tasks it has (`gateway tareas listar --mias`). The task is also visible in Gitea under `ORG/tareas`.
+Ask one bot to hand a small task to another. It should run `gateway tasks new … --to bot-<other>` and answer with the task number. Then ask the other bot what tasks it has (`gateway tasks list --mine`). The task is also visible in Gitea under `ORG/tareas`.
 
 Without the wake receiver (step 7), a bot sees a task only when someone writes to it or it wakes for another reason.
 

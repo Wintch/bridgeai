@@ -86,7 +86,7 @@ gateway blob link blob:...  [--min M]            presigned GET for a GPU host or
 
 - **Content-addressed, immutable keys:** `<sha256>/<safe name>`. The same file uploaded twice is stored once. `put` never
   overwrites; there is no `rm` (expiry removes things). Object metadata: the uploading stack's name and the time, nothing else.
-- **What crosses in a task:** the line `blob:<key> sha256=<hex> bytes=<n>`, which fits the 2 KB `tareas` body. The receiving bot runs
+- **What crosses in a task:** the line `blob:<key> sha256=<hex> bytes=<n>`, which fits the 2 KB task body. The receiving bot runs
   `gateway blob get` and checks the hash.
 - **Implementation:** AWS SigV4 signing written with the standard library (no boto3, like the rest of `gateway.py`); single PUT up
   to 64 MB, multipart above (16 MB parts, resumable); downloads stream to `.part` and are verified. Every call logs one metadata line
