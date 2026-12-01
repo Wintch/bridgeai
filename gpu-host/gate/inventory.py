@@ -41,7 +41,7 @@ MAX_CONTAINERS = 200
 PLACE_TYPES = (("bridgeai-place-steam", "steam"), ("bridgeai-place-resolve", "resolve"), ("bridgeai-place-quake", "quake"),
                ("bridgeai-place:", "desktop"))
 INSPECT_FMT = ('{{.Name}}\t{{.Image}}\t{{.Config.Image}}\t{{.State.Status}}\t{{.State.StartedAt}}\t{{.State.FinishedAt}}\t'
-               '{{.State.ExitCode}}\t{{.State.OOMKilled}}\t{{if eq .Name "/llm"}}{{json .Args}}{{end}}')
+               '{{.State.ExitCode}}\t{{.State.OOMKilled}}\t{{if eq .Name "/llm"}}{{json .Args}}{{end}}\t{{index .Config.Labels "bridgeai.account"}}')
 
 
 def docker_time(s):
@@ -99,7 +99,7 @@ def containers(run, service_names):
     rows, refs = [], set()
     for line in out.splitlines():               # a container removed meanwhile only drops its own line (rc 1, the others printed)
         f = line.split("\t")
-        if len(f) != 9:
+        if len(f) not in (9, 10):
             continue
         name = f[0].lstrip("/")
         if not NAME_RE.fullmatch(name):
@@ -111,7 +111,10 @@ def containers(run, service_names):
                "exit_code": int(f[6]) if re.fullmatch(r"-?\d{1,4}", f[6]) else None, "oom": f[7] == "true"}
         if kind == "place":
             place = name[:-3]
-            row.update(place=place, person=(place[:-5] if place.endswith("games") and len(place) > 5 else place), type=place_type(tag))
+            # The account is not guessed from the name: a desktop and a Hermes stack of the same account are independent and named apart.
+            # It comes from the container's bridgeai.account label when place.py sets one; otherwise it is unknown.
+            acct = f[9].strip() if len(f) > 9 else ""
+            row.update(place=place, account=acct if NAME_RE.fullmatch(acct or "-") and acct else None, type=place_type(tag))
         if name == "llm":
             row["llm"] = llm_files(f[8])
         rows.append(row)

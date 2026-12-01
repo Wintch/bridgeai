@@ -14,7 +14,7 @@ Runs on the always-on machine (the wake service's VM), bound to its LAN address 
     so the page knows when the machine woke without asking it anything new; read at most once a minute) and /state (the card's power
     limit, free VRAM, services and leases, blocked, self-check: the view token reads it, the host token does not, so a refusal is
     remembered and /state is asked again only every 10 min), and /host/inventory (every container of the machine: the gate's services with
-    their state stopped/starting/ready/busy/stopping/evicted, the places closed/open/in use/frozen with person and type, the others; each
+    their state stopped/starting/ready/busy/stopping/evicted, the places closed/open/in use/frozen with account (from a label) and type, the others; each
     with its image and build; and the model files on disk by name and size, marked in VRAM now / on disk / loaded per request: all from
     the gate's own background read, never a probe of the request). The view token reads only those five: the page can drop the host token.
     The last inventory read is kept in memory and shown, with its age, while the machine sleeps. A start is matched with the wake requests
@@ -899,7 +899,7 @@ def clean_inventory(d):
                "image": text_or_none(c.get("image"), HEX_RE, 12), "tag": text_or_none(c.get("tag"), TAG_RE, 120),
                **{k: num(c.get(k)) for k in ("created", "started", "finished", "exit_code")}, "current": tri(c.get("current")), "oom": c.get("oom") is True}
         if kind == "place":
-            row.update(place=text_or_none(c.get("place"), CNAME_RE, 64), person=text_or_none(c.get("person"), CNAME_RE, 64),
+            row.update(place=text_or_none(c.get("place"), CNAME_RE, 64), account=text_or_none(c.get("account"), CNAME_RE, 64),
                        type=c.get("type") if c.get("type") in PLACE_TYPES else "other")
         if c["name"] == "llm" and isinstance(c.get("llm"), dict):
             row["llm"] = {k: text_or_none(c["llm"].get(k), FILE_RE, 151) for k in ("model", "mmproj")}
@@ -1742,9 +1742,9 @@ def inventory_block(d):
         for c in places:
             cls, word = place_look(c, live_places.get(c.get("place")))
             since = when(c["started"], now) if c["state"] in ("running", "paused") else (f"cerrado {when(c['finished'], now)}" if c.get("finished") else "nunca abierto")
-            prow += (f"<tr><td>{e(c['name'])}</td><td>{e(c.get('person') or '?')}</td><td>{e(PLACE_TYPE_ES.get(c.get('type'), 'otro'))}</td>"
+            prow += (f"<tr><td>{e(c['name'])}</td><td>{e(c.get('account') or '—')}</td><td>{e(PLACE_TYPE_ES.get(c.get('type'), 'otro'))}</td>"
                      f"<td>{chip(cls, word)}</td><td>{since}</td><td>{image_cell(c, now)}</td></tr>")
-        body += ("<h3>Escritorios (contenedores)</h3><div class=scroll><table><tr><th>Contenedor</th><th>Persona</th><th>Tipo</th><th>Estado</th><th>Desde</th><th>Imagen</th></tr>"
+        body += ("<h3>Escritorios (contenedores)</h3><div class=scroll><table><tr><th>Contenedor</th><th>Cuenta</th><th>Tipo</th><th>Estado</th><th>Desde</th><th>Imagen</th></tr>"
                  + prow + "</table></div>")
     other = [c for c in conts if c["kind"] == "other"]
     if other:

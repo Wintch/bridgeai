@@ -2652,7 +2652,7 @@ def inventory_scenario():
     llm_args = json.dumps(["--host", "0.0.0.0", "-m", "/m/main.gguf", "--mmproj", "/m/vision-mmproj.gguf", "--alias", "x"])
     env.mod(inv={"ids": ids, "inspect": "\n".join([
         "/llm\tsha256:" + "1" * 64 + "\tllm:cuda\trunning\t2026-12-01T05:34:49.07Z\t0001-01-01T00:00:00Z\t0\tfalse\t" + llm_args,
-        "/demogamesdoc\tsha256:" + "2" * 64 + "\tbridgeai-place-steam:latest\tpaused\t2026-12-01T05:00:00Z\t0001-01-01T00:00:00Z\t0\tfalse\t",
+        "/demogamesdoc\tsha256:" + "2" * 64 + "\tbridgeai-place-steam:latest\tpaused\t2026-12-01T05:00:00Z\t0001-01-01T00:00:00Z\t0\tfalse\t\tdemo",
         "/<b>bad</b>\tsha256:" + "3" * 64 + "\tx\trunning\t\t\t0\tfalse\t"]) + "\n",
         "image": "sha256:" + "1" * 64 + "\t2026-11-19T15:21:41.13-03:00\t[\"llm:cuda\"]\n"
                  "sha256:" + "2" * 64 + "\t2026-11-29T22:19:07Z\t[]\n" "sha256:" + "4" * 64 + "\t2026-11-30T10:00:00Z\t[\"bridgeai-place-steam:latest\"]\n"})
@@ -2669,8 +2669,8 @@ def inventory_scenario():
           (cs["llm"]["kind"], cs["llm"]["state"], cs["llm"]["image"], cs["llm"]["created"] is not None, cs["llm"]["current"], cs["llm"]["llm"]),
           ("service", "running", "1" * 12, True, True, {"model": "main.gguf", "mmproj": "vision-mmproj.gguf"}))
     p = cs["demogamesdoc"]
-    check("inventory: a place: paused (frozen), its person and type from the name and the tag, a newer build waits (current false)",
-          (p["kind"], p["state"], p["place"], p["person"], p["type"], p["current"]), ("place", "paused", "demogames", "demo", "steam", False))
+    check("inventory: a place: paused (frozen), its account from its label (never guessed from the name), its type from the tag, a newer build waits (current false)",
+          (p["kind"], p["state"], p["place"], p["account"], p["type"], p["current"]), ("place", "paused", "demogames", "demo", "steam", False))
     ms = {m["name"]: m for m in inv.get("models", [])}
     check("inventory: models by name and size only, hidden and non-model files left out, a shared folder lists both services",
           (sorted(ms), ms["main.gguf"]["bytes"], ms["vae/v.safetensors"]["services"], ms["org/whisper-turbo"]["bytes"]),

@@ -967,13 +967,13 @@ CONT4 = [{"name": n, "kind": "service", "state": "running" if SVC4[n]["state"] i
          for i, n in enumerate(("llm", "imggen", "stt", "tts", "vidgen", "upscaler"), 1)]
 CONT4[0]["llm"] = {"model": "main.gguf", "mmproj": "../../etc/passwd"}
 CONT4 += [{"name": "anadoc", "kind": "place", "state": "running", "image": "a" * 12, "tag": "bridgeai-place-resolve:latest", "created": NOW - 9 * 86400,
-           "current": True, "started": NOW - 600, "place": "ana", "person": "ana", "type": "resolve"},
+           "current": True, "started": NOW - 600, "place": "ana", "account": "ana", "type": "resolve"},
           {"name": "bobgamesdoc", "kind": "place", "state": "paused", "image": "b" * 12, "tag": "bridgeai-place-steam:latest", "created": NOW - 86400,
-           "current": False, "started": NOW - 7200, "place": "bobgames", "person": "bob", "type": "steam"},
+           "current": False, "started": NOW - 7200, "place": "bobgames", "account": None, "type": "steam"},
           {"name": "caldoc", "kind": "place", "state": "running", "image": "c" * 12, "tag": "bridgeai-place:latest", "created": NOW - 86400,
-           "current": True, "started": NOW - 60, "place": "cal", "person": "cal", "type": "desktop"},
+           "current": True, "started": NOW - 60, "place": "cal", "account": "cal", "type": "desktop"},
           {"name": "dandoc", "kind": "place", "state": "exited", "image": "d" * 12, "tag": "bridgeai-place-quake:latest", "created": NOW - 86400,
-           "current": None, "finished": NOW - 4000, "place": "dan", "person": "dan", "type": "quake"},
+           "current": None, "finished": NOW - 4000, "place": "dan", "account": None, "type": "quake"},
           {"name": "<script>x</script>doc", "kind": "place", "state": "running"},
           {"name": "helper", "kind": "other", "state": "running", "image": "e" * 12, "tag": "<i>tag</i>"}]
 MODELS4 = [{"name": "main.gguf", "bytes": 5_154_941_280, "services": ["llm"], "loaded": True, "llm_pick": True},
@@ -1001,8 +1001,8 @@ check("inventory: ComfyUI loaded, the eviction with its time, one request", ("Co
                                                                            "1 pedido</span>" in blk), (True, True, True))
 for place, cls, word in (("anadoc", "s-busy", "en uso"), ("bobgamesdoc", "s-hold", "congelado"), ("caldoc", "s-on", "abierto"), ("dandoc", "s-sleep", "cerrado")):
     check(f"inventory: place {place} is '{word}'", f"<span class='chip {cls}'>{word}</span>" in blk.split(f"<td>{place}</td>")[1].split("</tr>")[0])
-check("inventory: person and type of each place", ("<td>bob</td><td>juegos (Steam)</td>" in blk, "<td>ana</td><td>edición (Resolve)</td>" in blk,
-                                                  "<td>dan</td><td>servidor Quake</td>" in blk), (True, True, True))
+check("inventory: account (from the label, a dash when unknown) and type of each place", ("<td>—</td><td>juegos (Steam)</td>" in blk, "<td>ana</td><td>edición (Resolve)</td>" in blk,
+                                                  "<td>dandoc</td><td>—</td><td>servidor Quake</td>" in blk), (True, True, True))
 check("inventory: build colours (red: older than 7 days, yellow: a newer build waits, green: the tag's image)",
       ("class='b b-old'" in blk.split("<td>anadoc</td>")[1].split("</tr>")[0], "class='b b-behind'" in blk.split("<td>bobgamesdoc</td>")[1].split("</tr>")[0],
        "class='b b-ok'" in blk.split("<td>llm</td>")[1].split("</tr>")[0]), (True, True, True))
