@@ -1,0 +1,147 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 86b82a593b7e4456bbefc01de8fb67e3
+      name: 'Templates/bridgeai'
+  templates:
+    - uuid: a0d36cb3da984dd7976580d39c8766da
+      template: 'bridgeai builds'
+      name: 'bridgeai builds'
+      description: |
+        The build each stack's brain and each desktop place runs, pushed by ops/after_batch.py (every pass: by hand after a batch, or
+        its timer) and by ops/build_watch.py run (the stacks, every 6 h on the always-on machine) with the built-in trapper protocol
+        when BUILDS_ZBX_HOST and BUILDS_ZBX_SERVER (or ZBX_SERVER) are set. One discovered
+        unit per stack (its name) and per place (place-<name>), only the units checked in that pass (a host asleep keeps its last values).
+        The same rules as judge_builds and the overview page's colours: age from the rev's commit date (else the image's build time),
+        behind = not the newest deployed build (a place: its tag moved to a newer image), a canary is never behind.
+        Colours: no problem = green; "behind" Warning = yellow (dashboard only: no action delivers Warning); "older than 7 days" High =
+        red (the existing hook action sends it at once). after_batch sends its own build-age alert only when Zabbix did not take the values.
+        provision.py builds-host --import-template loads it.
+      groups:
+        - name: 'Templates/bridgeai'
+      discovery_rules:
+        - uuid: 957b07ab05b34d54b8cef50b5153e3c9
+          name: 'Build units'
+          type: TRAP
+          key: 'bridgeai.build.discovery'
+          delay: '0'
+          lifetime_type: DELETE_AFTER
+          lifetime: 30d
+          enabled_lifetime_type: DISABLE_NEVER
+          allowed_hosts: '{$BUILDS.TRAPPER.HOSTS}'
+          description: 'The stacks and places checked in a pass of ops/after_batch.py, sent with every push: {#UNIT} (stack name or place-<name>), {#KIND} (stack or place).'
+          item_prototypes:
+            - uuid: e81443d3ba6544049a68b47a0c8d3a6b
+              name: 'Build {#UNIT}: age'
+              type: TRAP
+              key: 'bridgeai.build.age_days[{#UNIT}]'
+              delay: '0'
+              history: 90d
+              trends: 365d
+              value_type: FLOAT
+              units: d
+              description: 'Days since the build was made (the commit date of its rev when known, else the image build time). Left out when unknown.'
+              allowed_hosts: '{$BUILDS.TRAPPER.HOSTS}'
+              tags:
+                - tag: component
+                  value: builds
+                - tag: build_unit
+                  value: '{#UNIT}'
+                - tag: kind
+                  value: '{#KIND}'
+              trigger_prototypes:
+                - uuid: d6e5a3af6959491598ad4110089c853c
+                  expression: 'last(/bridgeai builds/bridgeai.build.age_days[{#UNIT}])>{$BUILD.MAX.AGE.D}'
+                  name: 'Build of {#UNIT} older than {$BUILD.MAX.AGE.D} days'
+                  priority: HIGH
+                  description: 'The build this unit runs is older than {$BUILD.MAX.AGE.D} days (red on the overview page). A new build and deploy updates the stacks; a place is recreated while closed (sudo bridgeai-place recreate <name> on the GPU host). Closes on the next after_batch pass that sees a newer build.'
+                  manual_close: 'YES'
+                  tags:
+                    - tag: tier
+                      value: critical
+                    - tag: service
+                      value: build
+            - uuid: 01a9eb67d74e4ddc99a6a4eb44e115df
+              name: 'Build {#UNIT}: behind'
+              type: TRAP
+              key: 'bridgeai.build.behind[{#UNIT}]'
+              delay: '0'
+              history: 90d
+              trends: 365d
+              value_type: UNSIGNED
+              description: '1 when the unit does not run the newest deployed build (a place: its tag names a newer image), 0 otherwise. A canary is 0.'
+              allowed_hosts: '{$BUILDS.TRAPPER.HOSTS}'
+              valuemap:
+                name: 'Build behind'
+              tags:
+                - tag: component
+                  value: builds
+                - tag: build_unit
+                  value: '{#UNIT}'
+                - tag: kind
+                  value: '{#KIND}'
+            - uuid: f9d88d0d918848d38d593045c75ebb72
+              name: 'Build {#UNIT}: hours behind'
+              type: TRAP
+              key: 'bridgeai.build.behind_h[{#UNIT}]'
+              delay: '0'
+              history: 90d
+              trends: 365d
+              value_type: FLOAT
+              units: h
+              description: 'Hours since the newer build appeared (the deploy, or the place tag''s rebuild); 0 when not behind. Left out when behind for an unknown time.'
+              allowed_hosts: '{$BUILDS.TRAPPER.HOSTS}'
+              tags:
+                - tag: component
+                  value: builds
+                - tag: build_unit
+                  value: '{#UNIT}'
+                - tag: kind
+                  value: '{#KIND}'
+              trigger_prototypes:
+                - uuid: 2bfd1835d67b44baad47a02227d65069
+                  expression: 'last(/bridgeai builds/bridgeai.build.behind_h[{#UNIT}])>{$BUILD.BEHIND.H}'
+                  name: 'Build of {#UNIT} behind the newest for more than {$BUILD.BEHIND.H} h'
+                  priority: WARNING
+                  description: 'Yellow on the overview page. Dashboard only (Warning is not delivered): after_batch already tells the ops bot, with the review proposal when the unit is in use the whole time. A stack takes the update when idle (the waker); a place is recreated while closed.'
+                  manual_close: 'YES'
+                  tags:
+                    - tag: tier
+                      value: info
+                    - tag: service
+                      value: build
+            - uuid: b454990efbf44eba90881367519956e8
+              name: 'Build {#UNIT}: build'
+              type: TRAP
+              key: 'bridgeai.build.id[{#UNIT}]'
+              delay: '0'
+              history: 90d
+              trends: '0'
+              value_type: CHAR
+              description: 'build-<rev>, or image <short id> when the image has no build tag.'
+              allowed_hosts: '{$BUILDS.TRAPPER.HOSTS}'
+              tags:
+                - tag: component
+                  value: builds
+                - tag: build_unit
+                  value: '{#UNIT}'
+                - tag: kind
+                  value: '{#KIND}'
+      macros:
+        - macro: '{$BUILD.BEHIND.H}'
+          value: '6'
+          description: 'Hours behind the newest build before the Warning (after_batch.py BEHIND_H: change both together).'
+        - macro: '{$BUILD.MAX.AGE.D}'
+          value: '7'
+          description: 'Days of build age before the High problem (after_batch.py BUILD_MAX_AGE_D and overview.py BUILD_OLD_S: change all together).'
+        - macro: '{$BUILDS.TRAPPER.HOSTS}'
+          value: 127.0.0.1
+          description: 'Allowed hosts of the trapper items: the address of the machine that runs after_batch.py (provision.py builds-host --addr sets it).'
+      valuemaps:
+        - uuid: c9a77caa30d74c62aba122c1b1d292a0
+          name: 'Build behind'
+          mappings:
+            - value: '0'
+              newvalue: newest
+            - value: '1'
+              newvalue: behind

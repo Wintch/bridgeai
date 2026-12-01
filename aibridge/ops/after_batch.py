@@ -29,6 +29,14 @@ DEPLOYED (a guest after a failed deploy) is not behind. Nothing is recreated by 
 Between passes the same judgement runs alone on the always-on machine every 6 h (ops/build_watch.py, BUILD_WATCH.md), on the rows the
 Docker host pushes there while it is awake; with BUILD_ALERTS=watch this pass then sends only the places' build alerts (the watch has
 the stacks), so the operator does not get each stack alert twice.
+Zabbix (optional): with BUILDS_ZBX_HOST and BUILDS_ZBX_SERVER (else ZBX_SERVER; BUILDS_ZBX_PORT / ZBX_PORT, ZBX_SENDER for PSK) every
+pass also pushes, per unit checked, bridgeai.build.age_days / behind / behind_h / id (template ops/zabbix/template_bridgeai_builds.yaml,
+host made by `ops/zabbix/provision.py builds-host`). When Zabbix took the values it owns the age alert (High per unit, the existing hook
+action) and the ops bot's build-age alert is not sent (an open one is closed saying Zabbix follows it); otherwise this script sends it as
+before. build-behind and build-review stay here (Zabbix shows behind as Warning: yellow, dashboard only). Skipped quietly when unset.
+Both together (BUILD_ALERTS=watch and Zabbix): this pass pushes the numbers of every unit it checked (places and stacks: Zabbix keeps the
+freshest view, git commit dates included) and applies the Zabbix ownership first, then keeps only the places' ops-bot alerts. The watch
+pushes the stacks' numbers itself with the same settings (build_watch.py run) and applies the same ownership to its own alerts.
 
 Host details stay out of the repo: the environment or the untracked BUILD_DIR/after_batch.env (KEY=VALUE, read, never run):
   AIBRIDGE_HOST     user@host of the Docker host
@@ -604,12 +612,13 @@ def span(s):
     return f"{s / 86400:.0f} d" if s >= 2 * 86400 else f"{s / 3600:.0f} h"
 
 
-def judge_builds(rows, now, deployed=None, deployed_at=None, commit_time=None):
+def judge_builds(rows, now, deployed=None, deployed_at=None, commit_time=None, units=None):
     """Build age of every stack and place: ([(check, ok, detail)], [(alert key, text, quiet)]); a place's key is place-<name>. Pure.
     Age: the commit date of the build's rev when git knows it, else when the image was built. Behind: a stack whose rev differs from the
     newest deployed build (BUILD_DIR/out/DEPLOYED; by image id against latest when the tag is gone), a place whose tag names a newer image;
     a canary is pinned on purpose and never behind. A unit behind for REVIEW_H while in use the whole time (a stack whose pending update
-    waits for an idle moment that never comes, a desktop that never closes) gets one review with a proposal instead of the behind alert."""
+    waits for an idle moment that never comes, a desktop that never closes) gets one review with a proposal instead of the behind alert.
+    units: a list that gets one dict per unit with the same numbers (unit, kind, id, age_days, behind, behind_h) for build_zbx_items."""
     checks, alerts, olds = [], [], {}
     for r in rows:
         n, kind = r["n"], r.get("kind", "stack")
@@ -641,6 +650,8 @@ def judge_builds(rows, now, deployed=None, deployed_at=None, commit_time=None):
         old = age is not None and age > BUILD_MAX_AGE_D * 86400
         late = bool(behind and behind_s is not None and behind_s > BEHIND_H * 3600)
         label = f"{'stack' if kind == 'stack' else 'desktop place'} {n}"
+        if units is not None:
+            units.append(build_unit(uid, kind, r, age, behind, behind_s))
         if review:
             fix = (f"3. recreate it the next time it sleeps (ops/recreate_hermes.sh {n})" if kind == "stack"
                    else f"3. recreate it once it is closed (on the GPU host: sudo bridgeai-place recreate {n})")
@@ -675,16 +686,20 @@ for key, text, quiet in d["alerts"]:
     keep.add(key)
 for k in notify.active("build-"):
     if k not in keep and k.split(":", 1)[1] in d["checked"]:
-        notify.resolve(k)
+        if k.split(":", 1)[0] in d.get("handed", ()):
+            notify.resolve(k, "Now followed in Zabbix (problem 'Build ... older than 7 days', the ops hook sends it): " + k)
+        else:
+            notify.resolve(k)
 """
 
 
-def send_build_alerts(conf, alerts, checked, run=None):
+def send_build_alerts(conf, alerts, checked, run=None, handed=()):
     """The build alerts through the ops bot's notify on the Docker host (its dedupe and quiet times; resolved when a unit checked this pass
-    is fine again). Units not checked (a host asleep) keep their alerts. Returns True when sent."""
+    is fine again). Units not checked (a host asleep) keep their alerts. handed: alert kinds Zabbix took this pass (zabbix_owned): an open
+    one is closed saying so. Returns True when sent."""
     if not conf.get("AIBRIDGE_HOST") or not checked:
         return False
-    body = json.dumps({"alerts": alerts, "checked": sorted(checked)})
+    body = json.dumps({"alerts": alerts, "checked": sorted(checked), "handed": sorted(handed)})
     rc, out, err = (run or ssh)(conf["AIBRIDGE_HOST"], "python3 -I -c " + shlex.quote(NOTIFY_PY), timeout=60, stdin=body)
     return rc == 0
 
@@ -694,6 +709,59 @@ def for_watch(alerts, checked):
     alerts and units (a stack unit left in `checked` would resolve, on the Docker host, an alert the watch keeps open elsewhere)."""
     place = lambda unit: unit.startswith("place-") or unit == AGE_UNIT["place"]
     return [a for a in alerts if place(a[0].split(":", 1)[1])], {u for u in checked if place(u)}
+
+
+# ---- build age in Zabbix (template "bridgeai builds", ops/zabbix/template_bridgeai_builds.yaml; provision.py builds-host)
+# One owner per alert: build-age is Zabbix's (High per unit, through the existing hook action) whenever Zabbix took this pass's values;
+# when Zabbix is not configured or refused them, after_batch's own notify sends it as before (the fallback). build-behind and
+# build-review stay after_batch's: the Zabbix "behind" trigger is Warning, which no action delivers (dashboard only, yellow).
+KEYS += ("BUILDS_ZBX_SERVER", "BUILDS_ZBX_PORT", "BUILDS_ZBX_HOST", "ZBX_SERVER", "ZBX_PORT", "ZBX_SENDER", "ZBX_SENDER_ARGS")
+ZBX_OWNS = ("build-age",)
+
+
+def build_unit(uid, kind, r, age, behind, behind_s):
+    """One unit's numbers for Zabbix, from judge_builds: age in days (None when unknown), behind 0/1, hours behind (None when behind for
+    an unknown time), the build text (build-<rev> or image <id>)."""
+    return {"unit": uid, "kind": kind, "id": f"build-{r['rev']}" if r.get("rev") else f"image {r.get('img') or '?'}",
+            "age_days": round(age / 86400, 2) if age is not None else None, "behind": int(bool(behind)),
+            "behind_h": round(behind_s / 3600, 2) if behind_s is not None else (0.0 if not behind else None)}
+
+
+def build_zbx_items(host, units):
+    """(host, key, value) of one push: the discovery first ({#UNIT}, {#KIND}), then per unit id, behind, and age and hours behind when
+    known. Unit names only (stack names, place-<name>), never anything else."""
+    items = [(host, "bridgeai.build.discovery", json.dumps([{"{#UNIT}": u["unit"], "{#KIND}": u["kind"]} for u in units]))]
+    for u in units:
+        items += [(host, f"bridgeai.build.id[{u['unit']}]", u["id"]), (host, f"bridgeai.build.behind[{u['unit']}]", u["behind"])]
+        items += [(host, f"bridgeai.build.{k}[{u['unit']}]", u[k]) for k in ("age_days", "behind_h") if u[k] is not None]
+    return items
+
+
+def send_build_zabbix(conf, units, push=None):
+    """Push the units checked this pass to Zabbix (trapper, ops/provider_uptime.py's push: built-in protocol, or ZBX_SENDER for PSK).
+    Off (None) without BUILDS_ZBX_HOST and a server (BUILDS_ZBX_SERVER, else ZBX_SERVER); else (True, text) when Zabbix took every value,
+    (False, why) otherwise. Never raises, never wakes anything (it only talks to the Zabbix server)."""
+    server, host = conf.get("BUILDS_ZBX_SERVER") or conf.get("ZBX_SERVER", ""), conf.get("BUILDS_ZBX_HOST", "")
+    if not server or not host or not units:
+        return None
+    zc = {"ZBX_SERVER": server, "ZBX_PORT": conf.get("BUILDS_ZBX_PORT") or conf.get("ZBX_PORT") or "10051",
+          "ZBX_SENDER": conf.get("ZBX_SENDER", ""), "ZBX_SENDER_ARGS": conf.get("ZBX_SENDER_ARGS", "")}
+    try:
+        if push is None:
+            spec = importlib.util.spec_from_file_location("provider_uptime", os.path.join(HERE, "provider_uptime.py"))
+            pu = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(pu)
+            push = pu.push
+        return push(build_zbx_items(host, units), zc)
+    except Exception as e:      # noqa: BLE001 (a Zabbix that is down or a broken import never stops the pass: the fallback sends)
+        return False, f"{type(e).__name__}: {str(e)[:100]}"
+
+
+def zabbix_owned(alerts, zbx):
+    """(alerts for notify, kinds handed to Zabbix): the ZBX_OWNS kinds leave notify only when Zabbix took this pass's values."""
+    if not (zbx and zbx[0]):
+        return alerts, ()
+    return [a for a in alerts if a[0].split(":", 1)[0] not in ZBX_OWNS], ZBX_OWNS
 
 
 def commit_time_of(rev, cache={}):
@@ -1210,15 +1278,22 @@ def main(argv):
     check_offered(conf, p, bool(gh) and awake)
     if builds:
         dep = last_deploy()
-        checks, alerts = judge_builds(builds, time.time(), deployed_rev(), dep[0] if dep else None, commit_time_of)
+        units = []
+        checks, alerts = judge_builds(builds, time.time(), deployed_rev(), dep[0] if dep else None, commit_time_of, units)
         for name, ok, detail in checks:
             p.add(name, ok, detail)
         checked = {r["n"] if r.get("kind", "stack") == "stack" else f"place-{r['n']}" for r in builds}
         checked |= {AGE_UNIT[r.get("kind", "stack")] for r in builds}      # the per-kind build-age alert
+        # Zabbix first, for every unit checked (places and stacks, also with BUILD_ALERTS=watch: the numbers are not alerts), then its
+        # ownership (build-age leaves notify when Zabbix took the values), then the watch split (only the places' ops-bot alerts here).
+        zbx = send_build_zabbix(conf, units)
+        alerts, handed = zabbix_owned(alerts, zbx)
         if conf.get("BUILD_ALERTS") == "watch":
             alerts, checked = for_watch(alerts, checked)
-        sent = send_build_alerts(conf, alerts, checked) if not dh_asleep else False
-        print(f"      build age: {len(builds)} checked, {len(alerts)} alert(s)" + (" sent to the ops bot" if sent else " (not sent)"))
+        sent = send_build_alerts(conf, alerts, checked, handed=handed) if not dh_asleep else False
+        print(f"      build age: {len(builds)} checked, {len(alerts)} alert(s)" + (" sent to the ops bot" if sent else " (not sent)")
+              + (" (stacks: the build watch)" if conf.get("BUILD_ALERTS") == "watch" else "")
+              + ("" if zbx is None else f"; Zabbix: {zbx[1]}" + ("" if zbx[0] else " (after_batch sends the age alert itself)")))
     if a.chat and conf.get("AIBRIDGE_HOST"):
         # The guest may be asleep (the waker manages it): start it under its recreate lock (the waker then leaves it alone), wait for /health;
         # once the lock is let go the waker puts it back to sleep. /health is waited for even when the guest looks running: right after a

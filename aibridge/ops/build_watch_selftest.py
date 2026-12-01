@@ -11,6 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TMP = tempfile.mkdtemp(prefix="build-watch-selftest-")
 os.environ["BUILD_WATCH_STATE"] = os.path.join(TMP, "state")
 os.environ["BUILD_WATCH_ENV"] = os.path.join(TMP, "none.env")
+for _k in ("BUILDS_ZBX_SERVER", "BUILDS_ZBX_PORT", "BUILDS_ZBX_HOST", "ZBX_SERVER", "ZBX_PORT", "ZBX_SENDER", "ZBX_SENDER_ARGS"):
+    os.environ.pop(_k, None)     # a developer's Zabbix settings must never make this test push
 spec = importlib.util.spec_from_file_location("build_watch", os.path.join(HERE, "build_watch.py"))
 bw = importlib.util.module_from_spec(spec); spec.loader.exec_module(bw)
 ab = bw.ab
@@ -162,6 +164,33 @@ check("run: the done stamp (job, rc, counts, the age of the rows), one file per 
 fn2 = FakeNotify()
 bw.run(dry_run=True, now=NOW, notify=fn2)
 check("run --dry-run: nothing sent, no stamp written", (fn2.log, len(os.listdir(bw.STAMP_DIR))), ([], 1))
+# run with Zabbix set: the numbers of every unit are pushed, build-age is Zabbix's (an open one is closed saying so), the rest stays here
+ZC = {"BUILDS_ZBX_SERVER": "192.0.2.1", "BUILDS_ZBX_HOST": "bridgeai-builds"}
+pushed = []
+class NotifyMsg(FakeNotify):
+    def resolve(self, k, t=None):
+        self.log.append(("resolve", k, (t or "")[:22])); had = k in self.open; self.open.discard(k); return had
+fz = NotifyMsg(["build-age:stacks", "build-behind:fresh"])
+bw.run(now=NOW + 30 * 60, notify=fz, conf=ZC, push=lambda items, zc: pushed.append((items, zc)) or (True, "processed: 22"))
+units_pushed = json.loads(pushed[0][0][0][2])
+check("run + Zabbix: one push to the builds host with every unit checked (the discovery first)",
+      (len(pushed), pushed[0][0][0][:2], sorted(u["{#UNIT}"] for u in units_pushed), pushed[0][1]["ZBX_SERVER"]),
+      (1, ("bridgeai-builds", "bridgeai.build.discovery"), ["busy", "fresh", "late", "old", "pinned"], "192.0.2.1"))
+check("run + Zabbix took it: no build-age alert from the watch, the open one closed saying Zabbix follows it, behind/review still sent",
+      sorted(fz.log, key=lambda x: (x[0], x[1])), [("alert", "build-behind:late", 21600 - bw.SLACK_S), ("alert", "build-review:busy", 604800 - bw.SLACK_S),
+                                                   ("resolve", "build-age:stacks", "Now followed in Zabbix"), ("resolve", "build-behind:fresh", "")])
+fz2 = NotifyMsg()
+bw.run(now=NOW + 30 * 60, notify=fz2, conf=ZC, push=lambda items, zc: (False, "connection refused"))
+check("run + Zabbix refused: the watch sends the age alert itself (the fallback)", "build-age:stacks" in [x[1] for x in fz2.log if x[0] == "alert"], True)
+fz3 = NotifyMsg()
+bw.run(now=NOW + 30 * 60, notify=fz3, conf={}, push=lambda *a: fails.append("pushed without settings"))
+check("run without Zabbix settings: no push, the age alert as before", "build-age:stacks" in [x[1] for x in fz3.log if x[0] == "alert"], True)
+pushed.clear()
+bw.run(dry_run=True, now=NOW, notify=FakeNotify(), conf=ZC, push=lambda items, zc: pushed.append(items) or (True, ""))
+check("run --dry-run: no Zabbix push either", pushed, [])
+check("settings() takes the Zabbix keys from the environment too", all(k in bw.ZBX_KEYS for k in ("BUILDS_ZBX_SERVER", "BUILDS_ZBX_HOST", "ZBX_SERVER")), True)
+for f in os.listdir(bw.STAMP_DIR):
+    os.remove(os.path.join(bw.STAMP_DIR, f))
 os.rename(bw.SNAP_DIR, bw.SNAP_DIR + ".away")
 fn3 = FakeNotify(["build-age:stacks"])
 check("run with no rows yet: rc 0, nothing sent or resolved (an alert stays until its unit is checked)", (bw.run(now=NOW, notify=fn3), fn3.log), (0, []))

@@ -546,6 +546,44 @@ check("place: image, age marked past 7 days, a newer build waiting", ("imagen 11
 check("place: no build from the gate, no line; junk is dropped", (ov.place_build_line(ov.clean_build(None), NOW), ov.clean_build({"image": "<x>"})["image"]), ("", None))
 
 
+# ---- the build/image text's colour (build_look, place_build_look): green newest, yellow behind, red > 7 d (red wins), blue canary, grey no data
+LT = {"image": "abababababab", "build": "new1234", "created": NOW - 3600}
+for name, st, want in (("on the latest, fresh", {"image": "abababababab", "image_created": NOW - 3600}, "b-ok"),
+                       ("on the latest, no build time: the latest's", {"image": "abababababab"}, "b-ok"),
+                       ("behind the latest, 2 d old", {"image": "cdcdcdcdcdcd", "image_created": NOW - 2 * 86400}, "b-behind"),
+                       ("behind and 9 d old: red wins", {"image": "cdcdcdcdcdcd", "image_created": NOW - 9 * 86400}, "b-old"),
+                       ("on the latest but the latest is 8 d old", {"image": "abababababab"}, "b-old"),
+                       ("a canary on another image", {"image": "cdcdcdcdcdcd", "image_created": NOW - 86400, "canary": True}, "b-canary"),
+                       ("an old canary is still old", {"image": "cdcdcdcdcdcd", "image_created": NOW - 9 * 86400, "canary": True}, "b-old"),
+                       ("a guest on a build newer than the latest: not behind", {"image": "efefefefefef", "image_created": NOW - 60}, "b-ok"),
+                       ("no image", {"image": None}, "b-unknown")):
+    lt = {**LT, "created": NOW - 8 * 86400} if "8 d old" in name else LT
+    check(f"build colour: {name}", ov.build_look(st, lt, NOW)[0], want)
+check("the text agrees with the colour: a guest newer than the latest is not called atrasado; red with no own build time shows the latest's age",
+      ("atrasado" in ov.build_line({"image": "efefefefefef", "image_created": NOW - 60}, LT, NOW),
+       "<span class=warn>hecha hace 8 d</span>" in ov.build_line({"image": "abababababab"}, {**LT, "created": NOW - 8 * 86400}, NOW)), (False, True))
+check("build colour: nothing to compare with and fresh is grey", ov.build_look({"image": "abababababab", "image_created": NOW - 60}, None, NOW)[0], "b-unknown")
+for name, b, want in (("place on its tag's image", {"image": "1", "created": NOW - 86400, "current": True}, "b-ok"),
+                      ("place, the tag moved", {"image": "1", "created": NOW - 86400, "current": False}, "b-behind"),
+                      ("place, tag moved and 10 d old: red", {"image": "1", "created": NOW - 10 * 86400, "current": False}, "b-old"),
+                      ("place, the gate cannot tell", {"image": "1", "created": NOW - 86400, "current": None}, "b-unknown")):
+    check(f"build colour: {name}", ov.place_build_look(b, NOW)[0], want)
+check("the bot card colours only the build text, with its word as the title",
+      (_re.search(r"<span class='b b-old' title='[^']+'>build 0ldrev1</span>", card_a) is not None,
+       "<span class='b b-ok' title='la última'>imagen abababababab</span>" in card_b, "<span class='b b-canary'" in card_c, card_a.startswith("<div class='card s-")),
+      (True, True, True, True))
+check("the place line colours the image", ("<span class='b b-old'" in pl, "imagen 111111111111</span>" in pl), (True, True))
+blp = ov.page({**BASE, "bots_machine": {"name": "bots", "awake": True}, "bots": {**cb, "stacks": [{**B0, **cb["stacks"][0]}]},
+               "gpu": {"places": [{"place": "p1", "running": False, "build": {"image": "111111111111", "current": True}}]}})
+blg = _re.findall(r"<p class='legend blg'>(.*?)</p>", blp)
+check("a build legend under the bots and one under the desktops, every colour with its word",
+      [_re.findall(r"<span class='lg (b-[a-z]+)'>([^<]*)</span>", x) for x in blg], [list(ov.BUILD_LEGEND)] * 2)
+check("the state legends are unchanged by it", len(_re.findall(r"<p class=legend>", blp)), 1)
+check("no place with a build: no build legend for the desktops",
+      ov.page({**BASE, "gpu": {"places": [{"place": "p1", "running": False}]}}).count("legend blg"), 0)
+check("every build class has a colour in the CSS", [c for c, _ in ov.BUILD_LEGEND if not _re.search(r"\." + c + r"\{--c:var\(--[a-z]+\)\}", ov.CSS)], [])
+
+
 def contrast(a, b):
     def lum(h):
         c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -558,6 +596,9 @@ def contrast(a, b):
 VARS = dict(_re.findall(r"--([a-z]+):(#[0-9a-f]{6})", ov.CSS))
 check("every state word's colour reads on a card (4.5:1 or more; asleep's word uses the muted colour)",
       {k: round(contrast(VARS[k], VARS["surface"]), 2) for k in ("amber", "ok", "wake", "hold", "stop", "muted") if contrast(VARS[k], VARS["surface"]) < 4.5}, {})
+check("every build colour reads on a card (4.5:1 or more: green, yellow, red, blue, grey)",
+      {k: round(contrast(VARS[k], VARS["surface"]), 2) for k in ("ok", "yellow", "stop", "wake", "muted") if contrast(VARS[k], VARS["surface"]) < 4.5}, {})
+check("yellow (behind) stands apart from the amber of an awake card and from green", (VARS["yellow"] not in (VARS["amber"], VARS["ok"])), True)
 check("the asleep border stands apart from a card (3:1 or more for a border)", contrast(VARS["sleep"], VARS["surface"]) >= 3, True)
 
 
