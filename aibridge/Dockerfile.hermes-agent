@@ -139,6 +139,12 @@ COPY patches/media_missing_notice.py /tmp/media_missing_notice.py
 RUN python3 /tmp/media_missing_notice.py /root/.hermes/hermes-agent/gateway/platforms/base.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/base.py \
     && rm /tmp/media_missing_notice.py
+# A MEDIA directive for a file already delivered earlier in the conversation is not sent again (a bot that repeated a whole batch
+# of pictures while summing up, 2026-11-30), unless the person asks for it again.
+COPY patches/media_resend_dedupe.py /tmp/media_resend_dedupe.py
+RUN python3 /tmp/media_resend_dedupe.py /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && rm /tmp/media_resend_dedupe.py
 # Seventh patch: the inbound video note names `gateway video` (a model used vision_analyze on an mp4 and gave up).
 COPY patches/video_hint.py /tmp/video_hint.py
 RUN python3 /tmp/video_hint.py /root/.hermes/hermes-agent/gateway/run_inbound.py \
