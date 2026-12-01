@@ -58,6 +58,39 @@ Image 3757155c4c62. Replaces 5aa6b78.
 - GPU host sleep selftest: a fake sync in its PATH. The script runs sync before it suspends, and the test made it suspend ~12 times with the machine's real sync, which flushes every dirty page and waits for the disk: with a large write going on the test took 20 s instead of 10 here, and once 116 s in a full battery. The fake records the call, and a new check says the disks are synced once, before the suspend (`79850ef`)
 - Feature map: the canary step names the stack as a parameter, not a fixed name (`2d0cdf2`)
 
+## 5aa6b78 — 2026-12-01
+
+Image 8feb134878b4. Replaces b671b62.
+
+**For the bots (in the image: what people may notice)**
+
+- Notice hours and push per notice type: held notices wait for the person's window, news go to a daily digest (`9c69542`)
+- Degraded guard N2: close terminal paths into skills, MCP server from Hermes's registry, skill reads with 2>/dev/null run (`bfe301a`)
+- Degraded guard N2: no skill writes, MCP denied unless allowlisted (operator decisions 2026-12-01) (`8599912`)
+- Degraded mode layer B: Hermes refuses risky tool calls while a fallback model answers a pinned stack (`4e2a70d`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- S7 root writers: workers, apply, sftp and project sync write agent-editable files in an S7 space; hernik supported by stack_nonroot (`718710f`)
+
+## b671b62 — 2026-12-01
+
+Image 35a037692636. Replaces fc98d0a.
+
+**For the bots (in the image: what people may notice)**
+
+- Home LLM through the gate, and no skill rewrites by a home model's background review (`b79d12b`)
+- Router local_last: cloud first, the home model only when every cloud entry is unusable (`a6245b9`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Build watch: build-age alerts every 6 h on the always-on VM without waking anything (`5cb2ee6`)
+- Waker stale code: after_batch checks that the waker was started after its code (ops/wake, ops/lib) last changed, and deploy_ops notes when that code changed (`fc1f56a`)
+
+**Docs and tests**
+
+- CHANGELOG: batch fc98d0a deployed (boot config in one process, build age, degraded mode first slice, gate batch 2, agenda retries and send route) (`b645d22`)
+
 ## fc98d0a — 2026-12-01
 
 Image 2782d31486b5. Replaces b1d9f38.
