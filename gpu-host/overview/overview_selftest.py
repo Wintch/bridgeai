@@ -512,7 +512,7 @@ cb = ov.clean_bots({"stacks": [{"name": "a", "state": "awake", "image": "c8bb2d3
                                 "image_created": "soon"}],
                     "latest": {"image": "abababababab", "build": "b1d9f38", "created": NOW - 3600},
                     "models": {"a": {"level": 2, "since": NOW - 600, "expected": "Token Harbor <mimo>", "reason": "main-down", "stale": False,
-                                     "if_nvidia_down": {"level": 4, "expected": None}, "pending": None},
+                                     "provider": "Token Harbor", "if_nvidia_down": {"level": 4, "expected": None}, "pending": None},
                                "b": {"level": 9, "reason": "rm -rf", "stale": False}, "c": "junk"}})
 check("clean_bots: build, build time and since kept; a build that is not a rev and a time that is not a number dropped",
       [(r["build"], r["image_created"] is not None, r["image_since"] is not None) for r in cb["stacks"]], [("0ldrev1", True, True), (None, False, False)])
@@ -529,6 +529,15 @@ mb = ov.models_block(cb["models"], NOW)
 check("Modelos: one row per bot with level, the expected model escaped, the reason in Spanish and the NVIDIA case",
       ("N2 reducido" in mb, "Token Harbor &lt;mimo&gt;" in mb, "el principal está caído" in mb, "N4 sin modelo" in mb, mb.count("<tr>")),
       (True, True, True, True, 3))
+check("Modelos: a Proveedor column right after Contestaría, with the provider of the model expected now",
+      ("<th>Contestaría</th><th>Proveedor</th>" in mb, "</td><td>Token Harbor</td>" in mb, cb["models"]["b"]["provider"]), (True, True, None))
+cp = ov.clean_bots({"stacks": [], "models": {
+    "h": {"level": 0, "reason": "main", "stale": False, "provider": "NVIDIA", "if_nvidia_down": {"level": 3, "expected": "casa gemma-4-e4b", "provider": "Casa (aishur)"}},
+    "x": {"level": 0, "reason": "main", "stale": False, "provider": "<script>", "if_nvidia_down": {"level": 2, "expected": "m", "provider": ["no"]}}}})
+mp = ov.models_block(cp["models"], NOW)
+check("Modelos: the NVIDIA case names the provider it would fall to; a provider of the wrong shape is dropped, never shown",
+      ("N3 casa · casa gemma-4-e4b (Casa (aishur))" in mp, cp["models"]["x"]["provider"], cp["models"]["x"]["nvidia_provider"], "script" in mp,
+       "N2 reducido · m</td>" in mp), (True, None, None, False, True))
 check("Modelos: a stale file says so; no models, no block", ("Dato vencido" in ov.models_block({"a": {**cb["models"]["a"], "stale": True}}, NOW), ov.models_block({}, NOW)),
       (True, ""))
 ms = ov.models_block({"a": {**cb["models"]["a"], "stale": True}}, NOW)

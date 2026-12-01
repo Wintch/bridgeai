@@ -172,6 +172,9 @@ REASON_ES = {"main": "su modelo principal", "main-down": "el principal está ca�
              "nothing-left": "nada puede contestar", "no-chain": "sin modelos configurados", "no-config": "no se pudo leer su configuración"}
 
 
+PROVIDER_RE = re.compile(r"[A-Za-z0-9 ()._-]{1,40}")    # degraded_level's provider_label: "Token Harbor", "Casa (aishur)", ...
+
+
 def text_or_none(v, rx, n):
     return v[:n] if isinstance(v, str) and rx.fullmatch(v[:n]) else None
 
@@ -186,10 +189,12 @@ def clean_models(m):
         lvl, hl = num(r.get("level")), num(h.get("level"))
         out[str(n)[:40]] = {"level": lvl if lvl in LEVELS else None, "since": num(r.get("since")),
                             "expected": r["expected"][:60] if isinstance(r.get("expected"), str) else None,
+                            "provider": text_or_none(r.get("provider"), PROVIDER_RE, 40),
                             "reason": r["reason"] if r.get("reason") in REASON_ES else None, "stale": r.get("stale") is not False,
                             "explore": r.get("explore") is True, "held": isinstance(r.get("pending"), dict),
                             "nvidia_level": hl if hl in LEVELS else None,
-                            "nvidia_expected": h["expected"][:60] if isinstance(h.get("expected"), str) else None}
+                            "nvidia_expected": h["expected"][:60] if isinstance(h.get("expected"), str) else None,
+                            "nvidia_provider": text_or_none(h.get("provider"), PROVIDER_RE, 40)}
     return out
 
 
@@ -1096,7 +1101,8 @@ def bot_card(s, latest=None, now=None):
 
 
 def models_block(m, now):
-    """The "Modelos" table: per bot its predicted level, since when, the model expected to answer, why, and the NVIDIA case."""
+    """The "Modelos" table: per bot its predicted level, since when, the model expected to answer and its provider, why, and the NVIDIA
+    case (level, model and the provider it would fall to)."""
     if not m:
         return ""
     e = html.escape
@@ -1108,12 +1114,14 @@ def models_block(m, now):
         # a stale row is no data: the old level is shown only as "último", never as the level now
         now_lvl = f"sin datos (último {lvl(r['level'])})" if r["stale"] else lvl(r["level"]) + held
         rows += (f"<tr><td>{e(n)}</td><td{cls}>{now_lvl}</td><td>{at(r['since']) if r['since'] else ''}</td>"
-                 f"<td>{e(r['expected'] or '—')}{' · rota (explore)' if r['explore'] else ''}</td><td>{e(REASON_ES.get(r['reason'], '?'))}</td>"
-                 f"<td>{lvl(r['nvidia_level'])}{' · ' + e(r['nvidia_expected']) if r['nvidia_expected'] else ''}</td></tr>")
+                 f"<td>{e(r['expected'] or '—')}{' · rota (explore)' if r['explore'] else ''}</td><td>{e(r.get('provider') or '—')}</td>"
+                 f"<td>{e(REASON_ES.get(r['reason'], '?'))}</td>"
+                 f"<td>{lvl(r['nvidia_level'])}{' · ' + e(r['nvidia_expected']) if r['nvidia_expected'] else ''}"
+                 f"{' (' + e(r['nvidia_provider']) + ')' if r.get('nvidia_provider') else ''}</td></tr>")
     stale = any(r["stale"] for r in m.values())
     note = "<p class=st><span class=warn>Dato vencido: degraded_level.py no corrió en los últimos 15 min (sin datos).</span></p>" if stale else ""
     return ("<h2>Modelos · nivel previsto por bot (solo para vos: no se avisa ni se restringe nada)</h2>" + note +
-            "<table><tr><th>Bot</th><th>Nivel</th><th>Desde</th><th>Contestaría</th><th>Motivo</th><th>Si cae NVIDIA</th></tr>" + rows + "</table>")
+            "<table><tr><th>Bot</th><th>Nivel</th><th>Desde</th><th>Contestaría</th><th>Proveedor</th><th>Motivo</th><th>Si cae NVIDIA</th></tr>" + rows + "</table>")
 
 
 def place_build_line(b, now):

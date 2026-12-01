@@ -18,6 +18,9 @@ Chains:
     cloud order. "cloud_mode": "explore" is flagged: each new conversation may start on another candidate.
   * pinned stacks (any other model.provider): model.default, then fallback_providers in their order.
 Hysteresis: a stack's level changes only after HOLD evaluations in a row agree (both ways), so one bad probe moves nothing.
+Provider: each row also says who serves the model expected to answer ("provider": the key, "provider_label": the name the overview
+shows: NVIDIA, Token Harbor, OpenRouter, Gemini, Groq, Cloudflare, Hugging Face, or "Casa (<host>)" for the home model, by the
+gateways.json host that serves it; "Casa (PC)" for the operator's PC), and so does the "if NVIDIA falls" walk.
 
 Writes ~/.local/state/degraded_levels.json (DEGRADED_STATE) with written_at and expires: a reader treats a file past expires as no data.
 Nothing goes into the stacks yet, nobody is told, nothing is restricted. The waker passes the file to the operator's overview page.
@@ -54,6 +57,9 @@ NAME_PREFIX = (("NVIDIA", "nvidia"), ("Token Harbor", "tokenharbor"), ("Gemini",
                ("Cloudflare", "cloudflare"), ("Hugging Face", "huggingface"), ("HuggingFace", "huggingface"), ("Groq", "groq"))
 HOST_PROVIDER = {urllib.parse.urlparse(d["base"]).hostname: p for p, d in providers.PROVIDERS.items()}
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
+PROVIDER_LABELS = {"nvidia": "NVIDIA", "tokenharbor": "Token Harbor", "openrouter": "OpenRouter", "gemini": "Gemini", "groq": "Groq",
+                   "cloudflare": "Cloudflare", "huggingface": "Hugging Face"}
+HOST_RE = re.compile(r"[A-Za-z0-9._-]{1,40}")
 
 
 # ---------------------------------------------------------------- reading
@@ -139,15 +145,49 @@ def master_entry(master, name):
     return e if isinstance(e, dict) else {}
 
 
-def home_models(master, entry):
-    """[model] of the home "llm" hosts this stack may use (its gpu list, narrowed by gpu_only)."""
+def home_hosts(master, entry):
+    """[(host name, model)] of the home "llm" hosts this stack may use (its gpu list, narrowed by gpu_only), in its order."""
     only = entry.get("gpu_only") if isinstance(entry.get("gpu_only"), dict) else {}
     out = []
     for h in entry.get("gpu") or []:
         host = ((master or {}).get("hosts") or {}).get(h) or {}
         if host.get("llm") and "llm" in only.get(h, ["llm"]):
-            out.append(host.get("llm_model") or "local")
+            out.append((h, host.get("llm_model") or "local"))
     return out
+
+
+def home_models(master, entry):
+    """[model] of the home "llm" hosts this stack may use (its gpu list, narrowed by gpu_only)."""
+    return [m for _, m in home_hosts(master, entry)]
+
+
+def home_host_of(base_url, master):
+    """The gateways.json host behind a pinned home entry: the router's /home/<name>/v1, else the host whose addr is the URL's address;
+    None when it cannot be told."""
+    u = urllib.parse.urlparse(base_url) if base_url else None
+    if not u or not u.hostname:
+        return None
+    m = re.match(r"/home/([^/]+)/", u.path or "")
+    if u.hostname in LOOPBACK and m:
+        return m.group(1)
+    for name, h in ((master or {}).get("hosts") or {}).items():
+        if isinstance(h, dict) and h.get("addr") == u.hostname:
+            return name
+    return None
+
+
+def provider_label(e):
+    """The name the overview shows for who serves an entry: the provider's, or "Casa (<host>)" for the home model ("Casa (PC)" for the
+    operator's PC, a host named pc or *-pc); None for an entry nobody can serve (router, unknown)."""
+    if not e:
+        return None
+    p = e.get("provider")
+    if p == "home":
+        h = e.get("host")
+        if not (isinstance(h, str) and HOST_RE.fullmatch(h)):
+            return "Casa"
+        return "Casa (PC)" if h.lower() == "pc" or h.lower().endswith("-pc") else f"Casa ({h})"
+    return PROVIDER_LABELS.get(p)
 
 
 def avoid_hosts(now, pattern=None):
@@ -227,7 +267,10 @@ def tier_of(e, tiers):
 
 def chain_of(cfg, entry, master, cloud, candidates):
     """(kind, [entry], explore) of one stack. An entry: {"name", "provider", "model"}."""
-    home = [{"name": f"casa {m}", "provider": "home", "model": m} for m in dict.fromkeys(home_models(master, entry))]
+    first_host = {}
+    for h, m in home_hosts(master, entry):
+        first_host.setdefault(m, h)           # one entry per model (as before), served by the first host the stack lists for it
+    home = [{"name": f"casa {m}", "provider": "home", "model": m, "host": h} for m, h in first_host.items()]
     main_p = entry_provider(cfg.get("provider"), cfg.get("base_url"))
     if main_p == "router":
         explore = entry.get("cloud_mode") == "explore"
@@ -245,10 +288,14 @@ def chain_of(cfg, entry, master, cloud, candidates):
     if cfg.get("default"):
         p = main_p
         out.append({"name": cfg["default"] if p != "home" else f"casa {cfg['default']}", "provider": p, "model": cfg["default"]})
+        if p == "home":
+            out[-1]["host"] = home_host_of(cfg.get("base_url"), master)
     for f in cfg.get("fallbacks") or []:
         if f.get("model"):
             p = entry_provider(f.get("provider"), f.get("base_url"))
             out.append({"name": f["model"] if p != "home" else f"casa {f['model']}", "provider": p, "model": f["model"]})
+            if p == "home":
+                out[-1]["host"] = home_host_of(f.get("base_url"), master)
     return "pinned", out, False
 
 
@@ -276,17 +323,19 @@ def skip_reason(e, keys, down, avoided, home_is_off):
 
 
 def walk(chain, keys, down, avoided, home_is_off, tiers):
-    """{level, expected, provider, reason, chain}: the first entry left, its tier, why the main was passed over."""
+    """{level, expected, provider, provider_label, reason, chain}: the first entry left, its tier, who serves it, why the main was passed
+    over."""
     rows = [dict(e, tier=tier_of(e, tiers), skip=skip_reason(e, keys, down, avoided, home_is_off)) for e in chain]
     left = [r for r in rows if not r["skip"]]
     main = rows[0] if rows else None
     if not left:
         reason = "no-chain" if not rows else "nothing-left"
-        return {"level": 4, "expected": None, "provider": None, "reason": reason,
+        return {"level": 4, "expected": None, "provider": None, "provider_label": None, "reason": reason,
                 "main": main["name"] if main else None, "chain": rows}
     exp = left[0]
     reason = "main" if exp is main else "main-" + main["skip"]
-    return {"level": exp["tier"], "expected": exp["name"], "provider": exp["provider"], "reason": reason, "main": main["name"], "chain": rows}
+    return {"level": exp["tier"], "expected": exp["name"], "provider": exp["provider"], "provider_label": provider_label(exp), "reason": reason,
+            "main": main["name"], "chain": rows}
 
 
 # ---------------------------------------------------------------- the run
@@ -305,9 +354,10 @@ def evaluate(stacks, now, *, configs, master, keys_state, features, uptime, upti
         row = walk(chain, keys, down, avoided, off, tiers)
         hyp = walk(chain, keys, (down or set()) | {"nvidia"}, avoided, off, tiers)
         row.update(kind=kind, explore=explore, keys_known=keys is not None, config_read=bool(configs.get(name)),
-                   if_nvidia_down={k: hyp[k] for k in ("level", "expected", "reason")})
+                   if_nvidia_down={k: hyp[k] for k in ("level", "expected", "provider", "provider_label", "reason")})
         if not configs.get(name):
-            row.update(level=None, expected=None, reason="no-config", if_nvidia_down={"level": None, "expected": None, "reason": "no-config"})
+            row.update(level=None, expected=None, provider=None, provider_label=None, reason="no-config",
+                       if_nvidia_down={"level": None, "expected": None, "provider": None, "provider_label": None, "reason": "no-config"})
         out[name] = row
     return out, {"uptime": "fresh" if down is not None else "stale-or-missing", "avoided": sorted(avoided)}
 
@@ -330,7 +380,7 @@ def apply_hold(prev, computed, now):
                 stored, since, pend = old["level"], old.get("since") or int(now), {"level": lvl, "n": n}
         r = dict(row, level=stored, since=since, pending=pend, computed=lvl)
         if pend:                                 # held: show what the held level said, not the new walk
-            for k in ("expected", "provider", "reason", "main"):
+            for k in ("expected", "provider", "provider_label", "reason", "main"):
                 r[k] = old.get(k, r.get(k))
         out[name] = r
     return out
@@ -373,8 +423,9 @@ def table(state):
         h = r.get("if_nvidia_down") or {}
         hl = "?" if h.get("level") is None else f"N{h['level']}"
         held = f" (computed {'?' if r['computed'] is None else 'N' + str(r['computed'])}, held {r['pending']['n']}/{HOLD})" if r.get("pending") else ""
-        lines.append(f"{name:14} {lvl:13} {str(r.get('expected') or '-'):36} {r['reason']:22} if NVIDIA down: {hl} "
-                     f"{h.get('expected') or '-'}{held}{' [explore]' if r.get('explore') else ''}")
+        lines.append(f"{name:14} {lvl:13} {str(r.get('expected') or '-'):36} {str(r.get('provider_label') or '-'):14} {r['reason']:22} "
+                     f"if NVIDIA down: {hl} {h.get('expected') or '-'}{' (' + h['provider_label'] + ')' if h.get('provider_label') else ''}"
+                     f"{held}{' [explore]' if r.get('explore') else ''}")
     lines.append(f"inputs: uptime {state['inputs']['uptime']}, avoided {', '.join(state['inputs']['avoided']) or 'none'}")
     return "\n".join(lines)
 

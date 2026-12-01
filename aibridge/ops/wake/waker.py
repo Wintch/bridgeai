@@ -4182,8 +4182,9 @@ def refresh_images(stacks, now=None):
 
 
 def degraded_levels(now=None):
-    """The stacks part of ops/degraded_level.py's state as {name: {level, since, expected, reason, if_nvidia_down, ...}}, with "stale"
-    True past its expires; {} when the file is missing or unreadable. Only the fields the overview shows."""
+    """The stacks part of ops/degraded_level.py's state as {name: {level, since, expected, reason, provider, if_nvidia_down, ...}}, with
+    "stale" True past its expires; {} when the file is missing or unreadable. Only the fields the overview shows ("provider": who serves
+    the expected model, degraded_level's provider_label, now and in the NVIDIA case)."""
     now = time.time() if now is None else now
     try:
         with open(DEGRADED_STATE) as f:
@@ -4198,8 +4199,9 @@ def degraded_levels(now=None):
         if isinstance(r, dict):
             h = r.get("if_nvidia_down") if isinstance(r.get("if_nvidia_down"), dict) else {}
             out[str(n)[:40]] = {"level": r.get("level"), "since": r.get("since"), "expected": r.get("expected"), "reason": r.get("reason"),
-                                "main": r.get("main"), "explore": r.get("explore") is True, "pending": r.get("pending"),
-                                "if_nvidia_down": {"level": h.get("level"), "expected": h.get("expected")}, "stale": stale}
+                                "provider": r.get("provider_label"), "main": r.get("main"), "explore": r.get("explore") is True,
+                                "pending": r.get("pending"), "stale": stale,
+                                "if_nvidia_down": {"level": h.get("level"), "expected": h.get("expected"), "provider": h.get("provider_label")}}
     return out
 
 
