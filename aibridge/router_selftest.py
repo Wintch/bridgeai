@@ -1420,7 +1420,7 @@ check("local_timings: speeds rounded, prompt tokens and the host's gateways name
 
 
 class LocalTimed(LocalPost):
-    def forward(self, url, body, headers, notice, turn=None, idle=0, need_text=False):
+    def forward(self, url, body, headers, notice, turn=None, idle=0, need_text=False, probe=False):
         self.meter = meter_with("ok", "stop")
         self.meter.chunk({"timings": {"prompt_n": 900, "prompt_per_second": 2870.4, "predicted_per_second": 75.0}})
         return True
