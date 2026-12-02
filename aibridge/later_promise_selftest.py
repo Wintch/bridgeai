@@ -174,7 +174,8 @@ web = turn(VIDEO, BG_WEB)
 tg = turn(VIDEO, BG_TELEGRAM)
 
 # --- the evidence (2026-12-02, guest, API front) ----------------------------------------------------------------------------------
-EVIDENCE = ("Arrancó el video de 2 segundos de olas en una playa 🌊. Cuando termine, te lo envío con el sonido de olas y gaviotas.")
+EVIDENCE = ("Arrancó el video de 2 segundos de olas en la playa. Es el t32, primero en tu cola; puede estar listo en segundos o poco más "
+            "(primera estimación, aún medí pocos de este tipo). Cuando termine, te lo envío con el sonido de olas y gaviotas.")
 check("evidence: background makevideo with notify_unsupported, reply 'Cuando termine, te lo envío' -> later_promise",
       kind(EVIDENCE, web) == "later_promise", kind(EVIDENCE, web))
 
