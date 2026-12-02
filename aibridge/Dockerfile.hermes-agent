@@ -449,6 +449,14 @@ COPY patches/tool_call_direct.py /tmp/tool_call_direct.py
 RUN python3 /tmp/tool_call_direct.py /root/.hermes/hermes-agent/agent/tool_executor.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/agent/tool_executor.py \
     && rm /tmp/tool_call_direct.py
+# Thirty-fifth patch: an execute_code run still going after 75 s tells the person once, in their language, that it is still running and can
+# take up to the limit (code_execution.timeout, 300 s), through the agent's status callback (Telegram shows it; the API front only sends a
+# hermes.status event); a run cut by the limit gets a person_note so the reply says so plainly. AIBRIDGE_CODE_NOTICE_S changes the 75 s
+# (0 = off). Place after tool_call_direct (same file, other anchors).
+COPY patches/code_running_notice.py /tmp/code_running_notice.py
+RUN python3 /tmp/code_running_notice.py /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && rm /tmp/code_running_notice.py
 # Feedback plugin: a 👍/👎 reaction on a bot reply goes to the router's evaluation log for the model that
 # answered (start_hermes.sh enables it; Hermes plugins are opt-in).
 COPY hermes_plugins/aibridge-feedback /root/.hermes/plugins/aibridge-feedback
