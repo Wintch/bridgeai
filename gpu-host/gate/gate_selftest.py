@@ -207,6 +207,7 @@ class Gate:
         open(self.clock, "w").write("0")
         e["GATE_TEST_CLOCK"] = self.clock                    # advance() moves the gate's clock instead of sleeping
         e["GATE_TEST_PARENT"] = str(os.getpid())             # the gate exits if this test dies first (B36: no orphan on the real docker)
+        e["GATE_TEST_SENTINEL"] = env.bin                    # ...or if its stub folder is gone; with it set the gate runs only these stubs (B36)
         self.e = e
         self.log = tempfile.NamedTemporaryFile("w+", delete=False)
         self.p = subprocess.Popen([sys.executable, "-I", GATE_PY], env=e, stdout=self.log, stderr=subprocess.STDOUT)
@@ -596,6 +597,92 @@ def orphan_scenario():
         check("B36: a gate whose test is alive keeps running", g.p.poll(), None)
     finally:
         g.p.terminate(); g.p.wait(10)
+
+
+def sentinel_unit():
+    """B36: the test-only guards of gate.py. test_gone_reason / start_test_watch answer for a gone stub folder or test, and do nothing at
+    all without the test variables (production); guard_test_commands refuses every program when the stub folder is gone and any
+    docker/sudo/nvidia-smi that is not the stub inside it (run in a child process: it patches subprocess)."""
+    import importlib.util as _ilu
+    spec = _ilu.spec_from_file_location("gate_b36", GATE_PY); gm = _ilu.module_from_spec(spec); spec.loader.exec_module(gm)
+    d = tempfile.mkdtemp(prefix="sentinel-")
+    sent = os.path.join(d, "bin"); os.makedirs(sent)
+    gone = os.path.join(d, "no-such-folder")
+    check("sentinel: the folder is there, the test is alive -> keep running", gm.test_gone_reason({"GATE_TEST_SENTINEL": sent, "GATE_TEST_PARENT": str(os.getpid())}), None)
+    check("sentinel: the folder is gone -> exit", "stub folder" in (gm.test_gone_reason({"GATE_TEST_SENTINEL": gone}) or ""), True)
+    dead = subprocess.Popen([sys.executable, "-c", "pass"]); dead.wait()
+    check("sentinel: the test's pid is dead -> exit", "is gone" in (gm.test_gone_reason({"GATE_TEST_PARENT": str(dead.pid)}) or ""), True)
+    check("production: no test variable -> never a reason to exit, whatever else is missing",
+          (gm.test_gone_reason({}), gm.test_gone_reason({"GATE_STATE_DIR": gone, "HOME": gone, "PATH": gone})), (None, None))
+    check("production: no test variable -> no watch thread at all", (gm.start_test_watch({}, exit_fn=lambda: 1 / 0), gm.start_test_watch({"GATE_TEST_PARENT": "x"}, exit_fn=lambda: 1 / 0)), (None, None))
+    # the watch: a fake sleep that removes the folder on its 3rd turn; the exit hook records instead of exiting
+    box = {"n": 0, "exits": 0, "log": []}
+    def fake_sleep(_s):
+        box["n"] += 1
+        if box["n"] == 3:
+            shutil.rmtree(sent)
+        if box["exits"]:
+            time.sleep(60)                                   # the thread must have ended: never reached
+    def fake_exit():
+        box["exits"] += 1
+    t = gm.start_test_watch({"GATE_TEST_SENTINEL": sent}, log=box["log"].append, exit_fn=fake_exit, interval=0.01, sleep=fake_sleep)
+    t.join(5)
+    check("sentinel: the watch exits the gate on the turn after the folder disappears, once, and says why", (box["n"], box["exits"], t.is_alive(), len(box["log"]), "stub folder" in box["log"][0]), (3, 1, False, 1, True))
+    # the command guard, in a child
+    os.makedirs(sent); other = os.path.join(d, "elsewhere"); os.makedirs(other)
+    marks = {}
+    for where, name in ((sent, "stub"), (other, "other")):
+        marks[name] = os.path.join(d, name + ".mark")
+        for prog in ("docker", "sudo", "nvidia-smi"):
+            open(os.path.join(where, prog), "w").write(f"#!/bin/sh\necho {name} >> {marks[name]}\necho out\n"); os.chmod(os.path.join(where, prog), 0o755)
+    code = ("import importlib.util, json, sys; spec = importlib.util.spec_from_file_location('g', sys.argv[1]); g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g); "
+            "print(json.dumps([g.run_cmd(['docker', 'ps']), g.run_cmd(['sudo', '-n', 'x']), g.run_cmd(['nvidia-smi']), g.run_cmd(['echo', 'plain'])]))")
+    def child(path, with_sentinel, sentinel=sent):
+        e = {"PATH": path, "HOME": d}
+        if with_sentinel:
+            e["GATE_TEST_SENTINEL"] = sentinel
+        r = subprocess.run([sys.executable, "-I", "-c", code, GATE_PY], env=e, capture_output=True, text=True, timeout=30)
+        return json.loads(r.stdout) if r.stdout.strip() else r.stderr[-300:]
+    def marked(name):
+        return os.path.exists(marks[name]) and len(open(marks[name]).read().split())
+    ok = child(sent + os.pathsep + "/usr/bin:/bin", True)
+    check("guard: with the stubs first in PATH docker, sudo and nvidia-smi run (the stubs)", (ok[:3], marked("stub")), ([[0, "out\n"]] * 3, 3))
+    os.unlink(marks["stub"])
+    ref = child(other + os.pathsep + "/usr/bin:/bin", True)
+    check("guard: a docker/sudo/nvidia-smi found outside the stub folder is refused (127) and never run", (ref[:3], marked("other"), ref[3]), ([[127, ""]] * 3, False, [0, "plain\n"]))
+    shutil.rmtree(sent)
+    nof = child(other + os.pathsep + "/usr/bin:/bin", True)
+    check("guard: the stub folder gone -> every program refused, even a harmless one, and the real PATH is never reached",
+          (nof, marked("other")), ([[127, ""]] * 4, False))
+    prod = child(other + os.pathsep + "/usr/bin:/bin", False)
+    check("production: without GATE_TEST_SENTINEL the guard is off (the program on PATH runs)", (prod[:3], marked("other"), prod[3]), ([[0, "out\n"]] * 3, 3, [0, "plain\n"]))
+    shutil.rmtree(d, True)
+
+
+def sentinel_scenario():
+    """B36, real processes: a gate whose stub folder disappears exits by itself (its test is still alive), and a gate without any test
+    variable never exits for that reason. The second one has an empty PATH: it cannot reach any real docker, sudo or nvidia-smi."""
+    env = Env()
+    g = Gate(env, extra={"GATE_TEST_WATCH_S": "0.2"})
+    time.sleep(1.0)
+    check("sentinel: the gate under test runs while its stub folder exists", g.p.poll(), None)
+    base = dict(g.e)
+    shutil.rmtree(env.bin)
+    check("sentinel: the stub folder removed (test still alive) -> the gate exits within seconds", wait_until(lambda: g.p.poll() is not None, 6.0), True)
+    if g.p.poll() is None:
+        g.p.kill()
+    check("sentinel: and it said why", "stub folder is gone: exiting" in g.logtext(), True)
+    nobin = tempfile.mkdtemp(prefix="nobin-")
+    e = {k: v for k, v in base.items() if k not in ("GATE_TEST_PARENT", "GATE_TEST_SENTINEL")}
+    e.update(PATH=nobin, GATE_PORT=str(free_port()))
+    log = tempfile.NamedTemporaryFile("w+", delete=False)
+    p = subprocess.Popen([sys.executable, "-I", GATE_PY], env=e, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        shutil.rmtree(env.d, True)                           # every folder a test could name is gone, and no test variable is set
+        time.sleep(2.0)
+        check("production: no test variable -> the gate keeps running with those folders gone", p.poll(), None)
+    finally:
+        p.kill(); p.wait(10); shutil.rmtree(nobin, True)
 
 
 def watch_state_scenario():
@@ -2721,7 +2808,7 @@ def queue_scenario():
 
 
 if __name__ == "__main__":
-    for fn in (unlock_drift_unit, view_token_unit, view_token_scenario, inventory_unit, inventory_states_unit, inventory_scenario, ready_s_scenario, queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
+    for fn in (unlock_drift_unit, view_token_unit, view_token_scenario, inventory_unit, inventory_states_unit, inventory_scenario, ready_s_scenario, queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, sentinel_unit, sentinel_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
                busy_stop_scenario, evict_scenario, power_retry_scenario, block_match_scenario, socket_scenario, install_scenario,
                run_services_scenario):
         try:

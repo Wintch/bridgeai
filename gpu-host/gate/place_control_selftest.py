@@ -451,7 +451,7 @@ with socket.socket() as s:
     s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
 fake("alpha"); fake("beta")
 env = {k: v for k, v in os.environ.items() if not k.startswith("GATE_")}
-env.update(GATE_TEST_PARENT=str(os.getpid()), GATE_TOKEN="stack-token-for-tests-xx", GATE_HOST_TOKEN="host-token-for-tests-xx", GATE_PORT=str(port), GATE_BIND="127.0.0.1", GATE_ENV_FILE=os.path.join(tmp, "none.env"),
+env.update(GATE_TEST_PARENT=str(os.getpid()), GATE_TEST_SENTINEL=bindir, GATE_TOKEN="stack-token-for-tests-xx", GATE_HOST_TOKEN="host-token-for-tests-xx", GATE_PORT=str(port), GATE_BIND="127.0.0.1", GATE_ENV_FILE=os.path.join(tmp, "none.env"),
            GATE_STATE_DIR=os.path.join(tmp, "gstate"), HOME=tmp, PLACES_ROOT=root, PLACE_TICK_S="3600", GATE_TICK_S="5",
            GATE_POWER_PROFILES=os.path.join(tmp, "no-profiles.conf"))
 log = open(os.path.join(tmp, "gate.log"), "w+")

@@ -17,6 +17,7 @@ atexit.register(shutil.rmtree, tmp, True)
 os.environ.update(BUILD_DIR=tmp, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@x", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@x")
 for k in ("WAKE_URL", "CLOSE_REPOS", "CLOSE_MACHINES", "CLOSE_NOTIFY_CMD"):
     os.environ.pop(k, None)
+os.environ["CLOSE_PROC_DIR"] = os.path.join(tmp, "no-proc")   # main() never reads the real /proc here (a test battery may be running)
 spec = importlib.util.spec_from_file_location("closing", os.path.join(HERE, "closing.py"))
 c = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(c)
@@ -110,6 +111,42 @@ with contextlib.redirect_stdout(buf):
     rc = c.main(["--deploy-rc", "0", "--no-wait"])
 check("all clean, nothing new: CIERRE OK, exit 0, nothing sent", rc == 0 and "CIERRE OK" in buf.getvalue() and not sent, buf.getvalue())
 c.subprocess.run = real_run
+
+# ---- B36: a gate.py of a test left running is warned about, read from a (fake) /proc tree, nothing killed
+fp = os.path.join(tmp, "fakeproc"); os.makedirs(fp)
+def fake_proc(pid, argv, cwd="/home/op/x", env=b"HOME=/x\0", start=100):
+    d = os.path.join(fp, str(pid)); os.makedirs(d)
+    open(os.path.join(d, "cmdline"), "wb").write("\0".join(argv).encode() + b"\0")
+    open(os.path.join(d, "environ"), "wb").write(env)
+    os.symlink(cwd, os.path.join(d, "cwd"))
+    open(os.path.join(d, "stat"), "w").write(f"{pid} (python3) S " + " ".join(["1"] * 18) + f" {start} 0 0\n")
+fake_proc(11, ["/usr/bin/python3", "-I", "/tmp/selftest-abc/gate.py"], start=100 * os.sysconf("SC_CLK_TCK"))          # under /tmp
+fake_proc(12, ["/usr/bin/python3", "-I", "/home/op/Documents/bridgeai-wt-x/gpu-host/gate/gate.py"])                    # a worktree
+fake_proc(13, ["python3", "gate.py"], cwd="/tmp/gate-test-9")                                                         # relative script, cwd in /tmp
+fake_proc(14, ["python3", "-I", "/opt/bridgeai/gate/gate.py"], env=b"A=1\0GATE_TEST_PARENT=77\0")                     # test variable
+fake_proc(15, ["python3", "-I", "/opt/bridgeai/gate/gate.py"])                                                       # the real, installed gate
+fake_proc(16, ["vim", "/tmp/notes/gate.py.txt"])                                                                       # not a gate
+fake_proc(17, ["grep", "gate.py", "/tmp/x"])                                                                           # not a gate
+open(os.path.join(fp, "uptime"), "w").write("500.0 1000.0\n")
+open(os.path.join(fp, "self"), "w").close()
+got = c.stray_gates(fp)
+check("stray_gates: lists the gates under /tmp, in a worktree, with a /tmp cwd or with a test variable; not the installed one nor other programs",
+      [g[0] for g in got] == [11, 12, 13, 14], got)
+check("stray_gates: the age comes from the process start and the uptime; a relative script is resolved against its cwd",
+      (got[0][3], got[2][1]), (400, "/tmp/gate-test-9/gate.py"))
+check("stray_gates: a missing or empty proc root gives [] and never raises", (c.stray_gates(os.path.join(tmp, "no-proc")), c.stray_gates(os.path.join(tmp, "fakeproc", "11"))), ([], []))
+os.environ["CLOSE_PROC_DIR"] = fp
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    c.subprocess.run = lambda *a, **k: R(AB, 0) if "after_batch.py" in " ".join(a[0]) else real_run(*a, **k)
+    rc = c.main(["--deploy-rc", "0", "--no-wait"])
+    c.subprocess.run = real_run
+out = buf.getvalue()
+check("the close warns by pid and does not say CIERRE OK while a test gate runs", "gate.py de prueba corriendo: pid 11 (/tmp/selftest-abc/gate.py" in out and "pid 14" in out
+      and "CIERRE con pendientes" in out and "gate.py de prueba corriendo" in out.split("CIERRE con pendientes")[1] and "CIERRE OK" not in out, out)
+os.environ["CLOSE_PROC_DIR"] = os.path.join(tmp, "no-proc")
+check("the warning killed nothing (every fake process entry is still there)", sorted(os.listdir(fp)), sorted(["11", "12", "13", "14", "15", "16", "17", "uptime", "self"]))
+
 
 # ---- --sleep-later: the close does not wait; a detached watcher records the sleep, tells the desktop, and the next close prints it
 import json
