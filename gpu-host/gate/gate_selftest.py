@@ -211,10 +211,11 @@ class Gate:
         self.log = tempfile.NamedTemporaryFile("w+", delete=False)
         self.p = subprocess.Popen([sys.executable, "-I", GATE_PY], env=e, stdout=self.log, stderr=subprocess.STDOUT)
         _GATES.append(self)
-        if wait:
-            for _ in range(60):
+        if wait:                                            # a loaded machine (the pre-push battery runs many tests at once) can take seconds to start python
+            end = time.time() + 30
+            while time.time() < end and self.p.poll() is None:
                 try:
-                    urllib.request.urlopen(f"http://127.0.0.1:{self.port}/healthz", timeout=1); break
+                    urllib.request.urlopen(f"http://127.0.0.1:{self.port}/healthz", timeout=2); break
                 except Exception:
                     time.sleep(0.1)
 

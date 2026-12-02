@@ -20,7 +20,32 @@ def load(name, path):
 gt = load("gate_selftest", os.path.join(HERE, "..", "gate", "gate_selftest.py"))
 rt = load("resolve_session_selftest", os.path.join(HERE, "resolve_session_selftest.py"))
 Env, Gate, Session = gt.Env, gt.Gate, rt.Session
-wait_until = gt.wait_until
+
+# Time scale (B8): the pre-push battery runs several tests at once, so every deadline here is a generous upper bound that only
+# costs time when something is really wrong, and the gate's idle time grows with the machine load. GATE_IT_TIME_SCALE overrides
+# it (deadlines are multiplied by it, minimum 1); by default deadlines are x2 and more when the 1-minute load per core is high.
+def _scale():
+    try:
+        return max(1.0, float(os.environ["GATE_IT_TIME_SCALE"]))
+    except (KeyError, ValueError):
+        pass
+    try:
+        load = os.getloadavg()[0] / (os.cpu_count() or 1)
+    except OSError:
+        load = 1.0
+    return min(5.0, max(2.0, 1.0 + load))
+
+
+SCALE = _scale()
+
+
+def wait_until(fn, timeout=8.0):
+    """Poll `fn` until it is true or the (scaled) deadline passes."""
+    return gt.wait_until(fn, timeout * SCALE)
+
+
+_reply_to = Session.reply_to
+Session.reply_to = lambda self, rid, timeout=10.0: _reply_to(self, rid, timeout * SCALE)   # init() uses the default
 
 
 def check(name, got, want):
@@ -60,7 +85,8 @@ def is_rendering():
 '''
 rt.HOOKS = HOOKS      # Session writes its hooks file from this module global
 
-IDLE = 3.0            # GATE_IDLE_RESOLVE
+# GATE_IDLE_RESOLVE: the beats (0.3 s) must outrun it by a wide margin when the machine is loaded, so it grows with the load.
+IDLE = 3.0 * (1.0 if SCALE <= 2.0 else min(2.0, SCALE / 2.0))
 
 
 class World:
@@ -100,7 +126,7 @@ class World:
 
 def call(s, rid, timeout=20.0):
     s.call(rid)
-    return s.reply_to(rid, timeout)
+    return s.reply_to(rid, timeout)      # reply_to scales the deadline
 
 
 def text_of(r):
@@ -138,7 +164,8 @@ def main_scenario():
     check("2 gate state running with one lease", wait_until(lambda: w.svc()["running"]), True)
     check("2 one lease", w.svc()["leases"], 1)
     check("2 the gate granted with go", "grant resolve" in g.logtext(), True)
-    check("2 power profile applied (stub sudo saw -pl 120)", ("sudo -n /usr/bin/nvidia-smi -pl 120" in env.calls("sudo"), env.st()["limit"]), (True, 120))
+    check("2 power profile applied (stub sudo saw -pl 120)", wait_until(lambda: env.st()["limit"] == 120), True)   # the gate's tick applies it, a moment after the state says running
+    check("2 the stub sudo saw -pl 120", "sudo -n /usr/bin/nvidia-smi -pl 120" in env.calls("sudo"), True)
     check("2 the person-session check did not trip on our own Resolve", g.state()["blocked"], None)
     check("2 one start event", s.events(), ["start"])
     check("2 a second call reuses the running Resolve", (text_of(call(s, 3)), s.events()), ("ran", ["start"]))
@@ -163,10 +190,14 @@ def main_scenario():
     # 4b. rendering: beats keep the run alive past the idle time
     check("4 restart for the render", (text_of(call(s, 5)), w.proc_up()), ("ran", True))
     s.set("rendering", "1")
-    time.sleep(2 * IDLE + 1.0)
-    st = w.svc()
-    check("4 rendering blocks the idle close (beats keep the run alive)", (st["running"], st["close"], w.proc_up(), w.reasons()), (True, None, True, ["idle", "idle"]))
-    check("4 the idle clock is being refreshed by the beats", st["idle_left_s"] >= 2, True)
+    bad, end = [], time.time() + 2 * IDLE + 1.0     # watch the whole window: the run must stay open at every sample, not only at the end
+    while time.time() < end:
+        st = w.svc()
+        if not (st["running"] and st["close"] is None and w.proc_up()):
+            bad.append((st["running"], st["close"], w.proc_up()))
+        time.sleep(0.2)
+    check("4 rendering blocks the idle close (beats keep the run alive)", (bad, w.reasons()), ([], ["idle", "idle"]))
+    check("4 the idle clock is being refreshed by the beats", wait_until(lambda: w.svc()["idle_left_s"] >= IDLE * 2 / 3), True)
     s.set("rendering", "0")
     check("4 render over: idle close follows", wait_until(lambda: not w.proc_up(), 15), True)
     check("4 ledger: third idle line", wait_until(lambda: w.reasons() == ["idle"] * 3, 8), True)
@@ -176,7 +207,7 @@ def main_scenario():
     code, v = g.wake("vidgen", stack="stackV")
     check("5 vidgen granted after the eviction", code, 202)
     check("5 vidgen started", wait_until(lambda: env.running("vidgen")), True)
-    check("5 Resolve closed by the proxy", (w.proc_up(), s.events()[-1]), (False, "stop"))
+    check("5 Resolve closed by the proxy", (w.proc_up(), wait_until(lambda: s.events()[-1:] == ["stop"])), (False, True))   # the hook writes the event just after it removes the proc dir
     check("5 ledger line with reason evicted", wait_until(lambda: w.reasons()[3:] == ["evicted"], 8), True)
     check("5 power: vidgen has no profile, the found limit is back", wait_until(lambda: env.st()["limit"] == 200, 8), True)
     n_events = len(s.events())
