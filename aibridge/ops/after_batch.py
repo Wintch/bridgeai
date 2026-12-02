@@ -73,7 +73,8 @@ KEYS = ("AIBRIDGE_HOST", "ARCHIVE_EXEMPT", "GPU_HOST", "GPU_SSH_ALIAS", "GPU_MAC
 # a failing check -> the person-facing feature it means (ops/feature_status.py key) and a draft of the words people would read
 FEATURE_OF = {"gpu.wake": ("escritorio", "El escritorio remoto no está arrancando la máquina por ahora."),
               "place.open": ("escritorio", "El escritorio remoto no abre por ahora."),
-              "gpu.gate": ("escritorio", "El escritorio remoto y las funciones con placa de video no responden por ahora.")}
+              "gpu.gate": ("escritorio", "El escritorio remoto y las funciones con placa de video no responden por ahora."),
+              "tgapi_read": ("voice", "Los audios, fotos y documentos que se envían por Telegram no se leen por ahora.")}
 
 
 def settings():
@@ -465,6 +466,88 @@ if [ -f ops/bot_inventory.py ]; then
   python3 -I ops/bot_inventory.py --aggregate "$invd"; rm -rf "$invd"
 fi
 '''
+
+
+# A Local Bot API server keeps its files on a share from the wake-service VM, mounted read-only in the agent at /var/lib/telegram-bot-api; the
+# bot's folder in it (named after the bot's token) is drwxr-x--- owned by the server's uid/gid. When an agent moved from root to uid 10001 (S7)
+# and could no longer list it, every inbound voice, photo and document failed with Hermes's misleading "Failed to cache voice: Not Found:
+# method not found" and nothing here noticed (2026-12-01, hours). Per stack with a telegram_api in the wake registry: a throwaway container
+# of the agent image runs with the agent's uid and groups (10001 and STACK_SHARED_GID from the stack's .env, as the nonroot override sets
+# them; no capabilities, no network) over the stack's data folder read-only and lists every folder in it. The stack's own container is never
+# started or entered (stacks sleep). A stack without the nonroot marker runs as root: it reads it by definition. The folder's name IS the bot's
+# token: never printed, every line passes through the mask (digits:characters) before it is said, here and again on the way into the table.
+TOKEN_SHAPE = r"\d+:[A-Za-z0-9_-]+"
+
+
+def mask_token(text):
+    """Anything shaped like a bot token (<digits>:<characters>) replaced, for every line this check prints."""
+    return re.sub(TOKEN_SHAPE, "<masked>", str(text))
+
+
+TGAPI_READ_PY = r"""
+import json, os, re, subprocess
+def say(line):
+    print(re.sub(r"@SHAPE@", "<masked>", line))
+IMG = os.environ.get("TGAPI_IMG", "aibridge-hermes-agent:latest")
+# prints "<folders> <not listable>"; only numbers leave the container, never a name
+SH = 'D=/var/lib/telegram-bot-api; t=0; b=0; { test -r "$D" && test -x "$D" && ls "$D" >/dev/null 2>&1; } || { echo "0 -1"; exit 0; }; ' \
+     'for f in "$D"/*/; do [ -d "$f" ] || continue; t=$((t+1)); { test -r "$f" && test -x "$f" && ls "$f" >/dev/null 2>&1; } || b=$((b+1)); done; echo "$t $b"'
+def env_value(path, key):
+    try:
+        for line in open(path):
+            k, sep, v = line.strip().partition("=")
+            if sep and k == key:
+                return re.sub(r"[^0-9]", "", v)
+    except OSError:
+        pass
+    return ""
+for s in json.load(open("ops/wake/stacks.json"))["stacks"]:
+    n = s["name"]
+    root = "." if n == "hernik" else f"stacks/{n}"
+    data = f"{root}/telegram-bot-api-data"
+    if not (s.get("telegram_api") or (n == "hernik" and os.path.isdir(data))):
+        continue
+    if not os.path.exists(f"{root}/nonroot"):
+        say(f"CHECK tgapi_read.{n} ok the agent still runs as root (S7 not applied): it reads the Bot API folder by definition"); continue
+    if not os.path.isdir(data):
+        say(f"CHECK tgapi_read.{n} fail the Bot API data folder is missing on this host"); continue
+    gid = env_value(f"{root}/.env", "STACK_SHARED_GID") or "10001"
+    groups = "10001" if gid == "10001" else f"10001 and {gid}"
+    cmd = ["docker", "run", "--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64",
+           "--user", "10001:10001"] + ([] if gid == "10001" else ["--group-add", gid]) + \
+          ["-v", os.path.abspath(data) + ":/var/lib/telegram-bot-api:ro", "--entrypoint", "sh", IMG, "-c", SH]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        say(f"CHECK tgapi_read.{n} fail the throwaway container did not finish in 90 s"); continue
+    m = re.fullmatch(r"(\d+) (-?\d+)", r.stdout.strip())
+    if r.returncode != 0 or not m:
+        say(f"CHECK tgapi_read.{n} fail the throwaway container did not run (exit {r.returncode}): the check could not look")
+        continue
+    total, bad = int(m.group(1)), int(m.group(2))
+    if bad < 0:
+        say(f"CHECK tgapi_read.{n} fail uid 10001 (groups {groups}) cannot list the Bot API data folder: voice, photos and documents from Telegram fail")
+    elif bad:
+        say(f"CHECK tgapi_read.{n} fail uid 10001 (groups {groups}) cannot list {bad} of {total} folder(s) in the Bot API data: voice, photos and documents from Telegram fail")
+    elif total == 0:
+        say(f"CHECK tgapi_read.{n} ok uid 10001 (groups {groups}) lists the Bot API data folder (no bot folder in it yet)")
+    else:
+        say(f"CHECK tgapi_read.{n} ok uid 10001 (groups {groups}) lists all {total} folder(s) in the Bot API data")
+""".replace("@SHAPE@", TOKEN_SHAPE.replace('"', '\\"'))
+
+
+def check_tgapi_read(conf, p, run=ssh):
+    """Runs TGAPI_READ_PY on the Docker host; one `tgapi_read.<stack>` check per stack with a local Bot API. Masks every line again here."""
+    rc, out, err = run(conf["AIBRIDGE_HOST"], "cd ~/aibridge || exit 1\npython3 -I - <<'TGPY'\n" + TGAPI_READ_PY + "TGPY\n", timeout=300)
+    seen = 0
+    for line in out.splitlines():
+        m = re.match(r"CHECK (\S+) (ok|fail) ?(.*)$", mask_token(line))
+        if m:
+            p.add(m.group(1), m.group(2) == "ok", m.group(3))
+            seen += 1
+    if rc != 0 and not seen:
+        p.add("tgapi_read.run", False, "the check did not run on the Docker host (rc " + str(rc) + ")")
+
 
 # Shared with ops/build_watch.py (a place's rows, when the GPU host pushes them to the always-on machine).
 PLACE_BUILDS_PY = r'''
@@ -1222,6 +1305,7 @@ def main(argv):
         builds += rows
         parse_lines(out, p, "unlock." + machine_name(conf.get("DOCKER_HOST_MACHINE") or os.environ.get("DOCKER_HOST_MACHINE"), "pve4"), "UNLOCK")
         known = [l[6:] for l in out.splitlines() if l.startswith("KNOWN ") and "no known problems" not in l]
+        check_tgapi_read(conf, p)    # a throwaway container as the agent's uid: can it still list the Bot API folder (never the stack's own container)
         dep = last_deploy()
         if dep and time.time() - dep[0] < 12 * 3600:
             script = "set -- " + " ".join(shlex.quote(x) for x in (str(dep[0]), *dep[1])) + "\n" + DEPLOY_SCRIPT

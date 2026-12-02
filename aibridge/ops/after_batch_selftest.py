@@ -314,6 +314,93 @@ check("the GPU host pass takes a place's tag from .Config.Image (docker ps shows
 check("main resolves the per-kind age alert only for a kind checked this pass", "checked |= {AGE_UNIT[" in src, True)
 check("the Docker host and GPU host passes print the BUILD lines", ("BUILDLATEST" in ab.DOCKER_HOST_SCRIPT, '"kind": "place"' in ab.GPU_SCRIPT), (True, True))
 
+# ---- Bot API folder readable by the agent's uid/gids (a throwaway container, never the stack's own; the folder's name is the bot token)
+import stat
+check("mask_token: anything shaped digits:characters goes, other text stays",
+      (ab.mask_token("bot 123456789:AAH-secret_Tok3n and 7:x y"), ab.mask_token("no token here, 12 stacks"), ab.mask_token(None)),
+      ("bot <masked> and <masked> y", "no token here, 12 stacks", "None"))
+tg = tempfile.mkdtemp()
+TGTOK = "123456789:AAH-secretTOKEN_value9"
+bindir = os.path.join(tg, "bin"); os.makedirs(bindir)
+open(os.path.join(bindir, "docker"), "w").write(
+    "#!/usr/bin/env python3\nimport os, sys\n"
+    "open(os.environ['FAKE_DOCKER_LOG'], 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+    "if sys.argv[1] != 'run':\n    sys.exit(97)\n"
+    "d = [a.split(':/var/lib')[0] for a in sys.argv if ':/var/lib/telegram-bot-api:ro' in a][0]\n"
+    "if os.path.exists(os.path.join(d, '.broken-docker')):\n    sys.exit(125)\n"
+    "subs = [x for x in os.listdir(d) if os.path.isdir(os.path.join(d, x))]\n"
+    "bad = len(subs) if os.path.exists(os.path.join(d, '.unreadable')) else 0\n"
+    "print('%d %d' % (len(subs), bad))\n")
+os.chmod(os.path.join(bindir, "docker"), 0o755)
+def stack(name, root=None, api=True, marker=True, gid=None, folders=(TGTOK,), unreadable=False):
+    root = root or os.path.join(tg, "stacks", name)
+    os.makedirs(root, exist_ok=True)
+    if marker:
+        open(os.path.join(root, "nonroot"), "w").close()
+    if gid:
+        open(os.path.join(root, ".env"), "w").write(f"LAN_IP=1\nSTACK_SHARED_GID={gid}\n")
+    if folders is not None:
+        data = os.path.join(root, "telegram-bot-api-data"); os.makedirs(data)
+        for f in folders:
+            os.makedirs(os.path.join(data, f))
+        if unreadable:
+            open(os.path.join(data, ".unreadable"), "w").close()
+    return {"name": name, **({"telegram_api": f"stack-{name}-telegram-bot-api", "telegram_api_port": 8081} if api else {})}
+os.makedirs(os.path.join(tg, "ops", "wake"))
+reg = [stack("hernik", root=tg, api=False, gid="10002"),            # the main stack: no registry entry, but its folder is in ~/aibridge
+       stack("hereug", gid="10002", unreadable=True),               # the regression: S7 applied, folder not listable
+       stack("herand", marker=False),                               # still root
+       stack("hertin", api=False, folders=None),                    # no local Bot API
+       stack("hermic", gid="10002", folders=(TGTOK, "9" * 9 + ":" + "b" * 20, "temp"))]
+json.dump({"stacks": reg}, open(os.path.join(tg, "ops", "wake", "stacks.json"), "w"))
+tglog = os.path.join(tg, "docker.log")
+r = subprocess.run([sys.executable, "-I", "-"], input=ab.TGAPI_READ_PY, capture_output=True, text=True, cwd=tg,
+                   env={**os.environ, "PATH": bindir + os.pathsep + os.environ["PATH"], "FAKE_DOCKER_LOG": tglog})
+lines = {l.split()[1]: l for l in r.stdout.splitlines() if l.startswith("CHECK ")}
+check("Bot API read: one line per stack that has a local Bot API (the main stack by its folder); a stack without one is skipped",
+      sorted(lines), ["tgapi_read.herand", "tgapi_read.hereug", "tgapi_read.hermic", "tgapi_read.hernik"])
+check("Bot API read: a readable folder passes", (" ok " in lines["tgapi_read.hermic"], "lists all 3 folder(s)" in lines["tgapi_read.hermic"],
+      " ok " in lines["tgapi_read.hernik"]), (True, True, True))
+check("Bot API read: an unreadable folder fails, with the uid, the groups and the count, no name",
+      (" fail " in lines["tgapi_read.hereug"], "uid 10001 (groups 10001 and 10002) cannot list 1 of 1 folder(s)" in lines["tgapi_read.hereug"]), (True, True))
+check("Bot API read: an agent still running as root passes as root, not as a failure",
+      (" ok " in lines["tgapi_read.herand"], "runs as root" in lines["tgapi_read.herand"]), (True, True))
+check("Bot API read: the bot token (the folder's name) is in no line", (TGTOK in r.stdout, "9" * 9 + ":" in r.stdout, TGTOK in r.stderr, "<masked>" in r.stdout), (False, False, False, False))
+calls = open(tglog).read().splitlines()
+check("Bot API read: only throwaway `docker run` containers, one per stack that is not root; agent uid:gid, group 10002, no network, no caps, data read-only; no start or exec",
+      (len(calls), all(c.startswith("run --rm --network none --cap-drop ALL ") for c in calls), all("--user 10001:10001" in c for c in calls),
+       sum("--group-add 10002" in c for c in calls), all(":/var/lib/telegram-bot-api:ro" in c and "--entrypoint sh aibridge-hermes-agent:latest" in c for c in calls),
+       any(w in c.split() for c in calls for w in ("exec", "start"))), (3, True, True, 3, True, False))
+check("Bot API read: the script run in the container lists the folder as the agent does (readable, searchable, listed)",
+      all(x in ab.TGAPI_READ_PY for x in ('test -r "$f"', 'test -x "$f"', 'ls "$f" >/dev/null')), True)
+# a stack whose folder lists but docker cannot run: a failure that says so (the check could not look), never a pass
+open(os.path.join(tg, "stacks", "hereug", "telegram-bot-api-data", ".broken-docker"), "w").close()
+r2 = subprocess.run([sys.executable, "-I", "-"], input=ab.TGAPI_READ_PY, capture_output=True, text=True, cwd=tg,
+                    env={**os.environ, "PATH": bindir + os.pathsep + os.environ["PATH"], "FAKE_DOCKER_LOG": tglog})
+check("Bot API read: a container that did not run is a failure that says the check could not look",
+      next(l for l in r2.stdout.splitlines() if "hereug" in l).count("could not look"), 1)
+# the host side: runs the script through ssh, masks again, one table row per line
+asked = []
+def tg_ssh(target, script, alias=None, timeout=60, stdin=None):
+    asked.append((target, script)); return 0, f"CHECK tgapi_read.x fail folder {TGTOK} cannot be listed\nCHECK tgapi_read.y ok uid 10001 lists 2\nnoise\n", ""
+pt = ab.Pass()
+import io, contextlib
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    ab.check_tgapi_read({"AIBRIDGE_HOST": "u@h"}, pt, run=tg_ssh)
+check("Bot API read: host side adds one check per line, masked in the table and in the printed output",
+      (sorted(pt.res), pt.res["tgapi_read.x"], TGTOK in buf.getvalue(), TGTOK in repr(pt.res), asked[0][0], "python3 -I -" in asked[0][1]),
+      (["tgapi_read.x", "tgapi_read.y"], (False, "folder <masked> cannot be listed"), False, False, "u@h", True))
+pt = ab.Pass()
+with contextlib.redirect_stdout(io.StringIO()):
+    ab.check_tgapi_read({"AIBRIDGE_HOST": "u@h"}, pt, run=lambda *a, **k: (255, "", "ssh: no route"))
+check("Bot API read: a host that cannot run it is one failing check, not a silent pass", pt.res, {"tgapi_read.run": (False, "the check did not run on the Docker host (rc 255)")})
+key, words = ab.FEATURE_OF["tgapi_read"]
+check("Bot API read: a failure means the person-facing feature 'voice', in plain Spanish",
+      (key, "Telegram" in words and words.startswith("Los audios, fotos y documentos")), ("voice", True))
+check("main runs the Bot API check against the Docker host on every pass (not only after a deploy)",
+      "check_tgapi_read(conf, p)" in src and src.index("check_tgapi_read(conf, p)") < src.index("dep = last_deploy()", src.index("check_tgapi_read(conf, p)") - 400), True)
+
 if fails:
     print("after_batch_selftest: FAIL\n  " + "\n  ".join(fails))
     sys.exit(1)
