@@ -32,3 +32,22 @@ each GPU from its gate, and whether the wake service sees the machine awake. See
 
 The gate side (`/power/state`, `/power/maintenance`, `GATE_POWER_TOKEN`, `gpu.draw_w` in the state) ships with B29 on the GPU host.
 A restart of this service keeps its queue (systemd StateDirectory) and lifts a maintenance of owner `power` left by a run that died.
+
+## Known interaction: an awake stack host can hold the GPU host in the queue
+
+With the values of `power.json.example` (`budget_w` 600, so the limit is 600 x 0.85 = 510 W; `extra_w` 30; pve1 idle 35, pve2 idle 80,
+pve4 idle 35, aishur asleep 3, `load_w` 350 with a gate, so its `wake_w` defaults to 350), a wake is admitted only if
+`total + (wake_w - current estimate) <= limit`:
+
+- pve4 awake: total 35+80+35+3+30 = 183 W; aishur needs 350-3 = 347 W; 183+347 = 530 > 510. aishur is refused and queued until pve4
+  sleeps. An entry older than `queue_ttl_s` (1800 s) is dropped, not admitted; a new `/despertar` queues it again.
+- pve4 asleep: total 151 W; 151+347 = 498 <= 510. aishur is admitted.
+
+So an ordinary chat that wakes pve4 can keep the GPU host waiting. `power_budget_selftest.py` covers these numbers. Every table value
+is an estimate until a meter replaces it, so the real margin may be larger or smaller than the table says.
+
+Two ways out, both configuration only (the code does not change); which one, if any, is the operator's decision:
+
+1. Lower `wake_w` of aishur toward its idle (it defaults to `load_w`). It admits the wake earlier, but the reservation then counts less
+   than the card can draw; the hold at the limit and the measured GPU draw still apply after `reserve_s`.
+2. Raise `budget_w`. This moves the limit itself and removes real protection of the supply.
