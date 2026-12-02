@@ -11,15 +11,31 @@ key files): then that file is its only entry.
                                                 B28: the host account and the always-on VM's workers write there too)
   nonroot_owners.py restore LIST M0 [M1 ...]    puts back the owners in LIST; an entry made after it (by the agent) goes to 0:0, as if the
                                                 agent had still been root
-Prints a count per folder on stderr. Exit 1 when an entry could not be changed (e.g. an NFS export with root_squash)."""
+Prints a count per folder on stderr. Exit 1 when an entry could not be changed (e.g. an NFS export with root_squash) or could not be
+read (PermissionError and the like). An entry that vanishes while walking (a running agent deletes temp files between the listing and the
+stat) is skipped and counted on stderr; it is not an error."""
 import os
+import stat
 import sys
+
+VANISHED = (FileNotFoundError, NotADirectoryError)   # gone between listing and stat/lstat/readdir/readlink/lchown: skipped, counted
+STATS = {"vanished": 0, "unreadable": 0}
+
+
+def gone(e):
+    """True when e says the entry vanished (counted as skipped); anything else is counted as a read problem the run must report."""
+    if isinstance(e, VANISHED):
+        STATS["vanished"] += 1
+        return True
+    STATS["unreadable"] += 1
+    return False
 
 
 def walk(top):
-    """top itself, then everything under it, as relative paths; links are listed, never followed."""
+    """top itself, then everything under it, as relative paths; links are listed, never followed. A folder that vanishes or cannot be
+    read is counted in STATS (the walk goes on)."""
     yield ""
-    for d, dirs, files in os.walk(top, followlinks=False):
+    for d, dirs, files in os.walk(top, followlinks=False, onerror=gone):
         rel = os.path.relpath(d, top)
         for n in dirs + files:
             yield n if rel == "." else os.path.join(rel, n)
@@ -34,7 +50,11 @@ def record(mounts, out):
     for i, m in enumerate(mounts):
         n = 0
         for rel in walk(m):
-            st = os.lstat(at(m, rel))
+            try:
+                st = os.lstat(at(m, rel))
+            except OSError as e:
+                gone(e)
+                continue
             out.write(f"{i}\t{st.st_uid}:{st.st_gid}:{st.st_mode & 0o7777:o}\t{rel}\0".encode("utf-8", "surrogateescape"))
             n += 1
         print(f"recorded {n} entries of {m}", file=sys.stderr)
@@ -73,19 +93,33 @@ def apply(changes):
             mode = rest[0] if rest else None
             if mode is not None and not os.path.islink(path):
                 os.chmod(path, mode)
-        except OSError:
-            bad += 1
+        except OSError as e:
+            if not gone(e):
+                bad += 1
     return bad
 
 
 def shared_mode(path):
     """Group gets what the owner has for sharing: folders setgid + group rwx (new entries inherit the group), files group rw."""
-    st = os.lstat(path)
-    if os.path.islink(path):
+    try:
+        st = os.lstat(path)
+    except OSError as e:
+        gone(e)
+        return None   # vanished or unreadable: counted; the owner change that follows says the same
+    if stat.S_ISLNK(st.st_mode):
         return None
-    if os.path.isdir(path):
+    if stat.S_ISDIR(st.st_mode):
         return (st.st_mode & 0o7777) | 0o2070
     return (st.st_mode & 0o7777) | 0o060
+
+
+def finish(cmd, bad):
+    """Says what was skipped or unreadable; the exit code: 1 when something could not be changed or read, vanished entries alone are fine."""
+    if STATS["vanished"]:
+        print(f"{cmd}: {STATS['vanished']} entries vanished while walking, skipped", file=sys.stderr)
+    if STATS["unreadable"]:
+        print(f"{cmd}: {STATS['unreadable']} entries could not be read", file=sys.stderr)
+    return 1 if bad or STATS["unreadable"] else 0
 
 
 def main(argv):
@@ -94,7 +128,7 @@ def main(argv):
     cmd = argv[0]
     if cmd == "record":
         record(argv[1:], sys.stdout.buffer)
-        return 0
+        return finish("record", 0)
     if cmd == "give":
         u, g = (int(x) for x in argv[1].split(":"))
         mounts = argv[2:]
@@ -114,7 +148,7 @@ def main(argv):
         changes = plan_restore(listed, mounts)
     bad = apply(changes)
     print(f"{cmd}: {len(changes) - bad} changed, {bad} could not be changed", file=sys.stderr)
-    return 1 if bad else 0
+    return finish(cmd, bad)
 
 
 if __name__ == "__main__":

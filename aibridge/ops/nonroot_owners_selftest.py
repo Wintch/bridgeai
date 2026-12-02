@@ -76,5 +76,97 @@ check("restore puts the recorded modes back too", r.returncode == 0 and mode_of(
 old = no.parse(b"0\t5:6\tx\0")
 check("a record from before modes were kept still parses (mode None: owner only)", old == {0: {"x": (5, 6, None)}}, old)
 
+# ---- entries that vanish mid-walk are skipped and counted; unreadable ones are a problem (exit 1), never silently skipped
+v = os.path.join(tmp, "v")
+os.makedirs(os.path.join(v, "gone-dir"))
+os.makedirs(os.path.join(v, "locked"))
+for n in ("keep", "temp.tmp", "gone-dir/inner"):
+    open(os.path.join(v, n), "w").write("x")
+real_lstat, real_scandir = os.lstat, os.scandir
+reset = lambda: STATS.update(vanished=0, unreadable=0)
+STATS = no.STATS
+
+def fake_lstat(vanish=(), deny=()):
+    def f(path, *args, **kw):
+        if os.fspath(path) in vanish:
+            raise FileNotFoundError(2, "No such file or directory", path)
+        if os.fspath(path) in deny:
+            raise PermissionError(13, "Permission denied", path)
+        return real_lstat(path, *args, **kw)
+    return f
+
+def fake_scandir(vanish=(), notdir=(), deny=()):
+    def f(path=".", *args, **kw):
+        if os.fspath(path) in vanish:
+            raise FileNotFoundError(2, "No such file or directory", path)
+        if os.fspath(path) in notdir:
+            raise NotADirectoryError(20, "Not a directory", path)
+        if os.fspath(path) in deny:
+            raise PermissionError(13, "Permission denied", path)
+        return real_scandir(path, *args, **kw)
+    return f
+
+try:
+    reset()
+    os.lstat = fake_lstat(vanish={os.path.join(v, "temp.tmp")})
+    buf = io.BytesIO()
+    no.record([v], buf)
+    got = no.parse(buf.getvalue())[0]
+    check("a file that vanishes between listing and lstat is skipped, the rest recorded",
+          "temp.tmp" not in got and {"", "keep", "gone-dir", "gone-dir/inner", "locked"} <= set(got), sorted(got))
+    check("the vanished file is counted, not an error", STATS == {"vanished": 1, "unreadable": 0}, STATS)
+    check("main-level result: exit 0 with the vanished count said", no.finish("record", 0) == 0, STATS)
+
+    reset()
+    os.lstat = real_lstat
+    os.scandir = fake_scandir(vanish={os.path.join(v, "gone-dir")}, notdir={os.path.join(v, "locked")})
+    buf = io.BytesIO()
+    no.record([v], buf)
+    got = no.parse(buf.getvalue())[0]
+    check("a folder that vanishes (FileNotFoundError) or turns into a file (NotADirectoryError) before its listing is skipped, counted",
+          STATS == {"vanished": 2, "unreadable": 0} and "keep" in got and "gone-dir" in got and "gone-dir/inner" not in got, (STATS, sorted(got)))
+
+    reset()
+    os.scandir = real_scandir
+    os.lstat = fake_lstat(deny={os.path.join(v, "keep")})
+    buf = io.BytesIO()
+    no.record([v], buf)
+    check("a PermissionError on lstat is counted as a problem, not skipped quietly", STATS == {"vanished": 0, "unreadable": 1}, STATS)
+    check("... and the exit code is 1", no.finish("record", 0) == 1, STATS)
+
+    reset()
+    os.lstat = real_lstat
+    os.scandir = fake_scandir(deny={os.path.join(v, "locked")})
+    list(no.walk(v))
+    check("a folder that cannot be listed (PermissionError) is a problem too", STATS == {"vanished": 0, "unreadable": 1}, STATS)
+
+    reset()
+    os.scandir = real_scandir
+    os.lstat = fake_lstat(vanish={os.path.join(v, "temp.tmp")})
+    check("give-shared: a file that vanishes has no mode and is counted", no.shared_mode(os.path.join(v, "temp.tmp")) is None and STATS["vanished"] == 1, STATS)
+finally:
+    os.lstat, os.scandir = real_lstat, real_scandir
+
+reset()
+orig_lchown = os.lchown
+def lchown_gone(path, u, g):
+    if path.endswith("temp.tmp"):
+        raise FileNotFoundError(2, "gone", path)
+    if path.endswith("keep"):
+        raise PermissionError(1, "not permitted", path)
+try:
+    os.lchown = lchown_gone
+    bad = no.apply([(os.path.join(v, "temp.tmp"), 1, 1), (os.path.join(v, "keep"), 1, 1)])
+finally:
+    os.lchown = orig_lchown
+check("apply: a vanished entry is skipped and counted, a PermissionError still counts as could-not-be-changed", bad == 1 and STATS["vanished"] == 1, (bad, STATS))
+
+# the CLI keeps its exit codes when nothing vanishes
+reset()
+r = subprocess.run([sys.executable, "-I", tool, "record", v], capture_output=True, text=True)
+check("CLI record on a stable folder: exit 0, no vanished line", r.returncode == 0 and "vanished" not in r.stderr and "could not be read" not in r.stderr, r.stderr)
+r = subprocess.run([sys.executable, "-I", tool, "record", os.path.join(tmp, "never-existed")], capture_output=True, text=True)
+check("CLI record on a mount that vanished: no traceback, said as vanished", r.returncode == 0 and "Traceback" not in r.stderr and "vanished" in r.stderr, r.stderr)
+
 print("\n".join(fails) or "nonroot_owners_selftest: all ok")
 sys.exit(1 if fails else 0)
