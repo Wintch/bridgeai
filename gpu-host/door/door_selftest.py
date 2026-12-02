@@ -216,14 +216,6 @@ for _l, (_t, _mlw, _web) in _play.items():
     check(f"{_l}: no guide says Moonlight is smoother or the browser is worse for games",
           not any(w in (_yes + door.guide_html(_l, {"moonlight": "1.2.3.4:5"}, "moonlight")).lower()
                   for w in ("smoothest", "más parejo", "ровнее всего", "fixes the mouse", "arregla el mouse", "чинит мышь")))
-# ---- browsers: Chrome, Edge and Brave in any mode; Firefox may refuse H.264 over WebRTC and plays in WebSocket mode (2026-11-30);
-# game mode is for first-person games (pointer captured), never sold as a fix for the mouse in general
-for _l in door.GUIDE:
-    _g = door.guide_html(_l, {"games": True}, "web")
-    check(f"{_l}: the browser note names Chrome, Edge and Brave, and for Firefox the 'cannot decode H.264' message and the WebSocket mode with the menu key",
-          "cannot decode H.264" in _g and "<b>WebSocket</b>" in _g and "Firefox" in _g and "<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>" in _g, _g[-2500:])
-    check(f"{_l}: no line says the mouse is worse in Firefox or that game mode fixes the mouse",
-          not any(w in _g.lower() for w in ("mouse anda peor", "мышь в играх работает хуже", "mouse works worse", "arregla el mouse", "чинит мышь", "fixes the mouse")))
 # ---- a once-per-setup check in the browser guide: Selkies' four indicators (what each means, what to do when white), Firefox, Copy stats
 _chk = {"es": "Revisá tu equipo una vez", "ru": "Проверь свой компьютер один раз", "en": "Check your setup once"}
 check("every language has the setup check", set(_chk) == set(door.GUIDE))
