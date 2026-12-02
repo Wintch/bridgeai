@@ -457,6 +457,7 @@ class Handler(BaseHTTPRequestHandler):
         src = os.path.join(WORK, "up", name)              # outside WORK/in, which ComfyUI's cold start wipes
         job = os.path.join(WORK, "job", token)              # the finished pieces and the joined answer
         COMFY.running, COMFY.t0 = True, time.time()
+        reply = (500, MESSAGES[500])
         try:
             os.makedirs(os.path.join(WORK, "up"), exist_ok=True)
             with open(src, "wb") as f:
@@ -496,13 +497,13 @@ class Handler(BaseHTTPRequestHandler):
             mp4 = join(parts, src, slow, job)
             took = round(time.time() - t0, 1)
             log(event="done", upscale=upscale, interp=interp, slow=slow, size=f"{ow}x{oh}", fps=round(ofps, 2), pieces=len(todo), seconds=took, bytes_in=n, bytes=len(mp4))
-            return self._send(200, mp4, "video/mp4", {"X-Enhance-Seconds": took, "X-Enhance-Size": f"{ow}x{oh}", "X-Enhance-Fps": round(ofps, 2)})
+            reply = (200, mp4, "video/mp4", {"X-Enhance-Seconds": took, "X-Enhance-Size": f"{ow}x{oh}", "X-Enhance-Fps": round(ofps, 2)})
         except Refuse as e:
             log(event="refused", code=e.code, why=e.text, seconds=round(time.time() - t0, 1), bytes_in=n)
-            return self._send(e.code, MESSAGES.get(e.code, "failed"))
+            reply = (e.code, MESSAGES.get(e.code, "failed"))
         except Exception as e:
             log(event="error", kind=type(e).__name__)
-            return self._send(500, MESSAGES[500])
+            reply = (500, MESSAGES[500])
         finally:
             try:
                 os.unlink(src)
@@ -521,6 +522,13 @@ class Handler(BaseHTTPRequestHandler):
             COMFY.running = False
             COMFY.last = time.time()
             COMFY.lock.release()
+        # The answer goes out only now, with the job's files gone and the lock free: sent from inside the try it reached the client
+        # before this cleanup ran, so a client sending its next video at once got 429 busy (the selftest's back-to-back requests did, on a
+        # loaded machine) and could still find the job's files.
+        try:
+            self._send(*reply)
+        except OSError as e:                             # the client left before its answer
+            log(event="send_failed", kind=type(e).__name__)
 
 
     def _early(self, code, n, headers=None):

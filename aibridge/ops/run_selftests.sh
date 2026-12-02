@@ -151,7 +151,9 @@ for i in "${order[@]}"; do
   run_one "$i" "${tests[$i]}" &
 done
 wait
+t_par=$((SECONDS - t0))
 for i in "${serial[@]}"; do run_one "$i" "${tests[$i]}"; done
+t_ser=$((SECONDS - t0 - t_par))
 # the times of this run for the next one's order (the parallel run's time, before any retry alone)
 for i in "${!tests[@]}"; do read -r _ secs < "$work/$i.rc" 2>/dev/null && printf '%s\t%s\n' "${tests[$i]}" "$secs"; done \
   | python3 -I ops/selftest_order.py record "$times_file" 2>/dev/null || true
@@ -161,13 +163,14 @@ for i in "${!tests[@]}"; do read -r _ secs < "$work/$i.rc" 2>/dev/null && printf
 # FLAKY: it does not stop a push, but it is printed and its parallel output is kept (with the time) in the git dir's selftest-flaky/,
 # so the next one can be read. Failing alone too is a real FAIL. A serial test is not retried: it already ran alone.
 flaky_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo /tmp)/selftest-flaky"
-fail=(); flaky=()
+fail=(); flaky=(); reruns=0; t_rerun=0
 for i in "${!tests[@]}"; do
   t=${tests[$i]}; read -r rc secs < "$work/$i.rc" 2>/dev/null || { rc=1; secs=0; }
   if [ "$rc" != 0 ] && ! [[ " ${serial[*]} " == *" $i "* ]]; then
     mkdir -p "$flaky_dir"; keep="$flaky_dir/$(date +%Y%m%d-%H%M%S)-$(basename "${t##* }" .py).log"
     cp "$work/$i.out" "$keep"; ls -t "$flaky_dir" | tail -n +51 | sed "s|^|$flaky_dir/|" | xargs -r rm -f   # keep the last 50
-    mv "$work/$i.out" "$work/$i.out.par"; run_one "$i" "$t"; read -r rc2 secs2 < "$work/$i.rc" 2>/dev/null || rc2=1
+    mv "$work/$i.out" "$work/$i.out.par"; t_one=$SECONDS; run_one "$i" "$t"; read -r rc2 secs2 < "$work/$i.rc" 2>/dev/null || rc2=1
+    reruns=$((reruns + 1)); t_rerun=$((t_rerun + SECONDS - t_one))
     if [ "$rc2" = 0 ]; then
       printf 'FLAKY %-47s %3ss (failed among the parallel ones, passed alone; parallel output: %s)\n' "${t#* -I }" "$secs" "$keep"
       grep -v '^ok ' "$work/$i.out.par" | tail -8 | sed 's/^/     /'; flaky+=("$t"); continue
@@ -191,7 +194,15 @@ for i in "${!tests[@]}"; do
   printf '%s\n' "$w" | sed "s|^|  $(basename "${tests[$i]##* }"): |"
   nwarn=$((nwarn + $(printf '%s\n' "$w" | wc -l)))
 done
-echo "selftests: ${#tests[@]} in $((SECONDS - t0)) s ($JOBS at a time, ${#serial[@]} alone after)${flaky:+, ${#flaky[@]} flaky (passed alone)}, $nwarn WARN line(s)"
+# The total says where the time went: the parallel part, the tests that run alone after it, and the solo re-runs of the ones that failed
+# among the parallel ones (a flaky gate test re-run alone took ~90 s, which the total alone hid), e.g.
+#   selftests: 260 in 263 s (8 at a time: parallel 139 s, 2 alone after 11 s, solo re-runs 113 s: 2 flaky (passed alone)), 0 WARN line(s)
+rerun_txt=""
+if [ "$reruns" -gt 0 ]; then
+  rerun_txt=", solo re-runs ${t_rerun} s: ${#flaky[@]} flaky (passed alone)"
+  [ "$reruns" -gt "${#flaky[@]}" ] && rerun_txt+=", $((reruns - ${#flaky[@]})) failed again"
+fi
+echo "selftests: ${#tests[@]} in $((SECONDS - t0)) s ($JOBS at a time: parallel ${t_par} s, ${#serial[@]} alone after ${t_ser} s${rerun_txt}), $nwarn WARN line(s)"
 command -v node >/dev/null || echo "note: node not found, buscar_empleos_selftest.cjs skipped"
 echo
 if [ "$(repo_cfg_sum "$repo_cfg")" != "$cfg_before" ]; then

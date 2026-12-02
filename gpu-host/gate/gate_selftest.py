@@ -28,20 +28,58 @@ def check(name, got, want):
         FAIL.append(name)
 
 
-def free_port():
+_HELD = {}                                                   # port -> a bound, NOT listening socket: the port stays ours until its server takes it
+
+
+def free_port(hold=False):
     # A port for a server another process opens later. Not bind(0): that hands out a port of the kernel's ephemeral range
     # (32768-60999 here), which the many client connections of the tests running in parallel also draw from, so another test's
     # connection could take it before the server bound it (gate, vidgen, vidpost failed now and then in a full parallel run).
+    # hold=True keeps the probe socket bound (no SO_REUSEADDR, no listen) until FakeService adopts it or Gate.stop() lets it go:
+    # the battery's other tests probe ports in this same range by binding, and one of them took a fake service's port in the seconds
+    # between this probe and the FakeService bind ("Address already in use" in main_scenario, evict_scenario, ext_evict_scenario).
+    # A held port refuses connections like a closed one (nothing listens), so the gate sees no difference. A port is never handed
+    # out twice by this process either (the 11 ports of one gate are drawn one after the other).
     import random
     for _ in range(200):
         p = random.randint(20000, 32000)
-        with socket.socket() as s:
-            try:
-                s.bind(("127.0.0.1", p))
-                return p
-            except OSError:
-                continue
+        if p in _HELD:
+            continue
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", p))
+        except OSError:
+            s.close()
+            continue
+        if hold:
+            _HELD[p] = s
+        else:
+            s.close()
+        return p
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def release_port(p):
+    s = _HELD.pop(p, None)
+    if s is not None:
+        s.close()
+
+
+def _scale():
+    """Deadlines of waits that pass at once when all is well are multiplied by this (as in gate_integration_selftest.py, B8): 2, up to 5
+    when the 1-minute load per core is high. GATE_SELFTEST_TIME_SCALE overrides it (minimum 1)."""
+    try:
+        return max(1.0, float(os.environ["GATE_SELFTEST_TIME_SCALE"]))
+    except (KeyError, ValueError):
+        pass
+    try:
+        load = os.getloadavg()[0] / (os.cpu_count() or 1)
+    except OSError:
+        load = 1.0
+    return min(5.0, max(2.0, 1.0 + load))
+
+
+SCALE = _scale()
 
 
 def wait_until(fn, timeout=8.0):
@@ -191,11 +229,10 @@ class Env:
 class Gate:
     def __init__(self, env, token=TOKEN, extra=None, wait=True):
         self.env = env
-        self.port = free_port()
-        self.ports = {n: free_port() for n in NAMES + EXT}
+        self.ports = {n: free_port(hold=True) for n in NAMES + EXT}   # held until a FakeService takes one or stop() (see free_port)
         e = {k: v for k, v in os.environ.items() if not k.startswith("GATE_") and k != "GPU_BIND_ADDR"}
         e.update(PATH=env.bin + os.pathsep + os.environ.get("PATH", ""), STUB_STATE=env.sp, HOME=env.d, GATE_ENV_FILE=os.path.join(env.d, "none.env"),
-                 GATE_PORT=str(self.port), GATE_BIND="127.0.0.1", GATE_STATE_DIR=env.state_dir, GATE_POWER_PROFILES=env.profiles,
+                 GATE_BIND="127.0.0.1", GATE_STATE_DIR=env.state_dir, GATE_POWER_PROFILES=env.profiles,
                  GATE_BENCH_TOKEN=BENCH_TOKEN, GATE_PROC_DIR=env.proc, GATE_TICK_S="0.25", GATE_IDLE_S="1.5", GATE_BATCH_TTL_S="7200", GATE_IDLE_VIDPOST="60",
                  GATE_INVENTORY_S="0")                        # the inventory loop is off here; inventory_scenario turns it on
         if token:
@@ -203,22 +240,40 @@ class Gate:
         for n, p in self.ports.items():
             e["GATE_PORT_" + n.upper().replace("-", "_")] = str(p)
         e.update(extra or {})
-        self.clock, self.shift = os.path.join(env.d, f"clock-{self.port}"), 0.0
+        self.clock, self.shift = os.path.join(env.d, f"clock-{len(_GATES)}"), 0.0   # one per gate (env.d may serve several)
         open(self.clock, "w").write("0")
         e["GATE_TEST_CLOCK"] = self.clock                    # advance() moves the gate's clock instead of sleeping
         e["GATE_TEST_PARENT"] = str(os.getpid())             # the gate exits if this test dies first (B36: no orphan on the real docker)
         e["GATE_TEST_SENTINEL"] = env.bin                    # ...or if its stub folder is gone; with it set the gate runs only these stubs (B36)
-        self.e = e
-        self.log = tempfile.NamedTemporaryFile("w+", delete=False)
-        self.p = subprocess.Popen([sys.executable, "-I", GATE_PY], env=e, stdout=self.log, stderr=subprocess.STDOUT)
-        _GATES.append(self)
-        if wait:                                            # a loaded machine (the pre-push battery runs many tests at once) can take seconds to start python
+        # The gate binds its own port, so that one is let go just before the start; another test can still take it while python starts
+        # (seconds on a loaded machine). Then the gate exits on "Address already in use", and /healthz may even answer from that other
+        # process: wait for this gate's own "gate listening on" line, and start again on a new port if it lost its port.
+        for _ in range(3):
+            self.port = free_port(hold=True)
+            e["GATE_PORT"] = str(self.port)
+            self.e = e
+            self.log = tempfile.NamedTemporaryFile("w+", delete=False)
+            release_port(self.port)
+            self.p = subprocess.Popen([sys.executable, "-I", GATE_PY], env=e, stdout=self.log, stderr=subprocess.STDOUT)
+            if self not in _GATES:
+                _GATES.append(self)
+            if not wait:
+                return
+            mine = f"gate listening on 127.0.0.1:{self.port}"   # a loaded machine (the battery runs many tests at once) can take seconds to start python
             end = time.time() + 30
-            while time.time() < end and self.p.poll() is None:
-                try:
-                    urllib.request.urlopen(f"http://127.0.0.1:{self.port}/healthz", timeout=2); break
-                except Exception:
-                    time.sleep(0.1)
+            while time.time() < end and self.p.poll() is None and mine not in self.logtext():
+                time.sleep(0.05)
+            if self.p.poll() is None or "Address already in use" not in self.logtext():
+                break
+        if self.p.poll() is None:
+            wait_until(lambda: self._healthz(), 30)
+
+    def _healthz(self):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{self.port}/healthz", timeout=2)
+            return True
+        except Exception:
+            return False
 
     def req(self, path, body=None, token=DEFAULT, raw=None, method=None):
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
@@ -275,6 +330,8 @@ class Gate:
             self.p.wait(5)
         except subprocess.TimeoutExpired:
             self.p.kill()
+        for p in self.ports.values():                        # the service ports no FakeService took
+            release_port(p)
 
 
 class FakeService:
@@ -293,8 +350,43 @@ class FakeService:
                 body = json.dumps({"state": me.state, "queued": 0}).encode()
                 self.send_response(503 if self.path == "/healthz" and not me.healthy else 200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
-        self.srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+        held = _HELD.pop(port, None)
+        if held is None:
+            self.srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+        else:                                                # the port free_port held for it: no moment where another process can take it
+            self.srv = ThreadingHTTPServer(("127.0.0.1", port), H, bind_and_activate=False)
+            self.srv.socket.close()
+            self.srv.socket = held
+            self.srv.server_name, self.srv.server_port = "127.0.0.1", port
+            self.srv.server_activate()
         threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()   # shutdown() waits one poll
+
+
+def port_hold_unit():
+    """free_port(hold=True): the port stays bound by this test until its FakeService takes it, so another process cannot bind it
+    meanwhile, and the gate still finds nothing listening there."""
+    p = free_port(hold=True)
+    other = socket.socket()
+    other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)       # what an HTTP server of another test sets
+    try:
+        other.bind(("127.0.0.1", p)); taken = True
+    except OSError:
+        taken = False
+    finally:
+        other.close()
+    check("port hold: another bind of a held port fails", taken, False)
+    try:
+        socket.create_connection(("127.0.0.1", p), timeout=2).close(); refused = False
+    except OSError:
+        refused = True
+    check("port hold: nothing listens on it (refused, like a closed port)", refused, True)
+    check("port hold: never handed out twice by this process", p in {free_port() for _ in range(300)}, False)
+    fk = FakeService(p)
+    try:
+        code = urllib.request.urlopen(f"http://127.0.0.1:{p}/healthz", timeout=5).status
+    finally:
+        fk.srv.shutdown(); fk.srv.server_close()
+    check("port hold: the FakeService takes the held socket and answers", (code, p in _HELD), (200, False))
 
 
 def need_override_scenario():
@@ -1797,17 +1889,25 @@ def ready_s_scenario():
     """ready_s: seconds from the gate's start of a service to its first /healthz 200, in usage.jsonl and /state last_ready_s."""
     env = Env()
     env.mod_container("upscaler", "running")                 # already up when the gate starts: adopted, no start to time
-    g = Gate(env, extra={"GATE_READY_POLL_S": "0.1"})
+    # The adopted upscaler has no lease: with the tests' GATE_IDLE_S of 1.5 s the gate stopped it as idle whenever the steps before its
+    # check took longer than that in real time (a loaded machine), and the wake below then started it fresh (202, not the adopted 200).
+    # Its own idle time is long here: it stays adopted until the gate stops, and that shutdown writes its one ledger line.
+    ready_extra = {"GATE_READY_POLL_S": "0.1", "GATE_IDLE_UPSCALER": "3600"}
+    g = Gate(env, extra=ready_extra)
     fk = FakeService(g.ports["llm"]); fk.healthy = False
     check("ready_s: nothing timed yet -> null", g.state()["services"]["llm"]["last_ready_s"], None)
+    t_asked = time.time()
     code, w = g.wake("llm")
     check("ready_s: started, 202", code, 202)
     time.sleep(0.6)
     check("ready_s: not ready yet -> still null", g.state()["services"]["llm"]["last_ready_s"], None)
     fk.healthy = True
-    check("ready_s: timed by the gate's own probe, no second wake needed", wait_until(lambda: g.state()["services"]["llm"]["last_ready_s"] is not None, 5), True)
+    # Every /state runs the docker and nvidia-smi stubs (a python start each, behind one file lock shared with the gate's ticks): on a
+    # loaded machine a few of them took the whole 5 s this check had. The deadline is a bound that costs nothing when it is met early.
+    check("ready_s: timed by the gate's own probe, no second wake needed", wait_until(lambda: g.state()["services"]["llm"]["last_ready_s"] is not None, 5 * SCALE), True)
     r = g.state()["services"]["llm"]["last_ready_s"]
-    check("ready_s: about the time it took (0.6 s here)", 0.4 <= r <= 3.0, True)
+    took = time.time() - t_asked                             # this test's own clock: the docker start stub is slow under load too
+    check("ready_s: about the time it took (0.6 s here, at most what the test itself saw)", r is not None and 0.4 <= r <= took + 0.1, True)
     check("ready_s: the log says it", "llm ready after" in g.logtext(), True)
     check("ready_s: an adopted service has none", (g.wake("upscaler")[0], g.state()["services"]["upscaler"]["last_ready_s"]), (200, None))
     g.j("/done", {"lease": w["lease"]})
@@ -1819,7 +1919,7 @@ def ready_s_scenario():
     up = [x for x in env.ledger() if x["service"] == "upscaler"]
     check("ready_s: the adopted run's line has none", [("ready_s" in x, "ready_miss" in x) for x in up], [(False, False)])
     # a fresh gate on the same state dir shows the last ready_s of the ledger
-    g = Gate(env, extra={"GATE_READY_POLL_S": "0.1"})
+    g = Gate(env, extra=ready_extra)
     st = g.state()["services"]
     check("ready_s: a new gate seeds last_ready_s from the ledger", (st["llm"]["last_ready_s"], st["tts"]["last_ready_s"]), (r, None))
     # a service whose /healthz never answers: ready_miss after 3x its budget, no ready_s
@@ -2809,7 +2909,7 @@ def queue_scenario():
 
 
 if __name__ == "__main__":
-    for fn in (unlock_drift_unit, view_token_unit, view_token_scenario, inventory_unit, inventory_states_unit, inventory_scenario, ready_s_scenario, queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, sentinel_unit, sentinel_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
+    for fn in (port_hold_unit, unlock_drift_unit, view_token_unit, view_token_scenario, inventory_unit, inventory_states_unit, inventory_scenario, ready_s_scenario, queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, sentinel_unit, sentinel_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
                busy_stop_scenario, evict_scenario, power_retry_scenario, block_match_scenario, socket_scenario, install_scenario,
                run_services_scenario):
         try:

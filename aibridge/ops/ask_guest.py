@@ -261,10 +261,17 @@ def own_files():
     return out
 
 
+def lane_lock_dir():
+    """The lane locks' folder, as lane_lock_dir in ops/lib/lane_lock.sh: LANE_LOCK_DIR, else /run/user/<uid> when it exists and is writable,
+    else /tmp (never XDG_RUNTIME_DIR: a caller without it, from cron or ssh, would look at another file)."""
+    run = f"/run/user/{os.getuid()}"
+    return os.environ.get("LANE_LOCK_DIR") or (run if os.path.isdir(run) and os.access(run, os.W_OK) else "/tmp")
+
+
 def held_lanes(names, lock_dir=None, own=None):
     """The lanes (ops/lib/lane_lock.sh) whose lock someone else holds now: taken and let go at once when free, never waited for. A lane
     this process runs inside (its lock inherited, see own_files) is not busy."""
-    d = lock_dir or os.environ.get("LANE_LOCK_DIR") or os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    d = lock_dir or lane_lock_dir()
     own = own_files() if own is None else own
     out = []
     for n in names:

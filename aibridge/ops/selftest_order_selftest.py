@@ -2,7 +2,7 @@
 """ops/run_selftests.sh: the cached pass answers before the lane lock (no wait for a battery that is running for someone else), the
 check is made again under the lock from the tree as it is then, and the tests start longest first (ops/selftest_order.py) while the
 results print in the list's order. A throwaway repo with three tiny tests; its own LANE_LOCK_DIR, so it never waits for the real battery."""
-import os, shutil, subprocess, sys, tempfile, time
+import os, re, shutil, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -78,6 +78,10 @@ pl = [l.split()[1] for l in r.stdout.splitlines() if l.startswith("PASS ")]
 check("results still print in the list's order", pl[:3] == ["a_selftest.py", "b_selftest.py", "c_selftest.py"], pl)
 t = so.load(os.path.join(common, "selftest-times"))
 check("the run's times are recorded for every test", len(t) == 6 and "python3 -I b_selftest.py" in t, t)
+SUMMARY = re.compile(r"^selftests: (\d+) in (\d+) s \((\d+) at a time: parallel (\d+) s, (\d+) alone after (\d+) s(, solo re-runs (\d+) s: (\d+) flaky \(passed alone\)(, (\d+) failed again)?)?\), (\d+) WARN line\(s\)$", re.M)
+m = SUMMARY.search(r.stdout)
+check("the summary line: the total, then the parallel part and the tests alone after (one at a time here: all of them), no re-runs",
+      bool(m) and (int(m[1]), m[3], m[4], int(m[5]), m[7]) == (N, "1", "0", N, None), r.stdout[-400:])
 
 # No fixed sleeps below: a holder keeps the lane until the test closes its stdin, and the runner's "waiting" line on stderr says it reached
 # the lock. With sleeps a loaded machine (a 2 s `node --version` before the first check) failed the test: the runner read the pass back
@@ -139,6 +143,16 @@ tree = git("rev-parse", "HEAD^{tree}").stdout.strip()
 check("the pass recorded names the tree that ran", open(os.path.join(common, "selftest-pass", "last-full-tree")).read().strip() == tree
       and len([f for f in os.listdir(os.path.join(common, "selftest-pass")) if f != "last-full-tree"]) == 1)
 
+# a test that fails among the parallel ones and passes alone (FLAKY): the summary gives the solo re-runs' time apart from the parallel part
+mark = os.path.join(tmp, "flaky-mark")
+open(os.path.join(ab, "f_selftest.py"), "w").write(
+    "import os, sys, time\nif not os.path.exists(%r):\n    open(%r, 'w').close(); print('FAIL first run'); sys.exit(1)\ntime.sleep(1.2)\nprint('ok f')\n" % (mark, mark))
+git("add", "-A"); git("commit", "-qm", "a flaky test")
+r = battery(SELFTEST_JOBS="2"); started()
+m = SUMMARY.search(r.stdout)
+check("a flaky test: FLAKY line, and the summary splits the parallel time from the solo re-runs (1 flaky, none failed again)",
+      r.returncode == 0 and "FLAKY f_selftest.py" in r.stdout and bool(m) and (m[3], m[9], m[11]) == ("2", "1", None) and int(m[8]) >= 1
+      and int(m[2]) >= int(m[4]) + int(m[6]) + int(m[8]), r.stdout[-700:])
 src = open(os.path.join(HERE, "run_selftests.sh")).read()
 i_lock, i_first = src.find("lane_lock selftests"), src.find("pass_key_now; cached_pass")
 check("run_selftests.sh checks the cached pass before the lane lock and again after it",
