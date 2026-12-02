@@ -1,30 +1,32 @@
-# /etc/sudoers.d/91-gpu-host-limited on a GPU host: replaces "<account> ALL=(ALL) NOPASSWD:ALL" for the account that runs the gate
-# (a systemd user unit). Set GPU_ACCOUNT below, then install ONLY with the procedure in aibridge/ops/sudo/SUDO_LEAST_PRIVILEGE.md:
-#   visudo -cf THIS_FILE && install -o root -g root -m 0440 THIS_FILE /etc/sudoers.d/91-gpu-host-limited
-# The account keeps the sudo group WITH its password for administration (apt, place.py, installing scripts).
+# /etc/sudoers.d/91-gpu-host-min on a GPU host: replaces "<account> ALL=(ALL) NOPASSWD:ALL" for the account that runs the gate (a
+# systemd user unit). Set GPU_ACCOUNT below, then install ONLY with the procedure in aibridge/ops/sudo/SUDO_LEAST_PRIVILEGE.md (backup,
+# visudo -cf, a root shell kept open, a timed automatic rollback):
+#   visudo -cf THIS_FILE && install -o root -g root -m 0440 THIS_FILE /etc/sudoers.d/91-gpu-host-min
+#
+# Rule (operator decision 2026-12-02): passwordless sudo only for the exact commands the automation runs; the account keeps the sudo
+# group WITH its password for administration (apt, place.py, installing scripts, reading root's files).
 # Regular expressions (^...$) need sudo >= 1.9.10. No line here is root-equivalent by itself; the docker group still is.
 
 User_Alias GPU_ACCOUNT = CHANGE_ME
 
-# gate.py: a power cap in watts, optionally for one GPU index (gate.py adds -i N on a multi-GPU host)
+# gpu-host/gate/gate.py (the power-profile loop: `sudo -n /usr/bin/nvidia-smi -pl W`, plus `-i N` on a multi-GPU host): a power cap in
+# watts. Not `-pl *`: a sudoers `*` also matches more options, and `nvidia-smi -f FILE` writes a file as root.
 Cmnd_Alias GPU_POWER = /usr/bin/nvidia-smi ^-pl [0-9]{2,3}( -i [0-9])?$
 
-# gate/host_control.py and the reservation agent: suspend or power off this host (bounded harm: the host stops; nothing gained)
+# gpu-host/gate/host_control.py (POWER, the gate's /host/power) and the hub's reservation agent on the host (its POWER_CMDS, called as
+# `sudo -n systemctl suspend|poweroff`; secure_path resolves it to /usr/bin/systemctl): suspend or power off this host. Bounded harm:
+# the host stops; nothing is gained.
 Cmnd_Alias GPU_HOSTPOWER = /usr/bin/systemctl suspend, /usr/bin/systemctl poweroff
 
-# places/build-places.sh: keep the host awake during a build (1-24 h, a short reason), and remove the mark
-Cmnd_Alias GPU_MARK = /usr/local/sbin/gpu-host-sleep-mark off, \
-                      /usr/local/sbin/gpu-host-sleep-mark ^([1-9]|1[0-9]|2[0-4])( [A-Za-z0-9_.-]{1,40})?$
+# gpu-host/places/build-places.sh: keeps the host awake for 3 h during an image build, and removes the mark at the end. Exact.
+Cmnd_Alias GPU_MARK = /usr/local/sbin/gpu-host-sleep-mark 3 build-places, /usr/local/sbin/gpu-host-sleep-mark off
 
-# ops/after_batch.py --place NAME (from the operator's machine over ssh): one place's gate token, through the checking helper
+# aibridge/ops/after_batch.py --place NAME (PLACE_SCRIPT, over ssh from the build machine): one place's gate token, through the checking
+# helper gpu-host/sudo/bridgeai_place_token.py (NAME as place.py allows it)
 Cmnd_Alias GPU_PLACE_TOKEN = /usr/local/sbin/bridgeai-place-token ^[a-z][a-z0-9]{1,11}$
 
-# read-only firewall views (diagnostics)
-Cmnd_Alias GPU_FW_READ = /usr/sbin/nft list ruleset, /usr/sbin/nft list table inet bridgeai_places
+GPU_ACCOUNT ALL=(root) NOPASSWD: GPU_POWER, GPU_HOSTPOWER, GPU_MARK, GPU_PLACE_TOKEN
 
-GPU_ACCOUNT ALL=(root) NOPASSWD: GPU_POWER, GPU_HOSTPOWER, GPU_MARK, GPU_PLACE_TOKEN, GPU_FW_READ
-
-# Optional, an operator decision (not needed by any automation): start, stop or look at ONE place from its saved settings.
-# Options are not allowed (stop --force closes a running game; --image/--bind change the place).
-# Cmnd_Alias GPU_PLACE_OPS = /usr/local/sbin/bridgeai-place ^(start|stop|status) [a-z][a-z0-9]{1,11}$
-# GPU_ACCOUNT ALL=(root) NOPASSWD: GPU_PLACE_OPS
+# Nothing else is passwordless (see the doc, "Measured and not allowed"): bridgeai-place start|stop|recreate|gate-token, nft reads,
+# journalctl (the account joins the systemd-journal group instead), gpu_host_sleep.sh --now, other sleep marks, cat of a token, docker
+# through sudo, python3/sh/install/tee as root.

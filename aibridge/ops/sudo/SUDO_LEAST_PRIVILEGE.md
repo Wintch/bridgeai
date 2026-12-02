@@ -1,112 +1,165 @@
 # sudo with least privilege on the Docker host and the GPU host
 
-A first install leaves `NOPASSWD: ALL` for the host account (`aibridge` on the Docker host, the gate's account on a GPU host) and
-often for the operator's own login account. That makes every agent session over ssh root without a question. This folder replaces
-it with what the automation really uses, measured from the hosts' own sudo log (`journalctl _COMM=sudo`, 10 days), plus two
-small root-owned helpers for the reads that used to need a root shell.
+**Rule (operator decision, 2026-12-02).** Passwordless sudo only for the exact commands the automation uses (a timer, a service or a
+script of this repository). Administration keeps the sudo group **with a password**. An agent session over ssh can not type a
+password (`sudo -n` fails), which is the point: a confirmation never comes from the agent's side (SEC-POL-13), and agents get the
+least privilege that works (SEC-POL-16).
+
+A first install leaves `NOPASSWD: ALL` for the host accounts and often for the operator's own login account: every agent session is
+then root without a question. This folder replaces that with what the automation really runs, measured from the hosts' own sudo
+log and from the code.
 
 Files:
 
 | file | installed as | what |
 |---|---|---|
-| `sudoers.docker-host` | `/etc/sudoers.d/91-aibridge-limited` (0440) | the Docker host account's rules |
-| `../../../gpu-host/sudo/sudoers.gpu-host` | `/etc/sudoers.d/91-gpu-host-limited` (0440) | the GPU host account's rules (set `GPU_ACCOUNT`) |
-| `aibridge_readstack.py` | `/usr/local/sbin/aibridge-readstack` (root, 0755) | reads ONE whitelisted stack file read-only (state.db by SQL on a private copy, logs, jsonl), secrets masked |
-| `aibridge_fw_pinhole.py` | `/usr/local/sbin/aibridge-fw-pinhole` (root, 0755) | lists, checks and edits the pinholes of `/etc/default/aibridge-fw` atomically, with rollback |
-| `../../../gpu-host/sudo/bridgeai_place_token.py` | `/usr/local/sbin/bridgeai-place-token` (root, 0755) | prints one place's gate token for `after_batch.py --place` |
-| `sudo_selftest.py`, `../../../gpu-host/sudo/place_token_selftest.py` | | offline tests of the helpers' checks (in `run_selftests.sh`) |
+| `sudoers.docker-host` | `/etc/sudoers.d/91-aibridge-min` (0440) | the Docker host account's three passwordless commands |
+| `../../../gpu-host/sudo/sudoers.gpu-host` | `/etc/sudoers.d/91-gpu-host-min` (0440) | the GPU host account's passwordless commands (set `GPU_ACCOUNT`) |
+| `../../../gpu-host/sudo/bridgeai_place_token.py` | `/usr/local/sbin/bridgeai-place-token` (root, 0755) | prints one place's gate token for `after_batch.py --place`, replacing `sudo cat` |
+| `../../../gpu-host/sudo/place_token_selftest.py` | | offline test of the helper's checks (in `run_selftests.sh`) |
 | `sudoers_check.sh` | | allow/deny matrix of both templates in a throwaway Debian 13 container (`visudo -c`, `sudo -l -U`) |
 
-## What uses sudo, and what happens to it
+The operator's login account gets **no file**: it keeps the sudo group (`%sudo ALL=(ALL:ALL) ALL` of Debian's
+`/etc/sudoers`), with its password. No automation of this repository needs it (measured below).
 
-"Automation" = a timer, a service or a script of this repo; "interactive" = an operator or an agent session typing it.
+## How it was measured
 
-| command | why | who | decision |
+- **The code**: every `sudo` in `aibridge/`, `gpu-host/` and the workers, with the account and host that runs it. Most are
+  instructions printed for a person (`sudo apt update` in `upkeep.py` and `driver_watch.py`, `sudo bridgeai-place recreate` in
+  `after_batch.py`'s advice, install scripts that must run as root) or stubs in selftests: not automation.
+- **The hosts' sudo log**, read only: `journalctl _COMM=sudo --since 2026-11-25` (eight days), every `COMMAND=` grouped by account,
+  target user and exact command line, and every `command not allowed` / `a password is required`. Each call was then matched to its
+  caller: a repeated, fixed command line from a unit or a script of this repository is automation; a varying one typed during a
+  session is not.
+
+## What is allowed without a password
+
+### Docker host, the host account (`sudoers.docker-host`)
+
+| command (exact) | used by | evidence |
+|---|---|---|
+| `/usr/sbin/nft list ruleset` | `ops/after_batch.py` fw_barrier check (the script it runs on the host, line ~386); `ops/ingress_check.py` `CMDS["nft"]` (line 42) | sudo log: every after_batch pass since the account's 2026-12-01 narrowing |
+| `/usr/local/sbin/aibridge-pinhole list` | `ops/ingress_check.py` `CMDS["pinholes"]` (line 41), run by `after_batch.py` `check_ingress` | sudo log: every after_batch pass |
+| `/usr/bin/systemctl restart docker-user-fw.service` | `ops/provision_stack.sh` line 156 (a new stack whose nginx can not reach its waker) | the code; the sudo log shows the restart while it was allowed. Refused on the host today: the one-line file for it was removed with the blanket rule on 2026-12-01, so the script only warns |
+
+`aibridge-pinhole` is the host's root-owned pinhole wrapper, installed by the host's administrator (not by this repository).
+
+### GPU host, the account that runs the gate (`sudoers.gpu-host`)
+
+| command (exact or regex) | used by | evidence |
+|---|---|---|
+| `/usr/bin/nvidia-smi ^-pl [0-9]{2,3}( -i [0-9])?$` | `gpu-host/gate/gate.py` power profiles (`sudo -n /usr/bin/nvidia-smi -pl W`, `-i N` only on a multi-GPU host) | sudo log: repeated every day of the measure, as the profiles change (`-pl 100`, `-pl 130`, `-pl 200`) |
+| `/usr/bin/systemctl suspend`, `/usr/bin/systemctl poweroff` | `gpu-host/gate/host_control.py` `POWER` (the gate's `/host/power`); the hub's reservation agent on the host (`POWER_CMDS`, `sudo -n systemctl ...`, resolved through `secure_path`) | the code; the sudo log shows `systemctl suspend` |
+| `/usr/local/sbin/gpu-host-sleep-mark 3 build-places`, `... off` | `gpu-host/places/build-places.sh` (start and end of a build) | the code. It never ran: the script looked the mark up with `command -v`, and `/usr/local/sbin` is not in a normal account's `PATH`; it now uses the absolute path |
+| `/usr/local/sbin/bridgeai-place-token ^[a-z][a-z0-9]{1,11}$` | `aibridge/ops/after_batch.py --place NAME` (`PLACE_SCRIPT`, over ssh from the build machine) | sudo log: `cat PLACES_ROOT/NAME/.gate.token` for each place checked; the helper replaces it (a `cat` rule would read any file) |
+
+## Measured and not allowed (they need the password from now on, or no sudo at all)
+
+| measured | account | why it is not passwordless | instead |
 |---|---|---|---|
-| `systemctl restart docker-user-fw.service` | a new stack's gateway pinhole (`provision_stack.sh`) | automation, Docker host account | **keep**, exact arguments |
-| `nvidia-smi -pl W` | the gate's power profiles, `gpu_power.sh`, benches | automation, gate account | **keep**, `^-pl [0-9]{2,3}( -i [0-9])?$` |
-| `systemctl suspend` / `poweroff` | `gate/host_control.py`, the reservation agent | automation, gate account | **keep**, exact (now called by absolute path) |
-| `gpu-host-sleep-mark N reason` / `off` | `places/build-places.sh` keeps the host awake while it builds | automation, gate account | **keep**, 1-24 h and a one-word reason |
-| `cat PLACES_ROOT/NAME/.gate.token` | `after_batch.py --place NAME` | automation from the operator's machine | **replace** by `bridgeai-place-token NAME` |
-| `python3 -` reading `journalctl -t systemd-sleep` | `energy_report.py` | automation from the operator's machine | **remove**: the account joins `systemd-journal`; the script runs without sudo |
-| `cat/tail/awk/grep/python3 -` on `persist/state.db`, `logs/*.log`, `.gateway-log.jsonl`, `.model-eval.jsonl`, `config.yaml` | diagnostics, reviews | interactive | **replace** by `aibridge-readstack STACK FILE [--tail N\|--sql ...]`; filtering is done after, unprivileged |
-| `iptables -S [DOCKER-USER]`, `iptables -L DOCKER-USER -v -n -x`, `nft list ruleset` | firewall diagnostics | interactive | **keep**, exact arguments (an iptables `--modprobe=PROGRAM` would run a program as root) |
-| edit `/etc/default/aibridge-fw` with `python3 -`/`tee`/`sed` | add a stack's pinhole | interactive | **replace** by `aibridge-fw-pinhole add-guest\|rm-guest\|add-host\|rm-host`, **with the operator's password**; `list` and `check` without |
-| `journalctl` for system units | diagnostics | interactive | **remove**: `systemd-journal` group (no sudo; `sudo journalctl` opened a pager as root) |
-| `docker ...` with sudo | diagnostics | interactive | **remove**: the host account is in the `docker` group; the operator account uses the host account for Docker work |
-| host-specific root scripts (sleep verdict `--now`, egress status) | diagnostics | interactive | site extras in the template, exact arguments; a script that writes into a folder the host account owns is **not** given sudo (a symlink there makes root overwrite any file): run it as the host account |
-| `install ... /usr/local/sbin/...`, `tee /etc/...`, `systemctl daemon-reload`, `apt`, `place.py create/recreate`, `mount`, `ethtool -s`, `rtcwake`, `tee /proc/acpi/wakeup` | installing and administering | interactive | **needs the password** (the operator's sudo group) |
-| `python3 -` / `bash -s` / `bash -c` as root, `sudo python3 SCRIPT` from the host account's folder | anything | interactive | **gone**: root-equivalent; a script in a folder the host account can write is root for whoever writes it |
-| `sudo -u HOSTACCOUNT systemctl --user ...` from the operator account | the host account's timers | interactive | **remove**: ssh as the host account instead |
+| `aibridge-pinhole add\|del ...` | Docker host account | agent sessions opening and closing firewall holes (no script of the repo calls it): a firewall change is administration | the operator, from the operator account: `sudo /usr/local/sbin/aibridge-pinhole add\|del ...` (password) |
+| `journalctl -u docker-user-fw.service --no-pager -n 100`, `journalctl -t <sleep-script> --no-pager ...` | Docker host account | diagnostics and a finished measurement, no automation | the operator reads them, or the account joins `systemd-journal` (an operator decision) |
+| `iptables -S/-L ...`, `nft list chain/table ...` | both | diagnostics; `nft list ruleset` covers what the checks read | none needed (GPU host: the operator with the password) |
+| `cat/tail/awk/grep/python3 -` on stack files (`state.db`, logs, `.gateway-log.jsonl`, `.model-eval.jsonl`, `config.yaml`), `md5sum gateways.json`, `git -C ... status` | Docker host account | interactive reviews; nothing tried them since the 2026-12-01 narrowing | the stack's container (`docker exec`), or a throwaway container as the agent's uid, as the checks already do |
+| `python3 -`, `bash -s`, `bash -c`, `sh -c`, `tee`, `install`, `cp`, `sed -i` on `/etc` or `/usr/local/sbin` | all three | root-equivalent; installing and editing system files is administration | the operator, with the password |
+| `docker ...` through sudo | operator account, GPU host account | both accounts are in the docker group already | plain `docker` (or the host account) |
+| `systemctl --user ...` / `journalctl --user` as the host account (`sudo -u`) | operator account | | ssh as the host account |
+| `bridgeai-place start\|stop\|recreate\|gate-token\|notices\|mem\|hold ...`, `place.py ...` | GPU host account | operator actions on a person's place; no automation (the gate drives places through Docker) | the operator, with the password |
+| `gpu-host-sleep-mark N REASON` other than the build's | GPU host account | keep-awake marks set by sessions | the gate's maintenance/bench mode over HTTP, or the operator |
+| `gpu_host_sleep.sh --now`, the Docker host's sleep script `--now` | both | diagnostics | the operator |
+| `journalctl -t gpu-host-sleep`, `journalctl -t systemd-sleep` (`energy_report.py` ran `sudo -n python3 -`) | GPU host account | `sudo python3 -` is root | the account joins `systemd-journal`; `energy_report.py` now reads without sudo |
+| `nvidia-smi -pl W` | Docker host account | that host has no GPU any more | removed |
+| `rtcwake`, `ethtool -s`, `tee /proc/acpi/wakeup`, `systemd-run ... systemctl suspend`, `mount`, `btrfs`, `apt-get` | all three | wake tests, disks, packages: administration | the operator, with the password |
+| `sudo -n true` | all three | a probe ("do I have sudo?") | it now fails, as it should |
 
-The GPU host's `place.py start|stop|status NAME` (no options) is an optional line in the template, commented out: no automation
-needs it (the gate drives places through Docker), so it is the operator's decision.
+Two earlier helpers of this branch are gone: a stack-file reader (no measured need since the narrowing) and a pinhole editor
+(the host's own `aibridge-pinhole`, installed 2026-12-01, does that job).
 
 ## What stays root-equivalent (be honest about it)
 
-- **The `docker` group** of the Docker host account and of the GPU host's gate account: `docker run -v /:/host ...` is root. This
-  change does not touch it. It is logged (the auditd watch on the Docker socket) and is the next step (a socket proxy with only
-  the calls the waker and the gate use, or rootless Docker): see the open item for the gate's account.
-- **The operator's sudo group with a password**: full root, on purpose, but only with the password typed by a person. An agent
-  session can not answer the prompt (`sudo -n` fails), which is the point (SEC-POL-13: a confirmation never comes from the
-  agent's side).
-- Nothing in the two templates is root-equivalent by itself. What each line can still do: restart the firewall from its
-  root-owned config; set a power cap; suspend or power off the host (availability, not privilege); keep the host awake 24 h at
-  most; print one place's gate token; read whitelisted stack files (personal data: the privacy rules on reviews still apply,
-  counts and structure first).
+- **The `docker` group** of the Docker host account and of the GPU host's account: `docker run -v /:/host ...` is root. This change
+  does not touch it; the next step is a socket proxy with only the calls the waker and the gate use, or rootless Docker.
+- **The operator's sudo group with a password**: full root, on purpose, but only with a password typed by a person.
+- Nothing in the two templates is root-equivalent by itself. What each line can still do: read the loaded firewall and the pinhole
+  list; restart the firewall from root's own config; set a power cap; suspend or power off the GPU host (availability, not privilege);
+  keep the GPU host awake 3 h or drop that mark; print one place's gate token.
 - Rules a first install often has and that are root-equivalent or close: `ALL`, `/usr/bin/python3 *`, `/usr/bin/bash`, `tee *`,
   `cat *` (reads any file), `journalctl` without `--no-pager` (a pager shell), `iptables *` (`--modprobe`), `nvidia-smi -pl *`
-  (`-f FILE` writes a file), `smartctl` without arguments (it can change disk settings), any script the account can write.
+  (`-f FILE` writes a file), `smartctl` without arguments (it can change disk settings), any script the account can write, a wrapper
+  with no arguments in its rule (any arguments are then allowed).
 
-## Applying it (per host, the operator, in a quiet window)
+## What changes for people and agents once it is installed
 
-Before anything: the host must not sleep in the middle (set the maintenance mark), and there must be a way back to root that does
-not depend on the rules being changed.
+- Agent sessions working as the operator's account stop at every `sudo` (`a password is required`). Commands for root are handed to
+  the operator, who runs them in a terminal. A script that calls sudo needs a TTY for the password (`ssh -t`).
+- On the Docker host, opening or closing a pinhole goes through the operator (above). `provision_stack.sh` can restart the firewall
+  again by itself.
+- On the GPU host, `after_batch.py --place` needs `bridgeai-place-token` installed (step 2): before that it fails with "install
+  bridgeai-place-token". `energy_report.py` needs the account in `systemd-journal` (step 2). `build-places.sh` keeps the host awake
+  during a build for the first time. `bridgeai-place` and `place.py` need the password.
+- Watch the sudo log for a day after each host (step 9): anything refused is either a missing narrow rule (add it here, with the code
+  that runs it) or a habit to drop.
 
-1. **A way back.** Keep a root shell open in a second terminal for the whole procedure (`sudo -i` now, while it still works) and
-   check the console route: root has a password, or the operator account has one. A locked operator account
-   (`passwd -S NAME` shows `L`) with `NOPASSWD: ALL` removed has no sudo at all: set its password first (`passwd NAME` as root)
-   and prove it in a NEW session: `sudo -k; sudo -v` must ask and accept it.
-2. **Helpers and groups** (as root):
-   `install -o root -g root -m 0755 aibridge/ops/sudo/aibridge_readstack.py /usr/local/sbin/aibridge-readstack` (and
-   `aibridge_fw_pinhole.py`, or `gpu-host/sudo/bridgeai_place_token.py` on the GPU host);
-   `usermod -aG systemd-journal ACCOUNT` (a new ssh session picks it up; a user service needs its manager restarted, or the next
-   boot). Check `/usr/local/sbin` and the helpers are root's and not group/other-writable (`ls -ld /usr/local/sbin`).
-3. **The new file, beside the old one.** Copy the template (on the GPU host, set `GPU_ACCOUNT`), then
-   `visudo -cf FILE && install -o root -g root -m 0440 FILE /etc/sudoers.d/91-aibridge-limited`, `visudo -c`
-   (`91-gpu-host-limited` on the GPU host; no `.` or `~` in the name, `@includedir` skips those).
-4. **Test each needed call before removing ALL.** As root: `sudo -l -U ACCOUNT /usr/bin/systemctl restart docker-user-fw.service`
-   (prints the command when allowed), and the same for every "keep" row; run the helpers once
-   (`sudo -u ACCOUNT sudo -n /usr/local/sbin/aibridge-readstack --list`). While `ALL` is still there a refusal can not be seen; the
-   matrix of refusals is proven by `sudoers_check.sh` in a container, and again after step 5.
-5. **Remove the blanket rule.** Move it out of the folder, do not delete it: `mkdir -p /root/sudoers-prev && mv
-   /etc/sudoers.d/90-aibridge /root/sudoers-prev/` (and the now-merged one-line files for the firewall restart and the power
-   cap), `visudo -c`. From a NEW session of the account: `sudo -n -l` lists only the new rules; `sudo -n true` fails;
-   `sudo -n /usr/bin/systemctl restart docker-user-fw.service` works. Then the operator account's `NOPASSWD: ALL` file, the same
-   way, only after step 1's password check.
-6. **Watch for a day.** `journalctl _COMM=sudo --since -1d | grep -E 'command not allowed|a password is required'` shows what
-   something still tried; each one is either a missing narrow rule (add it here, with its reason) or a habit to drop.
+## Installing it (per host, the operator, as root, in a quiet window)
 
-**Rollback** (from the root shell kept open, the console, or `su -` with root's password):
-`mv /root/sudoers-prev/90-aibridge /etc/sudoers.d/ && visudo -c`. If the new file breaks parsing (`visudo -c` fails) sudo refuses
-EVERY rule, including the operator's: that is why step 3 checks with `visudo -cf` before installing, and why the root shell stays
-open until step 5 is verified.
+`ACCOUNT` is the host account (`aibridge` on the Docker host; the gate's account on the GPU host), `OPERATOR` the operator's login
+account, `FILE` the template copied to the host (`scp` it to the operator's home). Do one host, finish it, then the other. On a GPU host
+where the gate's account is also the operator's login, it is one account: passwordless for the template's commands, the password
+for everything else (check it as both below).
 
-## The helpers in short
+0. **Keep the host awake** for the whole procedure with the host's maintenance mark, and remove the mark at the end.
+1. **A way back.** In a SECOND terminal open a root shell now, while sudo still works without a password: `sudo -i`. Keep it open
+   until step 8. Check the other routes: `passwd -S root` (P = root has a password, for the console or `su -`) and
+   `passwd -S OPERATOR`. If the operator account shows `L` (locked, no password) it would lose sudo entirely: set one first
+   (`passwd OPERATOR` as root) and prove it from a NEW ssh session: `sudo -k; sudo -v` asks and accepts it.
+2. **Helpers and groups** (GPU host only):
+   `install -o root -g root -m 0755 gpu-host/sudo/bridgeai_place_token.py /usr/local/sbin/bridgeai-place-token` and
+   `usermod -aG systemd-journal ACCOUNT` (a new ssh session picks the group up). `ls -ld /usr/local/sbin /usr/local/sbin/bridgeai-place-token`:
+   root's, not group- or other-writable.
+3. **Backup** (root shell): `TS=$(date +%Y%m%d-%H%M%S); cp -a /etc/sudoers.d /root/sudoers.d.bak-$TS; ls -l /root/sudoers.d.bak-$TS`
+4. **Timed automatic rollback**: in 10 minutes the backup comes back by itself unless cancelled in step 8:
 
-- `aibridge-readstack STACK FILE [--tail N|--head N|--sha256|--stat|--tables|--sql 'SELECT ...']`, `--list`. STACK is a folder
-  under `stacks/` or `main` (the first stack's `hermes-config` + `user1-workdir`). Only the whitelisted files; never `.env`,
-  `auth.json`, credentials or keys. Every path component is opened without following links from `/`, the file must be regular
-  with one link (the stack folders belong to the host account, which could otherwise plant a link to any file). A database is
-  copied with its `-wal` from the open descriptors into a private temp folder, and the one statement runs with `query_only` and an
-  authorizer that allows only reading (no ATTACH, which would create files as root; no PRAGMA; no VACUUM INTO), 30 s at most.
-  Files on an NFS export with root_squash can not be read by root at all: the helper says so; read them in the stack's container.
-- `aibridge-fw-pinhole list|check|add-guest SUBNET IP PORT COMMENT|rm-guest SUBNET IP PORT|add-host SUBNET PORT COMMENT|rm-host SUBNET PORT [--no-apply]`.
-  The config file is sourced by bash as root, so the helper writes only lines it built from validated parts: the source is a
-  stack subnet inside 172.28.0.0/16, the destination one private address outside it, a port, a comment from a small character
-  set. Atomic write with the same mode, the previous file kept as `.prev`, `bash -n` before the rename, then the firewall restart;
-  if the firewall refuses, the previous file goes back and the firewall is restarted again. One `GUEST_PINHOLES=(` block and one
-  `HOST_PINHOLES=(` block are edited; a `+=` elsewhere is not seen (keep one block per array).
-- `bridgeai-place-token NAME`: NAME as `place.py` allows it, the token file must be root's, 0600, regular, one link.
+   ```
+   systemd-run --unit=sudoers-rollback --on-active=10min /bin/sh -c \
+     "rm -f /etc/sudoers.d/* && cp -a /root/sudoers.d.bak-$TS/. /etc/sudoers.d/ && visudo -c"
+   systemctl list-timers sudoers-rollback.timer
+   ```
+5. **Install the new file.** GPU host first: `sed -i 's/^User_Alias GPU_ACCOUNT = CHANGE_ME$/User_Alias GPU_ACCOUNT = ACCOUNT/' FILE`.
+   Then `visudo -cf FILE && install -o root -g root -m 0440 FILE /etc/sudoers.d/91-aibridge-min && visudo -c`
+   (`91-gpu-host-min` on the GPU host; no `.` or `~` in the name, `@includedir` skips those). On the Docker host this replaces
+   the file of the same name installed on 2026-12-01.
+6. **Remove the blanket rules** (the backup holds them): `grep -l 'NOPASSWD: *ALL' /etc/sudoers.d/*` lists them (the host account's
+   on the GPU host, the operator's on both); `rm` each one, then `visudo -c`. Keep the files of other services (monitoring and so
+   on) as they are.
+7. **Check list**, each from a NEW ssh session (not the root shell). `sudo -n -l CMD` prints the command when allowed and runs
+   nothing.
+   - The host account, Docker host:
+     `sudo -n -l` lists exactly `nft list ruleset`, `aibridge-pinhole list`, `systemctl restart docker-user-fw.service`;
+     `sudo -n /usr/sbin/nft list ruleset >/dev/null && echo ok`; `sudo -n /usr/local/sbin/aibridge-pinhole list >/dev/null && echo ok`;
+     `sudo -n -l /usr/bin/systemctl restart docker-user-fw.service`;
+     refused: `sudo -n -l /usr/local/sbin/aibridge-pinhole add x`, `sudo -n true`.
+   - The host account, GPU host:
+     `sudo -n -l` lists the four aliases; `sudo -n -l /usr/bin/nvidia-smi -pl 130`; `sudo -n -l /usr/bin/systemctl suspend`;
+     `sudo -n -l /usr/local/sbin/gpu-host-sleep-mark 3 build-places`; `sudo -n /usr/local/sbin/bridgeai-place-token NAME >/dev/null && echo ok`
+     (never print the token); `journalctl -t systemd-sleep -n 1 --no-pager >/dev/null && echo journal-ok` (no sudo);
+     refused: `sudo -n true`, `sudo -n -l /usr/bin/cat /etc/shadow`, `sudo -n -l /usr/local/sbin/bridgeai-place start NAME`.
+     The gate keeps setting its power cap: `journalctl --user -u bridgeai-gate -n 50 --no-pager | grep -i sudo` shows no new failure
+     after the next profile change.
+   - The operator account (both hosts): `sudo -k; sudo -n true` fails with "a password is required"; `sudo -v` asks and accepts the
+     password; `sudo -l` shows no `NOPASSWD`.
+   - From the build machine: `python3 aibridge/ops/after_batch.py` (Docker host: `fw_barrier` and `ingress.*` pass; GPU host: its
+     checks pass), and on the GPU host `--place NAME` for a place nobody is using.
+8. **Keep it**: `systemctl stop sudoers-rollback.timer` (the rollback is cancelled), `systemctl list-timers 'sudoers-rollback*'`
+   shows nothing. Only now close the root shell. Remove the maintenance mark of step 0.
+9. **Watch for a day**: `journalctl _COMM=sudo --since -1d --no-pager | grep -E 'command not allowed|a password is required'`.
 
-All three honour their test overrides (paths, the apply command) only when they do not run as root.
+**Rollback** at any time (the root shell, the console, or `su -` with root's password):
+`rm -f /etc/sudoers.d/* && cp -a /root/sudoers.d.bak-$TS/. /etc/sudoers.d/ && visudo -c` (the same command the timer runs;
+`ls -d /root/sudoers.d.bak-*` finds the backup when `$TS` is gone). If a file breaks parsing, sudo refuses EVERY rule, including
+the operator's: that is why step 5 checks with `visudo -cf` first, and why the root shell and the timer stay until step 8.
+
+## The helper in short
+
+`bridgeai-place-token NAME`: NAME as `place.py` allows it (`[a-z][a-z0-9]{1,11}`); `PLACES_ROOT` from root's
+`/etc/default/bridgeai-places` or the default; every path component opened without following links; the token file must be root's,
+0600, regular, with one link. Its test overrides work only when it does not run as root.

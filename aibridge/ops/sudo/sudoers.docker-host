@@ -1,31 +1,29 @@
-# /etc/sudoers.d/91-aibridge-limited on the Docker host: replaces the file with "aibridge ALL=(ALL) NOPASSWD: ALL" (and the two older one-line files
-# aibridge-fw and aibridge-gpu-power, merged here). Install ONLY with the procedure in SUDO_LEAST_PRIVILEGE.md:
-#   visudo -cf THIS_FILE && install -o root -g root -m 0440 THIS_FILE /etc/sudoers.d/91-aibridge-limited
+# /etc/sudoers.d/91-aibridge-min on the Docker host: the host account's passwordless sudo, ONLY the exact commands the automation of
+# this repository runs there. Install ONLY with the procedure in SUDO_LEAST_PRIVILEGE.md (backup, visudo -cf, a root shell kept open,
+# a timed automatic rollback):
+#   visudo -cf THIS_FILE && install -o root -g root -m 0440 THIS_FILE /etc/sudoers.d/91-aibridge-min
 #
-# What the automation needs, nothing else. Exact arguments wherever a command takes options: an iptables option such as
-# --modprobe=PROGRAM runs a program as root, so "iptables *" would be root. Regular expressions (^...$) need sudo >= 1.9.10.
-# No line here is root-equivalent by itself; the host account's docker group membership still is (see the doc).
+# Rule (operator decision 2026-12-02): passwordless sudo only for what a timer, a service or a script of this repository runs;
+# administration goes through the operator's account in the sudo group, WITH a password. Exact arguments everywhere: an option can
+# turn a harmless program into root (iptables --modprobe=PROGRAM, nft -f FILE, journalctl's pager). Every line names the code that
+# runs it. The host account's docker group membership is still root-equivalent (see the doc): this file guards against mistakes and
+# agent sessions, not against a compromised host account.
 
-# provision_stack.sh: a new stack's gateway pinhole is added by re-running the firewall from its root-owned config
+# ops/after_batch.py (the fw_barrier check, its script run on this host over ssh) and ops/ingress_check.py (CMDS["nft"]): read the
+# loaded firewall, read only
+Cmnd_Alias AIB_FW_READ = /usr/sbin/nft list ruleset
+
+# ops/ingress_check.py (CMDS["pinholes"], run by ops/after_batch.py check_ingress): the pinhole lines as the firewall reads them, through
+# the host's root-owned pinhole wrapper (installed by the host's administrator, not by this repository). Only `list`: adding or removing
+# a pinhole is a firewall change, so it is the operator's, with the password.
+Cmnd_Alias AIB_PINHOLE_LIST = /usr/local/sbin/aibridge-pinhole list
+
+# ops/provision_stack.sh (after a new stack, when its nginx cannot reach its waker): re-run the firewall from its root-owned config so
+# the new stack's gateway pinhole is loaded. Bounded: the rules come from root's files, not from the caller.
 Cmnd_Alias AIB_FW_APPLY = /usr/bin/systemctl restart docker-user-fw.service
 
-# read-only views of the firewall (diagnostics); editing pinholes is `aibridge-fw-pinhole add-*|rm-*`, with the operator's password
-Cmnd_Alias AIB_FW_READ = /usr/local/sbin/aibridge-fw-pinhole list, /usr/local/sbin/aibridge-fw-pinhole check, \
-                         /usr/sbin/iptables -S, /usr/sbin/iptables -S DOCKER-USER, /usr/sbin/iptables -L DOCKER-USER -v -n -x, \
-                         /usr/sbin/nft list ruleset
+aibridge ALL=(root) NOPASSWD: AIB_FW_READ, AIB_PINHOLE_LIST, AIB_FW_APPLY
 
-# gpu_power.sh / the gate on a host with a GPU: a power cap in watts, nothing else
-Cmnd_Alias AIB_GPU = /usr/bin/nvidia-smi ^-pl [0-9]{2,3}$
-
-# the root-owned 0600 files Hermes writes in a stack (state.db, logs, .gateway-log.jsonl...): the helper checks its arguments
-Cmnd_Alias AIB_READ = /usr/local/sbin/aibridge-readstack
-
-aibridge ALL=(root) NOPASSWD: AIB_FW_APPLY, AIB_FW_READ, AIB_GPU, AIB_READ
-
-# Site extras (root-owned scripts of this host only, exact arguments), for example a read-only "could it sleep now" check:
-# Cmnd_Alias AIB_SITE = /usr/local/sbin/HOST-SLEEP-SCRIPT --now
-# aibridge ALL=(root) NOPASSWD: AIB_SITE
-
-# The operator's own login account: administration through the sudo group WITH a password (no NOPASSWD: ALL file).
-# Optionally the same read-only helpers without the password:
-# OPERATOR_ACCOUNT ALL=(root) NOPASSWD: AIB_FW_READ, AIB_READ
+# Nothing else is passwordless. In particular (see the doc, "Measured and not allowed"): `aibridge-pinhole add|del`, journalctl reads,
+# iptables, editing /etc/default/aibridge-fw, reading stack files as root, python3/bash/cat/tee as root, the nvidia-smi power cap (this
+# host has no GPU any more). The operator runs those with the password, from the operator's account.
