@@ -84,6 +84,9 @@ c.subprocess.run = lambda *a, **k: R(AB, 1) if "after_batch.py" in " ".join(a[0]
 rc, new, still, summary = c.run_after_batch()
 check("after_batch: NEW and STILL names and the summary line are read", (rc, new, still, summary.startswith("59 checks")) ==
       (1, ["image.hereug"], ["docker_host.inactive.herand", "docker_host.inactive.hertin"], True), (rc, new, still, summary))
+c.subprocess.run = lambda *a, **k: R("\nINCOMPLETE: pve4 went away during the pass (asleep at the start)\n  checks that ran (3): a\n", 3) if "after_batch.py" in " ".join(a[0]) else real_run(*a, **k)
+rc, new, still, summary = c.run_after_batch()
+check("after_batch: an INCOMPLETE pass (rc 3) is named in the summary, with no NEW and no STILL", (rc, new, still, summary.startswith("INCOMPLETE: pve4")), (3, [], [], True))
 
 sent = []
 os.environ.update(CLOSE_REPOS=repo, CLOSE_NOTIFY_CMD="notify-ops")

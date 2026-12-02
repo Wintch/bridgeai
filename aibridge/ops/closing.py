@@ -166,7 +166,7 @@ def run_after_batch():
     out = r.stdout + r.stderr
     new = re.search(r"NEW \(probably this batch\): (.*)", out)
     still = re.search(r"STILL failing: (.*)", out)
-    summary = next((l.strip() for l in out.splitlines() if re.search(r"\d+ checks in", l)), "after_batch: sin resumen")
+    summary = next((l.strip() for l in out.splitlines() if re.search(r"\d+ checks in|^INCOMPLETE:", l.strip())), "after_batch: sin resumen")
     names = lambda m: [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
     return r.returncode, names(new), names(still), summary
 
@@ -435,6 +435,8 @@ def main(argv=None, spawn=None):
             pending.append("el deploy falló")
     rc, new, still, summary = run_after_batch()
     lines.append(f"3. after_batch: {summary}")
+    if rc == 3:      # B24: a pass that lost a host (asleep or gone partway) checked nothing it could count: not a clean close
+        pending.append("after_batch incompleto (un equipo se durmió o dejó de responder; no se comparó ni se guardó la línea de base)")
     if new:
         lines.append("   NUEVAS (hay que avisar): " + ", ".join(new))
     if still:

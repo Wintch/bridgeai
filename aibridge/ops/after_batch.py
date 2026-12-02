@@ -19,6 +19,13 @@ last 2 deploys that ran it). Each check prints ok / FAIL with a short detail. Ag
 the batch probably broke it), STILL (known), or a check is FIXED. A failure that matches a person-facing feature prints the
 feature_status.py line to tell people, for the operator to run (or not). Exit 1 when anything NEW failed.
 
+Exit codes: 0 complete pass, nothing NEW; 1 complete pass, something NEW failed; 2 usage error (argparse); 3 INCOMPLETE pass (B24).
+An incomplete pass is one where a host the pass needs (the Docker host, the GPU host once it answered) was asleep at the start or stopped
+answering partway (ssh exit 255 / timeout after it had answered, or the wake service saying it sleeps). It prints "INCOMPLETE: <host> went
+away during the pass" with the checks that ran and those that did not, marks every check it could not run as "not run" (never a failure,
+never NEW), and does NOT write the baseline (BUILD_DIR/out/after-batch.json): a half pass is no evidence (2026-11-30: pve4 fell asleep mid
+pass, docker_host.ssh showed as NEW and the half pass replaced the baseline). The one test of "did the host answer" is HostLink (below).
+
 Build age (operator, 2026-12-01): every pass also reads which build each stack's brain and each desktop place runs and since when
 (docker_host.build.<stack>, gpu.build.<place>), and tells the ops bot (notify on the Docker host, deduplicated, resolved when fine again):
 builds older than BUILD_MAX_AGE_D days (by the rev's commit date; one alert for all such stacks and one for all such places), a unit behind the newest build (BUILD_DIR/out/DEPLOYED, or a place's
@@ -98,13 +105,83 @@ def settings():
 class Pass:
     def __init__(self):
         self.res = {}          # name -> (ok, detail)
+        self.not_run = {}      # name -> why: a check that could not run because its host went away (never a failure)
 
     def add(self, name, ok, detail=""):
         self.res[name] = (bool(ok), str(detail)[:200])
         print(f"{'ok  ' if ok else 'FAIL'}  {name}" + (f": {detail}" if detail else ""), flush=True)
 
+    def stage(self, *targets):
+        return Stage(self, targets)
+
+
+class Stage:
+    """A block of checks that talk to some ssh targets. When one of them went away (HostLink) by the end of the block, the FAILURES the block
+    added are not findings (the host stopping is the likely cause: docker_host.ssh, tgapi_read.run, a battery task): they leave the results
+    and are listed as not run. The ok lines the block did get stay: they happened."""
+    def __init__(self, p, targets):
+        self.p, self.targets = p, [t for t in targets if t]
+
+    def __enter__(self):
+        self.before = dict(self.p.res)
+        return self
+
+    def __exit__(self, *exc):
+        if exc[0] is None and any(LINK.gone(t) for t in self.targets):
+            for n in [n for n, v in self.p.res.items() if self.before.get(n) is not v and not v[0]]:
+                self.p.not_run[n] = "its host went away while it ran"
+                if n in self.before:
+                    self.p.res[n] = self.before[n]
+                else:
+                    del self.p.res[n]
+                print(f"NOT RUN  {n}: its host went away while it ran")
+        return False
+
+
+def link_lost(rc):
+    """True when an ssh call did not reach (or lost) its host rather than the remote command failing: ssh's own exit 255 (No route to
+    host, connection refused/reset/closed, no resolve) and our timeout (124). A remote command's own exit codes are anything else."""
+    return rc in (255, 124)
+
+
+class HostLink:
+    """The ONE source of truth for "did the host answer" during a pass. Every ssh() call of the pass is noted here. A target is GONE (and never
+    called again this pass: its later calls come back at once as 255) when a call fails the link_lost way after it had answered before (or
+    spoke before dying: output on a 255), or when the first failure comes while `probe(target)` says it sleeps (the wake service)."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.active, self.probe = False, None
+        self.answered, self.lost = {}, {}
+
+    def gone(self, target):
+        return bool(target) and target in self.lost
+
+    def note(self, target, rc, out=""):
+        if not link_lost(rc):
+            self.answered[target] = self.answered.get(target, 0) + 1
+        elif target not in self.lost:
+            if self.answered.get(target) or (out or "").strip():
+                self.lost[target] = "stopped answering after it had answered"
+            elif self.probe and self.probe(target):
+                self.lost[target] = "asleep (wake service)"
+
+
+LINK = HostLink()
+
 
 def ssh(target, script, alias=None, timeout=60, stdin=None):
+    """ssh_raw, watched by LINK during a pass: a target that went away is not called again (it answers 255 at once, no 5 s wait per check)."""
+    if LINK.active and LINK.gone(target):
+        return 255, "", "not tried: the host went away earlier in this pass"
+    rc, out, err = ssh_raw(target, script, alias, timeout, stdin)
+    if LINK.active:
+        LINK.note(target, rc, out)
+    return rc, out, err
+
+
+def ssh_raw(target, script, alias=None, timeout=60, stdin=None):
     """Runs `script` with bash on the target; with `stdin`, `script` is the remote command line and `stdin` is fed to it."""
     remote = script if stdin is not None else "bash -s"
     cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5"] + (["-o", f"HostKeyAlias={alias}"] if alias else []) + [target, remote]
@@ -650,6 +727,7 @@ PY
 '''
 
 
+RC_INCOMPLETE = 3       # exit code of a pass that lost a host (header)
 BUILD_MAX_AGE_D = 7     # a running build older than this: alert (operator, 2026-12-01)
 BEHIND_H = 6            # behind the newest build longer than this: alert (the same limit as deploy.update's "still pending")
 REVIEW_H = 24           # behind and in use the whole time this long: one review with a proposal, not more waiting
@@ -1278,7 +1356,56 @@ def battery_checks(conf, p, which, since=None, if_gpu_awake=False, ag=None, worl
         p.add(f"guest.battery.{r['id']}", r["status"] == "pass", d)
 
 
+def host_label(conf, target):
+    """A target's name for people: the Docker host's and the GPU host's machine names, else the target as given."""
+    if target and target == conf.get("AIBRIDGE_HOST"):
+        return machine_name(conf.get("DOCKER_HOST_MACHINE") or os.environ.get("DOCKER_HOST_MACHINE"), "pve4")
+    if target and target == conf.get("GPU_HOST"):
+        return machine_name(conf.get("GPU_MACHINE"), "gpu")
+    return str(target)
+
+
+def host_prefixes(conf, target):
+    """The check families that need a host (to name, from the last baseline, what could not run when it is gone)."""
+    if target and target == conf.get("AIBRIDGE_HOST"):
+        return ("docker_host.", "tgapi_read.", "guest.", "offered.", "deploy.",
+                "unlock." + machine_name(conf.get("DOCKER_HOST_MACHINE") or os.environ.get("DOCKER_HOST_MACHINE"), "pve4") + ".")
+    if target and target == conf.get("GPU_HOST"):
+        return ("gpu.", "place.", "unlock." + machine_name(conf.get("GPU_MACHINE"), "gpu") + ".")
+    return ()
+
+
+def report_incomplete(conf, p, prev, gone):
+    """Prints the INCOMPLETE report of a pass that lost a host (gone: {target: reason}): which checks ran, which did not. Pure apart from the
+    printing; the checks that did not run are those dropped from a stage plus the last baseline's checks of that host that this pass has
+    no result for. None of them is a failure and none is compared with the baseline."""
+    not_run = dict(p.not_run)
+    for t in gone:
+        for n in prev:
+            if n.startswith(host_prefixes(conf, t)) and n not in p.res:
+                not_run.setdefault(n, f"{host_label(conf, t)} went away")
+    for t, why in gone.items():
+        print(f"\nINCOMPLETE: {host_label(conf, t)} went away during the pass" + (" (asleep at the start)" if why == "asleep at the start" else f" ({why})"))
+    print(f"  checks that ran ({len(p.res)}): " + (", ".join(sorted(p.res)) or "none"))
+    print(f"  checks that did not run, not a failure ({len(not_run)}): " + (", ".join(sorted(not_run)) or "none known (the baseline has none of that host's)"))
+    bad = sorted(n for n, (ok, _) in p.res.items() if not ok)
+    if bad:
+        print("  failing among those that ran (not compared with the baseline, not NEW or STILL): " + ", ".join(bad))
+    print("  the baseline is left as it was; run the pass again with the host awake")
+    return not_run
+
+
 def main(argv):
+    """Runs the pass with every ssh watched (LINK); an incomplete pass exits 3 and writes nothing."""
+    LINK.reset()
+    LINK.active = True
+    try:
+        return run_pass(argv)
+    finally:
+        LINK.reset()
+
+
+def run_pass(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--wake", action="store_true")
     ap.add_argument("--place")
@@ -1292,27 +1419,30 @@ def main(argv):
     t_all = time.time()
     known, builds = [], []
     dh_asleep = bool(conf.get("AIBRIDGE_HOST")) and docker_host_asleep(conf)
+    LINK.probe = lambda t: t == conf.get("AIBRIDGE_HOST") and docker_host_asleep(conf)   # a first failure while the wake service says asleep
     if dh_asleep:
         # asleep by design (pve4-dormir): its checks are not run and the last pass's results are kept, not counted as failures
-        print("      Docker host asleep (wake service): its checks are not run this time; the previous results stay")
+        print("      Docker host asleep (wake service): its checks are not run this time; the pass will be INCOMPLETE")
+        LINK.lost[conf["AIBRIDGE_HOST"]] = "asleep at the start"
     elif conf.get("AIBRIDGE_HOST"):
-        ue = json.dumps({"expect": unlock_expect().get("docker_host") or {}})
-        rc, out, err = ssh(conf["AIBRIDGE_HOST"], f"ARCHIVE_EXEMPT={shlex.quote(conf.get('ARCHIVE_EXEMPT', ''))}\nUNLOCKS_EXPECT={shlex.quote(ue)}\n"
-                           + DOCKER_HOST_SCRIPT, timeout=120)
-        p.add("docker_host.ssh", rc == 0, err.strip()[-120:] if rc else "")
-        parse_lines(out, p, "docker_host")
-        rows, _ = build_rows(out)
-        builds += rows
-        parse_lines(out, p, "unlock." + machine_name(conf.get("DOCKER_HOST_MACHINE") or os.environ.get("DOCKER_HOST_MACHINE"), "pve4"), "UNLOCK")
-        known = [l[6:] for l in out.splitlines() if l.startswith("KNOWN ") and "no known problems" not in l]
-        check_tgapi_read(conf, p)    # a throwaway container as the agent's uid: can it still list the Bot API folder (never the stack's own container)
-        dep = last_deploy()
-        if dep and time.time() - dep[0] < 12 * 3600:
-            script = "set -- " + " ".join(shlex.quote(x) for x in (str(dep[0]), *dep[1])) + "\n" + DEPLOY_SCRIPT
-            rc, out, err = ssh(conf["AIBRIDGE_HOST"], script, timeout=260)   # the asleep check may wait up to 3 min for the waker
+        with p.stage(conf["AIBRIDGE_HOST"]):
+            ue = json.dumps({"expect": unlock_expect().get("docker_host") or {}})
+            rc, out, err = ssh(conf["AIBRIDGE_HOST"], f"ARCHIVE_EXEMPT={shlex.quote(conf.get('ARCHIVE_EXEMPT', ''))}\nUNLOCKS_EXPECT={shlex.quote(ue)}\n"
+                               + DOCKER_HOST_SCRIPT, timeout=120)
+            p.add("docker_host.ssh", rc == 0, err.strip()[-120:] if rc else "")
             parse_lines(out, p, "docker_host")
-        elif dep:
-            print(f"      last deploy {(time.time() - dep[0]) / 3600:.0f} h ago: its recreates are not checked any more")
+            rows, _ = build_rows(out)
+            builds += rows
+            parse_lines(out, p, "unlock." + machine_name(conf.get("DOCKER_HOST_MACHINE") or os.environ.get("DOCKER_HOST_MACHINE"), "pve4"), "UNLOCK")
+            known = [l[6:] for l in out.splitlines() if l.startswith("KNOWN ") and "no known problems" not in l]
+            check_tgapi_read(conf, p)    # a throwaway container as the agent's uid: can it still list the Bot API folder (never the stack's own container)
+            dep = last_deploy()
+            if dep and time.time() - dep[0] < 12 * 3600:
+                script = "set -- " + " ".join(shlex.quote(x) for x in (str(dep[0]), *dep[1])) + "\n" + DEPLOY_SCRIPT
+                rc, out, err = ssh(conf["AIBRIDGE_HOST"], script, timeout=260)   # the asleep check may wait up to 3 min for the waker
+                parse_lines(out, p, "docker_host")
+            elif dep:
+                print(f"      last deploy {(time.time() - dep[0]) / 3600:.0f} h ago: its recreates are not checked any more")
     if conf.get("WAKE_URL"):
         code, body = http(conf["WAKE_URL"].rstrip("/") + "/estado")
         try:
@@ -1342,31 +1472,33 @@ def main(argv):
             p.add("gpu.wake", ssh_s is not None and ssh_s < 60, f"ssh after {ssh_s:.1f} s" if ssh_s else f"no ssh in 90 s (wake answered {code})")
             awake = ssh_s is not None
         if awake:
-            rc, out, err = ssh(gh, GPU_SCRIPT, alias)
-            parse_lines(out, p, "gpu")
-            rows, _ = build_rows(out)
-            builds += rows
-            try:
-                remote, stdin = gpu_unlocks_cmd(conf)
-                rc, out, err = ssh(gh, remote, alias, timeout=60, stdin=stdin)
-                parse_lines(out, p, "unlock." + machine_name(conf.get("GPU_MACHINE"), "gpu"), "UNLOCK")
-            except OSError as e:
-                print(f"      gpu unlocks: not read ({type(e).__name__})")
-            caps = os.path.join(os.path.dirname(os.path.dirname(HERE)), "gpu-host", "host_caps.py")
-            if os.path.exists(caps):   # every place image against this host (REQUIREMENTS.md); an image without the label is only noted
-                imgs = ssh(gh, "docker images --format '{{.Repository}}:{{.Tag}}' | grep '^bridgeai-place' | sort", alias)[1].split()
-                if imgs:
-                    rc, out, err = ssh(gh, "python3 - check " + " ".join(shlex.quote(i) for i in imgs), alias, timeout=60, stdin=open(caps).read())
-                    for line in out.splitlines():
-                        img, _, verdict = line.partition(": ")
-                        p.add(f"gpu.requires.{img.split(':')[0]}", not verdict.startswith("MISSING"), verdict)
-            if a.place and conf.get("GATE_PORT") and conf.get("PLACES_DIR"):
-                script = "set -- " + " ".join(shlex.quote(x) for x in (a.place, conf["GATE_PORT"], conf["PLACES_DIR"])) + "\n" + PLACE_SCRIPT
-                rc, out, err = ssh(gh, script, alias, timeout=240)
-                parse_lines(out, p, "place")
+            with p.stage(gh):
+                rc, out, err = ssh(gh, GPU_SCRIPT, alias)
+                parse_lines(out, p, "gpu")
+                rows, _ = build_rows(out)
+                builds += rows
+                try:
+                    remote, stdin = gpu_unlocks_cmd(conf)
+                    rc, out, err = ssh(gh, remote, alias, timeout=60, stdin=stdin)
+                    parse_lines(out, p, "unlock." + machine_name(conf.get("GPU_MACHINE"), "gpu"), "UNLOCK")
+                except OSError as e:
+                    print(f"      gpu unlocks: not read ({type(e).__name__})")
+                caps = os.path.join(os.path.dirname(os.path.dirname(HERE)), "gpu-host", "host_caps.py")
+                if os.path.exists(caps):   # every place image against this host (REQUIREMENTS.md); an image without the label is only noted
+                    imgs = ssh(gh, "docker images --format '{{.Repository}}:{{.Tag}}' | grep '^bridgeai-place' | sort", alias)[1].split()
+                    if imgs:
+                        rc, out, err = ssh(gh, "python3 - check " + " ".join(shlex.quote(i) for i in imgs), alias, timeout=60, stdin=open(caps).read())
+                        for line in out.splitlines():
+                            img, _, verdict = line.partition(": ")
+                            p.add(f"gpu.requires.{img.split(':')[0]}", not verdict.startswith("MISSING"), verdict)
+                if a.place and conf.get("GATE_PORT") and conf.get("PLACES_DIR"):
+                    script = "set -- " + " ".join(shlex.quote(x) for x in (a.place, conf["GATE_PORT"], conf["PLACES_DIR"])) + "\n" + PLACE_SCRIPT
+                    rc, out, err = ssh(gh, script, alias, timeout=240)
+                    parse_lines(out, p, "place")
         else:
             print("      gpu host asleep: not checked (--wake to wake it)")
-    check_offered(conf, p, bool(gh) and awake)
+    with p.stage(conf.get("AIBRIDGE_HOST"), gh):
+        check_offered(conf, p, bool(gh) and awake)
     if builds:
         dep = last_deploy()
         units = []
@@ -1382,11 +1514,13 @@ def main(argv):
         alerts, handed = zabbix_owned(alerts, zbx)
         if watch:
             alerts, checked = for_watch(alerts, checked)
-        sent = send_build_alerts(conf, alerts, checked, handed=handed) if not dh_asleep else False
+        sent = send_build_alerts(conf, alerts, checked, handed=handed) if not LINK.lost else False
         print(f"      build age: {len(builds)} checked, {len(alerts)} alert(s)" + (" sent to the ops bot" if sent else " (not sent)")
               + (" (stacks: the build watch)" if watch else "")
               + ("" if zbx is None else f"; Zabbix: {zbx[1]}" + ("" if zbx[0] else " (after_batch sends the age alert itself)")))
-    if a.chat and conf.get("AIBRIDGE_HOST"):
+    if a.chat and LINK.gone(conf.get("AIBRIDGE_HOST")):
+        print("      chat: not run, the Docker host went away")
+    elif a.chat and conf.get("AIBRIDGE_HOST"):
         # The guest may be asleep (the waker manages it): start it under its recreate lock (the waker then leaves it alone), wait for /health;
         # once the lock is let go the waker puts it back to sleep. /health is waited for even when the guest looks running: right after a
         # deploy it may be a boot the waker is putting back to sleep, and a chat sent then failed in 21 ms (2026-11-30). If it stops while
@@ -1399,17 +1533,22 @@ cd ~/aibridge/guests/prueba && K=$(grep -i "API key" credentials.txt | head -1 |
 w=0; while :; do s=$(date +%s%N); r=$(curl -s -m120 -H "Authorization: Bearer $K" -H "Content-Type: application/json" -d '{"model":"hermes-agent","messages":[{"role":"user","content":"Respondé solo: ok"}]}' "$U/chat/completions"); t=$(( ($(date +%s%N)-s)/1000000 ))
 echo "$r" | grep -q runtime_draining && [ "$w" -lt 20 ] || break; w=$((w+1)); sleep 3; done
 echo "$r" | grep -q '"content"' && echo "CHECK chat ok answered in ${t} ms (after ${w} retry(ies) while the runtime was attaching)" || echo "CHECK chat fail no answer in ${t} ms: $(echo "$r" | grep -oE '\"code\": *\"[a-z_]+\"' | head -1)"'''
-        rc, out, err = ssh(conf["AIBRIDGE_HOST"], script, timeout=520)   # lock 120 s + boot 180 s + attach retries 60 s + chat 120 s
-        parse_lines(out, p, "guest")
-    if a.battery and dh_asleep:   # the guest lives there: its wake and file reads would fail, and that is no finding (the last results stay)
-        print("      battery: not run, the Docker host is asleep (the previous results stay)")
+        with p.stage(conf["AIBRIDGE_HOST"]):
+            rc, out, err = ssh(conf["AIBRIDGE_HOST"], script, timeout=520)   # lock 120 s + boot 180 s + attach retries 60 s + chat 120 s
+            parse_lines(out, p, "guest")
+    if a.battery and LINK.gone(conf.get("AIBRIDGE_HOST")):   # the guest lives there: its wake and file reads would fail, and that is no finding
+        print("      battery: not run, the Docker host is asleep or went away")
     elif a.battery:
-        battery_checks(conf, p, a.battery, a.battery_since, a.battery_if_gpu_awake)
+        with p.stage(conf.get("AIBRIDGE_HOST")):
+            battery_checks(conf, p, a.battery, a.battery_since, a.battery_if_gpu_awake)
 
     try:
         prev = json.load(open(STATE)).get("res", {})
     except (OSError, ValueError):
         prev = {}
+    if LINK.lost:     # B24: a pass that lost a host is no evidence: nothing NEW, nothing written
+        report_incomplete(conf, p, prev, dict(LINK.lost))
+        return RC_INCOMPLETE
     new = [n for n, (ok, _) in p.res.items() if not ok and prev.get(n, [True])[0]]
     still = [n for n, (ok, _) in p.res.items() if not ok and n in prev and not prev[n][0]]
     fixed = [n for n, (ok, _) in p.res.items() if ok and n in prev and not prev[n][0]]
