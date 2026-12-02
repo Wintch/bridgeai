@@ -154,7 +154,7 @@ check("offered: uncovered = bots with no host serving it; a sleeping host never 
       ab.uncovered(gaps), {"upscale": ["one", "two"]})
 # ---- the guest chat check waits for /health even when the guest looks running (a boot the waker is putting to sleep), restarts it if it stops
 import inspect
-src = inspect.getsource(ab.main)
+src = inspect.getsource(ab.run_pass)
 gs = src[src.index("guest-prueba.recreate.lock"):src.index("parse_lines(out, p, \"guest\")")]
 check("guest chat: /health is always waited for, and a stopped guest is started again inside the wait loop",
       ("for i in $(seq 1 60); do [ \"$(docker inspect" in gs and "|| docker start guest-prueba" in gs and "{ up=1; break; }" in gs), True)
@@ -237,7 +237,7 @@ check("GPU host without GPU_REPO: unlocks.py on stdin, this repo's profiles, the
 check("expected values: the shipped example when BUILD_DIR has none", sorted(ab.unlock_expect(ab.UNLOCKS_EXAMPLE)), ["docker_host", "gpu_host", "pc"])
 check("expected values: an unreadable file gives none, not a crash", ab.unlock_expect("/nonexistent/unlocks.json"), {})
 check("the battery is not run while the Docker host sleeps (its guest lives there: no false FAIL)",
-      ("dh_asleep = bool(conf.get(\"AIBRIDGE_HOST\")) and docker_host_asleep(conf)" in src, "if a.battery and dh_asleep:" in src), (True, True))
+      ("dh_asleep = bool(conf.get(\"AIBRIDGE_HOST\")) and docker_host_asleep(conf)" in src, "if a.battery and LINK.gone(conf.get(\"AIBRIDGE_HOST\")):" in src), (True, True))
 # ---- build age (A1): BUILD lines in, checks and ops-bot alerts out
 NOWB = 1_800_000_000
 iso = lambda t: ab.datetime.datetime.fromtimestamp(t, ab.datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
@@ -400,6 +400,111 @@ check("Bot API read: a failure means the person-facing feature 'voice', in plain
       (key, "Telegram" in words and words.startswith("Los audios, fotos y documentos")), ("voice", True))
 check("main runs the Bot API check against the Docker host on every pass (not only after a deploy)",
       "check_tgapi_read(conf, p)" in src and src.index("check_tgapi_read(conf, p)") < src.index("dep = last_deploy()", src.index("check_tgapi_read(conf, p)") - 400), True)
+
+# ---- B24: an incomplete pass (a host asleep at the start or gone partway) is never evidence and never replaces the baseline
+import contextlib, io, json, tempfile
+check("link_lost: ssh's exit 255 and our timeout (124) are a host that did not answer; a remote command's own codes are not",
+      [ab.link_lost(rc) for rc in (0, 1, 2, 124, 255)], [False, False, False, True, True])
+lk = ab.HostLink()
+lk.note("h", 255, "")
+check("HostLink: a first failure with no sign of sleep is not 'gone' (a genuine failure, as today)", lk.gone("h"), False)
+lk.note("h", 0, "ok"); lk.note("h", 255, "")
+check("HostLink: a failure after it answered is gone", (lk.gone("h"), lk.gone("other")), (True, False))
+lk = ab.HostLink(); lk.note("h", 255, "CHECK a ok\n")
+check("HostLink: a connection that spoke and then died is gone", lk.gone("h"), True)
+lk = ab.HostLink(); lk.probe = lambda t: True; lk.note("h", 255, "")
+check("HostLink: a first failure while the wake service says asleep is gone", lk.gone("h"), True)
+
+B24_MAIN = "CHECK waker ok active\nCHECK disk ok 90 GB free\n"
+B24_BASE = {"at": 1, "res": {"docker_host.ssh": [True, ""], "docker_host.waker": [True, "active"], "docker_host.disk": [True, "x"],
+                              "tgapi_read.x": [True, "fine"], "wake_service": [True, ""], "gpu.gate": [False, "old failure"]}}
+
+
+def b24_run(ssh_for, wake_for, args=()):
+    """Runs ab.main() offline: fake ssh transport (ssh_for(n, target, script, stdin) -> (rc, out, err), n = calls so far), fake wake
+    service (wake_for(n) -> JSON text of /estado), every other check stubbed. Returns (rc, output, baseline bytes before, after, ssh calls)."""
+    d = tempfile.mkdtemp()
+    state = os.path.join(d, "out", "after-batch.json")
+    os.makedirs(os.path.dirname(state))
+    open(state, "w").write(json.dumps(B24_BASE, indent=1))
+    before = open(state, "rb").read()
+    calls, hits = [], [0]
+    def raw(target, script, alias=None, timeout=60, stdin=None):
+        calls.append((target, script if stdin is None else stdin))
+        return ssh_for(len(calls), target, script, stdin)
+    def fake_http(url, timeout=5, ctx=None):
+        hits[0] += 1
+        return 200, wake_for(hits[0]).encode()
+    saved = {k: getattr(ab, k) for k in ("STATE", "BUILD_DIR", "settings", "ssh_raw", "http", "check_unlocks_local", "check_pipeline_phases",
+                                          "check_design", "check_door", "prompt_budget_lines", "last_deploy", "unlock_expect")}
+    ab.STATE, ab.BUILD_DIR = state, d
+    ab.settings = lambda: {"AIBRIDGE_HOST": "u@h", "WAKE_URL": "http://wake.invalid/despertar"}
+    ab.ssh_raw, ab.http = raw, fake_http
+    ab.check_unlocks_local = ab.check_pipeline_phases = ab.check_design = ab.check_door = lambda *a, **k: None
+    ab.prompt_budget_lines, ab.last_deploy, ab.unlock_expect = (lambda: []), (lambda *a, **k: None), (lambda *a, **k: {})
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = ab.main(list(args))
+    finally:
+        for k, v in saved.items():
+            setattr(ab, k, v)
+    return rc, buf.getvalue(), before, open(state, "rb").read(), calls
+
+
+def b24_ssh(lose_from=None):
+    """Answers every call like the Docker host does until call number `lose_from`, then like a host that fell asleep."""
+    def f(n, target, script, stdin):
+        if lose_from is not None and n >= lose_from:
+            return 255, "", "ssh: connect to host h port 22: No route to host"
+        if stdin == ab.OFFERED_PY:
+            return 0, json.dumps({"hosts": {}, "stacks": {}}), ""
+        if "TGPY" in script:
+            return 0, "CHECK tgapi_read.x ok uid 10001 lists all 1 folder(s)\n", ""
+        return 0, B24_MAIN, ""
+    return f
+
+
+awake = lambda n: '{"pve4": {"despierta": true}}'
+rc, out, before, after, calls = b24_run(b24_ssh(), awake)
+check("B24 complete pass: exit 0, baseline written as before (new results in, the old ones kept)",
+      (rc, after != before, json.loads(after)["res"]["docker_host.waker"], "gpu.gate" in json.loads(after)["res"], "INCOMPLETE" in out, len(calls)),
+      (0, True, [True, "active"], True, False, 3))
+
+rc, out, before, after, calls = b24_run(b24_ssh(lose_from=2), awake)
+check("B24 host gone after the first check: INCOMPLETE, exit 3, baseline byte-identical",
+      (rc, after == before, "INCOMPLETE: pve4 went away during the pass" in out), (3, True, True))
+check("B24 host gone: no NEW, no STILL, no summary of a compared pass; the failed tgapi/offered runs are 'not run', not failures",
+      ("NEW (probably" in out, "STILL failing" in out, " checks in " in out, "FAIL  tgapi_read.run" in out), (False, False, False, True))
+ran = next(l for l in out.splitlines() if l.startswith("  checks that ran")); notrun = next(l for l in out.splitlines() if l.startswith("  checks that did not run"))
+check("B24 host gone: the checks that did run are listed, and those that could not (incl. the baseline's of that host) are not run",
+      ("docker_host.waker" in ran and "docker_host.disk" in ran, "docker_host.ssh" in ran, "tgapi_read.run" in notrun, "tgapi_read.x" in notrun,
+       "offered.read" in notrun, "tgapi_read" in ran, "wake_service" in ran),
+      (True, True, True, True, True, False, True))
+check("B24 host gone: the calls after the loss were not tried (one real attempt after the answered one for tgapi, none for offered)",
+      len(calls), 2)
+
+rc, out, before, after, calls = b24_run(b24_ssh(), lambda n: '{"pve4": {"despierta": false}}')
+check("B24 host asleep from the start: INCOMPLETE, exit 3, nothing ran on it, baseline byte-identical",
+      (rc, after == before, calls, "INCOMPLETE: pve4 went away during the pass (asleep at the start)" in out, "NEW (probably" in out),
+      (3, True, [], True, False))
+notrun = next(l for l in out.splitlines() if l.startswith("  checks that did not run"))
+check("B24 host asleep from the start: its baseline checks are listed as not run (docker_host.ssh is not a failure)",
+      ("docker_host.waker" in notrun, "tgapi_read.x" in notrun, "docker_host.ssh" in notrun, "FAIL  docker_host" in out), (True, True, True, False))
+
+# the wake service is asked again on a first failure: the host fell asleep during the very first call
+asked = []
+def sleepy(n):
+    asked.append(n)
+    return '{"pve4": {"despierta": true}}' if n == 1 else '{"pve4": {"despierta": false}}'
+rc, out, before, after, calls = b24_run(b24_ssh(lose_from=1), sleepy)
+check("B24 the first ssh fails and the wake service now says asleep: INCOMPLETE, docker_host.ssh is 'not run' (not a failure), baseline untouched",
+      (rc, after == before, "NOT RUN  docker_host.ssh" in out, "NEW (probably" in out), (3, True, True, False))
+
+# a host that is awake per the wake service and fails its very first ssh is a genuine failure, exactly as before
+rc, out, before, after, calls = b24_run(b24_ssh(lose_from=1), awake)
+check("B24 a first ssh failure while the wake service says awake stays a real failure (NEW, exit 1, baseline written)",
+      (rc, after != before, "NEW (probably this batch): docker_host.ssh" in out, "INCOMPLETE" in out), (1, True, True, False))
 
 if fails:
     print("after_batch_selftest: FAIL\n  " + "\n  ".join(fails))
