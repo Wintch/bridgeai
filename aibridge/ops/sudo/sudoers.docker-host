@@ -20,7 +20,8 @@ Cmnd_Alias AIB_PINHOLE_LIST = /usr/local/sbin/aibridge-pinhole list
 
 # ops/provision_stack.sh (after a new stack, when its nginx cannot reach its waker): re-run the firewall from its root-owned config so
 # the new stack's gateway pinhole is loaded. Bounded: the rules come from root's files, not from the caller.
-Cmnd_Alias AIB_FW_APPLY = /usr/bin/systemctl restart docker-user-fw.service
+# reset-failed first: back-to-back restarts can leave the unit in start-limit-hit, where a restart alone fails (2026-12-01)
+Cmnd_Alias AIB_FW_APPLY = /usr/bin/systemctl reset-failed docker-user-fw.service, /usr/bin/systemctl restart docker-user-fw.service
 
 aibridge ALL=(root) NOPASSWD: AIB_FW_READ, AIB_PINHOLE_LIST, AIB_FW_APPLY
 

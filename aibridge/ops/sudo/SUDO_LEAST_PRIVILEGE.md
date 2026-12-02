@@ -40,7 +40,7 @@ The operator's login account gets **no file**: it keeps the sudo group (`%sudo A
 |---|---|---|
 | `/usr/sbin/nft list ruleset` | `ops/after_batch.py` fw_barrier check (the script it runs on the host, line ~386); `ops/ingress_check.py` `CMDS["nft"]` (line 42) | sudo log: every after_batch pass since the account's 2026-12-01 narrowing |
 | `/usr/local/sbin/aibridge-pinhole list` | `ops/ingress_check.py` `CMDS["pinholes"]` (line 41), run by `after_batch.py` `check_ingress` | sudo log: every after_batch pass |
-| `/usr/bin/systemctl restart docker-user-fw.service` | `ops/provision_stack.sh` line 156 (a new stack whose nginx can not reach its waker) | the code; the sudo log shows the restart while it was allowed. Refused on the host today: the one-line file for it was removed with the blanket rule on 2026-12-01, so the script only warns |
+| `/usr/bin/systemctl reset-failed docker-user-fw.service`, `/usr/bin/systemctl restart docker-user-fw.service` | `ops/provision_stack.sh` line 156 (reset-failed first: back-to-back restarts left the unit in start-limit-hit on 2026-12-01, where a restart alone fails) (a new stack whose nginx can not reach its waker) | the code; the sudo log shows the restart while it was allowed. Refused on the host today: the one-line file for it was removed with the blanket rule on 2026-12-01, so the script only warns |
 
 `aibridge-pinhole` is the host's root-owned pinhole wrapper, installed by the host's administrator (not by this repository).
 
@@ -111,8 +111,13 @@ for everything else (check it as both below).
 1. **A way back.** In a SECOND terminal open a root shell now, while sudo still works without a password: `sudo -i`. Keep it open
    until step 8. Check the other routes: `passwd -S root` (P = root has a password, for the console or `su -`) and
    `passwd -S OPERATOR`. If the operator account shows `L` (locked, no password) it would lose sudo entirely: set one first
-   (`passwd OPERATOR` as root) and prove it from a NEW ssh session: `sudo -k; sudo -v` asks and accepts it.
-2. **Helpers and groups** (GPU host only):
+   (`passwd OPERATOR` as root) and prove it from a NEW ssh session: `sudo -k; sudo -v` asks and accepts it. Before setting it:
+   `sshd -T | grep -E 'passwordauthentication|kbdinteractive'` should say `no` (with `yes` the account starts accepting ssh logins
+   by password; keys keep working either way), and `id OPERATOR` must list the `sudo` group, or removing its file in step 6
+   leaves it with no sudo even with a password.
+2. **Helpers and groups** (GPU host only). First `sudo --version`: it must be 1.9.10 or newer. An older sudo (1.9.9 on Ubuntu
+   22.04) takes the `^...$` rules as plain text: no syntax error, `visudo -cf` passes, they never match, and the gate's power cap
+   stops in silence. The check list's `sudo -n -l /usr/bin/nvidia-smi -pl 130` is the test that catches it.
    `install -o root -g root -m 0755 gpu-host/sudo/bridgeai_place_token.py /usr/local/sbin/bridgeai-place-token` and
    `usermod -aG systemd-journal ACCOUNT` (a new ssh session picks the group up). `ls -ld /usr/local/sbin /usr/local/sbin/bridgeai-place-token`:
    root's, not group- or other-writable.
@@ -134,7 +139,9 @@ for everything else (check it as both below).
 7. **Check list**, each from a NEW ssh session (not the root shell). `sudo -n -l CMD` prints the command when allowed and runs
    nothing.
    - The host account, Docker host:
-     `sudo -n -l` lists exactly `nft list ruleset`, `aibridge-pinhole list`, `systemctl restart docker-user-fw.service`;
+     `sudo -n -l` lists exactly the lines of `91-aibridge-min` (`nft list ruleset`, `aibridge-pinhole list`, `systemctl reset-failed`
+     and `systemctl restart docker-user-fw.service`) plus the host's own sleep-reasons rule (`aibridge-motivos-dormir`, its own file:
+     it stays; never remove it to make this list match);
      `sudo -n /usr/sbin/nft list ruleset >/dev/null && echo ok`; `sudo -n /usr/local/sbin/aibridge-pinhole list >/dev/null && echo ok`;
      `sudo -n -l /usr/bin/systemctl restart docker-user-fw.service`;
      refused: `sudo -n -l /usr/local/sbin/aibridge-pinhole add x`, `sudo -n true`.

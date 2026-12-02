@@ -28,6 +28,7 @@ A=aibridge
 can  $A /usr/sbin/nft list ruleset
 can  $A /usr/local/sbin/aibridge-pinhole list
 can  $A /usr/bin/systemctl restart docker-user-fw.service
+can  $A /usr/bin/systemctl reset-failed docker-user-fw.service
 cant $A /usr/sbin/nft list ruleset extra
 cant $A /usr/sbin/nft flush ruleset
 cant $A /usr/sbin/nft -f /tmp/x

@@ -153,7 +153,8 @@ probe_waker() {
   done
 }
 probe_waker
-if [ "$WAKER_RC" = 28 ] && sudo -n /usr/bin/systemctl restart docker-user-fw.service >/dev/null 2>&1; then
+if [ "$WAKER_RC" = 28 ] && { sudo -n /usr/bin/systemctl reset-failed docker-user-fw.service >/dev/null 2>&1; \
+                             sudo -n /usr/bin/systemctl restart docker-user-fw.service >/dev/null 2>&1; }; then
   echo "the firewall had no pinhole for $NAME's waker: reloaded docker-user-fw.service (sudo rule for aibridge)"
   probe_waker
 fi
