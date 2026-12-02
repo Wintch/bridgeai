@@ -354,6 +354,8 @@ RUN python3 /tmp/text_tool_call_retry.py /root/.hermes/hermes-agent/agent/turn_f
 # in Spanish and Russian) or claims finished work in a turn where no tool ran goes through the same re-prompt, once per
 # turn, instead of ending the turn with the person waiting. The same nudge covers an image/GPU outcome nothing in the turn produced: a
 # picture said to be here with no MEDIA: line and no file sent, or a GPU state ("busy", "off") with no gateway command run this turn.
+# And a later delivery promised ("cuando termine te lo envío", "I'll let you know") in a turn whose background command could not
+# report back (its result said notify_unsupported: the web/API front): the person is asked to write "¿terminó?" instead.
 COPY patches/announced_action_retry.py /tmp/announced_action_retry.py
 RUN python3 /tmp/announced_action_retry.py /root/.hermes/hermes-agent/agent/turn_final_response.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/agent/turn_final_response.py \

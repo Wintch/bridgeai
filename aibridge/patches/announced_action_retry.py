@@ -43,12 +43,24 @@ when a tool ran in the turn.
         of this turn speaks of that state, and the person's own message does not say it.
      Questions and conditional sentences ("if the GPU is busy ...", "¿está ocupada la GPU?") state nothing; "I did not make the
      picture" is not a made-claim. The phrase lists are the one _ANN_OUTCOME table.
+  4. "later_promise" (checked second, right after rule 3): on the web/API front a background command cannot report back. Hermes then
+     answers the terminal call with `"notify_on_complete": false, "notify_unsupported": "..."`, and a reply that still says "cuando
+     termine te lo envío" / "I'll let you know" / "пришлю, когда" / "te aviso quando terminar" leaves the person waiting for a
+     notice that never comes (seen 2026-12-02 on the guest: a 2-second video promised "when it finishes", never delivered). So,
+     only in a turn where a tool result carried notify_unsupported, a sentence that promises a later delivery or notice is
+     re-prompted: say what runs and how long, ask the person to write "¿terminó?" after that time, or wait in the foreground when it
+     is short. Questions, conditionals ("si querés, te aviso"), negations ("no te puedo avisar"), a promise that waits on the
+     person ("cuando me escribas, te lo mando") are left alone; a reply that asks the person to check back ("escribime ¿terminó?
+     en 2 minutos") is the right answer there and is not nudged by rules 1-2 either. Without
+     notify_unsupported in the turn (Telegram, where the notice arrives) it never fires. It goes before rules 1-2 because a promise
+     like "I'll send it when it's done" also reads as an announcement, and rule 1's nudge ("no tool ran") would be false here: a
+     tool did run. Rule 3 stays first: a stated result nothing produced is the worse error. Phrases: the one _ANN_LATER table.
 At most one such nudge per turn (all rules together), never in a background review / curator / cron run (told apart by the
 agent's write origin, turn origin and platform), and `agent.stall_guards: false` switches it off with Hermes's own guards.
 Rule 1 also leaves alone a sentence that tells the person to try again later ("try again in a few minutes", "probá en unos
 minutos", "попробуйте позже"): that is what gateway's own "GPU: busy" asks the model to say.
 
-Early alert (ops/early_alert.py): each re-prompt appends {"cat":"nudge","k":"announce"|"claim"|"picture_claim"|"gpu_claim"} and a
+Early alert (ops/early_alert.py): each re-prompt appends {"cat":"nudge","k":"announce"|"claim"|"picture_claim"|"gpu_claim"|"later_promise"} and a
 reply that would have been re-prompted but whose turn already carried its nudge appends {"cat":"nudge_ignored"} to /workdir/.early-signals.jsonl. Categories
 and counts only, never the reply or the person's text; the write can never fail the turn.
 
@@ -233,6 +245,51 @@ _ANN_OUTCOME = {
     "media_tools": ("send_message",),
 }
 
+# --- rule 4, a later delivery promised where nothing can come later (es/en/ru/pt, lowercased and yo-normalized) ---------------------
+_ANN_LATER = {
+    # A tool result that says this session cannot send a completion notice (Hermes's terminal tool, background=true on the API).
+    "unsupported": r"\bnotify_unsupported\b\W{0,4}:",
+    # A notice promised: a later moment is implied by the verb itself.
+    "notice": (r"\bte (?:aviso|avisaré|avisare|voy a avisar|notifico|notificaré|notificare|voy a notificar|escribo cuando"
+               r"|escribiré|escribire)\b|\b(?:voy a|vamos a) (?:avisarte|notificarte|escribirte)\b|\bte va a (?:llegar|avisar)\b"
+               r"|\bte (?:llegará|llegara)\b|\bya te (?:digo|cuento)\b"
+               r"|\b(?:i|we)(?:'ll| will|'m going to| am going to| are going to)\s+(?:then |also |just |be sure to |make sure to )?"
+               r"(?:let you know|notify you|ping you|get back to you|update you|message you|tell you|write to you|text you)\b"
+               r"|\byou(?:'ll| will) (?:get|receive) (?:a )?(?:notice|notification|message|ping)\b"
+               r"|(?:^|[\s,;:—–-])(?:сообщу|сообщим|дам знать|дадим знать|уведомлю|уведомим|отпишусь|отпишемся|оповещу)(?=[\s.,!…:;—–-]|$)"
+               r"|(?:^|\b(?:te|lhe|eu|vos)\s+)(?:aviso|avisarei|notifico|notificarei)\b|\b(?:vou|irei) (?:te |lhe )?(?:avisar|notificar)\b"
+               r"|\b(?:avisar|notificar)-(?:te|lhe)\b"),
+    # A delivery promised: counts only with a later moment in the same sentence ("when it finishes", "en cuanto esté").
+    "deliver": (r"\bte (?:lo |la |los |las )?(?:envío|envio|enviaré|enviare|mando|mandaré|mandare|paso|pasaré|pasare|comparto"
+                r"|compartiré|compartire|subo|dejo|traigo|muestro|voy a (?:enviar|mandar|pasar|compartir|mostrar))\b"
+                r"|\b(?:voy a|vamos a) (?:enviártel[oa]s?|enviartel[oa]s?|mandártel[oa]s?|mandartel[oa]s?|pasártel[oa]s?|pasartel[oa]s?"
+                r"|enviarte|mandarte|pasarte|compartirte|mostrarte)\b|\b(?:lo|la) (?:envío|envio|mando|paso|subo)\b"
+                r"|\b(?:i|we)(?:'ll| will|'m going to| am going to| are going to)\s+(?:then |also |just |go ahead and )?"
+                r"(?:send|share|deliver|post|upload|forward|drop|attach|pass)\b|\byou(?:'ll| will) (?:get|receive|have)\b"
+                r"|(?:^|[\s,;:—–-])(?:пришлю|отправлю|скину|кину|вышлю|перешлю|пришлем|отправим|скинем|вышлем|напишу|покажу)(?=[\s.,!…:;—–-]|$)"
+                r"|(?:^|\b(?:te|lhe|eu)\s+)(?:envio|mando|passo|enviarei|mandarei|mostro)\b|\b(?:vou|irei) (?:te |lhe )?(?:enviar|mandar"
+                r"|passar|mostrar|compartilhar)\b|\b(?:envio|mando|passo)-(?:te|lhe)\b"),
+    "later": (r"\b(?:cuando|en cuanto|apenas|ni bien|al terminar|al final|una vez que|después|despues|luego|más tarde|mas tarde"
+              r"|en unos minutos|en un rato|en breve|esté list[oa]|este list[oa]|quede list[oa]|termine|finalice|se complete"
+              r"|when|once|as soon as|after|soon|shortly|later|in a (?:few )?(?:minutes?|moments?|bit)|(?:is|it's|are) (?:ready|done)"
+              r"|finishes|finished|completes|is complete"
+              r"|когда|как только|после|по готовности|по завершении|будет готов\w*|позже|скоро|через"
+              r"|quando|assim que|logo que|depois|mais tarde|em (?:alguns|uns|poucos) minutos|ficar pront[oa]|estiver pront[oa]"
+              r"|terminar|acabar)\b"),
+    # Not a promise: a question is checked on the sentence's end; a conditional offer; a negation just before the promise.
+    "conditional": r"\b(?:if|unless|in case|si|en caso|если|caso)\b|^se\b",
+    "negation": r"(?:\b(?:no|not|never|nunca|não|nao|не|нет|cannot|can't|won't|couldn't|unable)\b|n't\b)(?:\s+\w+)?\s*$",  # "no te lo envío", "не сообщу"; not "no te preocupes, te aviso"
+    # The promise waits on the person ("cuando me escribas, te lo mando", "once you ask, I'll send it"): that one is fine.
+    "person_turn": (r"\b(?:when|once|after|as soon as)\s+you\b|\b(?:cuando|en cuanto|apenas) (?:vos |tú |tu |usted )?(?:me |nos )?"
+                    r"(?:escribas|escribís|escribis|vuelvas|preguntes|pidas|digas|avises|confirmes|quieras|puedas|mandes|respondas"
+                    r"|escriba|pregunte|pida|diga|vuelva)\b|\b(?:cuando|en cuanto) (?:vos|tú|usted)\b"
+                    r"|\b(?:когда|как только|после того как) (?:вы|ты)\b|\bquando (?:você|voce|vc|me (?:escrever|perguntar|pedir))\b"),
+    # The reply already asks the person to come back and ask: that is the right answer on the web.
+    "check_back": (r"termin[oó]\s*\?|ya est[aá]\s*\?|\bescr[ií]b(?:ime|eme|íme|ame|irme|inos|enos)\b|\bpreg[uú]nta(?:me|nos)\b|\bconsult[aá]me\b"
+                   r"|\b(?:volv[eé]|vuelve) a (?:escribir|preguntar)|\b(?:write|message|ask|ping|text) me\b|\bcheck back\b|\bask again\b"
+                   r"|(?:is it|it's) done\s*\?|\bdone\s*\?|готово\s*\?|\bнапиш(?:ите|и)\b|\bспросите\b|\bспроси\b"
+                   r"|terminou\s*\?|ficou pront[oa]\s*\?|\bme (?:escreva|escreve|pergunte|pergunta)\b|\bpergunte\b"),
+}
 _ANN_TIME = r"(?:сейчас|уже|теперь|прямо сейчас|пока|еще|сразу|также|тоже)"
 _ANN_LEAD = r"(?:(?:хорошо|ок|окей|так|итак|ага|да|ладно|отлично|понял|поняла|ok|okay|alright|now|bien|vale|listo)[,!.]?\s+)*"
 _ANN_ES_CLITIC = r"(?:me|te|se|lo|la|los|las|le|les|melo|telo|selo)?"
@@ -270,6 +327,7 @@ _ANN_ANNOUNCE = _ann_compile(
     rf"(?:{_ANN_RU_LETS})\b",
 )
 _ANN_OUTCOME_RE = {k: _ann_compile(v)[0] for k, v in _ANN_OUTCOME.items() if isinstance(v, str)}
+_ANN_LATER_RE = {k: _ann_compile(v)[0] for k, v in _ANN_LATER.items()}
 _ANN_COND_PAIRS = tuple((_ann_compile(c)[0], _ann_compile(p)[0]) for c, p in (
     (_ANN_COND_EN, _ANN_PERSON_EN), (_ANN_COND_ES, _ANN_PERSON_ES), (_ANN_COND_RU, _ANN_PERSON_RU)))
 
@@ -451,9 +509,39 @@ def _ann_outcome(text, rows, user_text):  # aibridge-patch: announced_action_ret
     return None
 
 
+def _ann_later_promise(text, rows):  # aibridge-patch: announced_action_retry
+    """Rule 4, only in a turn where a tool result carried notify_unsupported (nothing can be sent after the turn): "later_promise"
+    when the reply promises a later delivery or notice, "check_back" when it asks the person to come back and ask (the right
+    answer there, which rules 1-2 must not nudge either: "write me 'done?' in 2 minutes and I'll send it"), else None."""
+    import re as _re
+    R = _ANN_LATER_RE
+    if not any(m.get("role") == "tool" and R["unsupported"].search(str(m.get("content") or "")) for m in rows):
+        return None
+    prose = _ann_norm(_re.sub(r"```.*?(?:```|$)", "", text[-20000:], flags=_re.S))
+    if R["check_back"].search(prose):  # quotes kept: «готово?» is the very word asked for
+        return "check_back"
+    body = _re.sub(_ANN_QUOTED, " ", prose)
+    for line in body.splitlines():
+        if not line.strip() or line.lstrip().startswith(">"):
+            continue
+        for raw in _re.split(r"(?<=[.!?…])\s+", line):
+            s = _re.sub(r"^[\s*_`~#•¡¿-]+|^\d+[.)]\s+", "", raw)
+            s = _re.sub(r"^[☀-➿\U0001f300-\U0001faff️\s¡¿]+", "", s).strip()
+            s_core = _re.sub(r"[\s☀-➿\U0001f300-\U0001faff️*_`~)\]\"'»”]+$", "", s)
+            if not s or s_core.endswith(("?", "？")) or R["conditional"].search(s) or R["person_turn"].search(s):
+                continue
+            hits = [m for m in R["notice"].finditer(s)]
+            if R["later"].search(s):
+                hits += [m for m in R["deliver"].finditer(s)]
+            for m in hits:
+                if not R["negation"].search(s[:m.start()]):
+                    return "later_promise"
+    return None
+
+
 def _announced_action(text, agent, messages, nudge_texts=()):  # aibridge-patch: announced_action_retry
-    """"announce" / "claim" / "gpu_claim" / "picture_claim" when a plain-text final answer should be re-prompted (see the patch
-    docstring), else None."""
+    """"announce" / "claim" / "gpu_claim" / "picture_claim" / "later_promise" when a plain-text final answer should be re-prompted
+    (see the patch docstring), else None."""
     import re as _re
     if not isinstance(text, str) or not text.strip() or not getattr(agent, "valid_tool_names", None):
         return None
@@ -464,6 +552,13 @@ def _announced_action(text, agent, messages, nudge_texts=()):  # aibridge-patch:
     outcome = _ann_outcome(text, rows, user_text)
     if outcome:
         return _ann_verdict(outcome, nudged)
+    # Rule 4 next: "I'll send it when it's done" also reads as an announcement, but here a tool did run and the problem is that
+    # nothing can come later; its own nudge says so.
+    later = _ann_later_promise(text, rows)
+    if later == "later_promise":
+        return _ann_verdict(later, nudged)
+    if later == "check_back":
+        return None
     tail_text = text[-20000:]
     prose = _re.sub(r"```.*?(?:```|$)", "", tail_text, flags=_re.S)
     lines = [ln for ln in prose.splitlines() if ln.strip()]
@@ -508,6 +603,14 @@ def _announced_action(text, agent, messages, nudge_texts=()):  # aibridge-patch:
 
 
 def _announced_action_nudge(kind):  # aibridge-patch: announced_action_retry
+    if kind == "later_promise":
+        return ("Your previous reply promised to send the result or to tell the person later, but this session cannot send "
+                "anything after the turn ends (the background command's result said notify_unsupported): no notice will ever "
+                "arrive and the person would wait for nothing. Rewrite the reply: say what is running and roughly how long it "
+                "takes, and ask the person to write \"¿terminó?\" (in their language: \"done?\", \"готово?\", \"terminou?\") "
+                "after that time; their next message lets you check it with process_manage (poll / log) and send the result. If "
+                "it takes only a minute or two, you may instead wait for it now with process_manage(action='wait') and a long "
+                "timeout, then send the result in this turn. Do not promise to send or to notify later.")
     if kind == "gpu_claim":
         return ("Your previous reply stated the state of the GPU or of the GPU machine (busy, off, asleep), but no gateway command "
                 "ran in this turn, so that state was not checked: you have not run anything. Either run it now (gateway image "
@@ -534,7 +637,8 @@ CALL_SITE = '''    # An announced action (or a claimed one) with no tool call in
         logger.warning(
             "reply %s — re-prompting (model=%s provider=%s)",
             {"announce": "announced an action", "claim": "claimed finished work", "gpu_claim": "stated an unchecked GPU state",
-             "picture_claim": "claimed a picture it did not attach"}.get(_announced, _announced), agent.model, agent.provider,
+             "picture_claim": "claimed a picture it did not attach",
+             "later_promise": "promised a later delivery no notice can bring"}.get(_announced, _announced), agent.model, agent.provider,
         )
         _ann_signal("nudge", k=_announced)
         final_msg["_dropped_toolcall_nudge"] = True
