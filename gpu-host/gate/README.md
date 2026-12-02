@@ -21,7 +21,7 @@ session on the GPU host) starts and closes it; the gate grants the start, watche
 5. Register the host's gate for the stacks: `ops/gateways_host_service.py <host> gate 8700 --token-stdin`, then `ops/gateways_sync.py`.
 
 The sudoers rule for `nvidia-smi -pl *` that `gpu_power.sh` needed is the one the gate uses. With the gate installed `gpu_power.sh`
-exits at once, and `run_services.sh` no longer starts services blindly (`create` by default; `start` runs them by hand).
+exits at once, and `run_services.sh` no longer starts services blindly (`create` by default; `start` runs them by hand). `run_services.sh print` shows the `docker create` lines it would run (environment names only, never values: safe to paste in a chat) and touches nothing.
 
 ## Games and power of a desktop host (`/host/*`, `host_control.py`)
 

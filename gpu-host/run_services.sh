@@ -7,6 +7,8 @@
 #   gpu-host/run_services.sh create     create the containers stopped (restart=no) so the gate can start them on demand;
 #                                       a container that is running is left alone
 #   gpu-host/run_services.sh start      create and start now, by hand (the gate stops them when idle)
+#   gpu-host/run_services.sh print      what `create` would run, one `docker create` line per service; touches nothing (no docker call, no
+#                                       folder made) and prints environment NAMES only ("-e IMAGE_TOKEN=<set>"), safe to paste in a chat
 #   gpu-host/run_services.sh llm tts    only these (after create/start or alone)
 #   gpu-host/run_services.sh stop       stop all, e.g. to free the GPU for VR/games; the stacks use the next host
 #   gpu-host/run_services.sh busy on|off|status
@@ -73,6 +75,7 @@ MODE=run
 case "${1:-}" in
   create) MODE=create; shift ;;
   start) MODE=run; shift ;;
+  print) MODE=print; shift ;;   # B3: show what `create` would run, touch nothing; environment values are never printed (names only)
   *) if gate_installed; then MODE=create; echo "gate installed: creating the containers stopped (use 'start' to run them now)" >&2; fi ;;
 esac
 MODELS_DIR=${MODELS_DIR:-/mnt/nvme/bridgeai-models}
@@ -84,7 +87,7 @@ TTS_HQ_ENGINE=${TTS_HQ_ENGINE:-chatterbox}
 SEL=("$@")
 sel() { [ ${#SEL[@]} -eq 0 ] || [[ " ${SEL[*]} " == *" $1 "* ]]; }
 
-if [ "${BUILD:-0}" = 1 ]; then
+if [ "${BUILD:-0}" = 1 ] && [ "$MODE" != print ]; then
   sel upscaler   && docker build -t upscaler:latest upscaler
   sel transcoder && docker build -t transcoder:latest transcoder
   sel imggen     && docker build -t imggen:latest gpu-host/imggen
@@ -106,6 +109,16 @@ run() {
     if [ "$prev" = -p ] && [ -n "${GPU_BIND_ADDR:-}" ]; then a="$GPU_BIND_ADDR:$a"; fi
     args+=("$a"); prev=$a
   done
+  if [ "$MODE" = print ]; then       # B3: the command `create` would run; "-e NAME=value" shows as "-e NAME=<set>" (a token must never reach a log or a chat)
+    local out="docker create --name $name --restart ${GPU_RESTART:-no}" p= x
+    for x in "${args[@]}"; do
+      local shown=$x
+      if [ "$p" = -e ] && [[ "$x" == *=* ]]; then shown="${x%%=*}=<set>"; fi
+      out+=" $shown"; p=$x
+    done
+    echo "$out"
+    return 0
+  fi
   if [ "$MODE" = create ]; then
     if [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" = true ]; then
       echo "$name is running: not recreated (stop it first)" >&2; return 0
@@ -214,7 +227,7 @@ if sel llm && [ "${LLM:-1}" = 1 ]; then
   # Per host (host.env): LLM_MODEL, LLM_MMPROJ (empty = no vision), LLM_ALIAS, LLM_CTX, LLM_SLOTS. Defaults: the 8 GB media host's
   # Gemma 4 E4B with vision. A 6 GB card (GTX 1660 SUPER) takes a smaller model, e.g. Qwen3.5-4B Q4_K_M without vision.
   LLM_MODEL=${LLM_MODEL:-gemma-4-E4B_q4_0-it.gguf}; LLM_MMPROJ=${LLM_MMPROJ-gemma-4-E4B-mmproj-Q8_0.gguf}
-  [ -f "$MODELS_DIR/$LLM_MODEL" ] || { echo "llm: $MODELS_DIR/$LLM_MODEL missing (NVMe not mounted?)" >&2; exit 1; }
+  [ -f "$MODELS_DIR/$LLM_MODEL" ] || [ "$MODE" = print ] || { echo "llm: $MODELS_DIR/$LLM_MODEL missing (NVMe not mounted?)" >&2; exit 1; }
   mm=(); [ -n "$LLM_MMPROJ" ] && mm=(--mmproj "/m/$LLM_MMPROJ")
   # -np 2 -kvu: Hermes's small calls (title, memory) take the second slot instead of evicting the conversation cache.
   # --no-cache-idle-slots: with a unified KV, llama.cpp (v0.7.0) otherwise saves the idle slot to its RAM prompt cache and CLEARS it when the
@@ -226,6 +239,7 @@ if sel llm && [ "${LLM:-1}" = 1 ]; then
   # this user so the gate can delete the files when they expire (24 h). Needs llama.cpp >= v0.7.0 (llm/Dockerfile).
   sl=(); sp=()
   if [ -n "${LLM_SLOTS_DIR:-}" ]; then
+    mkdir() { [ "$MODE" = print ] || command mkdir "$@"; }; chmod() { [ "$MODE" = print ] || command chmod "$@"; }   # print touches nothing
     # With GPU_SVC_UID the folder is the operator's with mode 1733: the service writes its files there, nobody else can list them, and
     # the sticky bit still lets the folder's owner (the gate) delete them. Without it, as before: 0700 and the operator's own uid.
     if [ -n "${GPU_SVC_UID:-}" ]; then
@@ -234,6 +248,7 @@ if sel llm && [ "${LLM:-1}" = 1 ]; then
       mkdir -p "$LLM_SLOTS_DIR" && chmod 700 "$LLM_SLOTS_DIR"; sl=(--user "$(id -u):$(id -g)" -v "$LLM_SLOTS_DIR":/slots)
     fi
     sp=(--slot-save-path /slots/)
+    unset -f mkdir chmod
   fi
   lu=(); [ -n "${GPU_SVC_UID:-}" ] && lu=("${SVC[@]}")
   run llm --gpus all "${HARDEN[@]}" -p 8630:8630 -v "$MODELS_DIR":/m:ro "${lu[@]}" "${sl[@]}" llm:cuda \
@@ -247,7 +262,7 @@ sel tts && run tts --init "${HARDEN[@]}" "${tu[@]}" -p 8640:5002 --cpus 4 --memo
 voice_models "${TTS_HQ_MODELS_DIR:-}" tts-hq-models
 sel tts-hq && [ "${TTS_HQ:-0}" = 1 ] && run tts-hq --gpus all "${HARDEN[@]}" -p 8650:5002 "${VM[@]}" ${VOICES_DIR:+-v "$VOICES_DIR":/voices:ro} "tts-$TTS_HQ_ENGINE"
 
-[ "$MODE" = create ] && exit 0     # nothing runs yet: the gate starts them and sets the power cap per service
+[ "$MODE" = create ] || [ "$MODE" = print ] && exit 0     # nothing runs yet: the gate starts them and sets the power cap per service
 sleep "${RUN_SERVICES_SETTLE_S:-3}"   # the started containers settle before the power cap and the memory line (gate_selftest.py sets 0)
 gate_installed || gpu-host/gpu_power.sh   # the measured optimum cap while llm runs (LLM_POWER_W in host.env)
 nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader
