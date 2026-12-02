@@ -20,8 +20,8 @@ tr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tr)
 
 TAG = "[SYSTEM: idle-time work run started by the waker, not a message from the person]\n"
-PROMPT = (TAG + "Here is one idle-time unit, already claimed for you (do not run `gateway ocio siguiente`):\n\n{unit}\n\nDo ONLY that unit, with your tools, and save its "
-          "result with `gateway ocio hecho N \"<one line>\" <files>` (or `gateway ocio bloquear N \"<why>\"` if it cannot be done), following the ocio skill. "
+PROMPT = (TAG + "Here is one idle-time unit, already claimed for you (do not run `gateway idle next`):\n\n{unit}\n\nDo ONLY that unit, with your tools, and save its "
+          "result with `gateway idle done N \"<one line>\" <files>` (or `gateway idle block N \"<why>\"` if it cannot be done), following the ocio skill. "
           "Never publish, send, spend or delete anything in this run. Your answer is not shown to anyone: one short line.")
 
 
