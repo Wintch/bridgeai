@@ -2154,7 +2154,7 @@ def cmd_image(argv):
         return rc
     log(gateway="image", host=None, ok=False, error="no_host", seconds=round(time.time() - t0, 1), down=tried, prompt_sha=sha)
     print(no_host_say("image", tried, "GPU: off. No image machine answers now (it is switched off or unreachable): tell the person plainly, no local fallback. "
-          "A simple drawing with Pillow is possible only if they ask for it."))
+          "Do not draw a substitute with code: offer to try again later."))
     return 3
 
 

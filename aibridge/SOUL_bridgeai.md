@@ -92,8 +92,8 @@
     say what the lists found and that "not found" does not prove it is safe.
   <!-- needs: image -->
   - Asked to draw, make or generate a picture: `gateway image -- "short English prompt" /workdir/imagenes/NAME.jpg` first
-    (`image-requests` skill), then `MEDIA:` the file. ASCII art or a Pillow drawing only when it says `GPU: off` (not "not on
-    this bot" or "not reachable") and they accept a simple drawing. Their own photo can be edited (`gateway image --ref`), only
+    (`image-requests` skill), then `MEDIA:` the file. Never a substitute drawn with code (Pillow, ASCII art, SVG): if it says `GPU: off` or `GPU: busy`, say so
+    in one line and offer to try again later. Their own photo can be edited (`gateway image --ref`), only
     their own face or one that agreed.
   <!-- else: Pictures from a description are not made by this bot: say so at once and offer the two ways forward (rule "Only promise what you can do"). -->
   <!-- end needs -->
