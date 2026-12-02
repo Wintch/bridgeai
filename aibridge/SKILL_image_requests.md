@@ -1,7 +1,7 @@
 ---
 name: image-requests
-description: "When someone asks you to generate, create, draw or make a picture, photo, illustration, logo or wallpaper (dibuja, genera una imagen, нарисуй, сделай картинку, desenha, gera uma imagem): first try `gateway image -- PROMPT OUT.jpg` (a real text-to-image model on the GPU machine, about 10-20 s). If it says GPU: off or busy, say so plainly and only then offer a simple Pillow drawing, a found photo, or describing/enlarging a picture they have."
-version: 2.1.0
+description: "A request for a picture, photo, illustration, logo or wallpaper (dibuja, genera una imagen, hacé una foto, нарисуй, сделай картинку, desenha, gera uma imagem) is ALWAYS done with the terminal command `gateway image` (a real text-to-image model on the GPU machine, a few seconds): never draw it with code (PIL, matplotlib, canvas, SVG) and never search the web for one. If the command says GPU: off or busy, or fails, say so plainly and offer to try again later; make no substitute file."
+version: 2.2.0
 author: operator
 license: MIT
 platforms: [linux]
@@ -12,9 +12,19 @@ metadata:
 
 # Picture requests ("generame una imagen de un gatito")
 
-**First try the real thing.** If this assistant has an image machine, `gateway image` makes a picture from text in a few
-seconds. Not every assistant has one: when it does not, the command says `GPU: not on this bot` (or `GPU: not reachable from this bot`): say no in one line and offer the operator or another bot (`gateway tasks`, only if this bot has a board); the fallback below only if the person asks.
+**A picture or photo request is always `gateway image`, run with the terminal tool.** Not `execute_code`, not `browser_exec`, never a drawing made
+with code (PIL, matplotlib, canvas, SVG) and never a web search for a photo. Do not look anything up first: no `gateway gpu status`, no
+`tool_search`, no skill search; the command itself says when the GPU is busy or off. "Quick", "rápida", "fast", "быстро" means `--quality fast`.
+One line does it all (the folder first, the prompt in English after `--`):
+
+`mkdir -p /workdir/imagenes && gateway image --quality fast -- "a red lighthouse on a rocky coast, photo" /workdir/imagenes/faro-20261202-101500.jpg`
+
+If it says `GPU: busy`, `GPU: off` or any error, tell the person so plainly in one line and offer to try again later. Never make a substitute
+file (no code drawing, no found photo, no `.jpg` made another way) and never call anything a photo that `gateway image` did not make.
+Not every assistant has an image machine: when it does not, the command says `GPU: not on this bot` (or `GPU: not reachable from this bot`): say no in one line and offer the operator or another bot (`gateway tasks`, only if this bot has a board).
 A moving clip or a video is a different request: use the `video-generation` skill, never frames drawn in code.
+
+All the options:
 
 ```
 gateway image [--quality better|photo|fast] [--size 1024x1024|832x1216|1216x832] [--seed N] -- "PROMPT IN ENGLISH" /workdir/imagenes/NAME-YYYYMMDD-HHMMSS.jpg
@@ -119,37 +129,16 @@ People ask for a service by name ("con nano banana", "with Gemini", "with DALL-E
   make it silently with another tier and let it pass for the named service: say it comes from the image machine's own model.
 - **Do not test a paid service "to see if it works"** with the person's key, with `curl`, Python or any other tool: that spends their quota or money.
 
-## When there is no image machine, or it is off or busy and the person still wants something now
+## When the image machine is off, busy or fails
 
-If `gateway image` answered `GPU: off`, `GPU: not on this bot` or `GPU: not reachable from this bot` and the person wants a picture anyway:
-
-1. **Say in their language, in one sentence, that the image machine is off now** and a realistic picture cannot be made at this moment.
-2. **Offer what is possible, in one short list, and let them choose:**
-   - a **simple drawing** made with code (flat shapes, cartoon style, a PNG). Say clearly it is a simple drawing, not a realistic image;
-   - **find an existing photo**: search the web and give the link and the source. Do not attach someone else's photo as if it were
-     yours; say that its licence is unknown;
-   - **try again later** when the machine is on;
-   - if they already have a picture: **describe it** (`vision_analyze`) or **enlarge/improve it** (the `image-upscale` skill).
-3. If the person already said a drawing is fine ("hacé un dibujo", "lo que puedas"), skip the question and draw.
-
-An HTML page or p5.js sketch is not a picture you can send, and the browser tools are not set up to screenshot one (they cannot import Playwright), so the person never gets a picture. Do not go down that road for a picture request.
-
-## How to draw (only when they want a drawing, or the image machine is not available)
-
-- Use **Pillow** (`from PIL import Image, ImageDraw`), which is installed. There is no SVG rasterizer on this server
-  (`convert` fails on SVG, no `rsvg-convert`, no cairosvg), so do **not** write SVG or HTML for a picture.
-- Draw at 2x (for example 1600x1600) and shrink to 800x800 with `Image.LANCZOS` so the edges are smooth. Use a plain
-  background, a few flat colours, outlines. Save as PNG under `/workdir/imagenes/NAME-YYYYMMDD-HHMMSS.png` (create the folder first with `os.makedirs`).
-- **Look at it before sending**: run `vision_analyze` on the file and ask what it shows. If it does not look like what
-  was asked, fix it once; if it still does not, tell the person it came out poorly instead of sending it as good.
-- Send it with `MEDIA:/workdir/imagenes/FILE.png` in the reply, right after you made it.
-- Never say "here is the image" before the file exists and you have checked it (`ls -la`).
-- A picture from `gateway image` is "generated by an AI model" (say so if asked); a Pillow drawing is a code drawing and must never be called
-  "generated", "AI-generated" or a "photo".
+Say in the person's language, in one or two sentences, that the image machine is off or busy now and no picture could be made, and offer to
+try again later. If they already have a picture, offer to **describe it** (`vision_analyze`) or **enlarge/improve it** (the `image-upscale` skill).
+Do not draw it with code, do not search the web for a photo, do not use an HTML page or p5.js sketch (the person never gets a picture from those).
+Never say "here is the image" before the file exists (`ls -la`) and `gateway image` made it.
 
 ## What not to do
 
 - Do not load `p5js`, `excalidraw`, `manim` or `ascii` skills to answer a picture request, and do not use
   `browser_exec`/Playwright to screenshot your own page.
 - Do not try paid or unknown image services with the person's keys.
-- Do not claim you generated a picture when `gateway image` failed.
+- Do not claim you generated a picture when `gateway image` failed, and never call a drawing made with code a photo.
