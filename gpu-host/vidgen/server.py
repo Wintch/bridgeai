@@ -550,6 +550,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(429, MESSAGES[429], headers={"Retry-After": "60"})
         t0 = time.time()
         COMFY.running, COMFY.t0 = True, time.time()
+        reply = (500, MESSAGES[500])
         try:
             COMFY.ensure()
             token = secrets.token_hex(16)
@@ -569,20 +570,27 @@ class Handler(BaseHTTPRequestHandler):
             took = round(time.time() - t0, 1)
             log(event="done", secs=secs, seed=seed, prompt_sha=sha, seconds=took, bytes=len(mp4), chain=chain or None, tail=bool(tail) or None,
                 first=bool(first) or None, portrait=portrait or None)
-            return self._send(200, mp4, "video/mp4", {"X-Video-Seconds": took, "X-Video-Seed": seed, "X-Video-Length": secs,
-                                                      "X-Video-Size": f"{w}x{h}"})
+            reply = (200, mp4, "video/mp4", {"X-Video-Seconds": took, "X-Video-Seed": seed, "X-Video-Length": secs,
+                                              "X-Video-Size": f"{w}x{h}"})
         except Refuse as e:
             log(event="refused", code=e.code, why=e.text, secs=secs, prompt_sha=sha, seconds=round(time.time() - t0, 1))
-            return self._send(e.code, MESSAGES.get(e.code, "failed"))
+            reply = (e.code, MESSAGES.get(e.code, "failed"))
         except Exception as e:
             log(event="error", kind=type(e).__name__, secs=secs, prompt_sha=sha)
-            return self._send(500, MESSAGES[500])
+            reply = (500, MESSAGES[500])
         finally:
             if time.time() - COMFY.t0 > 5:              # quick refusals do not drag the mean down
                 COMFY.avg = 0.8 * COMFY.avg + 0.2 * (time.time() - COMFY.t0)
             COMFY.running = False
             COMFY.last = time.time()
             COMFY.lock.release()
+        # The answer goes out only now, with the lock free and the job's staged files gone: sent from inside the try it reached the client
+        # before this cleanup ran, so a client sending its next request at once got 429 busy and could still find the staged files
+        # (the selftest's back-to-back requests did, on a loaded machine; vidpost/server.py had the same order).
+        try:
+            self._send(*reply)
+        except OSError as e:                             # the client left before its answer
+            log(event="send_failed", kind=type(e).__name__)
 
 
 def main():

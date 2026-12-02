@@ -470,6 +470,7 @@ class Handler(BaseHTTPRequestHandler):
         COMFY.running, COMFY.t0 = True, time.time()
         ref_path = None
         flag = True if ref else None
+        reply = (500, MESSAGES[500])
         try:
             COMFY.ensure()                         # (it wipes the input folder when it starts ComfyUI: stage after it)
             token = secrets.token_hex(16)
@@ -484,13 +485,13 @@ class Handler(BaseHTTPRequestHandler):
             png = COMFY.generate(build_graph(prompt, size, tier, seed, f"stg/{token}/o", ref_name), token)
             secs = round(time.time() - t0, 2)
             log(event="done", quality=tier, size=size, seed=seed, prompt_sha=sha, seconds=secs, bytes=len(png), ref=flag)
-            return self._send(200, png, "image/png", {"X-Image-Seconds": secs, "X-Image-Seed": seed, "X-Image-Quality": tier, "X-Image-Size": size})
+            reply = (200, png, "image/png", {"X-Image-Seconds": secs, "X-Image-Seed": seed, "X-Image-Quality": tier, "X-Image-Size": size})
         except Refuse as e:
             log(event="refused", code=e.code, quality=tier, size=size, prompt_sha=sha, seconds=round(time.time() - t0, 1), ref=flag)
-            return self._send(e.code, MESSAGES.get(e.code, "failed"))
+            reply = (e.code, MESSAGES.get(e.code, "failed"))
         except Exception as e:
             log(event="error", kind=type(e).__name__, quality=tier, size=size, prompt_sha=sha, ref=flag)
-            return self._send(500, MESSAGES[500])
+            reply = (500, MESSAGES[500])
         finally:
             if ref_path:
                 try:
@@ -502,6 +503,13 @@ class Handler(BaseHTTPRequestHandler):
             COMFY.running = False
             COMFY.last = time.time()
             COMFY.lock.release()
+        # The answer goes out only now, with the lock free and the job's staged files gone: sent from inside the try it reached the client
+        # before this cleanup ran, so a client sending its next request at once got 429 busy and could still find the staged files
+        # (the selftest's back-to-back requests did, on a loaded machine; vidpost/server.py had the same order).
+        try:
+            self._send(*reply)
+        except OSError as e:                             # the client left before its answer
+            log(event="send_failed", kind=type(e).__name__)
 
 
 def main():
