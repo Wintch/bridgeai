@@ -161,6 +161,59 @@ check("a queued request older than queue_ttl_s is dropped", b9.queue == [])
 b9.hold = True; b9.admit("pve4", wait=True); W["awake"]["pve4"] = True; b9.tick()
 check("a queued machine seen awake leaves the queue", b9.queue == [])
 
+# the EXAMPLE config (power.json.example) as shipped: an awake stack host (pve4) can hold the GPU host (aishur) in the queue.
+# Values come from the example file; only its placeholders (LAN addresses, token file) are pointed at the fake gate.
+ex = json.load(open(os.path.join(HERE, "power.json.example")))
+ex["state_file"] = ""
+ex["machines"]["aishur"]["gate"] = {"url": "http://aishur:8700", "power_token_file": ptok}
+ex["estado_url"] = "http://wake.invalid/estado"; ex["despertar_url"] = "http://wake.invalid/despertar"
+ex_p = os.path.join(tmp, "example.json"); json.dump(ex, open(ex_p, "w"))
+exconf = pb.load_config(ex_p)
+W["gate_up"] = True; W["despertar_ok"] = True; W["draw"] = 17.0; W["maint"] = None
+W["awake"] = {"pve4": True, "aishur": False}
+be = pb.Budget(exconf, now=lambda: clock[0], http=fake)
+total, per = be.tick()
+check("example config: limit is 600 x 0.85 = 510 and aishur wakes at its load (wake_w 350)",
+      be.limit_w == 510 and exconf["machines"]["aishur"]["wake_w"] == 350, (be.limit_w, exconf["machines"]["aishur"]["wake_w"]))
+check("example config, pve4 awake: total is 35+80+35+3+30 = 183", total == 183, (total, per))
+code, d = be.admit("aishur", wait=True)
+check("example config, pve4 awake: aishur refused (183 + 347 > 510) and queued, need 347",
+      code == 409 and d["why"] == "power" and (d["total_w"], d["need_w"], d["limit_w"]) == (183, 347, 510) and d["position"] == 1 and not d["hold"], d)
+check("...and it is not reserved nor woken", "aishur" not in be.reserved and not any("/despertar?maquina=aishur" in c[1] for c in W["calls"]))
+be.tick()
+check("...a later tick with pve4 still awake leaves it queued", [e["name"] for e in be.queue] == ["aishur"] and "aishur" not in be.reserved)
+W["awake"]["pve4"] = False
+total, per = be.tick()
+check("example config, pve4 asleep: the queued aishur is woken by the queue (total 151 + 347 = 498 <= 510)",
+      be.queue == [] and "aishur" in be.reserved and any("/despertar?maquina=aishur" in c[1] for c in W["calls"]), (total, be.queue, be.reserved))
+bf = pb.Budget(exconf, now=lambda: clock[0], http=fake)
+W["awake"] = {"pve4": False, "aishur": False}
+total, per = bf.tick()
+code, d = bf.admit("aishur", wait=True)
+check("example config, pve4 asleep: total 151 and an admit of aishur is direct (498 <= 510)",
+      total == 151 and code == 200 and d["total_w"] == 498 and bf.queue == [], (total, code, d))
+# a copy of the table with aishur at wake_w 330 (need 327): fits with pve4 awake, exactly at the limit
+ex330 = json.loads(json.dumps(ex)); ex330["machines"]["aishur"]["wake_w"] = 330
+p330 = os.path.join(tmp, "example330.json"); json.dump(ex330, open(p330, "w"))
+bg = pb.Budget(pb.load_config(p330), now=lambda: clock[0], http=fake)
+W["awake"] = {"pve4": True, "aishur": False}
+total, per = bg.tick()
+code, d = bg.admit("aishur", wait=True)
+check("example table with aishur wake_w 330, pve4 awake: admitted, 183 + 327 = 510 = limit",
+      total == 183 and code == 200 and d["total_w"] == 510 and d["limit_w"] == 510 and bg.queue == [], (total, code, d))
+# a queue entry older than queue_ttl_s is dropped, not admitted, even when there is room by then
+bh = pb.Budget(exconf, now=lambda: clock[0], http=fake)
+W["awake"] = {"pve4": True, "aishur": False}
+bh.tick(); code, d = bh.admit("aishur", wait=True)
+queued = code == 409 and [e["name"] for e in bh.queue] == ["aishur"]
+W["awake"]["pve4"] = False                                        # room appears, but the entry has waited longer than queue_ttl_s
+clock[0] += exconf["queue_ttl_s"] + 1
+calls = len(W["calls"]); bh.tick()
+check("example config: an entry older than queue_ttl_s (1800 s) is dropped and aishur is not admitted nor woken",
+      queued and bh.queue == [] and "aishur" not in bh.reserved and not any("/despertar?maquina=aishur" in c[1] for c in W["calls"][calls:]),
+      (queued, bh.queue, bh.reserved))
+W["awake"] = {"pve4": False, "aishur": False}
+
 # readings that cannot be made count high
 W["awake"]["aishur"] = True; W["gate_up"] = False
 t, p = b9.read()["aishur"]["est_w"], None
