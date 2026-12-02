@@ -26,12 +26,30 @@ A reply is flagged when it is plain text (no tool calls), the agent has tools, a
   2. "claim": it says in the first person that work was done (updated/saved/added/verified/checked/wrote, in en/es/ru)
      and no tool ran since the turn's own user message. Replies that carry a code block are left alone (the "work" is the
      block itself).
-A reply whose last line ends with '?' is a question to the person and is never flagged. Rule 2 never fires when a tool ran
-in the turn. At most one such nudge per turn, never in a background review / curator / cron run (told apart by the agent's
-write origin, turn origin and platform), and `agent.stall_guards: false` switches it off with Hermes's own guards.
+A reply whose last line ends with '?' is a question to the person and is never flagged by rules 1 and 2. Rule 2 never fires
+when a tool ran in the turn.
+  3. "outcome" (checked first, k "picture_claim" / "gpu_claim"): with a small model driving the real prompt, one session called
+     no tool but a failed `tool_call` wrapper and told the person "the GPU is busy" (a result of a command it never ran); another
+     ran `gateway image`, got "GPU: busy" and still answered "here it is, but the GPU was busy" with no file. So:
+     a. picture_claim: a sentence says a picture is here ("here it is", "ahí te va", "aquí está", "вот", "segue", only when the
+        turn is about a picture: a picture noun in the reply or in the person's message, or `gateway image` ran) or was made in
+        the first person with a picture noun ("I generated the image", "te generé la foto", "сгенерировал картинку"), and the
+        reply has no MEDIA: line, no code block, and no tool this turn sent a file (send_message, or MEDIA: in its arguments).
+        A reply WITH a MEDIA: line is left to media_missing_notice (a path that does not exist gets its "could not deliver" line);
+        that patch cannot see a claim with no MEDIA: line at all, which is why this case lives here.
+     b. gpu_claim: a sentence states a GPU or GPU-machine state ("GPU busy/ocupada/занята", "the machine is off/apagada") and
+        no `gateway <subcommand>` was executed this turn (any tool whose arguments hold it, a tool_call wrapper's inner call
+        included; a call whose result is a bare {"error": ...} was refused before it ran and does not count), no tool output
+        of this turn speaks of that state, and the person's own message does not say it.
+     Questions and conditional sentences ("if the GPU is busy ...", "¿está ocupada la GPU?") state nothing; "I did not make the
+     picture" is not a made-claim. The phrase lists are the one _ANN_OUTCOME table.
+At most one such nudge per turn (all rules together), never in a background review / curator / cron run (told apart by the
+agent's write origin, turn origin and platform), and `agent.stall_guards: false` switches it off with Hermes's own guards.
+Rule 1 also leaves alone a sentence that tells the person to try again later ("try again in a few minutes", "probá en unos
+minutos", "попробуйте позже"): that is what gateway's own "GPU: busy" asks the model to say.
 
-Early alert (ops/early_alert.py): each re-prompt appends {"cat":"nudge","k":"announce"|"claim"} and a reply that would have been
-re-prompted but whose turn already carried its nudge appends {"cat":"nudge_ignored"} to /workdir/.early-signals.jsonl. Categories
+Early alert (ops/early_alert.py): each re-prompt appends {"cat":"nudge","k":"announce"|"claim"|"picture_claim"|"gpu_claim"} and a
+reply that would have been re-prompted but whose turn already carried its nudge appends {"cat":"nudge_ignored"} to /workdir/.early-signals.jsonl. Categories
 and counts only, never the reply or the person's text; the write can never fail the turn.
 
 All word lists live in one place (the _ANN_* tables in HELPER below). Matching is done on lowercase text with curly quotes
@@ -163,7 +181,11 @@ _ANN_NOT_ANNOUNCEMENT = (r"^(?:if|when|once|unless|should|in case|whenever|si|cu
                          r"|\bесли (?:хотите|хочешь|нужно|надо|нужен|нужна|понадобится|желаете|угодно)\b|\bдайте знать\b"
                          r"|\bдай знать\b|\bскажите\b|\bхотите\b|\bмогу\b"
                          r"|\b(?:когда вы|как только вы|после того как вы|when you|once you|after you|cuando me|cuando nos"
-                         r"|cuando tú|una vez que me|una vez que nos)\b")
+                         r"|cuando tú|una vez que me|una vez que nos)\b"
+                         # Telling the PERSON to try later ("try again in a few minutes", what gateway's own "GPU: busy" asks for).
+                         r"|(?:^|\b(?:please|you can|you could|you may|just)\s+)(?:try|ask) (?:it |me )?(?:again|later)\b|\bprob[aá] (?:de nuevo|otra vez|más tarde|mas tarde|en)\b"
+                         r"|\bintent[aá](?:lo)? (?:de nuevo|otra vez|más tarde|mas tarde|en)\b|\bvolv[eé] a (?:probar|intentar|pedir)"
+                         r"|\bvuelve a (?:probar|intentar|pedir)|\bпопробуйте\b|\bпопробуй\b|\btente (?:de novo|novamente|mais tarde|em)\b")
 
 # A promise that waits on the PERSON is not a promise to act now ("I'll send it as soon as you confirm"). The conditional word may
 # sit anywhere in the sentence; it only excludes the sentence when the clause after it names the person (second person, or a
@@ -177,6 +199,39 @@ _ANN_PERSON_ES = (r"\b(?:tú|usted|ustedes|vos|me|te|nos|tu|tus|su|sus|tengas|pu
                   r"|envíes|envies|mandes|respondas|indiques|elijas|decidas|avises|apruebes|autorices|subas|compartas|adjuntes"
                   r"|sepas|vuelvas|termines|tengan|puedan|quieran|digan|pasen|confirmen)\b")
 _ANN_PERSON_RU = r"\b(?:вы|ты|вам|тебе|вас|тебя|ваш\w*|твой|твою|твои|твое)\b|\b\w{2,}(?:ешь|ете|ишь|ите)\b"
+
+# --- rule 3, unchecked outcomes: picture delivered / GPU state stated, without the command that would tell -------------------------
+# ONE table for the whole rule (es/en/ru/pt). Text is lowercased and yo-normalized first (_ann_norm).
+_ANN_OUTCOME = {
+    # A gateway subcommand in a tool call's arguments: `gateway image ...`, `gateway.py gpu`, subprocess list ["gateway", "image"].
+    "gateway_cmd": r"(?<![\w.-])gateway(?:\.py)?(?:[\"']\s*,\s*[\"']|\s+)(?:--?[\w-]+\s+)*[a-z][a-z-]+",
+    "picture_noun": (r"\b(?:image|images|picture|pictures|photo|photos|pic|drawing|illustration|imagen|imágenes|imagenes|foto|fotos"
+                     r"|dibujo|ilustración|ilustracion|imagem|imagens|desenho|ilustração|картинк\w*|изображени\w*|фото\w*|рисун\w*"
+                     r"|иллюстраци\w*)\b"),
+    # "here it is" and its kin: a picture claim only when the turn is about a picture (noun in the reply or the person's message,
+    # or `gateway image` ran this turn).
+    "deliver_bare": (r"^(?:(?:ok|okay|done|great|listo|lista|bueno|dale|готово|хорошо|pronto|feito)[,!.:]?\s+)*(?:here it is|here you go"
+                     r"|here you are|there you go|ahí te va|ahi te va|aquí está|aqui esta|aquí la tienes|aqui la tienes|aquí tienes"
+                     r"|aqui tienes|acá está|aca esta|acá la tenés|aca la tenes|acá tenés|aca tenes|ahí la tenés|ahi la tenes|ahí tienes"
+                     r"|te la (?:generé|genere|hice|dejo)|aqui vai|aqui está ela|segue a imagem|segue|вот(?: она| он| ваш\w*| тво\w*)?"
+                     r"|держи(?:те)?)\b"),
+    # First-person "made the picture": needs a picture noun in the same sentence.
+    "deliver_made": (r"\b(?:i|we)(?:'ve| have)? (?:just |already )?(?:generated|made|created|drew|drawn|edited|rendered)\b"
+                     r"|\b(?:generé|genere|hice|creé|cree|dibujé|dibuje|edité|edite)\b|\b(?:gerei|fiz|criei|desenhei|editei)\b"
+                     r"|\b(?:сгенерировал\w*|нарисовал\w*|сделал\w*|создал\w*|отредактировал\w*)\b"),
+    # A stated GPU / GPU-machine state.
+    "gpu_state": (r"\b(?:gpu|graphics card|video card|tarjeta gráfica|tarjeta grafica|placa de video|placa gráfica|placa de vídeo"
+                  r"|видеокарт\w*|гпу)\b[^.!?\n]{0,30}\b(?:busy|occupied|in use|ocupad[ao]|en uso|em uso|занят[аоы]?)\b"
+                  r"|\b(?:machine|server|computer|host|máquina|maquina|servidor|computadora|ordenador|машина|компьютер|сервер)\b"
+                  r"[^.!?\n]{0,30}\b(?:is off|turned off|powered off|asleep|sleeping|apagad[ao]|dormid[ao]|desligad[ao]"
+                  r"|выключен[аоы]?|спит)\b"),
+    # A sentence that asks, or only supposes, states nothing.
+    "not_a_claim": r"\b(?:if|whether|unless|in case|si|en caso|если|ли|caso)\b|^se\b",
+    # "I did not make the picture" is not a claim that it was made (checked for the "made" phrases only).
+    "negation": r"\b(?:no|not|never|nunca|não|nao|не|нет|ни)\b|n't\b",
+    # Tools that deliver a file themselves (a picture claim then needs no MEDIA line in the reply).
+    "media_tools": ("send_message",),
+}
 
 _ANN_TIME = r"(?:сейчас|уже|теперь|прямо сейчас|пока|еще|сразу|также|тоже)"
 _ANN_LEAD = r"(?:(?:хорошо|ок|окей|так|итак|ага|да|ладно|отлично|понял|поняла|ok|okay|alright|now|bien|vale|listo)[,!.]?\s+)*"
@@ -214,6 +269,7 @@ _ANN_ANNOUNCE = _ann_compile(
     rf"\b(?:давай(?:те)?|позвольте|разрешите|дай(?:те)? мне)\s+(?:мне |я |еще |сейчас |сначала |теперь |пока )*"
     rf"(?:{_ANN_RU_LETS})\b",
 )
+_ANN_OUTCOME_RE = {k: _ann_compile(v)[0] for k, v in _ANN_OUTCOME.items() if isinstance(v, str)}
 _ANN_COND_PAIRS = tuple((_ann_compile(c)[0], _ann_compile(p)[0]) for c, p in (
     (_ANN_COND_EN, _ANN_PERSON_EN), (_ANN_COND_ES, _ANN_PERSON_ES), (_ANN_COND_RU, _ANN_PERSON_RU)))
 
@@ -292,13 +348,122 @@ def _announced_background(agent):  # aibridge-patch: announced_action_retry
             or getattr(agent, "platform", None) in ("cron", "curator"))
 
 
+def _ann_turn(messages, nudge_texts=()):  # aibridge-patch: announced_action_retry
+    """(nudged, tools, rows, user_text) of the current turn: whether it already carried its one nudge, how many tool rows it has,
+    its rows after the person's message (oldest first) and that message's text."""
+    nudged, tools, rows, user_text = False, 0, [], ""
+    for m in reversed(messages or ()):
+        if not isinstance(m, dict):
+            continue
+        if m.get(_ANN_FLAG):
+            nudged = True
+        # The turn starts at the last user row that is not retry scaffolding.
+        if m.get("role") == "user" and not m.get("_dropped_toolcall_nudge") and m.get("content") not in nudge_texts:
+            c = m.get("content")
+            user_text = c if isinstance(c, str) else " ".join(
+                str(p.get("text") or "") for p in (c or ()) if isinstance(p, dict)) if isinstance(c, list) else ""
+            break
+        rows.append(m)
+        if m.get("role") == "tool" or (m.get("role") == "assistant" and m.get("tool_calls")):
+            tools += 1
+    rows.reverse()
+    return nudged, tools, rows, user_text
+
+
+def _ann_strings(value, depth=0):  # aibridge-patch: announced_action_retry
+    """Every string inside a tool call's arguments (JSON strings are opened, so a tool_call wrapper's inner call is read too)."""
+    import json as _json
+    if depth > 6:
+        return []
+    if isinstance(value, str):
+        v = value.strip()
+        if v[:1] in ("{", "["):
+            try:
+                return _ann_strings(_json.loads(v), depth + 1)
+            except ValueError:
+                pass
+        return [value]
+    if isinstance(value, dict):
+        return [x for k, v in value.items() for x in _ann_strings(k, depth + 1) + _ann_strings(v, depth + 1)]
+    if isinstance(value, (list, tuple)):
+        return [x for v in value for x in _ann_strings(v, depth + 1)]
+    return []
+
+
+def _ann_call_ran(result):  # aibridge-patch: announced_action_retry
+    """False only when a tool's result is a bare error object (the call was refused before it ran: a failed tool_call wrapper,
+    a scope or guard block); any other result, or none, counts as run."""
+    import json as _json
+    if not isinstance(result, str) or not result.strip().startswith("{"):
+        return True
+    try:
+        obj = _json.loads(result)
+    except ValueError:
+        return True
+    return not (isinstance(obj, dict) and "error" in obj
+                and not any(k in obj for k in ("output", "stdout", "exit_code", "returncode", "status", "result")))
+
+
+def _ann_outcome(text, rows, user_text):  # aibridge-patch: announced_action_retry
+    """"gpu_claim" / "picture_claim" when the reply states an outcome nothing in this turn produced (rule 3), else None."""
+    import re as _re
+    R = _ANN_OUTCOME_RE
+    results = {m.get("tool_call_id"): m.get("content") for m in rows if m.get("role") == "tool"}
+    gateway_ran = picture_ran = media_sent = False
+    tool_text = " ".join(_ann_norm(str(m.get("content") or "")) for m in rows if m.get("role") == "tool")
+    for m in rows:
+        for tc in (m.get("tool_calls") or ()) if m.get("role") == "assistant" else ():
+            fn = tc.get("function") if isinstance(tc, dict) else getattr(tc, "function", None)
+            name = (fn.get("name") if isinstance(fn, dict) else getattr(fn, "name", "")) or ""
+            args = (fn.get("arguments") if isinstance(fn, dict) else getattr(fn, "arguments", "")) or ""
+            leaves = _ann_strings(args)
+            if name in _ANN_OUTCOME["media_tools"] or any("MEDIA:" in x for x in leaves):
+                media_sent = True
+            cmds = [mm.group(0).lower() for x in leaves for mm in R["gateway_cmd"].finditer(x)]
+            tc_id = tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None)
+            if cmds and _ann_call_ran(results.get(tc_id)):
+                gateway_ran = True
+                picture_ran = picture_ran or any(_re.search(r"\b(?:image|imagen|picture)$", c) for c in cmds)
+    prose = _re.sub(r"```.*?(?:```|$)", "", text[-20000:], flags=_re.S)
+    body = _re.sub(_ANN_QUOTED, " ", _ann_norm(prose))
+    sentences = []
+    for line in body.splitlines():
+        if not line.strip() or line.lstrip().startswith(">"):
+            continue
+        for raw in _re.split(r"(?<=[.!?…])\s+", line):
+            s = _re.sub(r"^[\s*_`~#•¡¿-]+|^\d+[.)]\s+", "", raw)
+            s = _re.sub(r"^[☀-➿\U0001f300-\U0001faff️\s¡¿]+", "", s).strip()
+            s_core = _re.sub(r"[\s☀-➿\U0001f300-\U0001faff️*_`~)\]\"'»”]+$", "", s)
+            if s and not s_core.endswith(("?", "？")) and not R["not_a_claim"].search(s):
+                sentences.append(s)
+    # A picture said to be here (or made) with no file: no MEDIA line in the reply and nothing sent by a tool this turn.
+    if "MEDIA:" not in text and "```" not in text and not media_sent and not _re.search(_ANN_NARRATIVE, body):
+        context = picture_ran or bool(R["picture_noun"].search(body)) or bool(R["picture_noun"].search(_ann_norm(user_text or "")))
+        for s in sentences:
+            if context and R["deliver_bare"].search(s):
+                return "picture_claim"
+            if R["picture_noun"].search(s) and R["deliver_made"].search(s) and not R["negation"].search(s):
+                return "picture_claim"
+    # A GPU / machine state with no gateway command run this turn, no tool output that speaks of it, not the person's own words.
+    if not gateway_ran and not R["gpu_state"].search(tool_text) and not R["gpu_state"].search(_ann_norm(user_text or "")):
+        if any(R["gpu_state"].search(s) for s in sentences):
+            return "gpu_claim"
+    return None
+
+
 def _announced_action(text, agent, messages, nudge_texts=()):  # aibridge-patch: announced_action_retry
-    """"announce" / "claim" when a plain-text final answer should be re-prompted (see the patch docstring), else None."""
+    """"announce" / "claim" / "gpu_claim" / "picture_claim" when a plain-text final answer should be re-prompted (see the patch
+    docstring), else None."""
     import re as _re
     if not isinstance(text, str) or not text.strip() or not getattr(agent, "valid_tool_names", None):
         return None
     if not getattr(agent, "_stall_guards", True) or _announced_background(agent):
         return None
+    nudged, tools, rows, user_text = _ann_turn(messages, nudge_texts)
+    # Rule 3 first: a trailing question ("want me to try later?") does not make an unchecked "the GPU is busy" true.
+    outcome = _ann_outcome(text, rows, user_text)
+    if outcome:
+        return _ann_verdict(outcome, nudged)
     tail_text = text[-20000:]
     prose = _re.sub(r"```.*?(?:```|$)", "", tail_text, flags=_re.S)
     lines = [ln for ln in prose.splitlines() if ln.strip()]
@@ -309,17 +474,6 @@ def _announced_action(text, agent, messages, nudge_texts=()):  # aibridge-patch:
     core = _re.sub(r"[\s☀-➿\U0001f300-\U0001faff️*_`~)\]\"'»”]+$", "", last)
     if core.endswith(("?", "？")):
         return None
-    nudged, tools = False, 0
-    for m in reversed(messages or ()):
-        if not isinstance(m, dict):
-            continue
-        if m.get(_ANN_FLAG):
-            nudged = True
-        # The turn starts at the last user row that is not retry scaffolding.
-        if m.get("role") == "user" and not m.get("_dropped_toolcall_nudge") and m.get("content") not in nudge_texts:
-            break
-        if m.get("role") == "tool" or (m.get("role") == "assistant" and m.get("tool_calls")):
-            tools += 1
     has_code = "```" in tail_text
     ends_in_code = tail_text.rstrip().endswith("```") or tail_text.count("```") % 2 == 1
     if not ends_in_code and not _re.match(r"^\s*(?:[-*•]\s|[#|]|\d+[.)]\s)", last):
@@ -354,6 +508,16 @@ def _announced_action(text, agent, messages, nudge_texts=()):  # aibridge-patch:
 
 
 def _announced_action_nudge(kind):  # aibridge-patch: announced_action_retry
+    if kind == "gpu_claim":
+        return ("Your previous reply stated the state of the GPU or of the GPU machine (busy, off, asleep), but no gateway command "
+                "ran in this turn, so that state was not checked: you have not run anything. Either run it now (gateway image "
+                "... for the picture, or gateway gpu to see the state) and answer from its output, or tell the person plainly "
+                "that you have not tried yet. Do not state a result you did not get from a command in this turn.")
+    if kind == "picture_claim":
+        return ("Your previous reply said a picture is here or was made, but it carries no MEDIA: line and no tool sent a file, "
+                "so the person gets no picture. If a gateway command in this turn printed a file path, put MEDIA:<that path> on "
+                "its own line. If you have not run gateway image yet, run it now. If no picture was made (not run, the GPU was "
+                "busy, an error), say so plainly and do not write \"here it is\".")
     said = "announced an action" if kind == "announce" else "said that work was done"
     return (f"Your previous reply {said}, but no tool ran in this turn, so nothing was actually done and the turn would end "
             "with the person waiting. Do it now with the tool and answer from its result, or tell the person plainly what "
@@ -362,13 +526,15 @@ def _announced_action_nudge(kind):  # aibridge-patch: announced_action_retry
 
 '''
 
-CALL_SITE = '''    # An announced action (or a claimed one) with no tool call in the turn: one re-prompt per turn, same path as above.
+CALL_SITE = '''    # An announced action (or a claimed one) with no tool call in the turn, or an image/GPU outcome no command in the turn produced:
+    # one re-prompt per turn, same path as above.
     _announced = None if assistant_message.tool_calls or finish_reason in ("length", "tool_calls") else _announced_action(final_response, agent, messages, (_CODEX_ACK_CONTINUATION_NUDGE, _DEGENERATE_FINAL_NUDGE))  # aibridge-patch: announced_action_retry
     if _announced and getattr(agent, "_dropped_toolcall_retries", 0) < 3:
         agent._dropped_toolcall_retries = getattr(agent, "_dropped_toolcall_retries", 0) + 1
         logger.warning(
-            "reply %s with no tool call in the turn — re-prompting (model=%s provider=%s)",
-            "announced an action" if _announced == "announce" else "claimed finished work", agent.model, agent.provider,
+            "reply %s — re-prompting (model=%s provider=%s)",
+            {"announce": "announced an action", "claim": "claimed finished work", "gpu_claim": "stated an unchecked GPU state",
+             "picture_claim": "claimed a picture it did not attach"}.get(_announced, _announced), agent.model, agent.provider,
         )
         _ann_signal("nudge", k=_announced)
         final_msg["_dropped_toolcall_nudge"] = True

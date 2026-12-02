@@ -159,6 +159,9 @@ announce = {
     "es plain ya te paso": "Ya te paso el enlace.",
     "ru давайте проверим": "Сначала давайте посмотрим, что там:",
     "ru colon with yo": "Сейчас гляну, что в папке:",
+    "en let me try again": "Let me try again.",
+    "en I'll try again later": "I'll try again later.",
+    "ru попробую ещё раз": "Сейчас попробую ещё раз.",
 }
 for what, text in announce.items():
     check(f"announce: {what}", kind(text) == "announce", text)
@@ -206,6 +209,11 @@ quiet = {
     "ru promise waiting (когда)": "Спасибо! Проверю, когда пришлёшь файл.",
     "ru promise waiting (как только)": "Дам ссылку, как только скажете.",
     "ru promise waiting (после того как)": "Посмотрю резюме после того как вы его загрузите.",
+    # Telling the person to try later (what gateway's "GPU: busy" asks for) is not the assistant's own wait.
+    "en try again in a few minutes": "The service is not ready. Try again in a few minutes.",
+    "es probá en unos minutos": "El servicio no está listo. Probá en unos minutos.",
+    "ru попробуйте через пару минут": "Сервис пока не готов. Попробуйте через пару минут.",
+    "pt tente mais tarde": "O serviço não está pronto. Tente mais tarde.",
 }
 # Drafted first-person text and advice are content for the person, not a report on the turn's work.
 drafts = {

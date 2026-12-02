@@ -352,7 +352,8 @@ RUN python3 /tmp/text_tool_call_retry.py /root/.hermes/hermes-agent/agent/turn_f
 # Twenty-third patch, second part (must come right after the first): a plain-text final answer that announces an action
 # it never takes ("First let me look at what is there:", "Checking the link now...", "I'll send it in a minute", also
 # in Spanish and Russian) or claims finished work in a turn where no tool ran goes through the same re-prompt, once per
-# turn, instead of ending the turn with the person waiting.
+# turn, instead of ending the turn with the person waiting. The same nudge covers an image/GPU outcome nothing in the turn produced: a
+# picture said to be here with no MEDIA: line and no file sent, or a GPU state ("busy", "off") with no gateway command run this turn.
 COPY patches/announced_action_retry.py /tmp/announced_action_retry.py
 RUN python3 /tmp/announced_action_retry.py /root/.hermes/hermes-agent/agent/turn_final_response.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/agent/turn_final_response.py \
@@ -439,6 +440,13 @@ RUN python3 /tmp/hygiene_api_history.py /root/.hermes/hermes-agent/gateway/run_t
     && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_turn_hygiene.py \
         /root/.hermes/hermes-agent/gateway/run_turn_persistence.py \
     && rm /tmp/hygiene_api_history.py
+# Thirty-fourth patch: a tool_call bridge call that names a tool this session already lists (terminal, execute_code, ...) runs as that
+# direct call, through the same hooks, guards and approvals, instead of failing with "call it directly" (a small model lost a step that
+# way in 2 of 4 picture requests). Place after degraded_tool_guard (same file, other anchors).
+COPY patches/tool_call_direct.py /tmp/tool_call_direct.py
+RUN python3 /tmp/tool_call_direct.py /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && rm /tmp/tool_call_direct.py
 # Feedback plugin: a 👍/👎 reaction on a bot reply goes to the router's evaluation log for the model that
 # answered (start_hermes.sh enables it; Hermes plugins are opt-in).
 COPY hermes_plugins/aibridge-feedback /root/.hermes/plugins/aibridge-feedback
