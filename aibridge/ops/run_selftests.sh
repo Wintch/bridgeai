@@ -71,6 +71,7 @@ done
 [ -f ../gpu-host/models_tuning_selftest.py ] && tests+=("python3 -I ../gpu-host/models_tuning_selftest.py")
 [ -f ../gpu-host/gtm_selftest.py ] && tests+=("python3 -I ../gpu-host/gtm_selftest.py")   # gputaskman profiles, GPU use outside the gate
 [ -f ../gpu-host/unlocks_selftest.py ] && tests+=("python3 -I ../gpu-host/unlocks_selftest.py")   # the read-only unlock checks per machine
+[ -f ../gpu-host/run_services_print_selftest.py ] && tests+=("python3 -I ../gpu-host/run_services_print_selftest.py")   # run_services.sh print: no value, no docker call
 # the gate's shader pre-compile and web stream records for the places (separate lines: the gpu-host list above is edited on other branches)
 [ -f ../gpu-host/gate/shader_stats_selftest.py ] && tests+=("python3 -I ../gpu-host/gate/shader_stats_selftest.py")
 [ -f ../gpu-host/gate/stream_stats_selftest.py ] && tests+=("python3 -I ../gpu-host/gate/stream_stats_selftest.py")
