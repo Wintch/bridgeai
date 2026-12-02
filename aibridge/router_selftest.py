@@ -613,10 +613,10 @@ def see(script):
     return h.calls
 
 
-SUPER, OMNI, ORL, GEM = [c[2] for c in r.VISION_CLOUD]
-check("vision chain: both NVIDIA first, then the free OpenRouter model, Gemini last",
-      (SUPER, OMNI, ORL, GEM), ("nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-                                "inclusionai/ling-3.2-flash:free", "gemini-3.5-flash-lite"))
+SUPER, OMNI, GEM = [c[2] for c in r.VISION_CLOUD]
+check("vision chain: both NVIDIA first, Gemini last (no OpenRouter model since 2026-12-02)",
+      (SUPER, OMNI, GEM), ("nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+                           "gemini-3.5-flash-lite"))
 check("vision idle window: every model fits inside Hermes's 120 s", len(r.VISION_CLOUD) * r.IDLE_VISION < 120, True)
 check("vision idle window: below the old 45 s, above the slowest answer seen (18.8 s)", 18.8 < r.IDLE_VISION < 45, True)
 calls = see([True])
@@ -624,14 +624,16 @@ check("vision: first model answers, one call, thinking off, short idle", calls, 
 calls = see(["TimeoutError", True])
 check("vision: a hung first model falls through to the omni model, thinking off", calls,
       [(SUPER, {"enable_thinking": False}, r.IDLE_VISION), (OMNI, {"enable_thinking": False}, r.IDLE_VISION)])
-calls = see(["TimeoutError", "empty answer (length)", "HTTP 404", True])
-check("vision: Gemini is the fourth try and gets no chat_template_kwargs", calls[3], (GEM, None, r.IDLE_VISION))
+calls = see(["TimeoutError", "empty answer (length)", True])
+check("vision: Gemini is the third try and gets no chat_template_kwargs", calls[2], (GEM, None, r.IDLE_VISION))
 # OpenRouter vision: only ":free" ids, only with the person's OpenRouter key, with the same privacy preferences as chat, thinking off
 _orv = [c for c in r.VISION_CLOUD if "openrouter.ai" in c[1] or c[3] == "OPENROUTER_API_KEY"]
 check("vision openrouter guard: every OpenRouter vision model id ends with :free", [c[2] for c in _orv if not c[2].endswith(":free")], [])
-check("vision openrouter: one entry, on openrouter.ai, keyed by OPENROUTER_API_KEY, after the NVIDIA entries",
-      ([c[3] for c in _orv], {c[1] for c in _orv}, [c[3] for c in r.VISION_CLOUD].index("OPENROUTER_API_KEY") > 1),
-      (["OPENROUTER_API_KEY"], {r.OPENROUTER_BASE}, True))
+check("vision openrouter: no entry today (no free model with a zero-data-retention endpoint, 2026-12-02)", _orv, [])
+# The OpenRouter request path stays tested with a stand-in ":free" entry where a real one would go (after the NVIDIA entries)
+_real_vc = r.VISION_CLOUD
+ORL = "test/stand-in:free"
+r.VISION_CLOUD = _real_vc[:2] + [("OpenRouter stand-in", r.OPENROUTER_BASE, ORL, "OPENROUTER_API_KEY")] + _real_vc[2:]
 r._hung.clear(); r._limited.clear()
 _see_h = Pic(["HTTP 404", "HTTP 404", True])
 _see_h.vision({"messages": pic, "stream": False, "max_completion_tokens": 300}, r.DIRECT, time.time())
@@ -648,6 +650,7 @@ check("vision openrouter: without an OpenRouter key the model is never called", 
 r.key = lambda var: "k" if var == "OPENROUTER_API_KEY" else ""
 check("vision openrouter: with only an OpenRouter key it is the whole chain", [c[0] for c in see([True])], [ORL])
 r.key = _real_key_v
+r.VISION_CLOUD = _real_vc
 r.note_health("NVIDIA nemotron-3.5-super-vl", "TimeoutError")
 h = Pic([True])
 h.vision({"messages": pic, "stream": False}, r.DIRECT, time.time())
@@ -975,7 +978,8 @@ pool(custom__openrouter=[{"api_key": "sk-or-mine"}])
 check("pool alias: another provider's alias is not used (nvidia has no key)", r.key("NVIDIA_API_KEY"), "")
 # 2. OpenRouter candidates exist only where the stack has an OpenRouter key; every request to OpenRouter denies data collection
 _or = [c for c in r.CLOUD if c[3] == "OPENROUTER_API_KEY"]
-check("openrouter: 1 free candidate in the cloud chain, on openrouter.ai", (len(_or), {c[1] for c in _or}), (1, {"https://openrouter.ai/api/v1"}))
+check("openrouter: no candidate in the cloud chain today (no free model with a zero-data-retention endpoint, 2026-12-02); one added "
+      "later goes on openrouter.ai", (len(_or), {c[1] for c in _or} <= {"https://openrouter.ai/api/v1"}), (0, True))
 # guard: nothing the router sends may bill a person, so every OpenRouter model id (cloud chain, explore list, skip list) ends with ":free"
 _or_all = [c for c in r.CANDIDATES if c[3] == "OPENROUTER_API_KEY" or "openrouter.ai" in c[1]]
 check("openrouter guard: every candidate model id ends with :free", [c[2] for c in _or_all if not c[2].endswith(":free")], [])

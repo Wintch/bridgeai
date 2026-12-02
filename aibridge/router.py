@@ -93,16 +93,13 @@ CLOUD = [("NVIDIA nemotron-3.5-super", "https://integrate.api.nvidia.com/v1", "n
          # tool, 2 of 3 fake APIs denied (gpt-oss-20b invents them). Past the allowance it answers 429 at once.
          ("Token Harbor deepseek-v4.1-flash", "https://tokenharbor.ai/v1", "deepseek-v4.1-flash:free", "TOKENHARBOR_API_KEY"),
          ("NVIDIA gpt-oss-20b", "https://integrate.api.nvidia.com/v1", "openai/gpt-oss-20b", "NVIDIA_API_KEY"),
-         ("Gemini flash-lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite", "GEMINI_API_KEY"),
-         # OpenRouter, only where the person has their OWN OpenRouter key (the credential pool or their .env: a candidate with
-         # no key is skipped, like every other entry). Last, so a person with another provider keeps that one first; for a person
-         # whose only key is OpenRouter's these are the chain. Every request carries OPENROUTER_PROVIDER (see below): the models
-         # were picked from OpenRouter's public zero-data-retention endpoint list (GET /api/v1/endpoints/zdr), filtered to
-         # tools + tool_choice "auto", so they have an endpoint that neither trains on nor keeps the prompt. UNBENCHMARKED
-         # (no OpenRouter key of the operator's was at hand): run ops/bench_models.py --provider openrouter --or-private first.
-         # ONLY ":free" models (a guard selftest checks every OpenRouter model id): nothing the router sends may spend the
-         # person's credit, so a paid OpenRouter model is never added here, even as a fallback.
-         ("OpenRouter ling-3.2-flash", OPENROUTER_BASE, "inclusionai/ling-3.2-flash:free", "OPENROUTER_API_KEY")]
+         ("Gemini flash-lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite", "GEMINI_API_KEY")]
+# No OpenRouter model (2026-12-02): inclusionai/ling-3.2-flash:free is gone from OpenRouter, and in its public lists
+# (GET /api/v1/models, GET /api/v1/endpoints/zdr, read 2026-12-02) no ":free" chat model has a zero-data-retention endpoint
+# (the only free ZDR one, scaledown/toolcall:free, answers tool calls only, never text). The rules for adding one back stay:
+# only ":free" (a guard selftest checks every OpenRouter model id: nothing may spend the person's credit), only a model with a
+# ZDR endpoint that supports tools + tool_choice "auto" (every request carries OPENROUTER_PROVIDER), only where the person
+# has their OWN OpenRouter key, last in the chain, benchmarked first (ops/bench_models.py --provider openrouter --or-private).
 # Every cloud chat model the router can use, by the name the logs, /estado and gateways.json use. CLOUD is the default
 # order ("best first"); a stack's "cloud_order" (names, from ops/model_scores.py) goes in front of it. In "cloud_mode":
 # "explore" each new conversation (/new) starts on the candidate used least so far, so the evaluation log
@@ -158,16 +155,8 @@ LIMITS_STATE = os.environ.get("ROUTER_LIMITS_STATE", os.path.join(os.path.dirnam
 # the chain to 3 x 45 s, past Hermes's 120 s auxiliary vision timeout, so Hermes gave up before it answered anyway.
 VISION_CLOUD = [("NVIDIA nemotron-3.5-super-vl", "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3.5-super-vl-120b-a12b", "NVIDIA_API_KEY"),
                 ("NVIDIA nemotron-3-nano-omni", "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "NVIDIA_API_KEY"),
-                # OpenRouter, only where the person has their OWN OpenRouter key (a stack without it skips the entry), and ONLY a
-                # ":free" model. Picked on 2026-11-16 from OpenRouter's public lists (GET /api/v1/models, GET /api/v1/endpoints/zdr):
-                # of the 8 ":free" models that accept image input, only inclusionai/ling-3.2-flash:free has a zero-data-retention
-                # endpoint (Ant Digital). The others (nvidia/nemotron-3.5-super-vl:free -> NVIDIA's own endpoint,
-                # google/gemma-4-31b-it:free and -26b -> Google AI Studio, ...) are served by free-tier endpoints that are not on the
-                # ZDR list: with_provider_prefs sends data_collection "deny" + zdr, so OpenRouter would answer 404 for them. The same
-                # model is in CLOUD as the chat one, so the two share one name (and one cooldown). It reasons by default (not
-                # mandatory), so the request turns reasoning off (see vision()). UNBENCHMARKED for images: it goes before Gemini
-                # (free before a key that bills) and after both NVIDIA models, and a miss costs one IDLE_VISION window.
-                ("OpenRouter ling-3.2-flash", OPENROUTER_BASE, "inclusionai/ling-3.2-flash:free", "OPENROUTER_API_KEY"),
+                # No OpenRouter entry since 2026-12-02 (see CLOUD): of the ":free" models that accept images, none has a
+                # zero-data-retention endpoint (ling-3.2-flash:free, the only one that had, is gone).
                 ("Gemini flash-lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite", "GEMINI_API_KEY")]
 PASS_KEYS = {"messages", "tools", "tool_choice", "temperature", "top_p", "max_tokens", "max_completion_tokens",
              "stream", "stream_options", "stop", "response_format", "parallel_tool_calls", "seed", "n"}

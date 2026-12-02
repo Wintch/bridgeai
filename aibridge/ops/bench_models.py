@@ -4,7 +4,7 @@
   docker exec -i aibridge-hermes-agent python3 - --discover < ops/bench_models.py     # which NIM models answer at all
   docker exec -i aibridge-hermes-agent python3 - --run MODEL [MODEL ...] < ops/bench_models.py
   ... --provider gemini --run gemini-3.5-flash-lite
-  OPENROUTER_API_KEY=<the operator's own> python3 ops/bench_models.py --provider openrouter --or-private --quick --run inclusionai/ling-3.2-flash:free
+  OPENROUTER_API_KEY=<the operator's own> python3 ops/bench_models.py --provider openrouter --or-private --quick --run <a :free model with a ZDR endpoint>
     (the free model the router uses for a person with an OpenRouter key, benched with the same provider preferences; ":free" ones share
     one small daily cap per key, so --quick; run it with the operator's own key, never a person's)
   CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... python3 ops/bench_models.py --provider cloudflare --quick --run @cf/openai/gpt-oss-20b
