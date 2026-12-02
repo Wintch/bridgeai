@@ -430,6 +430,15 @@ COPY patches/hygiene_estimate.py /tmp/hygiene_estimate.py
 RUN python3 /tmp/hygiene_estimate.py /root/.hermes/hermes-agent/gateway/run_turn_hygiene.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_turn_hygiene.py \
     && rm /tmp/hygiene_estimate.py
+# Thirty-third patch: on an API turn whose client sends its own history, hygiene no longer compresses the stored transcript on its token
+# count (the model gets the client's list, not those rows; the hard message limit still applies), and a turn that brings no usage reading
+# (failed, interrupted, no usage) keeps the last real last_prompt_tokens instead of writing 0; the compressor's -1 mark still resets it.
+COPY patches/hygiene_api_history.py /tmp/hygiene_api_history.py
+RUN python3 /tmp/hygiene_api_history.py /root/.hermes/hermes-agent/gateway/run_turn_hygiene.py \
+        /root/.hermes/hermes-agent/gateway/run_turn_persistence.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_turn_hygiene.py \
+        /root/.hermes/hermes-agent/gateway/run_turn_persistence.py \
+    && rm /tmp/hygiene_api_history.py
 # Feedback plugin: a 👍/👎 reaction on a bot reply goes to the router's evaluation log for the model that
 # answered (start_hermes.sh enables it; Hermes plugins are opt-in).
 COPY hermes_plugins/aibridge-feedback /root/.hermes/plugins/aibridge-feedback
