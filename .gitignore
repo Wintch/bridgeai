@@ -40,6 +40,9 @@ aibridge/web/wake/upstream.conf
 aibridge/ops/ops.env
 aibridge/ops/build_watch.env
 aibridge/ops/aibridge-fw.conf
+# the Docker host's declared ways in (ops/ingress_check.py): its addresses and ports; only the .example is tracked
+aibridge/ops/ingress.json
+aibridge/ops/ingress.json.new
 *.bak-*
 aibridge/ops/gateways.json
 # always-on workers: the real config names the people's stacks (workers/WORKERS.md); only the .example is tracked

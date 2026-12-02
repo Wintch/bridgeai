@@ -148,7 +148,7 @@ connections from outside, and review exposure from a genuinely external vantage 
 ### SEC-FW-12: Keep a written port inventory, in the private notes
 - **Rule:** maintain, per uplink and per router, a table of every published port: port, destination, purpose, authentication, evidence of use (counters), last scan date, verdict (justified / restrict / close). Review it after every change and at least quarterly.
 - **Why:** without a baseline you cannot tell a new exposure from an old one, and "drift" (a port that appeared, a documented port that vanished) is the early signal you want. Which port is open on which host is operational detail that does not belong in the shared repository (see the README).
-- **How:** generate it from the live rules plus a scan (SEC-FW-7), compare with the previous inventory, and record each difference. Store it in the private operations repository.
+- **How:** generate it from the live rules plus a scan (SEC-FW-7), compare with the previous inventory, and record each difference. Store it in the private operations repository. On the Docker host the comparison is automatic: `ops/ingress_check.py` reads what is open (firewall pinholes, published container ports, listening sockets, the pinhole allow list) against the host's own git-ignored `ops/ingress.json` (one entry per way in, with its purpose and an optional end date; shape in `ops/ingress.json.example`), and `ops/after_batch.py` fails `ingress.*` on every pass for anything open without a purpose.
 - **Verify:** the last comparison shows no unexplained difference.
 - **Don't:** put the inventory, addresses or host names in this shared repository; keep only the method here.
 

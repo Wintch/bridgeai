@@ -461,6 +461,8 @@ def b24_ssh(lose_from=None):
             return 0, json.dumps({"hosts": {}, "stacks": {}}), ""
         if "TGPY" in script:
             return 0, "CHECK tgapi_read.x ok uid 10001 lists all 1 folder(s)\n", ""
+        if stdin and stdin == open(ab.INGRESS_PY).read():
+            return 0, "CHECK ingress.declared ok 1 entries\nCHECK ingress.listen ok 2 open, all declared\n", ""
         return 0, B24_MAIN, ""
     return f
 
@@ -469,7 +471,7 @@ awake = lambda n: '{"pve4": {"despierta": true}}'
 rc, out, before, after, calls = b24_run(b24_ssh(), awake)
 check("B24 complete pass: exit 0, baseline written as before (new results in, the old ones kept)",
       (rc, after != before, json.loads(after)["res"]["docker_host.waker"], "gpu.gate" in json.loads(after)["res"], "INCOMPLETE" in out, len(calls)),
-      (0, True, [True, "active"], True, False, 3))
+      (0, True, [True, "active"], True, False, 4))
 
 rc, out, before, after, calls = b24_run(b24_ssh(lose_from=2), awake)
 check("B24 host gone after the first check: INCOMPLETE, exit 3, baseline byte-identical",

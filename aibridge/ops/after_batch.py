@@ -11,6 +11,15 @@ broke unexpectedly, and tell people about it (ops/feature_status.py) when the fi
                                      also the guest test battery (ops/ask_guest.py, ops/guest_battery.json): guest.battery.<task> checks.
                                      auto: full when a file of media, the gateway, the gate or the router changed since REV, else chat.
                                      It wakes the guest (test wake); full also uses the GPU host, unless --battery-if-gpu-awake
+  ops/after_batch.py --ingress-print-current
+                                     only print a starter for the Docker host's declared ways in (ops/ingress_check.py --print-current,
+                                     run there over ssh, read-only; every purpose "TO REVIEW"): save it, write the purposes, put it in
+                                     ~/aibridge/ops/ingress.json on that host. No checks, no baseline.
+
+Every pass also compares the ways into the Docker host that are DECLARED (its git-ignored ops/ingress.json, each with a purpose) with
+what is really open there (pinholes in the firewall, published container ports, listening sockets, root's pinhole allow list):
+ingress.pinholes / .published / .listen / .allow_list fail on anything open with no purpose or past its temporary_until;
+ingress.declared fails once, saying how to make the file, while it is missing. Rules and format: ops/ingress_check.py.
 
 Every pass also reads the unlocks (gpu-host/unlocks.py, read-only, no root): unlock.<machine>.<item> for this PC when it runs the home
 model (bridgeai-llm-pc), the Docker host (in its ssh pass) and the GPU host when it is awake. Expected values: BUILD_DIR/unlocks.json, else
@@ -624,6 +633,42 @@ def check_tgapi_read(conf, p, run=ssh):
             seen += 1
     if rc != 0 and not seen:
         p.add("tgapi_read.run", False, "the check did not run on the Docker host (rc " + str(rc) + ")")
+
+
+# Ways into the Docker host, declared against open (ops/ingress_check.py, G9). The file is sent on stdin, so a pass checks with the repo's
+# rules even before deploy_ops copied it; it reads with the ssh user's two read-only sudo lines and never writes there.
+INGRESS_PY = os.path.join(HERE, "ingress_check.py")
+
+
+def ingress_remote(mode):
+    return "cd ~/aibridge || exit 1; python3 -I - " + mode, open(INGRESS_PY).read()
+
+
+def check_ingress(conf, p, run=ssh):
+    """Runs ingress_check.py --check on the Docker host: its ingress.* CHECK lines, each through mask_token (nothing else is taken)."""
+    remote, src = ingress_remote("--check")
+    rc, out, err = run(conf["AIBRIDGE_HOST"], remote, timeout=120, stdin=src)
+    seen = 0
+    for line in out.splitlines():
+        m = re.match(r"CHECK (ingress\.\S+) (ok|fail) ?(.*)$", mask_token(line))
+        if m:
+            p.add(m.group(1), m.group(2) == "ok", m.group(3))
+            seen += 1
+    if not seen:
+        p.add("ingress.run", False, f"the check did not run on the Docker host (rc {rc})" + (f": {mask_token(err.strip())[-80:]}" if err.strip() else ""))
+
+
+def ingress_print_current(conf, run=ssh):
+    """--ingress-print-current: the starter declared file, printed here; nothing is written on the host."""
+    if not conf.get("AIBRIDGE_HOST"):
+        print("AIBRIDGE_HOST is not set (environment or BUILD_DIR/after_batch.env)", file=sys.stderr)
+        return 2
+    remote, src = ingress_remote("--print-current")
+    rc, out, err = run(conf["AIBRIDGE_HOST"], remote, timeout=120, stdin=src)
+    sys.stdout.write(out)
+    if err.strip():
+        sys.stderr.write(err)
+    return 0 if rc == 0 else 1
 
 
 # Shared with ops/build_watch.py (a place's rows, when the GPU host pushes them to the always-on machine).
@@ -1413,8 +1458,11 @@ def run_pass(argv):
     ap.add_argument("--battery", choices=("chat", "full", "auto"))
     ap.add_argument("--battery-since")
     ap.add_argument("--battery-if-gpu-awake", action="store_true")
+    ap.add_argument("--ingress-print-current", action="store_true")
     a = ap.parse_args(argv)
     conf = settings()
+    if a.ingress_print_current:
+        return ingress_print_current(conf)
     p = Pass()
     t_all = time.time()
     known, builds = [], []
@@ -1436,6 +1484,7 @@ def run_pass(argv):
             parse_lines(out, p, "unlock." + machine_name(conf.get("DOCKER_HOST_MACHINE") or os.environ.get("DOCKER_HOST_MACHINE"), "pve4"), "UNLOCK")
             known = [l[6:] for l in out.splitlines() if l.startswith("KNOWN ") and "no known problems" not in l]
             check_tgapi_read(conf, p)    # a throwaway container as the agent's uid: can it still list the Bot API folder (never the stack's own container)
+            check_ingress(conf, p)       # every way into the host has a declared purpose (G9)
             dep = last_deploy()
             if dep and time.time() - dep[0] < 12 * 3600:
                 script = "set -- " + " ".join(shlex.quote(x) for x in (str(dep[0]), *dep[1])) + "\n" + DEPLOY_SCRIPT

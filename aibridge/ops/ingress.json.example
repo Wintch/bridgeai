@@ -1,0 +1,23 @@
+{
+  "_doc": [
+    "Ways into the Docker host, declared: copy to ~/aibridge/ops/ingress.json ON that host (git-ignored; real addresses and ports never",
+    "go in the repo) or, better, start from what is open now: `python3 ops/ingress_check.py --print-current > ops/ingress.json.new` there",
+    "(or `ops/after_batch.py --ingress-print-current` from the build machine), write each purpose, then rename it to ops/ingress.json.",
+    "after_batch compares it with what is open on every pass (ingress.* checks); rules and every field: ops/ingress_check.py.",
+    "kind: pinhole (guest subnet -> one address:port, firewall), published (a container port on the host), listen (a host socket),",
+    "allow (a line of root's /etc/aibridge-pinhole.allow). purpose is required; \"TO REVIEW\" covers nothing. temporary_until is the last",
+    "day a temporary way may stay open. port: N or \"A-B\"; proto: tcp (default) or udp; a missing src/dst/bind or \"*\" matches any;",
+    "a CIDR covers every address in it; dst \"own-gateway\" is the first address of the pinhole's own source subnet.",
+    "The addresses below are documentation ranges (RFC 5737); the names are made up."
+  ],
+  "entries": [
+    {"kind": "pinhole", "src": "*", "dst": "own-gateway", "port": 3099, "purpose": "each stack's nginx to its own waker (docker-user-fw.sh)"},
+    {"kind": "pinhole", "src": "198.51.100.0/24", "dst": "192.0.2.10", "port": 7001, "purpose": "stack A to its home model server"},
+    {"kind": "pinhole", "src": "198.51.100.0/24", "dst": "192.0.2.20", "port": 7002, "purpose": "one-off test of a model", "temporary_until": "2026-01-31"},
+    {"kind": "published", "container": "stack-*-web", "bind": "192.0.2.64", "port": "7010-7019", "purpose": "each stack's web chat, LAN only"},
+    {"kind": "listen", "port": 22, "purpose": "ssh for the operator and the build machine"},
+    {"kind": "listen", "bind": "198.51.100.0/24", "port": 3099, "purpose": "the wakers, one per stack gateway"},
+    {"kind": "listen", "bind": "*", "port": 7050, "purpose": "monitoring agent"},
+    {"kind": "allow", "dst": "192.0.2.10", "port": "7000-7099", "purpose": "the model server's ports a stack may be given"}
+  ]
+}
