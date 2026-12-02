@@ -6,6 +6,7 @@
 One block, the operator's closing checklist (2026-11-28) minus what needs a person:
   1. repos: uncommitted files and commits not pushed, for this repo and the others in CLOSE_REPOS; and any worktree of this repo whose
      CHANGELOG holds a deploy entry origin/main does not have ("changelog sin subir": the deploy writes it in its own worktree, B33);
+     and any gate.py of a test (under /tmp or in a worktree) still running on this machine, read from /proc (B36, never killed: said);
   2. the deploy's rc (0 = every stack, 3 = awake stacks left to the waker);
   3. ops/after_batch.py (read-only checks): NEW failures (something to tell people) apart from the known ones;
   4. sleep: waits up to M minutes (default 25) until the machines in CLOSE_MACHINES (default pve4,aishur) are asleep, read from the wake
@@ -105,6 +106,55 @@ def unshipped_changelogs(repo, path="aibridge/CHANGELOG.md"):
         return out
     except (OSError, subprocess.SubprocessError):
         return []
+
+
+def stray_gates(proc="/proc", uptime_s=None):
+    """[(pid, script, cwd, age_s or None)]: gate.py processes of a test left running on THIS machine (B36). On 2026-12-01 two gate.py
+    started by gate_selftest hours earlier lost their temp folder with the docker/sudo stubs, fell through to the real docker and sudo,
+    stopped the operator's llm container and changed the card's power limit. A process counts when its script or its working folder is
+    under /tmp or /var/tmp, or in a worktree (a folder named bridgeai-wt-*), or its environment carries GATE_TEST_PARENT or
+    GATE_TEST_SENTINEL. Read from `proc` (a root folder, so the test can use a fake tree): never pgrep, never ssh, and nothing is killed.
+    A battery that is running right now shows up too: look at its age. Never raises."""
+    out = []
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return out
+    try:
+        up = uptime_s if uptime_s is not None else float(open(os.path.join(proc, "uptime")).read().split()[0])
+    except (OSError, ValueError, IndexError):
+        up = None
+    for n in sorted((x for x in names if x.isdigit()), key=int):
+        d = os.path.join(proc, n)
+        try:
+            argv = [x for x in open(os.path.join(d, "cmdline"), "rb").read().decode("utf-8", "replace").split("\0") if x]
+        except OSError:
+            continue
+        script = next((x for x in argv[:4] if os.path.basename(x) == "gate.py"), None)   # python [-I] .../gate.py: not an editor or grep on it
+        if not script:
+            continue
+        try:
+            cwd = os.readlink(os.path.join(d, "cwd"))
+        except OSError:
+            cwd = ""
+        if not os.path.isabs(script) and cwd:
+            script = os.path.normpath(os.path.join(cwd, script))
+        try:
+            env = open(os.path.join(d, "environ"), "rb").read()
+        except OSError:
+            env = b""
+        in_test = lambda path: path.startswith(("/tmp/", "/var/tmp/")) or "/bridgeai-wt-" in path   # noqa: E731
+        if not (in_test(script) or in_test(cwd + "/") or b"GATE_TEST_PARENT=" in env or b"GATE_TEST_SENTINEL=" in env):
+            continue
+        age = None
+        try:
+            start = int(open(os.path.join(d, "stat")).read().rsplit(")", 1)[1].split()[19])
+            if up is not None:
+                age = max(0, int(up - start / os.sysconf("SC_CLK_TCK")))
+        except (OSError, ValueError, IndexError):
+            pass
+        out.append((int(n), script, cwd, age))
+    return out
 
 
 def run_after_batch():
@@ -373,6 +423,11 @@ def main(argv=None, spawn=None):
                      f"commitearla y subirla antes de borrar ese worktree")
         if "changelog de un deploy sin subir" not in pending:
             pending.append("changelog de un deploy sin subir")
+    for pid, script, cwd, age in stray_gates(os.environ.get("CLOSE_PROC_DIR", "/proc")):
+        lines.append(f"   gate.py de prueba corriendo: pid {pid} ({script}" + (f", hace {age // 60} min" if age is not None else "") + "); "
+                     "si su test ya terminó es un huérfano con el PATH del sistema (B36): matarlo a mano (esto no mata nada)")
+        if "gate.py de prueba corriendo" not in pending:
+            pending.append("gate.py de prueba corriendo")
     if a.deploy_rc is not None:
         lines.append("2. Deploy: " + {0: "todos los stacks en la imagen nueva", 3: "algunos stacks despiertos: el waker los actualiza al quedar quietos"}
                      .get(a.deploy_rc, f"terminó con rc {a.deploy_rc}"))

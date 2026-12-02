@@ -103,7 +103,8 @@ a "cmd:" prefix matches the whole command line instead), GATE_SOCKET_TIMEOUT_S 1
 (~/.local/state/bridgeai-gate), GATE_POWER_PROFILES (default gpu-host/power_profiles.conf). The shared line: GATE_QUEUE_MAX 32 (tickets per gate),
 GATE_QUEUE_PER_STACK 8, GATE_TICKET_TTL_S 45, GATE_TICKET_MAX_S 10800, GATE_HOLD_GRACE_S 90, GATE_HEAD_EVAL_S 5, GATE_SLOTS_<SERVICE> 1. Tests also use GATE_TICK_S,
 GATE_PORT_<SERVICE> (port of a service), GATE_SERVICE_HOST, GATE_PROC_DIR, GATE_GPU_INDEX, GATE_TEST_CLOCK (a fake clock shift) and
-GATE_TEST_PARENT (the test's pid: the gate exits once that process is gone).
+GATE_TEST_PARENT (the test's pid: the gate exits once that process is gone), GATE_TEST_SENTINEL (the test's stub folder: the gate exits once
+it is gone, and refuses every program while it is gone or when docker, sudo or nvidia-smi are not the stubs inside it) and GATE_TEST_WATCH_S (check interval).
 Operator busy switch: the file $GATE_STATE_DIR/busy (run_services.sh busy on|off) refuses every new wake.
 Operator maintenance (B29): $GATE_STATE_DIR/maintenance (run_services.sh maint on [MIN] [WHY] | off | status, maintenance.py) refuses every new
 wake and every desktop place start with 409 {"why": "maintenance", "until"}, and turns itself off at its end time, across reboots.
@@ -118,6 +119,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import signal
 import subprocess
 import sys
@@ -154,6 +156,81 @@ class _ShiftedTime:
 
 if os.environ.get("GATE_TEST_CLOCK"):                      # never set in production: the real clock
     time = _ShiftedTime(time, os.environ["GATE_TEST_CLOCK"])
+
+PROTECTED_BINS = ("docker", "sudo", "nvidia-smi")           # the programs that change the host: a test gate runs only its own stubs of them
+
+
+def test_gone_reason(environ=None):
+    """Selftests only (B36). None in production: both variables below are never set there, so nothing here can end a real gate.
+    GATE_TEST_SENTINEL names the test's stub folder (the one holding its docker, sudo and nvidia-smi stubs); GATE_TEST_PARENT is the
+    test's pid. Returns why the gate must exit (the folder is gone or the test is dead), else None."""
+    environ = os.environ if environ is None else environ
+    sentinel, parent = environ.get("GATE_TEST_SENTINEL", ""), environ.get("GATE_TEST_PARENT", "")
+    if sentinel and not os.path.isdir(sentinel):
+        return "the test's stub folder is gone"
+    if parent.isdigit():
+        try:
+            os.kill(int(parent), 0)
+        except ProcessLookupError:
+            return f"the test that started this gate (pid {parent}) is gone"
+        except PermissionError:
+            pass
+    return None
+
+
+def start_test_watch(environ=None, log=print, exit_fn=None, interval=None, sleep=None):
+    """Selftests only: a thread that ends the gate at once when test_gone_reason() says so. Starts nothing (returns None) unless a test
+    variable is set, so a production gate has no such thread. GATE_TEST_WATCH_S (default 1) is the check interval."""
+    environ = os.environ if environ is None else environ
+    if not (environ.get("GATE_TEST_SENTINEL") or environ.get("GATE_TEST_PARENT", "").isdigit()):
+        return None
+    exit_fn = exit_fn or (lambda: os._exit(0))
+    every = interval if interval is not None else float(environ.get("GATE_TEST_WATCH_S", "1") or 1)
+
+    def watch():
+        while True:
+            (sleep or time.sleep)(every)
+            why = test_gone_reason(environ)
+            if why:
+                log(f"{why}: exiting")
+                exit_fn()
+                return
+
+    t = threading.Thread(target=watch, daemon=True)
+    t.start()
+    return t
+
+
+def guard_test_commands(environ=None):
+    """Selftests only (B36, 2026-12-01: two orphaned test gates lost their temp folder, their PATH fell through to the REAL docker and
+    sudo, and one stopped a real container and set the card's power limit). With GATE_TEST_SENTINEL set, every program this process
+    starts is refused (FileNotFoundError, so run_cmd answers 127) when the stub folder is gone, and docker, sudo and nvidia-smi must
+    resolve to a file inside that folder: fail closed. Without the variable nothing is changed."""
+    environ = os.environ if environ is None else environ
+    sentinel = environ.get("GATE_TEST_SENTINEL", "")
+    if not sentinel:
+        return False
+    stub_dir = os.path.realpath(sentinel)
+    real_popen = subprocess.Popen
+
+    class GuardedPopen(real_popen):
+        def __init__(self, args, *a, **k):
+            if not os.path.isdir(stub_dir):
+                raise FileNotFoundError("test stub folder is gone: no external command")
+            argv = [args] if isinstance(args, (str, bytes, os.PathLike)) else list(args)
+            prog = os.fsdecode(argv[0]) if argv else ""
+            if os.path.basename(prog) in PROTECTED_BINS:
+                path = (k.get("env") or os.environ).get("PATH", "")
+                found = prog if os.sep in prog else shutil.which(prog, path=path)
+                if not found or os.path.dirname(os.path.realpath(found)) != stub_dir:
+                    raise FileNotFoundError(f"{os.path.basename(prog)} is not the test's stub: refused")
+            super().__init__(args, *a, **k)
+
+    subprocess.Popen = GuardedPopen
+    return True
+
+
+guard_test_commands()                                       # inert unless GATE_TEST_SENTINEL is set (selftests)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_GPU = os.path.dirname(HERE)                            # gpu-host/
@@ -2508,21 +2585,10 @@ def main():
                     log(f"inventory error: {type(e).__name__}")
                 time.sleep(cfg.inventory_s)
         threading.Thread(target=inv_loop, daemon=True).start()
-    test_parent = os.environ.get("GATE_TEST_PARENT", "")
-    if test_parent.isdigit():                                # selftests only, never set in production (B36, 2026-12-01)
-        def orphan_exit(pid=int(test_parent)):
-            # A gate whose test died (a crash, the battery's timeout) outlived its temp folder, so its PATH fell through to the real
-            # docker and sudo: two such orphans stopped a real container and reset the card's power limit on the operator's PC
-            while True:
-                time.sleep(1)
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    log(f"the test that started this gate (pid {pid}) is gone: exiting")
-                    os._exit(0)
-                except PermissionError:
-                    pass
-        threading.Thread(target=orphan_exit, daemon=True).start()
+    # Selftests only, never set in production (B36, 2026-12-01): a gate whose test died (a crash, the battery's timeout) or whose stub
+    # folder is gone outlived its temp folder, so its PATH fell through to the real docker and sudo: two such orphans stopped a real
+    # container and reset the card's power limit on the operator's PC. start_test_watch() does nothing without the test variables.
+    start_test_watch(log=log)
     if cfg.host_token or cfg.view_token:                     # /host/* is on (or the overview reads it): keep a minute-by-minute heat log
         _host_control().CAPTURE_PATH = os.environ.get("HOST_CAPTURE_FILE") or os.path.join(cfg.state_dir, "capture.json")
         _host_control().start_thermal_log(os.path.join(cfg.state_dir, "thermal.csv"), float(os.environ.get("HOST_THERMAL_S", "60")))
