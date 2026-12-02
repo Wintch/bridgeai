@@ -49,12 +49,26 @@ while a and a[0].startswith("-"):
     if a.pop(0) in ("-o", "-p", "-i", "-l", "-F", "-S", "-O"):
         a.pop(0)
 rest = a[1:]
+down = os.environ.get("FAKE_SSH_DOWN")   # a file with how many ssh calls still fail like a sleeping host (-1: all of them)
+if down and os.path.exists(down):
+    n = int(open(down).read() or 0)
+    if n != 0:
+        if n > 0: open(down, "w").write(str(n - 1))
+        open(os.environ["FAKE_LOG"], "a").write("ssh-down " + " ".join(rest)[:200].replace("\n", " ") + "\n")
+        sys.stderr.write("ssh: connect to host: No route to host\n"); sys.exit(255)
 open(os.environ["FAKE_LOG"], "a").write("ssh " + " ".join(rest)[:200].replace("\n", " ") + "\n")
 if not rest: sys.exit(0)
 os.chdir(os.environ["HOME"])
 os.execvp("bash", ["bash"] + rest[1:] if rest[0] == "bash" else ["bash", "-c", " ".join(rest)])
 '''
-for name, body in (("docker", FAKE_DOCKER), ("ssh", FAKE_SSH)):
+# the wake service: logs the URL asked, answers FAKE_CURL_BODY (exit FAKE_CURL_RC); FAKE_CURL_UP_AFTER=N makes the host answer after N more ssh calls
+FAKE_CURL = r'''#!/usr/bin/env python3
+import os, sys
+open(os.environ["FAKE_LOG"], "a").write("curl " + sys.argv[-1] + "\n")
+if os.environ.get("FAKE_CURL_UP_AFTER") and os.environ.get("FAKE_SSH_DOWN"): open(os.environ["FAKE_SSH_DOWN"], "w").write(os.environ["FAKE_CURL_UP_AFTER"])
+sys.stdout.write(os.environ.get("FAKE_CURL_BODY", "{}")); sys.exit(int(os.environ.get("FAKE_CURL_RC", "0")))
+'''
+for name, body in (("docker", FAKE_DOCKER), ("ssh", FAKE_SSH), ("curl", FAKE_CURL)):
     p = os.path.join(BIN, name); open(p, "w").write(body); os.chmod(p, 0o755)
 # the Docker host's recreate script: only says it ran (exit FAKE_RECREATE_RC)
 open(os.path.join(AB, "ops", "recreate_hermes.sh"), "w").write('#!/bin/bash\necho "recreate $1" >> "$FAKE_LOG"; exit "${FAKE_RECREATE_RC:-0}"\n')
@@ -222,6 +236,59 @@ chk(r.returncode == 0 and lines(STUBLOG)[-1] == "redeploy_router.sh", "deploy: n
 world()
 r = deploy("guest-prueba", extra={"FAKE_NEW_LATEST": NEW})
 chk(r.returncode == 0 and lines(STUBLOG)[-1] == "redeploy_router.sh guest-prueba", "deploy: the guest asked for alone is recreated as asked", lines(STUBLOG))
+
+# ---- 6b: the Docker host asleep (B27): the hosts-only deploy asks the wake service first, once, and only when the host does not answer
+for f in ("change_kind.py",):
+    shutil.copy(os.path.join(OPS, f), os.path.join(sb, "ops", f))
+g("add", "-A"); g("commit", "-q", "-m", "kind"); g("push", "-q", "origin", "main"); REV = g("rev-parse", "--short", "HEAD")
+DOWN = os.path.join(tmp, "ssh_down")
+def hosts_only(down, extra=None):
+    """The hosts-only deploy (no tar, DEPLOYED = HEAD) with the fake host failing its next `down` ssh calls (-1: always, None: never)."""
+    world(); clear_out(); open(os.path.join(OUT, "DEPLOYED"), "w").write(REV + "\n"); open(dlog, "w").close()
+    if os.path.exists(DOWN): os.unlink(DOWN)
+    if down is not None: open(DOWN, "w").write(str(down))
+    e = {"FAKE_SSH_DOWN": DOWN, "HOST_WAKE_WAIT": "3", "HOST_WAKE_POLL": "1", "WAKE_URL": "http://wake.test:8090/", **(extra or {})}
+    return run(["deploy"], e)
+def curls(): return [l for l in lines(LOG) if l.startswith("curl ")]
+r = hosts_only(None)
+chk(r.returncode == 0 and "hosts-only deploy of" in r.stdout and curls() == [] and lines(STUBLOG) == ["deploy_ops.sh --apply"],
+    "hosts-only deploy, host awake: the wake service is not called and the ops files go out", (r.stdout + r.stderr, lines(LOG)))
+r = hosts_only(2)   # the probe and the first try fail, the next answers
+o = r.stdout + r.stderr
+chk(r.returncode == 0 and curls() == ["curl http://wake.test:8090/despertar?maquina=pve4&motivo=pipeline-deploy"] and lines(STUBLOG) == ["deploy_ops.sh --apply"]
+    and "the Docker host is up" in o and "hosts-only deploy of" in o,
+    "hosts-only deploy, host asleep: the wake service is asked once (maquina, motivo), the wait ends when ssh answers and the deploy goes on", (o, lines(LOG)))
+chk([l.split()[0] for l in lines(LOG)][:4] == ["ssh-down", "curl", "ssh-down", "ssh"],
+    "hosts-only deploy, host asleep: probe fails, one wake call, a try fails, the next answers (in that order)", lines(LOG))
+r = hosts_only(2, {"FAKE_CURL_BODY": '{"estado": "en espera por consumo", "posicion": 1}', "DOCKER_HOST_MACHINE": "pve9"})
+o = r.stdout + r.stderr
+chk(r.returncode == 0 and len(curls()) == 1 and "maquina=pve9" in curls()[0] and "en espera por consumo" in o and "still waiting" in o and lines(STUBLOG) == ["deploy_ops.sh --apply"],
+    "hosts-only deploy, queued for the power budget: it says so, keeps waiting, and deploys once the host is up (DOCKER_HOST_MACHINE names it)", (o, lines(LOG)))
+r = hosts_only(-1)
+o = r.stdout + r.stderr
+chk(r.returncode == 1 and len(curls()) == 1 and "the Docker host is asleep" in o and "nothing was changed" in o and lines(STUBLOG) == [] and lines(dlog) == []
+    and not any(l.startswith("ssh ") for l in lines(LOG)),
+    "hosts-only deploy, never up: non-zero, the message names the cause (asleep), no deploy step ran, no deploys.log line", (o, lines(LOG), lines(STUBLOG)))
+r = hosts_only(-1, {"FAKE_CURL_BODY": '{"estado": "en espera por consumo", "posicion": 2}'})
+o = r.stdout + r.stderr
+chk(r.returncode == 1 and len(curls()) == 1 and "still queued for the power budget" in o and lines(STUBLOG) == [],
+    "hosts-only deploy, queued and never up: non-zero, the message names the cause (still queued)", (o, lines(LOG)))
+r = hosts_only(-1, {"FAKE_CURL_RC": "7"})
+o = r.stdout + r.stderr
+chk(r.returncode == 1 and len(curls()) == 1 and "wake service" in o and "did not answer" in o and "nothing was changed" in o and lines(STUBLOG) == [],
+    "hosts-only deploy, wake service unreachable: non-zero at once, the message names the cause, nothing applied", (o, lines(LOG)))
+r = hosts_only(-1, {"WAKE_URL": ""})
+o = r.stdout + r.stderr
+chk(r.returncode == 1 and curls() == [] and "no WAKE_URL is set" in o and lines(STUBLOG) == [] and len(o.strip().splitlines()) == 1,
+    "hosts-only deploy, no WAKE_URL: no wake call, one line says so, nothing applied (as before)", (o, lines(LOG)))
+open(os.path.join(BUILD, "after_batch.env"), "w").write("WAKE_URL=http://conf.test:8090\n")
+r = hosts_only(1, {"WAKE_URL": ""})
+chk(r.returncode == 0 and curls() == ["curl http://conf.test:8090/despertar?maquina=pve4&motivo=pipeline-deploy"],
+    "hosts-only deploy: without WAKE_URL in the environment the wake service comes from BUILD_DIR/after_batch.env", (r.stdout + r.stderr, lines(LOG)))
+os.unlink(os.path.join(BUILD, "after_batch.env"))
+hs = src[src.index("host_up() {"):src.index("# Then one ssh connection")]
+chk(hs.count("/despertar?") == 1 and "HOST_WAKE_WAIT" in hs and "case \"${1:-}\" in guest|canary|canary-undo|deploy) host_up" in src,
+    "pipeline: one wake call in host_up, bounded by HOST_WAKE_WAIT, run by the guest, canary and deploy stages before their first ssh")
 
 # ---- 7: ops/lib/ssh_mux.sh
 MUXLOG = os.path.join(tmp, "mux.log"); mb = os.path.join(tmp, "muxbin"); os.makedirs(mb)

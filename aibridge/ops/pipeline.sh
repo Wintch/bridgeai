@@ -637,19 +637,27 @@ esac
 # The Docker host sleeps when idle (pve4-dormir): a stage that reaches it first asks the wake service (WAKE_URL, from the environment or
 # BUILD_DIR/after_batch.env, like the closing) and waits for its ssh, instead of failing with "No route to host" (2026-11-30, a
 # hosts-only deploy found pve4 asleep and applied nothing). WAKE_URL is the service's base address (…/despertar is added, as in
-# after_batch); DOCKER_HOST_MACHINE is the host's name there (default pve4).
+# after_batch); DOCKER_HOST_MACHINE is the host's name there (default pve4). A host that answers is never asked about. The wake call is
+# made once; when the service says the host waits for the power budget ("en espera por consumo") it is said so and the wait goes on up
+# to the same bound. The bound (HOST_WAKE_WAIT, default 180 s), the pause between tries (HOST_WAKE_POLL, 5 s) and the probe's timeout
+# (HOST_PROBE_TIMEOUT, 5 s) are variables so a test can shorten them. Every failure names its cause and has changed nothing.
 host_up() {
   [ -n "${AIBRIDGE_HOST:-}" ] || return 0
-  ssh -o BatchMode=yes -o ConnectTimeout=5 "$AIBRIDGE_HOST" true 2>/dev/null && return 0
-  local url="${WAKE_URL:-$(grep -m1 '^WAKE_URL=' "$BUILD_DIR/after_batch.env" 2>/dev/null | cut -d= -f2-)}" i
-  [ -n "$url" ] || { echo "the Docker host does not answer and no WAKE_URL is set to wake it" >&2; return 1; }
-  echo "the Docker host is asleep: asking the wake service, waiting up to 3 min for its ssh"
-  curl -s -m 10 "${url%/}/despertar?maquina=${DOCKER_HOST_MACHINE:-pve4}&motivo=pipeline" >/dev/null || true
-  for i in $(seq 1 18); do
-    ssh -o BatchMode=yes -o ConnectTimeout=5 "$AIBRIDGE_HOST" true 2>/dev/null && { echo "the Docker host is up"; return 0; }
-    sleep 5   # "No route to host" comes back at once: wait between tries
+  local probe=${HOST_PROBE_TIMEOUT:-5} wait=${HOST_WAKE_WAIT:-180} poll=${HOST_WAKE_POLL:-5} waited=0 queued=0 resp
+  ssh -o BatchMode=yes -o ConnectTimeout="$probe" "$AIBRIDGE_HOST" true 2>/dev/null && return 0
+  local url="${WAKE_URL:-$(grep -m1 '^WAKE_URL=' "$BUILD_DIR/after_batch.env" 2>/dev/null | cut -d= -f2-)}"
+  [ -n "$url" ] || { echo "the Docker host does not answer and no WAKE_URL is set to wake it (nothing was changed)" >&2; return 1; }
+  echo "the Docker host does not answer: asking the wake service, waiting up to ${wait} s for its ssh"
+  resp=$(curl -s -m 10 "${url%/}/despertar?maquina=${DOCKER_HOST_MACHINE:-pve4}&motivo=${HOST_WAKE_MOTIVE:-pipeline-deploy}") \
+    || { echo "the Docker host is asleep and the wake service at ${url%/} did not answer: not woken, nothing was changed" >&2; return 1; }
+  case "$resp" in *"en espera por consumo"*) queued=1; echo "the wake service has it waiting for the power budget (en espera por consumo): still waiting for its turn" ;; esac
+  while [ "$waited" -lt "$wait" ]; do
+    sleep "$poll"; waited=$((waited + poll))   # "No route to host" comes back at once: wait between tries
+    ssh -o BatchMode=yes -o ConnectTimeout="$probe" "$AIBRIDGE_HOST" true 2>/dev/null && { echo "the Docker host is up"; return 0; }
   done
-  echo "the Docker host did not wake in 3 min" >&2; return 1
+  if [ "$queued" = 1 ]; then echo "the Docker host is still queued for the power budget after ${wait} s (en espera por consumo): not woken, nothing was changed" >&2
+  else echo "the Docker host is asleep: the wake service was asked but ssh did not answer in ${wait} s: nothing was changed" >&2; fi
+  return 1
 }
 # Then one ssh connection for the rest of the stage, shared by its scripts (ops/lib/ssh_mux.sh), ended on exit.
 case "${1:-}" in guest|canary|canary-undo|deploy) host_up || exit 1; trap ssh_mux_stop EXIT; ssh_mux_start "$AIBRIDGE_HOST" ;; esac

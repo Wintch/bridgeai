@@ -229,7 +229,7 @@ up as before.
 the Dockerfiles themselves) or is the hosts' (waker, deploy, timers, GPU host), docs, or tests. When nothing that reaches the bots changed
 since the build production runs (`BUILD_DIR/out/DEPLOYED`), `build` and `smoke` skip the image (the selftests still run) and `deploy` only
 ships the ops files (`deploy_ops.sh --apply`), writes the deploy log (`delivery=hosts-only`) and a changelog entry: no stack is recreated and
-DEPLOYED keeps naming the image in production. `IMAGE_FORCE=1` builds and deploys the image anyway. Each changelog entry groups its commits
+DEPLOYED keeps naming the image in production. `IMAGE_FORCE=1` builds and deploys the image anyway. Before its first ssh the deploy (hosts-only included) probes the Docker host; only if it does not answer it asks the wake service once (`WAKE_URL` from the environment or `BUILD_DIR/after_batch.env`, motive `pipeline-deploy`) and waits up to `HOST_WAKE_WAIT` s (180), saying so when the service answers "en espera por consumo"; if the host never comes up it exits non-zero naming the cause (asleep, still queued, wake service unreachable, no `WAKE_URL`) with nothing changed. Each changelog entry groups its commits
 under "For the bots", "Hosts" and "Docs and tests", so what people may notice is read first.
 
 ## Deploy log
