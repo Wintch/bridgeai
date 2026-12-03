@@ -259,7 +259,9 @@ st=$(systemctl --user is-active aibridge-waker.service); [ "$st" = active ] && e
 # deploy_ops never restarts the waker (it serves live wakes), so a waker started before its code was replaced keeps running the old code
 # in silence (2026-12-01: the build-age fields were missing from /__wake/all until a restart). Compare its start with its files' mtimes.
 ws=$(systemctl --user show -p ExecMainStartTimestamp --value aibridge-waker.service 2>/dev/null); ws=$(date -d "$ws" +%s 2>/dev/null || echo 0)
-wm=$(stat -c %Y ops/wake/*.py ops/lib/*.py 2>/dev/null | sort -n | tail -1); wm=${wm:-0}
+# Only the files it loads: ops/wake/*.py and, from ops/lib, notify.py and bus.py (waker.py's imports). Every ops/lib/*.py gave a
+# false alarm when a deploy changed one the waker never reads (2026-12-03, providers.py).
+wm=$(stat -c %Y ops/wake/*.py ops/lib/notify.py ops/lib/bus.py 2>/dev/null | sort -n | tail -1); wm=${wm:-0}
 if [ "$ws" -gt 0 ] && [ "$wm" -gt "$ws" ]; then echo "CHECK waker_code fail running code older than its files (started $(date -d @$ws +%H:%M), files $(date -d @$wm +%H:%M)): systemctl --user restart aibridge-waker when no stack is waking"
 else echo "CHECK waker_code ok running the current code"; fi
 tb=$(journalctl --user -u aibridge-waker.service --since -2h --no-pager -o cat 2>/dev/null | grep -c Traceback)
