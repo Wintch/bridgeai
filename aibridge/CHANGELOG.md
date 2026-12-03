@@ -3,6 +3,24 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 8b54e70 — 2026-12-03
+
+Image 1beb532608b2. Replaces c19aac7.
+
+**For the bots (in the image: what people may notice)**
+
+- Claims guard: a long answer is not a picture delivery. Past 1500 characters of prose, "Вот…" / "here it is" counts as a picture claim only when gateway image ran this turn (a picture word in a long pasted message from the person, or in the sentence, no longer makes the turn about a picture); a first-person "I made the picture" still counts at any length. A file now means MEDIA: followed by a path or URL, not the word alone (a nudged reply said it "did not reference MEDIA: — ..." and passed as attached), and the picture nudge forbids writing MEDIA anywhere else (`8b54e70`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Waker: a brain a recreate booted and nobody used goes back to sleep even when Hermes's counter reads 1 with no turn since the boot (`54b9ef9`)
+- after_batch waker_code: compare the waker's start only with the files it loads (ops/wake/*.py, ops/lib/notify.py and bus.py) (`6ed7dd9`)
+
+**Docs and tests**
+
+- Changelog: 54b9ef9 deployed to the hosts (waker restarted) (`cff8f10`)
+- Changelog: c19aac7 deployed (tecnico first) (`3bd2fc2`)
+
 ## 54b9ef9 — 2026-12-03
 
 Replaces c19aac7. Hosts only: nothing that goes into the image changed, no stack was recreated.
