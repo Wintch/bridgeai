@@ -3,6 +3,18 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## c19aac7 — 2026-12-03
+
+Image c9a4c0417028. Replaces 38bdf62. tecnico first as the canary, then the rest; hereug was awake and the waker applies it when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- NVIDIA gpt-oss-20b out of the chains: it answers 410 Gone, and the NVIDIA key check used it, so every good key read 'unknown' (`c19aac7`)
+
+**Docs and tests**
+
+- Changelog: 38bdf62 deployed (tecnico first) (`ad0e9e6`)
+
 ## 38bdf62 — 2026-12-03
 
 Image 38d60d5cd904. Replaces effeab2. tecnico first as the canary, then the rest; hereug and the guest were awake and the waker applies it when idle.
