@@ -66,7 +66,10 @@ Configuration: the host entry of the private master gets `gate_token` (and `gate
 gateways.json of each stack allowed that host (gpu or voice list). The stack name is what the gate records in its usage ledger.
 A host entry may also carry `wake_url` (the wake service's `/despertar?maquina=HOST`, the door's own): it goes with every desktop place on that
 host, and `gateway desktop open` on a sleeping host calls it once and retries the start for up to 150 s. The stack needs a firewall pinhole to the
-wake service for that (GUEST_PINHOLES in /etc/default/aibridge-fw); without one it says so and points to the door.
+wake service for that (a GUEST_PINHOLES line, added by the operator with `sudo aibridge-pinhole add <stack subnet> <wake service ip> <port>`:
+since 2026-12-02 that needs the operator's password); without one it says so and points to the door. after_batch's `ingress.reach` fails
+for every gate or wake address in a stack's gateways.json that no pinhole from the stack's network covers (on 2026-12-03 four stacks had
+a wake_url and no pinhole: their voice notes and GPU jobs failed whenever the GPU host slept).
 
 **A GPU host that sleeps.** A GPU host may suspend itself when idle; its gate then does not answer. `ops/gateways_sync.py` also writes the host's
 `wake_url` into its entry under `"gates"`, and when a GPU job (`gpu_wake()` in `gate_ready()`) finds that gate silent it wakes the machine the same way
@@ -78,7 +81,7 @@ stderr ("the GPU machine is asleep: waking it up (~20 s, waiting up to 45 s)") i
 - once per command: a host that did not wake is not woken again by the next round or the next host entry of the same machine;
 - several jobs of one stack at once wake the machine once: a marker per machine under a lock (`GATEWAY_GPU_WAKE_DIR`, default /tmp in the
   container) tells the others a wake went out less than 3 minutes ago, and they only wait for the gate;
-- no `wake_url` on the host, a wake service that does not answer (no pinhole: the stack needs a `GUEST_PINHOLES` line to the wake service), or a
+- no `wake_url` on the host, a wake service that does not answer (no pinhole: the stack needs a `GUEST_PINHOLES` line to the wake service; `ingress.reach` names it), or a
   machine still silent after the wait: nothing else changes, the host counts as down and the old fallback runs (Groq for voice notes, Edge for
   voices, the next host, "GPU: off"); the failure line names the host `HOST:asleep`;
 - only a machine that does not answer at all on the gate's port (2 s) is taken as asleep; one that refuses or answers there is awake with its

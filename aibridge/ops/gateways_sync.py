@@ -449,7 +449,8 @@ def main():
         try:
             cfg = build(master, name)
             if name != "hernik" and any(cfg.get(k) for k in ("transcode", "stt", "tts", "image", "gates")):
-                print(f"note: {name} is a guest network; its GPU hosts need a GUEST_PINHOLES line in /etc/default/aibridge-fw")
+                print(f"note: {name} is a guest network; its GPU hosts and their wake_url need a GUEST_PINHOLES line each "
+                      "(operator: sudo aibridge-pinhole add SUBNET IP PORT); after_batch ingress.reach lists the missing ones")
             if name.startswith(GUEST_PREFIX) and cfg.get("confirmer"):
                 print(f"note: {name}: a guest reaches the confirmer only through a GUEST_PINHOLES line \"<guest subnet> <confirmer ip> <port>\"")
             if name.startswith(GUEST_PREFIX) and not os.path.isdir(os.path.dirname(stack_dir(name))):
