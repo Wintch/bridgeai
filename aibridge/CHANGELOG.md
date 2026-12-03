@@ -3,6 +3,27 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## f09f9d8 — 2026-12-02
+
+Image fe92f4516ddc. Replaces d250188. tecnico first as the canary, then the rest; hereug was awake and the waker applies it when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- execute_code: one "still running" note before the limit, and a plain note when the limit cut it (`f09f9d8`)
+- No later promise where nothing can come later. announced_action_retry gets rule 4 (later_promise, checked right after rule 3 and before rules 1-2, one nudge per turn shared by all rules): in a turn where a tool result carried notify_unsupported (a background command on the web/API front, which can send no completion notice), a reply that promises a later delivery or notice ("cuando termine te lo envío", "te aviso", "I'll let you know", "пришлю, когда", "te envio quando terminar") is re-prompted once to say what runs and how long and ask the person to write "¿terminó?" after that time, or to wait in the foreground when it is short. Questions, conditionals, negations right before the promise, promises that wait on the person and quoted or code text are not promises; a reply that already asks the person to check back is not nudged by rules 1-2 either. Without notify_unsupported in the turn (Telegram) it never fires. Before rule 1 because "I'll send it when it's done" also reads as an announcement and rule 1's "no tool ran" would be false; after rule 3 because an unchecked result is the worse error. Phrases (es/en/ru/pt) are one _ANN_LATER table; signal k later_promise. Selftest later_promise_selftest.py applies the patches to the pinned Hermes file (stand-in when absent) and checks the terminal tool's key in the pinned source (`659d48b`)
+- Router and revista: no OpenRouter model. inclusionai/ling-3.2-flash:free is gone from OpenRouter, and its public lists (GET /api/v1/models, GET /api/v1/endpoints/zdr, read 2026-12-02) have no :free chat or image model with a zero-data-retention endpoint (the only free ZDR one, scaledown/toolcall:free, returns tool calls only), so none passes the data_collection deny + zdr preferences every OpenRouter call carries. The entry leaves CLOUD, VISION_CLOUD and revista_job's copy; the OpenRouter request path (privacy preferences, key lookup, :free guard) stays, tested with a stand-in :free entry, and the rules for adding one back are written where the entry was (`9210f33`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- sudo least privilege after the host administrator's review: AIB_FW_APPLY also allows reset-failed of docker-user-fw.service and provision_stack.sh runs it before the restart (back-to-back restarts left the unit in start-limit-hit on 2026-12-01); the check list counts the host's own sleep-reasons rule, which stays; step 1 checks sshd's password login and the operator's sudo group before a password is set; the GPU host needs sudo 1.9.10 or newer for the ^...$ rules (`53a314f`)
+- sudo least privilege, re-measured: passwordless only for the exact commands the automation runs, administration with a password (`c039482`)
+- sudo with least privilege: templates for the Docker host and the GPU host with only what the automation uses (measured from the hosts' sudo log), and root-owned helpers for the reads that needed a root shell. aibridge-readstack reads one whitelisted stack file read-only (no links followed, one link, a database copied and queried with an authorizer that only reads, secrets masked); aibridge-fw-pinhole lists, checks and edits pinholes atomically with rollback (edits stay behind the operator's password); bridgeai-place-token replaces sudo cat of a place's gate token. after_batch uses the token helper, energy_report reads the GPU host's journal without sudo (systemd-journal group), host_control calls systemctl by path, build-places finds gpu-host-sleep-mark by path (it was never found: /usr/local/sbin is not in a normal PATH). Offline selftests for the helpers and a container check of both templates (visudo -c, sudo -l -U allow/deny matrix). Nothing applied on any host; SUDO_LEAST_PRIVILEGE.md has the procedure and the rollback (`cbbec18`)
+
+**Docs and tests**
+
+- later_promise selftest: the evidence is the guest's exact reply of 2026-12-02 (read from its state.db) (`c1b3d39`)
+- Changelog: d250188 deployed (tecnico first) (`530ac65`)
+
 ## d250188 — 2026-12-02
 
 Image 3c94b77c8dbd. Replaces eb863a1. tecnico first as the canary, then the rest; hereug was awake and the waker applied it when idle.
