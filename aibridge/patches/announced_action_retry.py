@@ -496,9 +496,15 @@ def _ann_outcome(text, rows, user_text):  # aibridge-patch: announced_action_ret
                 sentences.append(s)
     # A picture said to be here (or made) with no file: no MEDIA line in the reply and nothing sent by a tool this turn.
     if "MEDIA:" not in text and "```" not in text and not media_sent and not _re.search(_ANN_NARRATIVE, body):
-        context = picture_ran or bool(R["picture_noun"].search(body)) or bool(R["picture_noun"].search(_ann_norm(user_text or "")))
+        # "Вот…" / "aquí tienes…" / "segue…" open all kinds of answers ("Вот что я нашёл", "Aquí tienes los requisitos:"): they
+        # claim a picture only when a picture is what this turn is about (gateway image ran, or the person asked with a picture
+        # word) or the sentence itself names one, and never when the sentence introduces a list (ends with ":"). A picture word
+        # elsewhere in the reply is not enough: on 2026-12-02 a reply about an art magazine's submission rules was re-prompted
+        # three times in a row and the person got an English "No picture was made" instead of their answer.
+        context = picture_ran or bool(R["picture_noun"].search(_ann_norm(user_text or "")))
         for s in sentences:
-            if context and R["deliver_bare"].search(s):
+            if (R["deliver_bare"].search(s) and not s.rstrip(" *_`~)]\"'»”").endswith(":")
+                    and (context or R["picture_noun"].search(s))):
                 return "picture_claim"
             if R["picture_noun"].search(s) and R["deliver_made"].search(s) and not R["negation"].search(s):
                 return "picture_claim"
@@ -603,6 +609,14 @@ def _announced_action(text, agent, messages, nudge_texts=()):  # aibridge-patch:
 
 
 def _announced_action_nudge(kind):  # aibridge-patch: announced_action_retry
+    # The model answered the note itself in English on 2026-12-02 ("No picture was made...") and the person lost their answer:
+    # every nudge ends by saying who the reply is for.
+    return _announced_action_nudge_body(kind) + (
+        " Then write your whole reply again for the person: answer their last message in full, in their language. This note "
+        "is not from them: do not answer it, quote it or mention it.")
+
+
+def _announced_action_nudge_body(kind):  # aibridge-patch: announced_action_retry
     if kind == "later_promise":
         return ("Your previous reply promised to send the result or to tell the person later, but this session cannot send "
                 "anything after the turn ends (the background command's result said notify_unsupported): no notice will ever "
@@ -620,7 +634,8 @@ def _announced_action_nudge(kind):  # aibridge-patch: announced_action_retry
         return ("Your previous reply said a picture is here or was made, but it carries no MEDIA: line and no tool sent a file, "
                 "so the person gets no picture. If a gateway command in this turn printed a file path, put MEDIA:<that path> on "
                 "its own line. If you have not run gateway image yet, run it now. If no picture was made (not run, the GPU was "
-                "busy, an error), say so plainly and do not write \"here it is\".")
+                "busy, an error), say so plainly and do not write \"here it is\". If your reply was not about a picture at all, keep its content and only "
+                "drop the \"here it is\" wording.")
     said = "announced an action" if kind == "announce" else "said that work was done"
     return (f"Your previous reply {said}, but no tool ran in this turn, so nothing was actually done and the turn would end "
             "with the person waiting. Do it now with the tool and answer from its result, or tell the person plainly what "

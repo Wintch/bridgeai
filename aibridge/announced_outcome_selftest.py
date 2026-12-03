@@ -182,6 +182,8 @@ pictures = {
     "pt segue a imagem": ("Segue a imagem do farol.", turn("oi")),
     "a trailing question does not hide it": ("Here it is! Do you like it?", turn(PHOTO)),
 }
+pictures["ru вот + picture word in the same sentence"] = ("Вот ваша картинка.", turn("привет"))
+pictures["es aquí tienes la foto (picture asked for)"] = ("Aquí tienes la foto.", turn("mandame una foto del faro"))
 for what, (reply, msgs) in pictures.items():
     check(f"picture_claim: {what}", kind(reply, msgs) == "picture_claim", (reply, kind(reply, msgs)))
 
@@ -219,9 +221,25 @@ quiet = {
     "career narrative": ("In my previous job I created images for the marketing team.", turn("help with my CV")),
     "a plain answer": ("The deadline is Friday.", turn("when is it due")),
     "the GPU is free (not a busy/off state)": ("The GPU is free now.", turn("is the gpu free")),
+    # 2026-12-02, a web stack: questions about an art magazine's submission rules, a reply that speaks of images and opens with
+    # "Вот…", re-prompted three times in a row (the person got "No picture was made" in English instead of their answer).
+    "ru вот что я нашёл, images only in the reply's other sentences": (
+        "Вот что я нашёл про HyphenPunk. Журнал принимает изображения формата A4, полноцветные, через форму на сайте.",
+        turn("Найди, пожалуйста, издательство «HyphenPunk».", ("web_extract", {"urls": ["https://example.org/submissions"]}, json.dumps({"results": [{"content": "Artwork submissions: A4 images, full color."}]})))),
+    "ru вот + list of image rules (ends with a colon)": (
+        "Вот требования к изображениям:\n- формат A4\n- полноцветные", turn("Какие требования у журнала?", ("web_extract", {"urls": ["https://example.org/submissions"]}, json.dumps({"results": [{"content": "Artwork submissions: A4 images, full color."}]})))),
+    "ru вот + rules even when the person asked about pictures, the sentence opens a list": (
+        "Вот требования к изображениям:\n- JPG или TIFF", turn("Какие требования к изображениям у Inprnt?")),
+    "es aquí tienes + requisitos de imágenes (colon)": (
+        "Aquí tienes los requisitos de las imágenes:\n- A4\n- color", turn("¿qué piden en la convocatoria?", ("web_extract", {"urls": ["https://example.org/submissions"]}, json.dumps({"results": [{"content": "Artwork submissions: A4 images, full color."}]})))),
+    "pt segue + resumo, images elsewhere": ("Segue o resumo. Eles aceitam imagens A4 coloridas.", turn("o que pedem?", ("web_extract", {"urls": ["https://example.org/submissions"]}, json.dumps({"results": [{"content": "Artwork submissions: A4 images, full color."}]})))),
 }
 for what, (reply, msgs) in quiet.items():
     check(f"no retry: {what}", kind(reply, msgs) is None, (reply, kind(reply, msgs)))
+for k in ("picture_claim", "gpu_claim", "announce", "claim", "later_promise"):
+    t = h._announced_action_nudge(k)
+    check(f"the {k} nudge ends by sending the reply back to the person, not to the note",
+          t.rstrip().endswith("do not answer it, quote it or mention it.") and "in their language" in t, t[-200:])
 check("a background review fork is never nudged", kind("The GPU is busy.", turn(PHOTO), _memory_write_origin="background_review") is None)
 check("stall_guards off switches it off", kind("The GPU is busy.", turn(PHOTO), _stall_guards=False) is None)
 nudged_turn = turn(PHOTO) + [{"role": "assistant", "content": "x", "_dropped_toolcall_nudge": True, "_announced_action_nudge": True},
