@@ -32,9 +32,10 @@ when a tool ran in the turn.
      no tool but a failed `tool_call` wrapper and told the person "the GPU is busy" (a result of a command it never ran); another
      ran `gateway image`, got "GPU: busy" and still answered "here it is, but the GPU was busy" with no file. So:
      a. picture_claim: a sentence says a picture is here ("here it is", "ahí te va", "aquí está", "вот", "segue", only when the
-        turn is about a picture: a picture noun in the reply or in the person's message, or `gateway image` ran) or was made in
+        turn is about a picture: a picture noun in that sentence or in the person's message, or `gateway image` ran; past
+        _ANN_LONG_REPLY characters of prose only the gateway run counts, a long answer is not a delivery) or was made in
         the first person with a picture noun ("I generated the image", "te generé la foto", "сгенерировал картинку"), and the
-        reply has no MEDIA: line, no code block, and no tool this turn sent a file (send_message, or MEDIA: in its arguments).
+        reply has no MEDIA: line naming a file, no code block, and no tool this turn sent a file (send_message, or MEDIA: in its arguments).
         A reply WITH a MEDIA: line is left to media_missing_notice (a path that does not exist gets its "could not deliver" line);
         that patch cannot see a claim with no MEDIA: line at all, which is why this case lives here.
      b. gpu_claim: a sentence states a GPU or GPU-machine state ("GPU busy/ocupada/занята", "the machine is off/apagada") and
@@ -176,6 +177,11 @@ _ANN_NARRATIVE = (r"\b(?:in|at|during) my (?:previous|last|former|prior|current|
                   r"|\bdurante mi (?:tiempo|carrera|trayectoria)\b|\ba[nñ]os de experiencia\b|\bcuando trabaj[ée]\b"
                   r"|\b(?:на|в) (?:моей |моем )?(?:предыдущей|прошлой|последней|прежней) (?:работе|должности|роли|компании)\b"
                   r"|\bв (?:моем )?предыдущем (?:месте|опыте)\b|\bлет опыта\b|\bкогда я работал\w*\b|\bза время работы\b")
+# MEDIA: followed by a file (a path or a URL), not the word MEDIA: alone in a sentence. On 2026-12-03 a nudged reply told the
+# person it "did not reference MEDIA: — ..." and that mention passed as an attached file.
+_ANN_MEDIA_LINE = r"\bMEDIA:\s*[`\"']?(?:[/~.]|https?://|[A-Za-z0-9_-]+/)"
+# Prose longer than this is an answer, not a delivery: a picture is handed over in a line or two.
+_ANN_LONG_REPLY = 1500
 # Quoted spans are examples or drafts ("mention what you built, e.g. 'I created X'"), never a report.
 _ANN_QUOTED = r'"[^"\n]{0,300}"|“[^”\n]{0,300}”|«[^»\n]{0,300}»'
 # A bullet is judged only when a non-bullet line says the bullets are what was done ("Here is what I did:").
@@ -495,16 +501,21 @@ def _ann_outcome(text, rows, user_text):  # aibridge-patch: announced_action_ret
             if s and not s_core.endswith(("?", "？")) and not R["not_a_claim"].search(s):
                 sentences.append(s)
     # A picture said to be here (or made) with no file: no MEDIA line in the reply and nothing sent by a tool this turn.
-    if "MEDIA:" not in text and "```" not in text and not media_sent and not _re.search(_ANN_NARRATIVE, body):
+    if not _re.search(_ANN_MEDIA_LINE, text) and "```" not in text and not media_sent and not _re.search(_ANN_NARRATIVE, body):
         # "Вот…" / "aquí tienes…" / "segue…" open all kinds of answers ("Вот что я нашёл", "Aquí tienes los requisitos:"): they
         # claim a picture only when a picture is what this turn is about (gateway image ran, or the person asked with a picture
         # word) or the sentence itself names one, and never when the sentence introduces a list (ends with ":"). A picture word
         # elsewhere in the reply is not enough: on 2026-12-02 a reply about an art magazine's submission rules was re-prompted
         # three times in a row and the person got an English "No picture was made" instead of their answer.
-        context = picture_ran or bool(R["picture_noun"].search(_ann_norm(user_text or "")))
+        # A long answer ("Вот что известно…" opening 4,000 characters about a news story) is not a delivery either, even when
+        # a long pasted message from the person holds the word "image" somewhere (2026-12-03, re-prompted, and the model then
+        # told the person about the note): past _ANN_LONG_REPLY characters of prose only a `gateway image` run this turn makes
+        # "here it is" a picture claim. A first-person "I made the picture" still counts at any length.
+        short = len(prose.strip()) <= _ANN_LONG_REPLY
+        context = picture_ran or (short and bool(R["picture_noun"].search(_ann_norm(user_text or ""))))
         for s in sentences:
             if (R["deliver_bare"].search(s) and not s.rstrip(" *_`~)]\"'»”").endswith(":")
-                    and (context or R["picture_noun"].search(s))):
+                    and (context or (short and R["picture_noun"].search(s)))):
                 return "picture_claim"
             if R["picture_noun"].search(s) and R["deliver_made"].search(s) and not R["negation"].search(s):
                 return "picture_claim"
@@ -635,7 +646,7 @@ def _announced_action_nudge_body(kind):  # aibridge-patch: announced_action_retr
                 "so the person gets no picture. If a gateway command in this turn printed a file path, put MEDIA:<that path> on "
                 "its own line. If you have not run gateway image yet, run it now. If no picture was made (not run, the GPU was "
                 "busy, an error), say so plainly and do not write \"here it is\". If your reply was not about a picture at all, keep its content and only "
-                "drop the \"here it is\" wording.")
+                "drop the \"here it is\" wording. Never write the word MEDIA anywhere else than on a MEDIA:<path> line.")
     said = "announced an action" if kind == "announce" else "said that work was done"
     return (f"Your previous reply {said}, but no tool ran in this turn, so nothing was actually done and the turn would end "
             "with the person waiting. Do it now with the tool and answer from its result, or tell the person plainly what "

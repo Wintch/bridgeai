@@ -184,6 +184,12 @@ pictures = {
 }
 pictures["ru вот + picture word in the same sentence"] = ("Вот ваша картинка.", turn("привет"))
 pictures["es aquí tienes la foto (picture asked for)"] = ("Aquí tienes la foto.", turn("mandame una foto del faro"))
+pictures["ru long reply, but gateway image ran and no MEDIA line"] = (
+    "Вот ваш маяк! " + "Я выбрала тёплый закатный свет и мягкие волны вокруг скал. " * 40, turn("сделай фото маяка", TERMINAL_DONE))
+pictures["en short reply, the word MEDIA: alone is not a file"] = (
+    "Here it is! I did not reference MEDIA: — sorry.", turn(PHOTO, TERMINAL_DONE))
+pictures["es long reply, first-person made claim still counts"] = (
+    "Te generé la foto del faro. " + "Usé luz de atardecer y un mar tranquilo para que se vea natural. " * 40, turn("hola"))
 for what, (reply, msgs) in pictures.items():
     check(f"picture_claim: {what}", kind(reply, msgs) == "picture_claim", (reply, kind(reply, msgs)))
 
@@ -213,6 +219,7 @@ quiet = {
     "picture with a MEDIA line": ("Here it is!\nMEDIA:/workdir/images/x.png", turn(PHOTO, TERMINAL_DONE)),
     "picture with a MEDIA line, no gateway (downloaded)": ("Aquí está la foto.\nMEDIA:/workdir/dl/eiffel.jpg",
                                                             turn("mandame una foto de la torre eiffel", ("terminal", {"command": "curl -o /workdir/dl/eiffel.jpg https://example.org/e.jpg"}, json.dumps({"output": "", "exit_code": 0})))),
+    "picture with MEDIA: and a path inline": ("Aquí está la foto: MEDIA:/workdir/images/x.png", turn(PHOTO, TERMINAL_DONE)),
     "picture sent by send_message": ("Here it is!", turn(PHOTO, ("send_message", {"media": "/workdir/images/x.png"}, json.dumps({"ok": True})))),
     "here it is for a text answer, no picture context": ("Here it is: the summary has three points.", turn("summarize the report")),
     "a prompt in a code block": ("Here it is:\n```\nred lighthouse at dusk, oil painting\n```", turn("write me a prompt for an image of a lighthouse")),
@@ -233,6 +240,15 @@ quiet = {
     "es aquí tienes + requisitos de imágenes (colon)": (
         "Aquí tienes los requisitos de las imágenes:\n- A4\n- color", turn("¿qué piden en la convocatoria?", ("web_extract", {"urls": ["https://example.org/submissions"]}, json.dumps({"results": [{"content": "Artwork submissions: A4 images, full color."}]})))),
     "pt segue + resumo, images elsewhere": ("Segue o resumo. Eles aceitam imagens A4 coloridas.", turn("o que pedem?", ("web_extract", {"urls": ["https://example.org/submissions"]}, json.dumps({"results": [{"content": "Artwork submissions: A4 images, full color."}]})))),
+    # 2026-12-03, a Telegram stack: a long pasted news text holding the word "image" once, and a long answer opening with
+    # "Вот что…": re-prompted, and the model then told the person about the note ("не ссылалось на MEDIA: — …").
+    "ru long answer opening with вот, a long pasted message holds 'image'": (
+        "Вот что известно на сегодня. " + "Исследователи описали атаку на эллиптические кривые и сравнили её с RSA. " * 30,
+        turn("Что думаешь об этом? " + "Cloudflare CEO posted a thread about post-quantum keys. " * 25 + "The image shows a chart. "
+             + "More text from the article follows here. " * 15,
+             ("web_extract", {"urls": ["https://example.org/news"]}, json.dumps({"results": [{"content": "news text"}]})))),
+    "ru long answer, вот + picture word in the same sentence, no gateway ran": (
+        "Вот картинка из статьи описывает схему атаки. " + "Дальше подробный разбор новости и её последствий. " * 40, turn("расскажи про новость")),
 }
 for what, (reply, msgs) in quiet.items():
     check(f"no retry: {what}", kind(reply, msgs) is None, (reply, kind(reply, msgs)))
@@ -240,6 +256,8 @@ for k in ("picture_claim", "gpu_claim", "announce", "claim", "later_promise"):
     t = h._announced_action_nudge(k)
     check(f"the {k} nudge ends by sending the reply back to the person, not to the note",
           t.rstrip().endswith("do not answer it, quote it or mention it.") and "in their language" in t, t[-200:])
+check("the picture nudge forbids MEDIA outside a MEDIA:<path> line",
+      "Never write the word MEDIA anywhere else than on a MEDIA:<path> line." in h._announced_action_nudge("picture_claim"))
 check("a background review fork is never nudged", kind("The GPU is busy.", turn(PHOTO), _memory_write_origin="background_review") is None)
 check("stall_guards off switches it off", kind("The GPU is busy.", turn(PHOTO), _stall_guards=False) is None)
 nudged_turn = turn(PHOTO) + [{"role": "assistant", "content": "x", "_dropped_toolcall_nudge": True, "_announced_action_nudge": True},
