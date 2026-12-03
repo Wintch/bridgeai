@@ -26,7 +26,6 @@ import urllib.request
 # machine with only workers/ installed; worker_revista_selftest.py fails when the two drift apart.
 CLOUD = [("NVIDIA nemotron-3.5-super", "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3.5-super-vl-120b-a12b", "NVIDIA_API_KEY"),
          ("Token Harbor deepseek-v4.1-flash", "https://tokenharbor.ai/v1", "deepseek-v4.1-flash:free", "TOKENHARBOR_API_KEY"),
-         ("NVIDIA gpt-oss-20b", "https://integrate.api.nvidia.com/v1", "openai/gpt-oss-20b", "NVIDIA_API_KEY"),
          ("Gemini flash-lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite", "GEMINI_API_KEY")]
 # router.py OPENROUTER_PROVIDER: sent on every OpenRouter request (zero-data-retention endpoints only, never a less private one)
 OPENROUTER_PROVIDER = {"data_collection": "deny", "zdr": True, "require_parameters": True}

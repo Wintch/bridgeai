@@ -189,7 +189,7 @@ got = cloud_body(SUPER, True, {})
 check("cloud(): an aux call to super keeps thinking off and has no budget", (got.get("reasoning_budget"), got.get("chat_template_kwargs")),
       (None, {"enable_thinking": False}))
 by_name = {c[0]: c for c in r.CANDIDATES}
-for nm in ("NVIDIA nemotron-3-ultra", "NVIDIA gpt-oss-20b", "Token Harbor deepseek-v4.1-flash", "Gemini flash-lite"):
+for nm in ("NVIDIA nemotron-3-ultra", "Token Harbor deepseek-v4.1-flash", "Gemini flash-lite"):
     e = by_name[nm]
     out = [{"role": "user", "content": "hola"}]
     for aux in (False, True):

@@ -90,7 +90,6 @@ WINDOWS = {
     "Token Harbor mimo-v2.6-flash": (91000, ANSWERED),
     "Token Harbor deepseek-v4.1-flash": (76000, ANSWERED),
     "Token Harbor deepseek-v4-flash": (64000, ANSWERED),
-    "NVIDIA gpt-oss-20b": (131072, "model card (128k)"),
 }
 
 

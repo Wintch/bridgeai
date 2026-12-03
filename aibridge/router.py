@@ -92,7 +92,8 @@ CLOUD = [("NVIDIA nemotron-3.5-super", "https://integrate.api.nvidia.com/v1", "n
          # is weekly and every tool step is a request. Bench: 2.0 s short answer, 96 tok/s, tools ok, no invented
          # tool, 2 of 3 fake APIs denied (gpt-oss-20b invents them). Past the allowance it answers 429 at once.
          ("Token Harbor deepseek-v4.1-flash", "https://tokenharbor.ai/v1", "deepseek-v4.1-flash:free", "TOKENHARBOR_API_KEY"),
-         ("NVIDIA gpt-oss-20b", "https://integrate.api.nvidia.com/v1", "openai/gpt-oss-20b", "NVIDIA_API_KEY"),
+         # NVIDIA gpt-oss-20b removed 2026-12-03: 410 Gone since at least 2026-11-20 (model-guard probes) and absent from NVIDIA's
+         # public GET /v1/models (read 2026-12-03); as a fallback it only cost a failed call.
          ("Gemini flash-lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite", "GEMINI_API_KEY")]
 # No OpenRouter model (2026-12-02): inclusionai/ling-3.2-flash:free is gone from OpenRouter, and in its public lists
 # (GET /api/v1/models, GET /api/v1/endpoints/zdr, read 2026-12-02) no ":free" chat model has a zero-data-retention endpoint

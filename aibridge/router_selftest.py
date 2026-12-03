@@ -774,8 +774,8 @@ by = {c[0]: c for c in r.CANDIDATES}
 check("a Token Harbor 429 cools every Token Harbor model, no NVIDIA one",
       (r.cooling(by["Token Harbor deepseek-v4-flash"]), r.cooling(by["Token Harbor deepseek-v4.1-flash"]),
        r.cooling(by["NVIDIA nemotron-3.5-super"])), (True, True, False))
-r.note_health("NVIDIA gpt-oss-20b", "HTTP 429")
-check("an NVIDIA 429 cools that model only", (r.cooling(by["NVIDIA gpt-oss-20b"]), r.cooling(by["NVIDIA nemotron-3-ultra"])), (True, False))
+r.note_health("NVIDIA nemotron-3-ultra", "HTTP 429")
+check("an NVIDIA 429 cools that model only", (r.cooling(by["NVIDIA nemotron-3-ultra"]), r.cooling(by["NVIDIA nemotron-3.5-super"])), (True, False))
 r._limited.clear()
 
 # A 429 that announces when the free allowance returns is remembered: those models are not tried until

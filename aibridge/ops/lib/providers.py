@@ -48,9 +48,10 @@ CATALOG = [
     # nemotron-3-super-120b-a12b answers 404 "Function not found for account" (still in NVIDIA's public list);
     # its successor answered 200 with a tool in 0.8 s, 78 tok/s, no invented tools.
     ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b", False),
-    # Second NIM model: model-level fallback for people whose only provider is NVIDIA (tools ok,
-    # ~1.8 s, 26 tok/s). Before Gemini because Gemini spends paid tokens.
-    ("nvidia", "openai/gpt-oss-20b", False),
+    # Second NIM model: model-level fallback for people whose only provider is NVIDIA. Before Gemini because Gemini spends paid
+    # tokens. It was openai/gpt-oss-20b until 2026-12-03 (410 Gone since 2026-11-20, gone from NVIDIA's public model list);
+    # nemotron-3.5-lightning is small, in that list, and in MENU below (answers with a tool defined).
+    ("nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b", False),
     ("gemini", "gemini-3.5-flash-lite", False),
     ("huggingface", "openai/gpt-oss-20b", False),
     ("openrouter", "google/gemma-4-31b-it:free", True),
@@ -74,7 +75,6 @@ MENU = [
     ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b", True, False),
     ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b", False, False),
     ("nvidia", "nvidia/nemotron-3.5-lightning-30b-a3b", False, False),
-    ("nvidia", "openai/gpt-oss-20b", False, False),
     ("nvidia", "z-ai/glm-5.3", False, False),
     ("nvidia", "stepfun-ai/step-5-preview", False, False),
     ("nvidia", "deepseek-ai/deepseek-v4.1-flash", False, False),
@@ -100,10 +100,11 @@ def env_var(provider):
 
 def key_check_request(provider, key):
     """A cheap request that FAILS with 401/403 (Gemini: 400 API_KEY_INVALID) when the key is bad. NVIDIA's /models is
-    public (answers 200 to any key), so NVIDIA gets a 1-token chat on a small model instead."""
+    public (answers 200 to any key), so NVIDIA gets a 1-token chat on a small model instead (not gpt-oss-20b: 410 Gone, so every
+    good key read "unknown" from 2026-11-20 to 2026-12-03)."""
     hdr = {"Authorization": f"Bearer {key}", "User-Agent": "bridgeai-key-check"}
     if provider == "nvidia":
-        body = json.dumps({"model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": "ok"}],
+        body = json.dumps({"model": "nvidia/nemotron-3.5-lightning-30b-a3b", "messages": [{"role": "user", "content": "ok"}],
                            "max_tokens": 1}).encode()
         return urllib.request.Request(base("nvidia") + "/chat/completions", data=body,
                                       headers={**hdr, "Content-Type": "application/json"})
