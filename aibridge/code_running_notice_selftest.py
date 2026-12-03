@@ -167,6 +167,8 @@ if real:   # the names the timer imports at run time must exist in the pinned tr
     for p, names in (("tools/code_execution_tool.py", ("DEFAULT_TIMEOUT = ", "def _load_config(")),
                      ("agent/i18n.py", ("def get_language(",)),
                      ("tools/interrupt.py", ("def is_thread_interrupted(",)),
+                     ("tools/approval_context.py", ("def get_current_session_key(default: str = ",)),
+                     ("tools/approval.py", ("def has_blocking_approval(session_key: str) -> bool:",)),
                      ("agent/status_output.py", ("def _emit_status_kind(self, kind: str, message: str, *, origin: str)",))):
         text = read(p) or ""
         check(f"pinned {p} has {', '.join(n.split('(')[0].replace('def ', '').strip(' =') for n in names)}", all(n in text for n in names))
@@ -178,7 +180,7 @@ if real:   # the names the timer imports at run time must exist in the pinned tr
 
 # ---------------------------------------------------------------- the patched code, run
 LANG = contextvars.ContextVar("lang", default="es")
-state = {"interrupted": False, "limit": 300}
+state = {"interrupted": False, "limit": 300, "card": False}
 
 
 def stub(name, **attrs):
@@ -195,6 +197,8 @@ def stub(name, **attrs):
 stub("tools.interrupt", is_thread_interrupted=lambda tid: state["interrupted"] and tid is not None)
 stub("tools.code_execution_tool", DEFAULT_TIMEOUT=300, _load_config=lambda: {"timeout": state["limit"]})
 stub("agent.i18n", get_language=lambda: LANG.get())
+stub("tools.approval_context", get_current_session_key=lambda default="default": "agent:main:telegram:dm:1")
+stub("tools.approval", has_blocking_approval=lambda sk: state["card"] and sk == "agent:main:telegram:dm:1")
 
 ns = {"json": json, "os": os, "threading": threading, "time": time}
 wanted = ("_run_tool_activity_heartbeat", "_run_with_activity_heartbeat", "_aibridge_code_notice_timer", "_aibridge_code_timeout_note")
@@ -265,6 +269,11 @@ check("nothing when the limit is not above the threshold", a.notes == [], a.note
 state["limit"] = 0
 a, _ = call("execute_code", 0.4, 0.1)
 check("nothing when there is no limit", a.notes == [], a.notes)
+state["limit"] = 300
+state["card"] = True
+a, _ = call("execute_code", 0.4, 0.1)
+check("nothing while an approval card of the session waits for the person", a.notes == [], a.notes)
+state["card"] = False
 state["limit"] = 600
 a, _ = call("execute_code", 0.4, 0.1)
 check("the limit is the stack's own code_execution.timeout", a.notes and "hasta 10 min" in a.notes[0][1], a.notes)

@@ -17,7 +17,8 @@ run every tool through, in the tool's worker thread):
      (`_emit_status_kind("lifecycle", ...)`, the path Hermes uses for its own lifecycle notes): "⏳ El código sigue corriendo (lleva
      más de 1 min). Puede tardar hasta 5 min; ...", in the stack's display.language (the person's /idioma, set by start_hermes.sh;
      es, ru, else en). The limit is the stack's own code_execution.timeout. Nothing is sent when the call ended, was interrupted
-     (/stop: the worker's interrupt bit), or when there is no limit or it is not above the threshold. The timer runs in a copy of the worker's
+     (/stop: the worker's interrupt bit), while an approval card of the session waits for the person (the card is
+     the message they have; the code is waiting on them, not running), or when there is no limit or it is not above the threshold. The timer runs in a copy of the worker's
      context, so the language and the turn's scope are the call's own; any error in it is swallowed (a notice must never break a tool).
      Where it shows: Telegram (and other chat platforms) as a status bubble of this turn (gateway _status_callback_sync: only while
      the turn is current, never to a bot peer). The API front sends it as a `hermes.status` SSE event of a streamed reply, which
@@ -98,6 +99,16 @@ def _aibridge_code_notice_timer(agent, function_name: str):
             from tools.interrupt import is_thread_interrupted
             if is_thread_interrupted(worker_tid):
                 return
+            try:
+                # The code waits on the person's approval card (a command inside it needs their OK): the card already told
+                # them; "still running" would be wrong (seen on a stack 2026-12-02: the cell sat on an unanswered card).
+                from tools.approval_context import get_current_session_key
+                from tools.approval import has_blocking_approval
+                sk = get_current_session_key(default="")
+                if sk and has_blocking_approval(sk):
+                    return
+            except Exception:
+                pass
             try:
                 from tools.code_execution_tool import DEFAULT_TIMEOUT, _load_config
                 limit = float(_load_config().get("timeout", DEFAULT_TIMEOUT) or 0)
