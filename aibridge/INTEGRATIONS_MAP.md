@@ -465,7 +465,7 @@ operator infrastructure (never lent to a person).
 | `gateway zabbix` | API | monitoring server | operator-owned read-only token per stack | live | `aibridge/gateway.py`, `aibridge/ops/ZABBIX.md` |
 | `gateway proxmox` (PVE API, GET only, pinned certificate) | API | Proxmox hosts | operator-owned audit token | live | `aibridge/gateway.py`, `aibridge/SKILL_proxmox.md` |
 | `gateway web` (git push, deploy webhook, Pages) | CLI | stack container, deploy key for one repo | own deploy key | live on one person stack | `aibridge/gateway.py`, `aibridge/SKILL_website.md` |
-| `gateway claude` (claude-gate) | CLI over SSH forced command | a machine where Claude Code is logged in | own login on that machine | live | `aibridge/ops/install_claude_gate.sh`, `aibridge/ops/SKILL_claude_remote.md` |
+| `gateway claude` (claude-gate) | CLI over SSH forced command | a machine where Claude Code is logged in | own login on that machine | built, on no stack (the only install, 2026-10-06, was never used and was removed 2026-12-03; to revisit later) | `aibridge/ops/install_claude_gate.sh`, `aibridge/ops/SKILL_claude_remote.md` |
 | Telegram Bot API (one bot per person) | API | cloud, polled by Hermes | own bot token | live | `aibridge/start_hermes.sh`, `aibridge/ops/stack_telegram.py` |
 | Local Telegram Bot API server (large files) | service | VM container | operator-owned app id | live where configured | `aibridge/docker-compose.yml`, `aibridge/patches/telegram_large_files.py` |
 | Open WebUI web chat | service | per-stack container | per-person login | live | `aibridge/stacks/docker-compose.stack.yml`, `aibridge/ops/openwebui_setup.sh` |
