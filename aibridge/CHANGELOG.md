@@ -3,6 +3,24 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 38bdf62 — 2026-12-03
+
+Image 38d60d5cd904. Replaces effeab2. tecnico first as the canary, then the rest; hereug and the guest were awake and the waker applies it when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Reply language: a picture sent with no words takes the language of the person's earlier messages, not Hermes's English caption (`60c9e23`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- GPU host images: every build tagged with its date and commit, :prev kept, one-command rollback (`38bdf62`)
+- Docs: a stack's wake_url needs a pinhole to the wake service, added by the operator with aibridge-pinhole (password since 2026-12-02); ingress.reach names the missing ones (`8478eae`)
+- Ingress check: ingress.reach, every gate and wake address in a stack's gateways file needs a pinhole from that stack's network (`3af8122`)
+
+**Docs and tests**
+
+- Integrations map: claude-gate is built but on no stack (its only install was never used in two months and was removed) (`085e72b`)
+
 ## f09f9d8 — 2026-12-02
 
 Image fe92f4516ddc. Replaces d250188. tecnico first as the canary, then the rest; hereug was awake and the waker applies it when idle.
