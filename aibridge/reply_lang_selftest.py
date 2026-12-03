@@ -194,6 +194,13 @@ check("a slip that the next reply already fixed leaves no correction", ctx and "
 p.transform_llm_output(response_text=FR, session_id="s3", platform="telegram", turn_id="t5")
 ctx = p.pre_llm_call(session_id="s4", platform="telegram", user_message="hola")
 check("a correction belongs to its own session", ctx and "Your last reply" not in ctx["context"], ctx)
+HIST = [{"role": "user", "content": "Помоги понять, что это"}, {"role": "assistant", "content": "..."}]
+_real_expected = p._replylang().expected
+p._replylang().expected = lambda *a, **k: None      # auto: neither the person nor the stack chose a language (novedades)
+ctx = p.pre_llm_call(session_id="s5", platform="telegram", user_message=rl.DEFAULT_CAPTION + " [Image attached at: /x/img.jpg]", conversation_history=HIST)
+check("plugin: a picture alone after Russian messages gets the Russian line (history from pre_llm_call)",
+      ctx and "Write this reply in Russian" in ctx["context"], ctx)
+p._replylang().expected = _real_expected
 n_before = len(sig_lines())
 p.transform_llm_output(response_text=FR, session_id="sub1", platform="subagent", turn_id="t6")
 ctx = p.pre_llm_call(session_id="sub1", platform="telegram", user_message="hola")
@@ -237,6 +244,25 @@ check("line: voseo even when the message already carries its tag", rl.guard_line
 check("line: no register sentence for Russian or English, nor for tú", rl.REGISTER_LINE not in rl.guard_line("ru", "x", None, "vos")
       and rl.REGISTER_LINE not in rl.guard_line("en", "x", None, "vos") and rl.REGISTER_LINE not in rl.guard_line("es", "x", None, "tu"))
 check("line with the register: still short", len(rl.guard_line("es", "hola", "fr", "vos")) < 600)
+
+# --- a picture with no words: Hermes's English caption is not the person's language (novedades 2026-12-03) ---
+CAP = ("What do you see in this image?  [Image attached at: /root/.hermes/cache/documents/native-inputs/x/img_1.jpg] [screenshot] "
+       "Reply language: only Spanish, Russian or English, the language the person writes in")
+check("caption_only: the bare caption with image hints and our line", rl.caption_only(CAP) and rl.caption_only(rl.DEFAULT_CAPTION))
+check("caption_only: the person's own words after it are not caption-only",
+      not rl.caption_only(rl.DEFAULT_CAPTION + " И что это за ошибка?") and not rl.caption_only("¿Qué ves en esta imagen?"))
+check("person_lang: short Russian messages still say Russian (Cyrillic majority)",
+      rl.person_lang(["Помоги понять, что это", "Привет!"]) == "ru")
+check("person_lang: a Spanish history", rl.person_lang(["hola, ¿me podés ayudar con esto que no entiendo para nada?",
+                                                         "sí, es para el trabajo de mañana y no sé por dónde empezar"]) == "es")
+check("person_lang: earlier captions are left out, nothing clear -> None", rl.person_lang([CAP, "ok"]) is None)
+ln = rl.guard_line(None, CAP, None, None, "ru")
+check("line, auto + caption-only + Russian before: names Russian and says the caption is not theirs",
+      ln.startswith("Reply language: Russian.") and "automatic caption" in ln and "Write this reply in Russian" in ln, ln)
+ln = rl.guard_line(None, CAP, None, None, None)
+check("line, auto + caption-only + no history: no English because of the caption", "not in English because of the caption" in ln, ln)
+check("line, a chosen language wins over the caption case", rl.guard_line("es", CAP).startswith("Reply language: Spanish."))
+check("line, auto + a real message: unchanged", rl.guard_line(None, "hola") == rl.guard_line(None))
 reset_plugin()
 p._REGISTERS.clear()
 ctx1 = p.pre_llm_call(session_id="v", platform="telegram", user_message="[Sat 2026-11-24 01:44:00 -03] ¿me podés ayudar con esto?")["context"]

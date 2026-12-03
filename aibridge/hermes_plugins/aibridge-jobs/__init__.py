@@ -297,7 +297,7 @@ def _lang_guard_on():
     return os.environ.get("AIBRIDGE_LANG_GUARD", "1") != "0"
 
 
-def language_line(session_id=None, user_message=None):
+def language_line(session_id=None, user_message=None, conversation_history=None):
     """The reply-language line for this turn, '' when there is nothing to say or anything fails (see the module docstring)."""
     try:
         rl = _replylang()
@@ -309,7 +309,11 @@ def language_line(session_id=None, user_message=None):
             if len(_REGISTERS) > 500 and sid not in _REGISTERS:
                 _REGISTERS.clear()
             _REGISTERS[sid] = reg
-        return rl.guard_line(rl.expected(), msg, _LANG_SLIPS.pop(sid, None), reg)
+        earlier = None
+        if rl.caption_only(msg):
+            earlier = rl.person_lang([_text_of(m.get("content")) for m in (conversation_history or [])
+                                      if isinstance(m, dict) and m.get("role") == "user"])
+        return rl.guard_line(rl.expected(), msg, _LANG_SLIPS.pop(sid, None), reg, earlier)
     except Exception as exc:
         logger.warning("aibridge-jobs: no language line this turn: %r", exc)
         return ""
@@ -454,7 +458,7 @@ def pre_llm_call(session_id=None, platform=None, user_message=None, parent_sessi
     pl = prefs_line()
     if pl:
         parts.append(pl)
-    line = language_line(session_id, user_message)
+    line = language_line(session_id, user_message, kwargs.get("conversation_history"))
     if line:
         parts.append(line)                                # last: the model reads it right before it writes
     return {"context": "\n\n".join(parts)} if parts else None

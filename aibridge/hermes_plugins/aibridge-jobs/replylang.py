@@ -157,6 +157,34 @@ def slip(text, exp):
 
 TAG = re.compile(r"\[reply in (?:Spanish|Russian|English)\]")
 
+# A picture sent with no words: Hermes writes its own English caption, "What do you see in this image?" (agent/image_routing.py), and
+# in auto mode ("the language the person writes in") the model took that for the person's language. novedades 2026-12-03: a person who
+# writes Russian sent a screenshot alone and got the answer in English.
+DEFAULT_CAPTION = "What do you see in this image?"
+_BRACKETS = re.compile(r"\[[^\]]*\]")
+
+
+def caption_only(text):
+    """True when the message is Hermes's automatic picture caption and nothing the person typed (image hints, tags and our own
+    reply-language line do not count)."""
+    t = (text or "").strip()
+    if not t.startswith(DEFAULT_CAPTION):
+        return False
+    rest = re.sub(r"Reply language:.*", "", t[len(DEFAULT_CAPTION):], flags=re.S)
+    return not re.search(r"\w", _BRACKETS.sub(" ", rest))
+
+
+def person_lang(texts):
+    """"es", "ru" or "en" from the person's earlier messages (newest last; captions and bracketed hints left out), else None. Short
+    messages are often too short for detect(): then a clear majority of Cyrillic letters says Russian."""
+    joined = " ".join(_BRACKETS.sub(" ", t) for t in (texts or [])[-6:] if isinstance(t, str) and t.strip() and not caption_only(t))
+    got = detect(joined)
+    if got in OWN:
+        return got
+    letters = re.findall(r"[^\W\d_]", joined)
+    cyr = sum(1 for ch in letters if "\u0400" <= ch <= "\u04ff")
+    return "ru" if len(letters) >= 3 and cyr * 2 > len(letters) else None
+
 # The register of a Spanish speaker: Rioplatense voseo ("vos querés", "mirá", "decime") or tuteo ("tú quieres", "mira", "dime"). A person
 # from Argentina got answers that mixed both (chat review 2026-11-24). Only forms that differ between the two count, accented or typed
 # without the accent where the spelling still differs (queres/quieres, podes/puedes); forms both share ("estás", "mandame" typed without
@@ -180,7 +208,7 @@ def register(text, prev=None):
     return "vos" if v > u else "tu" if u > v else prev
 
 
-def guard_line(exp, user_message="", slipped=None, reg=None):
+def guard_line(exp, user_message="", slipped=None, reg=None, earlier=None):
     """The instruction for this turn. With a chosen language and the message already carrying its `[reply in X]` tag (Hermes's messaging
     gateway and the router add it) the standing line is skipped; after a reply in a wrong language one correction is added. With reg
     "vos" and Spanish possible (chosen, or no choice) the voseo line goes last. '' = nothing."""
@@ -190,6 +218,13 @@ def guard_line(exp, user_message="", slipped=None, reg=None):
             n = NAMES[exp]
             parts.append(f"Reply language: {n}. Write this whole reply in {n}, whatever language the message, the tool output or your "
                          "notes are in, unless the person asks for another language.")
+    elif caption_only(user_message):
+        n = NAMES.get(earlier) if earlier in OWN else None
+        parts.append("Reply language: " + (f"{n}. " if n else "") + "The person sent only a picture: \"" + DEFAULT_CAPTION + "\" is an "
+                     "automatic caption, not their words, so it says nothing about their language. "
+                     + (f"Write this reply in {n}, the language of their earlier messages." if n else
+                        "Write this reply in the language of their earlier messages (Spanish, Russian or English), not in English because "
+                        "of the caption."))
     else:
         parts.append("Reply language: only Spanish, Russian or English, the language the person writes in (an automatic notice such as "
                      "\"[IMPORTANT: Background process ...\" is not the person), unless they asked for one. Do not drift into French, Portuguese or any other language on your own.")
