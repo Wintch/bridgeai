@@ -1241,6 +1241,22 @@ class Stack:
                     pass
         return (time.time() - newest) if newest else None
 
+    def turn_since(self, started):
+        """True when agent.log has a turn line ("conversation turn:", which every agent run writes, a cron's included, or an API run's
+        "[api-") stamped at or after `started`. The whole log is searched, not a tail: a long turn's tool lines push its turn line out of
+        the last 80. Any doubt (no container, no log, an error) is True, so the gateway counter keeps counting."""
+        try:
+            r = docker("exec", self.brain, "sh", "-c",
+                       "grep -h -e 'conversation turn:' -e '\\[api-' /root/.hermes/logs/agent.log | tail -n 1")
+            if r.returncode not in (0, 1):
+                return True
+            line = (r.stdout or "").strip()
+            if not line:
+                return False
+            return calendar.timegm(time.strptime(line[:19], "%Y-%m-%d %H:%M:%S")) >= started - 5
+        except Exception:
+            return True
+
     JOBS_SCRIPT = (
         "import glob,json,sys,time\n"
         "n=0\n"
@@ -2073,7 +2089,10 @@ class Stack:
             keeps_up = is_always(self) and not getattr(self, "always_suspended", False)
             if not recreate_sleep_candidate(getattr(self, "wake_why", None), keeps_up, keep_brain, started, self.last_human()):
                 return False
-            if recreate_lock_state(self.name) or self.busy():
+            # Hermes's own counter is left out when no turn has started since this boot: after ~7% of deploy recreates (57 of 773 boots,
+            # 2026-11-20 to 12-03) it read 1 with nothing running, and the brain stayed up the whole PHANTOM_AFTER (20 min) before sleeping.
+            # Real work in a fresh boot starts a turn (a cron's too) or shows in the other busy reasons (processes, jobs, runs, markers).
+            if recreate_lock_state(self.name) or self.busy(ignore_gateway=not self.turn_since(started)):
                 return False
             def nobody():
                 lh = self.last_human()

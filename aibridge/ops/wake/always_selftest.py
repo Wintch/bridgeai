@@ -126,7 +126,7 @@ def shim(name="x", always=True, **kw):
     s.stopped, s.said, s.hooks, s.starts = [], [], [], []
     s.brain_up = lambda: s.up
     s.web_up = lambda: s.web
-    s.busy = lambda: s.is_busy
+    s.busy = lambda ignore_gateway=False: s.is_busy; s.turn_since = lambda started: False
     s.busy_reasons = lambda ignore_gateway=False: []
     s.ui_requests = lambda: 0
     s.refresh_telegram = s.adopt_booted_image = lambda *a: None

@@ -446,11 +446,12 @@ chk(C(U, False, False, float("inf"), None), False, "recreated: unknown start tim
 class SR:
     name = "sr"; booting = False
     sleep_after_recreate = w.Stack.sleep_after_recreate
-    def __init__(self, lh=None, busy=False, why=U):
-        self.lh, self.is_busy, self.wake_why, self.up, self.stops = lh, busy, why, True, 0
+    def __init__(self, lh=None, busy=False, why=U, gw=False, turned=False):
+        self.lh, self.is_busy, self.wake_why, self.up, self.stops, self.gw, self.turned = lh, busy, why, True, 0, gw, turned
     def container_started(self): return T
     def brain_up(self): return self.up
-    def busy(self): return self.is_busy
+    def busy(self, ignore_gateway=False): return self.is_busy or (self.gw and not ignore_gateway)
+    def turn_since(self, started): return self.turned
     def last_human(self): return self.lh
     def sleep_brain(self, recheck=None):
         if recheck is not None and not recheck(): return False
@@ -464,6 +465,8 @@ try:
     a = SR(); chk((a.sleep_after_recreate(False), a.stops, a.seen[2]), (True, 1, False), "recreated: stopped at once, the overview shows it down")
     chk(any("back to sleep right after its recreate" in l for l in _srlog), True, "recreated: the stop is logged")
     b = SR(busy=True); chk((b.sleep_after_recreate(False), b.stops), (False, 0), "recreated: something running in it -> left up")
+    g = SR(gw=True); chk((g.sleep_after_recreate(False), g.stops), (True, 1), "recreated: Hermes's counter says 1 but no turn since the boot -> stopped anyway")
+    g = SR(gw=True, turned=True); chk((g.sleep_after_recreate(False), g.stops), (False, 0), "recreated: the counter with a turn since the boot (a cron) -> left up")
     c = SR(lh=T + 10); chk((c.sleep_after_recreate(False), c.stops), (False, 0), "recreated: a person came after the boot -> left up")
     d = SR(); d.lh = None
     d.last_human = lambda: T + 1 if d.stops == 0 and getattr(d, "_asked", False) else (setattr(d, "_asked", True) or None)
