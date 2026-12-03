@@ -21,8 +21,8 @@ run every tool through, in the tool's worker thread):
      the message they have; the code is waiting on them, not running), or when there is no limit or it is not above the threshold. The timer runs in a copy of the worker's
      context, so the language and the turn's scope are the call's own; any error in it is swallowed (a notice must never break a tool).
      Where it shows: Telegram (and other chat platforms) as a status bubble of this turn (gateway _status_callback_sync: only while
-     the turn is current, never to a bot peer). The API front sends it as a `hermes.status` SSE event of a streamed reply, which
-     Open WebUI does not show: the web person still sees nothing until the reply. A non-streamed API call gets nothing.
+     the turn is current, never to a bot peer). The API front sends it as a `hermes.status` SSE event of a streamed reply, and
+     patches/web_status_visible.py adds the frame Open WebUI shows as a status line. A non-streamed API call gets nothing.
   2. When an `execute_code` result says status "timeout" (session kernel or remote backend), a `person_note` field is added for the
      model: the run was STOPPED at the limit and did not finish; say so plainly, do not present partial output as the result, and use
      a background terminal job for longer work. Hermes's own "⏰ Cell timed out after 300s; ..." output stays as it is.
