@@ -3,6 +3,21 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 54b9ef9 — 2026-12-03
+
+Replaces c19aac7. Hosts only: nothing that goes into the image changed, no stack was recreated.
+
+Nothing in this deploy reaches the bots.
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Waker: a brain a recreate booted and nobody used goes back to sleep even when Hermes's counter reads 1 with no turn since the boot (`54b9ef9`)
+- after_batch waker_code: compare the waker's start only with the files it loads (ops/wake/*.py, ops/lib/notify.py and bus.py) (`6ed7dd9`)
+
+**Docs and tests**
+
+- Changelog: c19aac7 deployed (tecnico first) (`3bd2fc2`)
+
 ## c19aac7 — 2026-12-03
 
 Image c9a4c0417028. Replaces 38bdf62. tecnico first as the canary, then the rest; hereug was awake and the waker applies it when idle.
