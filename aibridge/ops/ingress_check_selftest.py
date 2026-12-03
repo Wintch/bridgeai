@@ -290,6 +290,50 @@ check("--ingress-print-current prints the host's starter here", (rc, buf.getvalu
 with contextlib.redirect_stderr(io.StringIO()):
     check("--ingress-print-current without AIBRIDGE_HOST: usage error", ab.ingress_print_current({}, run=fake), 2)
 
+# --- ingress.reach: each stack's gate / wake addresses need a pinhole from its own subnet (2026-12-03: 4 stacks had a wake_url
+# with no pinhole, so a GPU job could not wake the sleeping host) ---
+P = lambda src, dst, port: ic.pin(src, dst, "tcp", port, "DOCKER-USER")
+reach = [("novedades", "172.28.6.0/24", [("192.0.2.71", 8700, "gpuhost gate"), ("192.0.2.65", 8090, "wake service")]),
+         ("hermic", "172.28.10.0/24", [("192.0.2.65", 8090, "wake service")])]
+pins = [P("172.28.6.0/24", "192.0.2.71", 8700), P("172.28.10.0/24", "192.0.2.65", 8090)]
+name, ok, detail, full = ic.check_reach(pins, reach)
+check("reach: a wake_url with no pinhole from its stack fails, named", (name, ok, full),
+      ("ingress.reach", False, ["novedades: 192.0.2.65:8090 (wake service)"]))
+check("reach: the operator's fix is in the detail", "aibridge-pinhole add" in detail, True)
+name, ok, detail, full = ic.check_reach(pins + [P("172.28.6.0/24", "192.0.2.65", 8090)], reach)
+check("reach: every address covered -> ok, counted", (ok, detail), (True, "3 gate/wake addresses of 2 stacks, each with its pinhole"))
+check("reach: a wider source pinhole (172.28.0.0/16) covers the stack's subnet",
+      ic.check_reach([P("172.28.0.0/16", "192.0.2.65", 8090), P("172.28.6.0/24", "192.0.2.71", 8700)], reach)[1], True)
+check("reach: another stack's pinhole does not cover it",
+      ic.check_reach([P("172.28.10.0/24", "192.0.2.71", 8700), P("172.28.0.0/16", "192.0.2.65", 8090)], reach)[1], False)
+check("reach: same address, other port is not covered",
+      ic.check_reach([P("172.28.0.0/16", "192.0.2.65", 8091), P("172.28.6.0/24", "192.0.2.71", 8700)], reach)[1], False)
+import tempfile
+with tempfile.TemporaryDirectory() as td:
+    for st, gw in (("novedades", {"gates": {"gpuhost": {"url": "http://192.0.2.71:8700", "token": "x",
+                                                         "wake_url": "http://192.0.2.65:8090/despertar?maquina=gpuhost"},
+                                             "gpuhost-voz": {"url": "http://192.0.2.71:8700",
+                                                             "wake_url": "http://192.0.2.65:8090/despertar?maquina=gpuhost"}}}),
+                   ("tecnico", {"stt": [{"url": "http://192.0.2.71:8620"}]}),
+                   ("broken", None)):
+        os.makedirs(os.path.join(td, st, "gateways"))
+        with open(os.path.join(td, st, "gateways", "gateways.json"), "w") as f:
+            f.write(json.dumps(gw) if gw is not None else "{not json")
+    real_dir, real_run = ic.STACKS_DIR, ic.subprocess.run
+    ic.STACKS_DIR = td
+    ic.subprocess.run = lambda cmd, **kw: type("R", (), {"returncode": 0, "stdout": "172.28.6.0/24 \n"})()
+    try:
+        got = ic.gather_reach()
+    finally:
+        ic.STACKS_DIR, ic.subprocess.run = real_dir, real_run
+    check("reach: gather reads gates and wake_url once each; no gates or a broken file is skipped", got,
+          [("novedades", "172.28.6.0/24", [("192.0.2.71", 8700, "gpuhost gate"), ("192.0.2.65", 8090, "wake service")])])
+NFT = "table ip filter {\n chain DOCKER-USER {\n  ip saddr 172.28.0.0/16 ip daddr 192.0.2.65 tcp dport 8090 counter return\n }\n}\n"
+check("reach: one more CHECK line once the firewall was read",
+      [r[0] for r in ic.run_check({"nft": (0, NFT), "reach": reach}, '{"entries": []}', datetime.date(2026, 12, 3))][-1], "ingress.reach")
+check("reach: no reach line when the firewall could not be read (that is ingress.pinholes' failure)",
+      "ingress.reach" in [r[0] for r in ic.run_check({"nft": (1, ""), "reach": reach}, '{"entries": []}', datetime.date(2026, 12, 3))], False)
+
 if fails:
     print("ingress_check_selftest: FAIL\n  " + "\n  ".join(fails))
     sys.exit(1)

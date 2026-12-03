@@ -16,6 +16,12 @@ What is open (read each time, nothing cached):
              loopback (127.0.0.0/8, ::1, %lo) is ignored
   allow      a line `IP PORT` of root's /etc/aibridge-pinhole.allow: what aibridge-pinhole may open (a missing file is no finding)
 
+REACH (ingress.reach): the other direction. Each stack's gateways file (stacks/NAME/gateways/gateways.json, written by
+ops/gateways_sync.py) names the GPU gates its jobs call and the wake service that wakes a sleeping GPU host ("gates": {host: {"url",
+"wake_url"}}). Every one of those addresses needs a pinhole from the stack's network (stack-NAME_default) or the call times out: on
+2026-12-03 four stacks had a wake_url with no pinhole to it, so a voice note found the GPU host asleep and could not wake it. A gate or
+wake address no pinhole covers -> FAIL, said as stack: IP:PORT (what). Stacks with no gateways file or no such network are skipped.
+
 DECLARED: ops/ingress.json on the Docker host (git-ignored: addresses and ports of an installation never go in the repo; the shape is
 ops/ingress.json.example). JSON {"entries": [...]}, one entry per allowed way in:
   {"kind": "pinhole",   "src": CIDR|IP|"*", "dst": IP|CIDR|"own-gateway"|"*", "port": N|"A-B", "proto": "tcp"|"udp", ...}
@@ -49,6 +55,68 @@ HOW_TO = ("ops/ingress.json missing on the Docker host: there, python3 ops/ingre
 
 
 # ---------- reading what is open ----------
+STACKS_DIR = os.environ.get("INGRESS_STACKS_DIR", "stacks")
+
+
+def gather_reach():
+    """[(stack, subnet, [(ip, port, what)])]: the gate and wake addresses of each stack's gateways file, with its network's subnet."""
+    out = []
+    try:
+        names = sorted(os.listdir(STACKS_DIR))
+    except OSError:
+        return out
+    for st in names:
+        path = os.path.join(STACKS_DIR, st, "gateways", "gateways.json")
+        try:
+            gates = json.load(open(path)).get("gates") or {}
+        except (OSError, ValueError, AttributeError):
+            continue
+        want = []
+        for host, g in gates.items() if isinstance(gates, dict) else ():
+            for key, what in (("url", f"{host} gate"), ("wake_url", "wake service")):
+                m = re.match(r"https?://(\d+\.\d+\.\d+\.\d+):(\d+)", str((g or {}).get(key) or ""))
+                if m and (m.group(1), int(m.group(2))) not in [(w[0], w[1]) for w in want]:
+                    want.append((m.group(1), int(m.group(2)), what))
+        if not want:
+            continue
+        try:
+            r = subprocess.run(["docker", "network", "inspect", "-f", "{{range .IPAM.Config}}{{.Subnet}} {{end}}", f"stack-{st}_default"],
+                               capture_output=True, text=True, timeout=30)
+            subnet = r.stdout.split()[0] if r.returncode == 0 and r.stdout.split() else ""
+        except (OSError, subprocess.TimeoutExpired):
+            subnet = ""
+        if subnet:
+            out.append((st, subnet, want))
+    return out
+
+
+def check_reach(pins, reach):
+    """-> (name, ok, detail, full): every gate / wake address of a stack covered by a pinhole from its subnet."""
+    missing = []
+    for st, subnet, want in reach:
+        try:
+            net = ipaddress.ip_network(subnet, strict=False)
+        except ValueError:
+            continue
+        for ip, port, what in want:
+            ok = False
+            for it in pins:
+                try:
+                    src_ok = it["src"] in ("*", "0.0.0.0/0") or net.subnet_of(ipaddress.ip_network(it["src"], strict=False))
+                except (ValueError, TypeError):
+                    src_ok = False
+                if src_ok and it["dst"] == ip and it["proto"] == "tcp" and it["port"] == port:
+                    ok = True
+                    break
+            if not ok:
+                missing.append(f"{st}: {ip}:{port} ({what})")
+    n = sum(len(w) for _, _, w in reach)
+    if missing:
+        return ("ingress.reach", False, f"{len(missing)} of {n} gate/wake addresses have no pinhole from their stack: {few(missing)}"
+                " (open with aibridge-pinhole add SUBNET IP PORT, as the operator)", missing)
+    return ("ingress.reach", True, f"{n} gate/wake addresses of {len(reach)} stacks, each with its pinhole", [])
+
+
 def gather():
     """{source: (rc, text)}; the allow list: rc 0 read, 2 missing, 1 unreadable."""
     out = {}
@@ -64,6 +132,7 @@ def gather():
         out["allow"] = (2, "")
     except OSError:
         out["allow"] = (1, "")
+    out["reach"] = gather_reach()
     return out
 
 
@@ -380,7 +449,10 @@ def run_check(src, declared_text, today):
     head = f"{len(entries)} entries ({', '.join(f'{k} {v}' for k, v in by.items())})" + (f", {rev} still TO REVIEW" if rev else "")
     res = [("ingress.declared", not errors, head + (f"; invalid, covering nothing: {few(errors)}" if errors else ""), errors)]
     found, problem, notes = open_items(src)
-    return res + judge(found, entries, today, problem, notes)
+    res += judge(found, entries, today, problem, notes)
+    if "reach" in src and not problem["pinhole"]:
+        res.append(check_reach(found["pinhole"], src["reach"]))
+    return res
 
 
 # ---------- the starter file ----------
