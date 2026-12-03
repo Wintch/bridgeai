@@ -32,9 +32,11 @@ from reportlab.pdfgen import canvas
 c = canvas.Canvas('/tmp/d.pdf'); c.drawString(72, 720, 'Smoke test 12345 hola'); c.showPage(); c.save()
 PY
 c reportlab-pdf test -s /tmp/d.pdf
-c im-pdf-page-policy sh -c 'convert -density 72 /tmp/d.pdf[0] /tmp/p.png && test -s /tmp/p.png'
+# No Ghostscript on purpose (capabilities_index.md: a PDF page becomes an image with pdftoppm). ImageMagick's convert cannot
+# read PDFs here; the check is that gs stays absent and that the pdftoppm path gives a real page image.
+c no-ghostscript sh -c '! command -v gs'
 v pdftotext -v;               c pdftotext sh -c 'pdftotext /tmp/d.pdf - | grep -q "Smoke test 12345"'
-c pdftoppm pdftoppm -r 50 -png -f 1 -l 1 /tmp/d.pdf /tmp/pp
+c pdftoppm sh -c 'pdftoppm -r 50 -png -f 1 -l 1 /tmp/d.pdf /tmp/pp && identify -format "%m" /tmp/pp-1.png | grep -qx PNG'
 v tesseract --version;        c tesseract-langs sh -c 'l=$(tesseract --list-langs 2>&1); for x in eng spa rus; do echo "$l" | grep -qx $x || { echo "missing $x"; exit 1; }; done'
 c tesseract-ocr sh -c 'convert -size 600x120 xc:white -font DejaVu-Sans -pointsize 48 -draw "text 20,80 \"HOLA 2026\"" /tmp/o.png && tesseract /tmp/o.png - 2>/dev/null | grep -q "HOLA 2026"'
 c zbarimg sh -c 'python3 -c "import sys; sys.path.insert(0,\"/opt/qrlibs\"); import segno; segno.make_qr(\"smoke-qr\").save(\"/tmp/q.png\", scale=6)" && zbarimg -q --raw /tmp/q.png | grep -qx smoke-qr'
