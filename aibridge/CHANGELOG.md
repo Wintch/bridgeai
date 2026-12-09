@@ -3,6 +3,26 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## de150ed — 2026-12-09
+
+Image 2503ab9cf0ef. Replaces 9205ce2. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Free routes: Token Harbor ":free" models only on a stack with "allow_training": true (`de150ed`)
+- Docs: mixed-word count, bench_russian and Token Harbor in stack_keys (architecture, multi-bot, new-person guide, router header) (`adfa94e`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- bench_models: a User-Agent (Groq answers 403 to urllib's own) (`50e6707`)
+- bench_russian: keys are read from the stack's .env first, as the router does (a key saved after the container started is only in the file) (`4138786`)
+- bench_russian: a User-Agent (Groq answers 403 to urllib's) and --max-tokens (a model that thinks first can spend all 900 tokens on reasoning) (`b2a5c50`)
+- bench_russian: --trials adds the providers under study (Z.ai GLM-4.7-Flash, Groq gpt-oss, Cloudflare glm-4.7-flash) (`2f14db7`)
+
+**Docs and tests**
+
+- Changelog: 9205ce2 deployed (tecnico first) (`5e09fac`)
+
 ## 9205ce2 — 2026-12-09
 
 Image 3c1f6b2a845b. Replaces e50b7e8. Some stacks were awake and update when idle.
