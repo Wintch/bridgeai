@@ -6,7 +6,7 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 - alerts, how a server is doing -> `gateway zabbix hosts|problems|host|item|events|focus; zabbix (same)`
 - Proxmox, backups, LAN machines (read-only) -> `gateway proxmox; gateway lan` | proxmox
 - own site as visitors see it, own server audit -> `gateway sysadmin web DOMAIN|creds|connect|audit` | sysadmin
-- edit and publish the person's site -> `gateway web` | website
+- the person's site: its link, what is live, edit and publish (check here BEFORE saying it is not published) -> `gateway web estado|...` | website
 ### Read media and files
 - speech to text -> `gateway transcribe FILE [es|ru|en]` | audio-transcription
 - which song plays in a clip -> `gateway song FILE (never gateway video for this)` | audio-identify
