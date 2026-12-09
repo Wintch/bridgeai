@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Benchmark the router's cloud models on Russian text: which one writes clean Russian.
 
-  docker exec -i aibridge-hermes-agent python3 - [--runs 2] [--only NAME ...] [--out FILE] < ops/bench_russian.py
+  docker exec -i aibridge-hermes-agent python3 - [--runs 2] [--only NAME ...] [--trials] [--out FILE] < ops/bench_russian.py
 
 Run it in the operator's own container (the keys come from its environment, never printed; a person's key is never used). Only the
 standard library. Every model of the router's CANDIDATES gets the same eight Russian prompts (chat, explanation, summary of an English
@@ -29,6 +29,16 @@ MODELS = [
     ("Token Harbor mimo-v2.6-flash", "https://tokenharbor.ai/v1", "mimo-v2.6-flash:free", "TOKENHARBOR_API_KEY"),
     ("Token Harbor deepseek-v4-flash", "https://tokenharbor.ai/v1", "deepseek-v4-flash:free", "TOKENHARBOR_API_KEY"),
 ]
+# Providers under study (local-notes/free-llm-tiers-map): NOT in the router, so the selftest leaves them out. --trials adds them.
+# Each needs the operator's OWN key of that provider; Cloudflare also CLOUDFLARE_ACCOUNT_ID (a text request spends part of the daily
+# Neurons that images use: run it with --runs 1).
+TRIALS = [
+    ("Z.ai glm-4.7-flash", "https://api.z.ai/api/paas/v4", "glm-4.7-flash", "ZAI_API_KEY"),
+    ("Groq gpt-oss-120b", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "GROQ_API_KEY"),
+    ("Groq gpt-oss-20b", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b", "GROQ_API_KEY"),
+    ("Cloudflare glm-4.7-flash", "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1", "@cf/zai-org/glm-4.7-flash", "CLOUDFLARE_API_TOKEN"),
+]
+
 # What production sends extra, by name (router.MODEL_EXTRA / REASONING_BUDGET): thinking on with a cap for nemotron-3.5-super
 EXTRA = {"NVIDIA nemotron-3.5-super": {"chat_template_kwargs": {"enable_thinking": True, "reasoning_budget": 512}}}
 
@@ -69,6 +79,7 @@ def ask(model, prompt, timeout=120):
         return None, 0.0, "no key"
     body = {"model": mid, "messages": [{"role": "user", "content": prompt}], "max_tokens": 900, "temperature": 0.3}
     body.update(EXTRA.get(name, {}))
+    base = re.sub(r"\{(\w+)\}", lambda m: re.sub(r"[^0-9A-Za-z_-]", "", os.environ.get(m.group(1), "")), base)
     req = urllib.request.Request(base + "/chat/completions", json.dumps(body).encode(),
                                  {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
     t = time.time()
@@ -112,9 +123,11 @@ def main():
     ap.add_argument("--runs", type=int, default=2)
     ap.add_argument("--only", nargs="+", help="part of a model name (case-insensitive); default: every model with a key here")
     ap.add_argument("--out", default="/tmp/bench-russian.json")
+    ap.add_argument("--trials", action="store_true", help="also the providers under study (TRIALS: Z.ai, Groq, Cloudflare)")
     a = ap.parse_args()
-    models = [m for m in MODELS if os.environ.get(m[3]) and (not a.only or any(o.lower() in m[0].lower() for o in a.only))]
-    for m in MODELS:
+    allm = MODELS + (TRIALS if a.trials else [])
+    models = [m for m in allm if os.environ.get(m[3]) and (not a.only or any(o.lower() in m[0].lower() for o in a.only))]
+    for m in allm:
         if m not in models and not a.only:
             print("skipped (no key here): " + m[0], file=sys.stderr)
     with cf.ThreadPoolExecutor(3) as ex:

@@ -46,5 +46,21 @@ if cand is not None:
     check("the bench's models are the router's CANDIDATES", sorted(b.MODELS), sorted(cand))
 check("eight Russian prompts, every one in Russian", (len(b.PROMPTS), all(b.CYR.search(p) for p in b.PROMPTS)), (8, True))
 
+# --trials providers: names that are not the router's, a key variable each, and {VAR} in an address is filled from the environment
+check("TRIALS names are not router candidates and each has a key variable",
+      all(t[0] not in [m[0] for m in b.MODELS] and t[3] for t in b.TRIALS), True)
+_seen = []
+class _Resp:
+    def read(self, *a): return json.dumps({"choices": [{"message": {"content": "привет"}, "finish_reason": "stop"}]}).encode()
+_orig = b.urllib.request.urlopen
+b.urllib.request.urlopen = lambda req, timeout=0: (_seen.append((req.full_url, req.get_header("Authorization"))), _Resp())[1]
+os.environ["CLOUDFLARE_ACCOUNT_ID"] = "abc123"
+os.environ["CLOUDFLARE_API_TOKEN"] = "tok-secret"
+_ans, _s, _err = b.ask(b.TRIALS[-1], "hola")
+b.urllib.request.urlopen = _orig
+check("the account id is filled into the Cloudflare address and the key goes in the header only",
+      (_seen[0][0], _seen[0][1], _err), ("https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1/chat/completions", "Bearer tok-secret", None))
+
 print("\n".join(fails) or "bench_russian_selftest: all checks passed")
 sys.exit(1 if fails else 0)
+
