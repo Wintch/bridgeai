@@ -72,12 +72,26 @@ def measure(text):
     return cyr, cyr + lat, len(words), fused, len(ODD.findall(t))
 
 
+def key_of(name):
+    """The key as the router reads it: the line in the stack's .env (HERMES_HOME/.env) wins over the process environment, which is fixed when
+    the container starts (a key saved later by `gateway servicios guardar` is only in the file)."""
+    try:
+        with open(os.path.join(os.environ.get("HERMES_HOME", "/root/.hermes"), ".env"), encoding="utf-8") as f:
+            for ln in f:
+                k, _, v = ln.rstrip("\n").partition("=")
+                if k == name and v.strip().strip("'\""):
+                    return v.strip().strip("'\"")
+    except OSError:
+        pass
+    return os.environ.get(name)
+
+
 MAX_TOKENS = 900   # --max-tokens: a model that thinks first (GLM, gpt-oss) can spend all of 900 on reasoning and answer nothing
 
 
 def ask(model, prompt, timeout=120):
     name, base, mid, env = model
-    key = os.environ.get(env)
+    key = key_of(env)
     if not key:
         return None, 0.0, "no key"
     body = {"model": mid, "messages": [{"role": "user", "content": prompt}], "max_tokens": MAX_TOKENS, "temperature": 0.3}
@@ -132,7 +146,7 @@ def main():
     global MAX_TOKENS
     MAX_TOKENS = a.max_tokens
     allm = MODELS + (TRIALS if a.trials else [])
-    models = [m for m in allm if os.environ.get(m[3]) and (not a.only or any(o.lower() in m[0].lower() for o in a.only))]
+    models = [m for m in allm if key_of(m[3]) and (not a.only or any(o.lower() in m[0].lower() for o in a.only))]
     for m in allm:
         if m not in models and not a.only:
             print("skipped (no key here): " + m[0], file=sys.stderr)

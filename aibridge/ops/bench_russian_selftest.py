@@ -61,6 +61,15 @@ b.urllib.request.urlopen = _orig
 check("the account id is filled into the Cloudflare address and the key goes in the header only",
       (_seen[0][0], _seen[0][1], _err), ("https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1/chat/completions", "Bearer tok-secret", None))
 
+# the .env line wins over the process environment (a key saved after the container started is only in the file)
+_d = tempfile.mkdtemp()
+with open(os.path.join(_d, ".env"), "w") as _f:
+    _f.write("GROQ_API_KEY=file-key\nOTHER='quoted'\n")
+os.environ["HERMES_HOME"] = _d; os.environ["GROQ_API_KEY"] = "old-process-key"
+check("key_of: the .env line wins, quotes are stripped, a missing name falls back to the environment",
+      (b.key_of("GROQ_API_KEY"), b.key_of("OTHER"), b.key_of("NOPE_X") is None), ("file-key", "quoted", True))
+__import__("shutil").rmtree(_d, ignore_errors=True)
+
 print("\n".join(fails) or "bench_russian_selftest: all checks passed")
 sys.exit(1 if fails else 0)
 
