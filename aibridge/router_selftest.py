@@ -1686,6 +1686,15 @@ check("child_key: the same goal is the same child, another goal another", (r.chi
 _m = r.Meter()
 _m.chunk({"choices": [{"delta": {"content": "hola"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1234, "completion_tokens": 7}})
 check("meter: prompt tokens are recorded next to the completion tokens", (_m.record().get("ptok"), _m.record().get("tok")), (1234, 7))
+# a word that fuses Latin and Cyrillic letters is counted ("mix"); links, code, hyphenated and whole-Latin words are not
+check("mixed_words: a Latin tail on a Russian word and a Latin stem with a Russian ending",
+      (r.mixed_words("Остальные вакансии ещё вing в обработке."), r.mixed_words("Они organisровали встречу.")), (1, 1))
+check("mixed_words: PDF-файл, an apostrophe, a whole Latin word, a link, an e-mail and a code block are not mixed words",
+      r.mixed_words("Отправь PDF-файл и iPhone'а, Cloudflare Pages, https://exаmple.com/x и a@b.com\n```\nприветhello\n```\nготово"), 0)
+check("mixed_words: Spanish and English text has none", (r.mixed_words("Hola, ¿cómo estás? We use Cloudflare."), r.mixed_words("")), (0, 0))
+_mm = r.Meter()
+_mm.chunk({"choices": [{"delta": {"content": "Это слово вing тут"}, "finish_reason": "stop"}]})
+check("meter: the record counts mixed words next to odd characters", (_mm.record().get("mix"), _mm.record().get("odd")), (1, 0))
 r.evaluate(_m, "X", True, 0, "spread", None, None, False, None, sub="abcdef1234567890")
 _rec = _sj.loads(open(r.EVAL_LOG).read().splitlines()[-1])
 check("evaluate: a child's call carries its short id and its prompt tokens", (_rec.get("sub"), _rec.get("ptok"), _rec.get("mode")), ("abcdef12", 1234, "spread"))

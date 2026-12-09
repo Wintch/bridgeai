@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Benchmark the router's cloud models on Russian text: which one writes clean Russian.
+
+  docker exec -i aibridge-hermes-agent python3 - [--runs 2] [--only NAME ...] [--out FILE] < ops/bench_russian.py
+
+Run it in the operator's own container (the keys come from its environment, never printed; a person's key is never used). Only the
+standard library. Every model of the router's CANDIDATES gets the same eight Russian prompts (chat, explanation, summary of an English
+posting, a short letter, a translation from Spanish, a list, a correction, a plain explanation), --runs times each. The prompts are
+invented, they hold nothing about anyone.
+
+What is counted needs no judge (a human reads the saved answers for grammar and tone):
+  cyr    share of the letters of the answer that are Cyrillic (a Russian answer should be near 100 %, minus names and terms)
+  fused  words that mix Cyrillic and Latin letters with no hyphen or apostrophe ("вing": the failure a person saw in a Russian chat),
+         per 1000 words. Words like PDF-файл are not counted.
+  odd    letters of a script nobody here writes (CJK, kana, Hangul, Arabic, Hebrew, Indic), the router's own ODD_SCRIPT
+  fail   calls that failed, or ended by the token limit, or came back empty
+  s      median seconds of a call
+The answers go to --out (default /tmp/bench-russian.json) so a person who reads Russian can judge the two or three best.
+A single run is noisy: treat small differences as ties and look at fused and odd over all answers, not at one.
+"""
+import argparse, json, os, re, statistics, sys, time, urllib.request, urllib.error, concurrent.futures as cf
+
+# Keep in step with router.CANDIDATES (a selftest compares the two): (name, base url, model id, key variable)
+MODELS = [
+    ("NVIDIA nemotron-3.5-super", "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3.5-super-vl-120b-a12b", "NVIDIA_API_KEY"),
+    ("Token Harbor deepseek-v4.1-flash", "https://tokenharbor.ai/v1", "deepseek-v4.1-flash:free", "TOKENHARBOR_API_KEY"),
+    ("Gemini flash-lite", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite", "GEMINI_API_KEY"),
+    ("NVIDIA nemotron-3-ultra", "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3-ultra-550b-a55b", "NVIDIA_API_KEY"),
+    ("Token Harbor mimo-v2.6-flash", "https://tokenharbor.ai/v1", "mimo-v2.6-flash:free", "TOKENHARBOR_API_KEY"),
+    ("Token Harbor deepseek-v4-flash", "https://tokenharbor.ai/v1", "deepseek-v4-flash:free", "TOKENHARBOR_API_KEY"),
+]
+# What production sends extra, by name (router.MODEL_EXTRA / REASONING_BUDGET): thinking on with a cap for nemotron-3.5-super
+EXTRA = {"NVIDIA nemotron-3.5-super": {"chat_template_kwargs": {"enable_thinking": True, "reasoning_budget": 512}}}
+
+PROMPTS = [
+    "Привет! Как дела? Что нового?",
+    "Объясни простыми словами, чем отличается резюме от портфолио для художника-иллюстратора. Два-три абзаца.",
+    "Вот описание вакансии на английском: \"We are looking for a freelance 2D character artist to create cartoon monsters for a "
+    "grid-based battle game. Remote, about 150 hours, $3,500-$5,000. Portfolio required.\" Перескажи по-русски в четырёх пунктах: "
+    "задачи, условия, оплата, что нужно для отклика.",
+    "Напиши вежливое короткое письмо работодателю с откликом на эту вакансию (иллюстратор 2D, пять лет опыта, портфолио по ссылке).",
+    "Переведи на русский: \"Gracias por tu mensaje, te escribo mañana con las novedades del proyecto y las fotos de la obra.\"",
+    "Составь список из шести шагов, как подготовиться к собеседованию на удалённую работу.",
+    "Проверь текст и исправь ошибки: \"Я вчера ходил в магазин и купил хлеб, молоко и ещё яйца, потому что дома ничего небыло.\"",
+    "Расскажи в пяти-шести предложениях, как работает публикация сайта на Cloudflare Pages, простыми словами.",
+]
+
+CYR = re.compile("[Ѐ-ӿ]")
+LAT = re.compile("[A-Za-z]")
+ODD = re.compile("[֐-ۿऀ-๿぀-ヿ㐀-䶿一-鿿가-힯]")   # router.ODD_SCRIPT
+WORD = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*")
+FENCE = re.compile(r"```.*?(```|$)", re.S)
+URL = re.compile(r"https?://\S+|\b\S+@\S+\.\S+")
+
+
+def measure(text):
+    """(Cyrillic letters, all Latin+Cyrillic letters, words, fused words, odd-script letters) of an answer, code blocks and links left out."""
+    t = URL.sub(" ", FENCE.sub(" ", text or ""))
+    cyr, lat = len(CYR.findall(t)), len(LAT.findall(t))
+    words = WORD.findall(t)
+    fused = [w for w in words if CYR.search(w) and LAT.search(w) and not re.search(r"[-'’]", w)]
+    return cyr, cyr + lat, len(words), fused, len(ODD.findall(t))
+
+
+def ask(model, prompt, timeout=120):
+    name, base, mid, env = model
+    key = os.environ.get(env)
+    if not key:
+        return None, 0.0, "no key"
+    body = {"model": mid, "messages": [{"role": "user", "content": prompt}], "max_tokens": 900, "temperature": 0.3}
+    body.update(EXTRA.get(name, {}))
+    req = urllib.request.Request(base + "/chat/completions", json.dumps(body).encode(),
+                                 {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+    t = time.time()
+    try:
+        d = json.load(urllib.request.urlopen(req, timeout=timeout))
+        c = d["choices"][0]
+        return {"text": (c.get("message") or {}).get("content") or "", "finish": c.get("finish_reason")}, time.time() - t, None
+    except urllib.error.HTTPError as e:
+        return None, time.time() - t, "HTTP %d" % e.code
+    except Exception as e:   # timeout, reset, a body that is not what we expect
+        return None, time.time() - t, type(e).__name__
+
+
+def bench(model, runs):
+    out = {"model": model[0], "answers": [], "errors": []}
+    jobs = [(i, r, p) for r in range(runs) for i, p in enumerate(PROMPTS)]
+    for i, r, p in jobs:
+        a, secs, err = ask(model, p)
+        if err or a is None:
+            out["errors"].append({"prompt": i, "run": r, "error": err})
+            continue
+        out["answers"].append({"prompt": i, "run": r, "secs": round(secs, 1), "finish": a["finish"], "text": a["text"]})
+    return out
+
+
+def summary(res):
+    ans = res["answers"]
+    cyr = sum(measure(a["text"])[0] for a in ans)
+    letters = sum(measure(a["text"])[1] for a in ans)
+    words = sum(measure(a["text"])[2] for a in ans)
+    fused = [w for a in ans for w in measure(a["text"])[3]]
+    odd = sum(measure(a["text"])[4] for a in ans)
+    bad = len(res["errors"]) + sum(1 for a in ans if a["finish"] == "length" or not a["text"].strip())
+    return {"model": res["model"], "answers": len(ans), "cyr": round(100.0 * cyr / letters, 1) if letters else 0.0,
+            "fused_per_1000w": round(1000.0 * len(fused) / words, 1) if words else 0.0, "fused_examples": sorted(set(fused))[:6],
+            "odd_letters": odd, "fail": bad, "median_s": round(statistics.median([a["secs"] for a in ans]), 1) if ans else None}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--runs", type=int, default=2)
+    ap.add_argument("--only", nargs="+", help="part of a model name (case-insensitive); default: every model with a key here")
+    ap.add_argument("--out", default="/tmp/bench-russian.json")
+    a = ap.parse_args()
+    models = [m for m in MODELS if os.environ.get(m[3]) and (not a.only or any(o.lower() in m[0].lower() for o in a.only))]
+    for m in MODELS:
+        if m not in models and not a.only:
+            print("skipped (no key here): " + m[0], file=sys.stderr)
+    with cf.ThreadPoolExecutor(3) as ex:
+        results = list(ex.map(lambda m: bench(m, a.runs), models))
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(results, f, ensure_ascii=False, indent=1)
+    os.chmod(a.out, 0o600)
+    print("%-34s %7s %6s %14s %5s %5s %7s" % ("model", "answers", "cyr %", "fused/1000 w", "odd", "fail", "s"))
+    for r in results:
+        s = summary(r)
+        print("%-34s %7d %6.1f %14.1f %5d %5d %7s   %s" % (s["model"], s["answers"], s["cyr"], s["fused_per_1000w"], s["odd_letters"],
+                                                          s["fail"], s["median_s"], " ".join(s["fused_examples"])))
+    print("answers saved to %s (judge the grammar by reading them)" % a.out)
+
+
+if __name__ == "__main__":
+    main()

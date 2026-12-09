@@ -2623,6 +2623,22 @@ HARMONY = re.compile(r"<\|(?:channel|call|start|end|message|return|constrain)\|>
 FENCE = re.compile(r"```.*?(```|$)", re.S)
 # the scripts a spaced fragment is dropped for (CJK, kana, Hangul); Arabic and Devanagari only when touching a word
 SPACED_ODD = re.compile("[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]")
+# A word that mixes Cyrillic and Latin letters with no hyphen or apostrophe between them ("вing", "organisровали": a Latin piece fused into a
+# Russian word, seen in a Russian chat on 2026-12-08 and by ops/bench_russian.py in nemotron-3.5-super). Counted for the evaluation log
+# ("mix"); a link, an e-mail and code are left out, and PDF-файл style words are not mixed words. It only exists in Cyrillic text.
+_MIX_WORD = re.compile(r"[^\W\d_]+(?:[-'\u2019][^\W\d_]+)*")
+_MIX_SKIP = re.compile(r"https?://\S+|\S+@\S+\.\S+")
+
+
+def mixed_words(prose):
+    """How many words of PROSE fuse Cyrillic and Latin letters (no hyphen or apostrophe in the word)."""
+    n = 0
+    for w in _MIX_WORD.findall(_MIX_SKIP.sub(" ", FENCE.sub(" ", prose))):
+        if re.search("[\u0400-\u04FF]", w) and re.search("[A-Za-z]", w) and not re.search("[-'\u2019]", w):
+            n += 1
+    return n
+
+
 SCRUB_SKIP = set(",.:;!?-)—–…")      # looked past, with spaces, to find the letter on each side of a spaced fragment
 SCRUB_CLOSE = set(",.:;!?)…")        # after a dropped spaced fragment these close up to the word before it; a dash keeps its space
 
@@ -3003,7 +3019,7 @@ class Meter:
                 "finish": self.finish, "tools": len(self.args), "bad_args": bad, "out": self.out, "tok": self.tok,
                 **({"ptok": self.ptok} if self.ptok is not None else {}),
                 **({"sz": self.sz} if self.sz else {}),
-                "odd": len(ODD_SCRIPT.findall(prose)), "leak": int(len(ARG_LINE.findall(prose)) >= 2 or bool(HARMONY.search(prose))),
+                "odd": len(ODD_SCRIPT.findall(prose)), "mix": mixed_words(prose), "leak": int(len(ARG_LINE.findall(prose)) >= 2 or bool(HARMONY.search(prose))),
                 **({"neurons": round(self.neurons, 2)} if self.neurons is not None else {}),
                 **({"rb": self.rb} if self.rb else {}), **({"rtok": self.rtok} if self.rtok is not None else {})}
 

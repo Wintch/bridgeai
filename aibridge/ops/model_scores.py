@@ -18,7 +18,8 @@ Per model: calls and conversations; ok = answered / attempts (timeouts and HTTP 
 allowance or rate limit, is counted apart in "cuota" and not held against the model); bad args = tool calls
 cut or malformed; length = answers stopped by the token limit; empty =
 answered with no text and no tool call; odd = answers with characters of a script nobody here writes (Chinese, Korean,
-Arabic... inside a Russian reply) or tool arguments shown as text; 👍/👎 = the person's verdicts; turn = median seconds and
+Arabic... inside a Russian reply), a word that fuses Latin and Cyrillic letters ("вing"; the router's "mix", from 2026-12-09) or tool
+arguments shown as text; 👍/👎 = the person's verdicts; turn = median seconds and
 model calls of the person's turns that model handled alone.
 Score = 100 x ok x (1 - bad args) x (1 - length) x (1 - empty) x (1 - odd) x verdict, minus one point per 6 s of median
 turn, where verdict = 2 x (👍 + 1) / (👍 + 👎 + 2): 1 with no votes, 1.5 after two 👍, 0.4 after three 👎. The person's judgement
@@ -99,7 +100,7 @@ def score(rows, min_calls):
              "bad_args": sum(e.get("bad_args") or 0 for e in tooled) / max(1, sum(e.get("tools") or 0 for e in tooled)),
              "length": sum(e.get("finish") == "length" for e in ok) / max(1, len(ok)),
              "empty": sum(not e.get("tools") and not e.get("out") for e in ok) / max(1, len(ok)),
-             "odd": sum(bool(e.get("odd") or e.get("leak")) for e in ok) / max(1, len(ok)),
+             "odd": sum(bool(e.get("odd") or e.get("leak") or e.get("mix")) for e in ok) / max(1, len(ok)),
              "up": votes.get(model, (0, 0))[0], "down": votes.get(model, (0, 0))[1],
              "ttfb": med([e["ttfb"] for e in ok if e.get("ttfb") is not None]), "call_s": med([e["s"] for e in ok if e.get("s")]),
              "turns": len(own), "turn_s": med(span), "steps": med([len(t) for t in own]),
