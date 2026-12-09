@@ -232,6 +232,8 @@ def build(master, name):
             out["local_last"] = True
         else:
             print(f"note: {name}: \"local_last\" ignored (it needs \"cloud_direct\": true)")
+    if allowed.get("allow_training") is True:      # this person agreed that a provider may read/keep/train on their chats (router.py FREE_ROUTE_HOSTS);
+        out["allow_training"] = True               # without it the router leaves Token Harbor's ":free" models out, whatever cloud_order says
     if allowed.get("cloud_mode") == "explore":  # each new conversation on another cloud model, to evaluate them (router.py)
         out["cloud_mode"] = "explore"
     if isinstance(allowed.get("explore_skip"), list):  # models left out of the explore experiment (router.py explore_skip)

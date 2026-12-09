@@ -36,8 +36,9 @@ field to paste it next to it.
 - **Where:** <https://tokenharbor.ai> → create an account → create a key.
 - **The free allowance is weekly:** when it runs out, Hermes uses other models until it comes back, and the keys page
   shows the date it returns.
-- **Note:** with its free models, Token Harbor may keep what you send and use it for training. Do not send anything
-  sensitive through it.
+- **Note:** with its free models, Token Harbor's staff may read what you send, an archive keeps it up to 24 months and
+  the providers that serve those models may train on it. Do not send anything sensitive through it. Even with the key
+  added, the assistant uses these models only where they are turned on for you.
 
 #### ⭐ Voice notes (Groq)
 - **Cost:** free, no card. Not for chatting: it makes your voice notes (in Telegram or as a file) understood even when

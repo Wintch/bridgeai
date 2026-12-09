@@ -1629,7 +1629,9 @@ if os.path.exists(r.SPREAD_STATE):
 
 
 def _spread_conf(**kw):
-    open(r.GATEWAYS, "w").write(_sj.dumps(kw))
+    kw.setdefault("allow_training", True)       # these tests are about spread and aux, which need the whole pool; the free-routes guard has its own block below
+    with open(r.GATEWAYS, "w") as f:
+        f.write(_sj.dumps(kw))
 
 
 _spread_conf()
@@ -1669,6 +1671,39 @@ _spread_conf(cloud_order=["Token Harbor mimo-v2.6-flash"])
 check("aux: AUX_FIRST goes in front of the stack's cloud_order",
       [c[0] for c in r.cloud_chain(None, [{"role": "user", "content": "resumí"}], True)[1][:2]],
       [r.AUX_FIRST[0], "Token Harbor mimo-v2.6-flash"])
+# ---- free routes (privacy class C): Token Harbor ":free" only on a stack that agreed ("allow_training": true) ----
+_TH = ("Token Harbor deepseek-v4.1-flash", "Token Harbor mimo-v2.6-flash", "Token Harbor deepseek-v4-flash")
+_FREE_NAMES = lambda cs: [c[0] for c in cs if c[0] in _TH]
+check("free routes: Token Harbor's :free models are free routes, NVIDIA and Cloudflare ids are not",
+      ([r.is_free_route(c) for c in r.CANDIDATES if c[0] in _TH], any(r.is_free_route(c) for c in r.CANDIDATES if "tokenharbor" not in c[1])),
+      ([True, True, True], False))
+check("free routes: an OpenRouter :free id is not one (its requests carry the no-retention preferences)",
+      r.is_free_route(("OR x", r.OPENROUTER_BASE, "some/model:free", "OPENROUTER_API_KEY")), False)
+check("free routes: the paid Token Harbor id is not one",
+      r.is_free_route(("TH", "https://tokenharbor.ai/v1", "deepseek-v4.1-flash", "TOKENHARBOR_API_KEY")), False)
+for _conf, _label in (({}, "no flag"), ({"allow_training": False}, "false"), ({"allow_training": "true"}, "a string"), ({"allow_training": 1}, "1")):
+    open(r.GATEWAYS, "w").write(_sj.dumps(dict(_conf, cloud_order=["Token Harbor deepseek-v4.1-flash"])))
+    check(f"free routes ({_label}): not in the order even when cloud_order names it", _FREE_NAMES(r.cloud_order()), [])
+    check(f"free routes ({_label}): nor in the pool for explore and spread", _FREE_NAMES(r.usable_candidates()), [])
+    check(f"free routes ({_label}): nor offered in the consent question", [n for n, _, _, _ in r.usable_cloud() if n in _TH], [])
+open(r.GATEWAYS, "w").write(_sj.dumps({"cloud_order": ["Token Harbor deepseek-v4.1-flash"], "allow_training": True}))
+check("free routes (true): cloud_order puts it first again", r.cloud_order()[0][0], "Token Harbor deepseek-v4.1-flash")
+check("free routes (true): the default order has it too", "Token Harbor deepseek-v4.1-flash" in [c[0] for c in r.usable_cloud()], True)
+open(r.GATEWAYS, "w").write(_sj.dumps({"cloud_order": ["Token Harbor deepseek-v4.1-flash"]}))
+_orig_key = r.key
+r.key = lambda var: "k"                                  # a key is present: the guard must hold on the flag alone, not on a missing key
+_chain = [c[0] for c in r.cloud_chain("sess-free", [{"role": "user", "content": "hola"}])[1]]
+check("free routes: with the key present and no flag, a person's turn never reaches Token Harbor :free", [n for n in _chain if n in _TH], [])
+open(r.GATEWAYS, "w").write(_sj.dumps({"cloud_mode": "explore"}))
+_picks = set()
+for _i in range(12):
+    try:
+        os.remove(r.EXPLORE_STATE)
+    except OSError:
+        pass
+    _picks.add(r.cloud_chain(f"sess-explore-{_i}", [{"role": "user", "content": f"tema {_i}"}])[1][0][0])
+check("free routes: explore never starts a conversation on a free route without the flag", _picks & set(_TH), set())
+r.key = _orig_key
 _spread_conf(cloud_direct=True)
 check("window: a cloud-only stack tells Hermes the bigger window", r.context_window(), r.CLOUD_WINDOW)
 _spread_conf(cloud_direct=True, local_only=True)

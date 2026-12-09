@@ -51,7 +51,9 @@ gateway-log line with route "local-last". local_only wins over it; without cloud
 nothing is classified or asked, no cloud vision on an earlier consent, and a turn home cannot take gets a plain "busy, try again".
 It wins over cloud_direct if both are set. Read on every call, like cloud_direct.
 **Which cloud model:** best first by default (CLOUD, with the stack's "cloud_order" in front); "cloud_mode":
-"explore" starts each new conversation on the least used of CANDIDATES and keeps it, to compare them under real use. A model
+"explore" starts each new conversation on the least used of CANDIDATES and keeps it, to compare them under real use. Free routes
+(Token Harbor ":free": the staff may read them, the providers may train on them) are left out of every one of these lists unless the
+stack's gateways.json has "allow_training": true (see FREE_ROUTE_HOSTS). A model
 that times out or answers 429 goes last for a while (COOLDOWN, doubling on timeouts in a row). Every cloud call adds one
 metadata line to EVAL_LOG, which ops/model_scores.py turns into a ranking and a recommended "cloud_order". A turn to a model in
 MODEL_EXTRA gets its extra fields (nemotron-3.5-super: thinking on with reasoning_budget, "rb" in the line). Speed and
@@ -2468,13 +2470,43 @@ def cloud_mode(conf=None):
     return "explore" if (gw_conf() if conf is None else conf).get("cloud_mode") == "explore" else "best"
 
 
+# ---- free routes (privacy class C, operator 2026-12-09) ----
+# A route whose free tier lets the provider keep, read and train on what it receives. Token Harbor's ":free" model ids
+# (tokenharbor.ai/privacy, read 2026-12-09): the staff may read the conversations, an archive keeps them up to 24 months,
+# the serving providers may train on them. The paid id of the same model does not carry that clause. OpenRouter ":free" is
+# not here: every OpenRouter request carries OPENROUTER_PROVIDER (no endpoint that stores or trains), so it never falls to
+# a provider that does. Privacy is decided by person and provider, never by reading the content (item 95): a stack uses
+# these routes only when its gateways.json says "allow_training": true, which the operator writes after that person agreed.
+# Without it the route is not in the chain, not in explore or spread, not offered in the consent question, whatever
+# cloud_order says; the person's next provider answers instead.
+FREE_ROUTE_HOSTS = {"tokenharbor.ai"}
+
+
+def is_free_route(c):
+    return urllib.parse.urlparse(c[1]).hostname in FREE_ROUTE_HOSTS and str(c[2]).endswith(":free")
+
+
+def training_ok(conf=None):
+    return (gw_conf() if conf is None else conf).get("allow_training") is True
+
+
+def usable_candidates(conf=None):
+    """CANDIDATES this stack may use: the free routes only with "allow_training": true."""
+    return CANDIDATES if training_ok(conf) else [c for c in CANDIDATES if not is_free_route(c)]
+
+
+def usable_cloud(conf=None):
+    """CLOUD (the default order) without the free routes this stack has not agreed to."""
+    return CLOUD if training_ok(conf) else [c for c in CLOUD if not is_free_route(c)]
+
+
 def cloud_order(conf=None):
     """Best first: the stack's "cloud_order" (candidate names, unknown ones ignored), then the rest of CLOUD."""
     conf = gw_conf() if conf is None else conf
-    by = {c[0]: c for c in CANDIDATES}
+    by = {c[0]: c for c in usable_candidates(conf)}
     names = conf.get("cloud_order") if isinstance(conf.get("cloud_order"), list) else []
     first = [by[n] for n in dict.fromkeys(names) if n in by]
-    return first + [c for c in CLOUD if c not in first]
+    return first + [c for c in usable_cloud(conf) if c not in first]
 
 
 _explore_lock = threading.Lock()
@@ -2493,7 +2525,7 @@ def explore_pick(session, compacted, skip=None):
     """The candidate this conversation runs on in explore mode, chosen once (the least used so far, among those not in SKIP) and
     kept in EXPLORE_STATE. A conversation Hermes compacted has a new first message, so it keeps the last pick instead."""
     skip = EXPLORE_SKIP if skip is None else skip
-    by = {c[0]: c for c in CANDIDATES}
+    by = {c[0]: c for c in usable_candidates()}
     with _explore_lock:
         try:
             st = json.load(open(EXPLORE_STATE))
@@ -2508,7 +2540,7 @@ def explore_pick(session, compacted, skip=None):
         if compacted and st.get("last") in by:
             name = st["last"]
         else:
-            pool = [c for c in CANDIDATES if c[0] not in skip and key(c[3]) and not cooling(c)]
+            pool = [c for c in usable_candidates() if c[0] not in skip and key(c[3]) and not cooling(c)]
             if not pool:
                 return None
             name = min(pool, key=lambda c: counts.get(c[0], 0))[0]   # ties: CANDIDATES order
@@ -2543,7 +2575,7 @@ def spread_pick(child, skip=None, only=None):
     the children of one batch land on different models and every call of one child stays on its model. The pool leaves out
     the models in SKIP, the ones without a key or cooling down, and, when ONLY is a list, the names not in it."""
     skip = EXPLORE_SKIP if skip is None else skip
-    by = {c[0]: c for c in CANDIDATES}
+    by = {c[0]: c for c in usable_candidates()}
     with _explore_lock:
         try:
             st = json.load(open(SPREAD_STATE))
@@ -2555,7 +2587,7 @@ def spread_pick(child, skip=None, only=None):
         s = child[:12]
         if children.get(s) in by:
             return by[children[s]]
-        pool = [c for c in CANDIDATES if c[0] not in skip and (only is None or c[0] in only) and key(c[3]) and not cooling(c)]
+        pool = [c for c in usable_candidates() if c[0] not in skip and (only is None or c[0] in only) and key(c[3]) and not cooling(c)]
         if not pool:
             return None
         name = min(pool, key=lambda c: counts.get(c[0], 0))[0]   # ties: CANDIDATES order
@@ -2586,7 +2618,7 @@ def aux_order(order, conf=None):
     """ORDER with the stack's fast models for auxiliary calls in front ("aux_order" in gateways.json, else AUX_FIRST)."""
     conf = gw_conf() if conf is None else conf
     names = conf.get("aux_order") if isinstance(conf.get("aux_order"), list) else AUX_FIRST
-    by = {c[0]: c for c in CANDIDATES}
+    by = {c[0]: c for c in usable_candidates()}
     first = [by[n] for n in dict.fromkeys(names) if isinstance(n, str) and n in by]
     return first + [c for c in order if c not in first]
 
@@ -3487,7 +3519,7 @@ class Handler(BaseHTTPRequestHandler):
     def ask(self, body, msgs, reason, k):
         """No data leaves: answer with the consent question instead."""
         _, what, sent = cloud_messages(msgs)
-        names = [n for n, _, _, var in CLOUD if key(var)]
+        names = [n for n, _, _, var in usable_cloud() if key(var)]
         users = [i for i, m in enumerate(msgs) if m.get("role") == "user"]
         lang = lang_of(msgs, users[-1]) if users else "es"
         if names and lang == "ru":
@@ -3513,7 +3545,7 @@ class Handler(BaseHTTPRequestHandler):
                          f"\n💡 Para esto hay un paquete de bridgeai, «{t}», que tenés apagado: con él el modelo de casa tiene la guía armada "
                          f"y puede que no haga falta la nube. Si lo querés, decime «prendé el paquete {n}».")
         if not names:                                  # no usable key of the person's: say so and where to add one, not a 🔒 question
-            vars_ = [v for _, _, _, v in CLOUD]
+            vars_ = [v for _, _, _, v in usable_cloud()]
             kind = key_problem(vars_) or "none"
             if not is_subagent(msgs):
                 signal("key_notice", k=kind)
@@ -3535,7 +3567,7 @@ class Handler(BaseHTTPRequestHandler):
         """The person said "no" to the cloud and home cannot answer: a short note instead of the whole 🔒 question again.
         It starts with a DECLINED prefix, so a "sí" to it still sends the turn (with what the note names)."""
         _, what, _ = cloud_messages(msgs)
-        names = [n for n, _, _, var in CLOUD if key(var)]
+        names = [n for n, _, _, var in usable_cloud() if key(var)]
         if not names:
             return self.ask(body, msgs, why, k)
         users = [i for i, m in enumerate(msgs) if m.get("role") == "user"]

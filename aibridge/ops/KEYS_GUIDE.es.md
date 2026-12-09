@@ -38,8 +38,9 @@ campo para pegarla.
 - **Dónde:** <https://tokenharbor.ai> → creá una cuenta → creá una clave.
 - **El cupo gratis es semanal:** si se agota, Hermes usa otros modelos hasta que vuelve, y la página de claves muestra
   la fecha en que vuelve.
-- **Ojo:** con sus modelos gratis, Token Harbor puede guardar lo que le mandás y usarlo para entrenar. No mandes nada
-  sensible por ahí.
+- **Ojo:** con sus modelos gratis, el personal de Token Harbor puede leer lo que le mandás, lo guardan hasta 24 meses
+  y los proveedores que sirven esos modelos pueden usarlo para entrenar. No mandes nada sensible por ahí. Aunque la
+  cargues, el asistente usa estos modelos solo donde están activados para vos.
 
 #### ⭐ Notas de voz (Groq)
 - **Costo:** gratis, sin tarjeta. No sirve para chatear: hace que tus audios (por Telegram o como archivo) se

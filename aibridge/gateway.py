@@ -6046,12 +6046,15 @@ SERVICES = {
         "how": {"es": "registrate sin tarjeta, en el panel activá los modelos gratuitos (Free models) y creá una API key",
                 "ru": "зарегистрируйтесь без карты, в панели включите бесплатные модели (Free models) и создайте API key",
                 "en": "sign up with no card, switch on the free models in the dashboard and create an API key"},
-        "note": {"es": "Ojo: con los modelos gratis activados, Token Harbor puede guardar lo que le mandás y usarlo para entrenar. "
-                       "Si eso te molesta, no la cargues.",
-                 "ru": "Внимание: пока бесплатные модели включены, Token Harbor может сохранять то, что вы отправляете, и "
-                       "использовать для обучения. Если это не подходит, не добавляйте ключ.",
-                 "en": "Note: while the free models are on, Token Harbor may keep what you send and use it for training. "
-                       "If that bothers you, do not add it."}},
+        "note": {"es": "Ojo: con los modelos gratis activados, el personal de Token Harbor puede leer lo que le mandás, lo guardan "
+                       "hasta 24 meses y los proveedores que sirven esos modelos pueden usarlo para entrenar. Si eso te molesta, "
+                       "no la cargues. Aunque la cargues, el asistente solo la usa si está activada para vos.",
+                 "ru": "Внимание: пока бесплатные модели включены, сотрудники Token Harbor могут читать то, что вы отправляете, "
+                       "хранят это до 24 месяцев, а провайдеры этих моделей могут использовать это для обучения. Если это не "
+                       "подходит, не добавляйте ключ. Даже с ключом ассистент использует его, только если это включено для вас.",
+                 "en": "Note: while the free models are on, Token Harbor's staff may read what you send, they keep it up to 24 "
+                       "months and the providers that serve those models may train on it. If that bothers you, do not add it. "
+                       "Even with the key, the assistant uses it only where it is turned on for you."}},
     "groq": {
         "env": "GROQ_API_KEY", "link": "https://console.groq.com/keys", "kind": "ia",
         "label": {"es": "Notas de voz (Groq)", "ru": "Голосовые сообщения (Groq)", "en": "Voice notes (Groq)"},

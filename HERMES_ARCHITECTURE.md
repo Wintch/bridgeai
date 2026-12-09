@@ -552,8 +552,12 @@ Provider classes (`PRIVACY` in `ops/lib/providers.py`; `ops/provider_privacy_sel
 | B | States nothing | NVIDIA NIM, Groq, Hugging Face. Accepted for private data by the operator |
 | C | Trains or logs | Free Gemini outside EEA/UK/CH, OpenRouter `:free`, Mistral free, the shared-allowance aggregator's free models |
 
-- Class C never carries a person's conversation. Use it only for benchmarks with synthetic prompts, or by an explicit per-stack agreement. A router rule that skips class C unless the stack's
-  `gateways.json` says `allow_training: true`, and a warning when a class C key becomes the active model, are designed and not built.
+- Class C never carries a person's conversation. Use it only for benchmarks with synthetic prompts, or by an explicit per-stack agreement. Built for Token Harbor's `:free` models (`FREE_ROUTE_HOSTS` in
+  `router.py`): the router leaves them out of the order, explore, spread, aux and the consent question unless the stack's `gateways.json` says `allow_training: true`, whatever `cloud_order` says and
+  whether or not a key is present. `ops/gateways_sync.py` copies only the boolean true. The operator writes it after the person agrees; the key guide and `ops/stack_keys.py` say so. Why (tokenharbor.ai/privacy,
+  read 2026-12-09): on the free route the staff may read the chats, an archive keeps them up to 24 months and the serving providers may train on them; the paid id of the same model carries no such clause.
+  OpenRouter `:free` is not in that set: every OpenRouter request already carries `OPENROUTER_PROVIDER` (no endpoint that stores or trains). Not built: the same switch for a free Gemini key (herkos) and a pinned
+  OpenRouter model (hertin), and a warning when a class C key becomes the active model.
 - Groq is used for speech-to-text only (voice notes while no GPU host is on). Gemini free tier is fallback only.
 - Cloudflare Workers AI free allowance is 10,000 Neurons a day (reset 00:00 UTC). Past it calls fail with error 3036 (HTTP 429). Some models are paid-only (error 5035). Stay on the Free plan
   and take model ids from the catalog, not doc examples.

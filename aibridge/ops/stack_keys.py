@@ -12,6 +12,9 @@ have it yet. This runs the SAME code as the page inside the stack's container (k
     --no-activate (Hermes keeps them in its credential pool).
   - groq (voice notes) and tokenharbor (the free DeepSeek backup): stored by `gateway servicios guardar <service>`, which checks
     them first (Token Harbor also with one test call, since a good key can have its free models switched off).
+    A Token Harbor key does nothing for chats until the master gateways.json gives that stack "allow_training": true (the router
+    leaves the free models out otherwise): the provider's staff may read free-route chats, an archive keeps them up to 24
+    months and the serving providers may train on them, so the person has to agree first (tokenharbor.ai/privacy).
 --model ID: test and use THAT model instead of letting the page's code pick one (a free Gemini plan answers 429 for some
 models, and then the key is kept but the model is not switched; e.g. --model gemini-flash-lite-latest).
 The key travels on STDIN only (never on the command line: shell history, `ps`), is never printed, and the answer shows at
@@ -171,6 +174,9 @@ def main(argv, stdin=None, run=subprocess.run, running=container_running, wake=c
     # the message never carries the key (keys_server returns at most the last 4 characters); belt and braces anyway
     msg = str(j.get("msg", "")).replace(key, "<key>")
     print(("OK: " if j.get("ok") else "FAIL: ") + msg)
+    if j.get("ok") and what == "tokenharbor":
+        print("note: the router uses Token Harbor's free models only on a stack with \"allow_training\": true in the master gateways.json "
+              "(the person agrees first: their staff may read free-route chats, kept up to 24 months, providers may train on them)")
     return 0 if j.get("ok") else 1
 
 
