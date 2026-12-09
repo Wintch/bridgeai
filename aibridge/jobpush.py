@@ -33,6 +33,13 @@ What a run does (all paths under /workdir/jobfinder, the person's career-ops cop
      work arrangement; never name, contacts, links or pay): "can it be done from <country>?" and a 0-4 fit score. A posting
      clearly not doable from there (p < drop_below, default 0.15) becomes "fuera-de-zona" and is not offered; the rest are
      ordered by fit and shown with ★. Any failure leaves the offers as they were (logged as decide=...). See decide_offers().
+  3c. the queue (2026-12-09): the scan only reports what is new, so entries that were already unchecked in pipeline.md and never
+     offered (an earlier scan by hand, a run that carried them) used to wait for ever. Each run also triages up to QUEUE_MAX (10,
+     JOBPUSH_QUEUE_MAX, 0 = off) of those, newest first, with the same no-token buscar-empleos triage. The open ones are offered
+     under their own header ("taken from your queue"), so the person can tell them from the new ones; a dead or excluded one is
+     dropped quietly; one the portal would not open is tried again next run. Each is reviewed once (data/.jobpush-state.json,
+     "queue_done": the urls reviewed from the queue plus every one this script triaged as new). A dry run remembers nothing.
+     The first run after this shipped looks at the whole old queue, ten at a time, so one earlier offer may come back once.
   4. data/push-last.md records what was offered, so "оцени" in the chat means THOSE offers; data/jobpush.log gets one
      metadata line per run (never text of the offers); data/.jobpush-state.json keeps the message/failure counters.
 A scan failure is silent once; the second one in a row sends one short message, and then nothing until a success.
@@ -79,6 +86,8 @@ DIAG_LINES = 15           # lines of a failed chain's diagnostics kept in jobpus
 TOLD_KEEP = 200           # hashes of already-announced closing-soon / expired items kept in the state file
 REJECTED = ("muerta", "vieja", "excluida", "sin-requisito", "sospechosa", "fuera-de-zona")   # buscar-empleos verdicts that drop an offer for good ("vieja": older than its --max-dias or past its closing date)
 TRIAGE_MAX = 40           # postings opened per run: ~4 s each; the rest waits for the next run
+QUEUE_MAX = 10            # unchecked entries that were already in pipeline.md (never offered) looked at per run; 0 turns the queue review off
+QUEUE_KEEP = 3000         # urls kept in the state file as "already reviewed from the queue"
 BATCH = 8                 # urls per buscar-empleos call, so one hang costs one batch
 HEARTBEAT_DAYS = 7
 FAIL_NOTICE_AFTER = 2     # consecutive scan failures before the person hears about it
@@ -101,6 +110,7 @@ def settings(env=os.environ):
         "chain_timeout": float(env.get("JOBPUSH_CHAIN_TIMEOUT", CHAIN_TIMEOUT)),
         "chain_step_timeout": int(env.get("JOBPUSH_CHAIN_STEP_TIMEOUT", CHAIN_STEP_TIMEOUT)),
         "max_triage": int(env.get("JOBPUSH_MAX_TRIAGE", TRIAGE_MAX)),
+        "queue_max": int(env.get("JOBPUSH_QUEUE_MAX", QUEUE_MAX)),
         "now": float(env["JOBPUSH_NOW"]) if env.get("JOBPUSH_NOW") else time.time(),
         "env_lang": env.get("JOBPUSH_LANG"), "scan_pattern": env.get("JOBPUSH_SCAN_PATTERN", "scan.mjs"),
         "budget": float(env.get("JOBPUSH_RUN_BUDGET", RUN_BUDGET)),
@@ -268,6 +278,7 @@ TEXT = {
         "found_1": "Encontré 1 oferta nueva que encaja:",
         "found_n": "Encontré {n} ofertas nuevas que encajan:",
         "found_unv": "Ofertas nuevas: {n}. A las marcadas «sin verificar» no pude abrirlas:",
+        "queue_head": "Saqué esto de tu cola de pendientes (estaba en tu lista sin revisar; lo miré, sigue abierto y encaja):",
         "unv": "sin verificar", "more": "+{n} más",
         "ask": "Respondé «evaluá» y las evalúo y te preparo el CV.\nPara cambiar estos avisos: /settings alerts noche | diario | nuevo | no",
         "daily_none": "Revisé {c} avisos: nada nuevo que encaje.", "daily_none_nocount": "Revisé las ofertas de hoy: nada nuevo que encaje.",
@@ -290,6 +301,7 @@ TEXT = {
     "ru": {
         "unv": "не проверено", "more": "+{n} ещё",
         "found_unv": "Новых вакансий: {n}. Те, что с пометкой «не проверено», открыть не удалось:",
+        "queue_head": "Достал из вашей очереди непросмотренных (лежало в списке без проверки; посмотрел — ещё открыто и подходит):",
         "ask": "Ответьте «оцени» — оценю их и подготовлю резюме.\nИзменить эти уведомления: /settings alerts ночью | ежедневно | новые | нет",
         "daily_none": "Проверил {c} {w}: ничего нового, что подходит.", "daily_none_nocount": "Проверил сегодняшние вакансии: ничего нового, что подходит.",
         "daily_filtered": "Проверил {c} {w}: новых {k}, но ни одна не прошла ваши фильтры.",
@@ -312,6 +324,7 @@ TEXT = {
         "found_1": "Found 1 new job that fits:",
         "found_n": "Found {n} new jobs that fit:",
         "found_unv": "New jobs: {n}. I could not open the ones marked \"unverified\":",
+        "queue_head": "Taken from your queue of unchecked jobs (it was in your list, not reviewed yet; I looked: still open and a fit):",
         "unv": "unverified", "more": "+{n} more",
         "ask": "Reply \"evaluate\" and I will evaluate them and prepare your CV.\nTo change these notices: /settings alerts night | daily | new | off",
         "daily_none": "Checked {c} postings: nothing new that fits.", "daily_none_nocount": "Checked today's postings: nothing new that fits.",
@@ -394,6 +407,16 @@ def extra_blocks(lang, closing, expired):
     return blocks
 
 
+def shown_split(offers):
+    """(new offers, offers taken from the queue), each best fit first: the order the message names them."""
+    return (by_fit([o for o in offers if not o.get("queue")]), by_fit([o for o in offers if o.get("queue")]))
+
+
+def shown_urls(offers):
+    fresh, queued = shown_split(offers)
+    return {o["url"] for o in fresh[:SHOW_MAX] + queued[:SHOW_MAX]}
+
+
 def compose(lang, mode, offers, new_n, checked, closing=(), expired=()):
     """The message for a successful scan, or None for silence. offers: dicts title/company/url/verified (True/False).
     closing / expired: items from the chain not announced yet. A closing-soon item (a deadline) can make a message by itself in
@@ -401,13 +424,21 @@ def compose(lang, mode, offers, new_n, checked, closing=(), expired=()):
     t = TEXT[lang]
     extra = extra_blocks(lang, closing, expired)
     if offers:
-        offers = by_fit(offers)
-        all_ok = all(o["verified"] for o in offers)
-        lines = [found_header(lang, len(offers), all_ok)]
-        lines += [offer_line(o, lang, o["verified"]) for o in offers[:SHOW_MAX]]
-        if len(offers) > SHOW_MAX:
-            lines.append(t["more"].format(n=len(offers) - SHOW_MAX))
-        return "\n\n".join(["\n".join(lines)] + extra + [t["ask"]])
+        fresh, queued = shown_split(offers)
+        blocks = []
+        if fresh:
+            all_ok = all(o["verified"] for o in fresh)
+            lines = [found_header(lang, len(fresh), all_ok)]
+            lines += [offer_line(o, lang, o["verified"]) for o in fresh[:SHOW_MAX]]
+            if len(fresh) > SHOW_MAX:
+                lines.append(t["more"].format(n=len(fresh) - SHOW_MAX))
+            blocks.append("\n".join(lines))
+        if queued:   # told apart, so the person knows which offer is new and which one was waiting in their list
+            lines = [t["queue_head"]] + [offer_line(o, lang, o["verified"]) for o in queued[:SHOW_MAX]]
+            if len(queued) > SHOW_MAX:
+                lines.append(t["more"].format(n=len(queued) - SHOW_MAX))
+            blocks.append("\n".join(lines))
+        return "\n\n".join(blocks + extra + [t["ask"]])
     if mode == "diario":
         if checked:
             w = ru_plural(checked, "объявление", "объявления", "объявлений") if lang == "ru" else ""
@@ -1176,6 +1207,32 @@ def touch(path):
         pass
 
 
+def queue_review(cfg, state, after, candidates, triaged, t_start):
+    """Rows (offer, "ok", why) of unchecked pipeline entries, other than this run's new ones, that were never reviewed from the
+    queue and are still open. The offer carries queue=True so the message tells it apart. Looked at once: an entry that was
+    reviewed (open or not) is remembered in state["queue_done"]; one the portal would not open is tried again next run.
+    The ones this run (or an earlier one) triaged as new are done too: they were offered or dropped already, never "from the queue".
+    A dry run reviews but remembers nothing. Entries the person has already marked or struck are not in `after`."""
+    done = [u for u in state.get("queue_done") or [] if isinstance(u, str)] + list(triaged)
+    rows = []
+    if cfg["queue_max"] > 0 and time.time() <= t_start + cfg["budget"]:
+        skip = set(done) | set(candidates)
+        backlog = [u for u in reversed(list(after)) if u not in skip][:cfg["queue_max"]]
+        verdicts, reached = triage(cfg, backlog, t_start + cfg["budget"]) if backlog else ({}, [])
+    else:
+        verdicts, reached = {}, []
+    for u in reached:
+        v, why = verdicts.get(u, (None, ""))
+        if v != "ok" and v not in REJECTED:   # could not be opened or triaged: it stays in the queue for the next run
+            continue
+        done.append(u)
+        if v == "ok":
+            rows.append((dict(after[u], queue=True), "ok", why))
+    if not cfg["dry"] and cfg["queue_max"] > 0:
+        state["queue_done"] = list(dict.fromkeys(done))[-QUEUE_KEEP:]
+    return rows
+
+
 def run_result(cfg, mode, lang, state, carry, carry_path, after, found, rc, secs, new_in_summary, checked, t_start, chain=None):
     """Everything after the scan: the failure counters or the triage, the carry file, the log. Returns the message or None.
     chain: the scheduled-chain JSON when it ran (its closing-soon / expired items join the message, its step timings the log)."""
@@ -1211,6 +1268,10 @@ def run_result(cfg, mode, lang, state, carry, carry_path, after, found, rc, secs
             rows, dropped = apply_decisions(rows, decisions, dc.get("drop", DECIDE_DROP))
             xlog = dict(xlog, **dlog, **({"dropped": dropped} if decisions else {}))
         # Only a real rejection drops an offer: "sin-verificar" (the portal would not open it) is offered, marked unverified
+        # The queue: unchecked entries that were already in pipeline.md and were never looked at (the scan only reports what is new).
+        # A few per run, newest first, with the same no-token triage; the open ones are offered, marked as taken from the queue.
+        queue_rows = queue_review(cfg, state, after, candidates, todo, t_start)
+        rows = rows + queue_rows
         offers = [dict(o, verified=v == "ok") for o, v, _ in rows if v not in REJECTED]
         closing, expired = chain_extras(chain, state)
         if mode == "noche":   # kept for the summary at the next wake; told / push-last.md only once it is delivered
@@ -1224,7 +1285,7 @@ def run_result(cfg, mode, lang, state, carry, carry_path, after, found, rc, secs
             state["closing_told"] = (list(state.get("closing_told") or []) + [c["key"] for c in closing[:CLOSING_MAX]])[-TOLD_KEEP:]
             state["expired_told"] = (list(state.get("expired_told") or []) + [e["key"] for e in expired[:CLOSING_MAX]])[-TOLD_KEEP:]
         if offers and not dry and mode != "noche":
-            write_push_last(cfg, mode, rows, {o["url"] for o in offers[:SHOW_MAX]})
+            write_push_last(cfg, mode, rows, shown_urls(offers))
         if msg is None and mode == "nuevo":   # silence must not look like a dead bot
             last = max(state.get("last_message") or 0, state["first_run"])
             if cfg["now"] - last >= HEARTBEAT_DAYS * 86400:
@@ -1233,7 +1294,7 @@ def run_result(cfg, mode, lang, state, carry, carry_path, after, found, rc, secs
         # A dry run carries everything it saw: the real run must still offer it.
         write_atomic(carry_path, json.dumps(candidates if dry else carried))
         log_line(cfg, mode=mode, result="ok", exit=rc, new=len(todo), kept=len(offers), carried=len(carried),
-                 unverified=sum(1 for o in offers if not o["verified"]), secs=secs, sent=int(bool(msg)),
+                 unverified=sum(1 for o in offers if not o["verified"]), queue=len(queue_rows), secs=secs, sent=int(bool(msg)),
                  **(dict(xlog, diff=len(found)) if xlog else {}))
         if mode == "noche" and not dry and not todo:
             streak = zero_streak(cfg)

@@ -821,5 +821,64 @@ open(f"{_zd}/jobpush.log", "a").write("2030-01-03T08:00:00Z mode=noche result=ok
 check("zero_streak: a night with an offer resets it", jp.zero_streak({"data": _zd}), 0)
 shutil.rmtree(_zd, ignore_errors=True)
 
+
+# ---------------------------------------------------------------- the queue: unchecked entries that were already in pipeline.md
+# (review 2026-12-09: nine never-offered entries sat unchecked for days while the night summary said "nothing new")
+def seed_queue(c, lines):
+    path = f"{c.root}/data/pipeline.md"
+    t = open(path).read()
+    i = t.index("\n## Processed")
+    open(path, "w").write(t[:i] + "\n" + "\n".join(lines) + "\n" + t[i:])
+
+QHEAD_ES = "Saqué esto de tu cola de pendientes"
+c = Case(avisos="nuevo")
+seed_queue(c, [offer(11, "Old Open", "Q Co"), offer(12, "Old Dead", "Q Co"), offer(13, "Old Unverified", "Q Co")])
+out = c.run(new=[offer(1, "Fresh Role", "Fresh Co")], verdicts={U(12): "muerta", U(13): "sin-verificar"})
+check("queue: the new offer keeps its header", out.splitlines()[0], "Encontré 1 oferta nueva que encaja:")
+check("queue: the open queued offer is named under its own header, after the new one",
+      (QHEAD_ES in out, out.index(U(1)) < out.index(QHEAD_ES) < out.index(U(11))), (True, True))
+check("queue: a dead or unverified queued entry is not offered", (U(12) in out, U(13) in out), (False, False))
+check("queue: the new offer is not repeated under the queue header", sum(1 for l in out.splitlines() if l.endswith(U(1))), 1)
+st = c.state().get("queue_done") or []
+check("queue: reviewed entries (open or dead) and the triaged new one are remembered, the unverified one is not",
+      (U(11) in st, U(12) in st, U(1) in st, U(13) in st), (True, True, True, False))
+check("queue: push-last.md lists the queued offer as offered", ("url: " + U(11) in (c.data("push-last.md") or ""), c.data("push-last.md").count("offered: yes")), (True, 2))
+check("queue: the log has a count and no text", ("queue=1" in c.data("jobpush.log"), "Old Open" in c.data("jobpush.log")), (True, False))
+open(c.revlog, "w").write("")
+out = c.run(verdicts={U(13): "ok"})
+check("queue: next run only retries the entry that could not be opened", open(c.revlog).read().split(), ["1"])
+check("queue: with nothing new, the queued offer alone makes a message (no 'new' header)",
+      (out.startswith(QHEAD_ES), "Encontré" in out, U(13) in out, U(11) in out), (True, False, True, False))
+open(c.revlog, "w").write("")
+check("queue: after that nothing is left: silent, nothing triaged", (c.run(), open(c.revlog).read() if os.path.exists(c.revlog) else ""), ("", ""))
+
+c = Case(avisos="nuevo")
+seed_queue(c, [offer(21), offer(22)])
+c.run(args=("--dry-run",))
+check("queue: a dry run remembers nothing", c.state().get("queue_done"), None)
+check("queue: so the real run still offers them", QHEAD_ES in c.run(), True)
+
+c = Case(avisos="nuevo")
+seed_queue(c, [offer(31)])
+out = c.run(new=[offer(1)], JOBPUSH_QUEUE_MAX=0)
+check("queue: JOBPUSH_QUEUE_MAX=0 turns it off", (QHEAD_ES in out, U(31) in out, "queue_done" in c.state()), (False, False, False))
+
+c = Case(avisos="nuevo")
+seed_queue(c, [offer(40 + i) for i in range(15)])
+c.run()
+check("queue: at most JOBPUSH_QUEUE_MAX (10) per run, newest first", sorted(u[len("https://example.com/jobs/"):] for u in c.state()["queue_done"]),
+      sorted(str(40 + i) for i in range(5, 15)))
+
+for lg, head in (("ru", "Достал из вашей очереди непросмотренных"), ("en", "Taken from your queue of unchecked jobs")):
+    c = Case(avisos="nuevo", lang=lg)
+    seed_queue(c, [offer(51)])
+    check(f"queue: {lg} header", head in c.run(), True)
+
+c = Case(avisos="noche")
+seed_queue(c, [offer(61, "Night Queue", "Q Co")])
+check("queue, noche: nothing is printed at night", c.run(args=("--night",)), "")
+peek = json.loads(c.run(args=("--pending", "peek")) or "{}")
+check("queue, noche: the summary names it under the queue header", (QHEAD_ES in peek.get("text", ""), U(61) in peek.get("text", "")), (True, True))
+
 print("\n".join(fails) or "jobpush_selftest: all checks passed")
 sys.exit(1 if fails else 0)

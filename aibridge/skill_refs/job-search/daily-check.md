@@ -26,6 +26,10 @@ when something fits), `noche` (above) or `no`. Without a setting it is `noche` o
   tracked offers with a closing date in `Notes`, from `closing-soon.mjs`; with one of those a `nuevo` message goes out even
   when there is nothing new) and "N of your evaluated/applied offers closed" (postings the liveness check found gone). If they
   ask about either, look at the tracker (`data/applications.md`); the log keeps only counts and per-step seconds.
+- **From your queue.** A message may carry a second block, "Saqué esto de tu cola de pendientes" / "Достал из вашей очереди непросмотренных" /
+  "Taken from your queue of unchecked jobs": offers that were already in `data/pipeline.md` (`- [ ]`) and never looked at, which the
+  job check now opens too (up to 10 a night, newest first, no tokens). They are still open and fit their rules; the new ones keep
+  their own header above. "evaluá" covers both. If they ask why an old offer showed up, that is why: it was in their list unchecked.
 - **Never turn it on or off for the person without them asking**, and never edit `/workdir/.prefs.json` yourself: tell them
   `/settings alerts night`, `/settings alerts new`, `/settings alerts daily` or `/settings alerts off`. If they ask what it does, say it in one line (once a day, no tokens, one
   message only when it finds something). If they say it stopped arriving, look at the last lines of
