@@ -81,6 +81,17 @@ logger = logging.getLogger(__name__)
 
 SKIP_PLATFORMS = {"cron"}
 NO_NOTICE_PLATFORMS = SKIP_PLATFORMS | {"subagent"}     # a delegated subagent's reply goes to the parent model, not to the person: no notice, no language check
+FORK_ORIGINS = frozenset({"background_review", "side_question"})   # Hermes turn_origin of its internal forks (agent/background_review.py, agent/side_question.py)
+
+
+def _is_fork(kwargs):
+    """True for a turn Hermes runs on a detached fork of the person's agent (the automatic memory/skill review, /btw): it shares the person's
+    session id and platform but is no turn of theirs. patches/fork_hook_origin.py adds `detached` (the fork's _persist_disabled) and `turn_origin`
+    to the hook payload; a Hermes without that patch passes neither, and then every turn counts as the person's, as before."""
+    try:
+        return bool(kwargs.get("detached")) or str(kwargs.get("turn_origin") or "") in FORK_ORIGINS
+    except Exception:
+        return False
 _LANG_SLIPS = {}                                      # session id -> the wrong language of its last reply, until the next turn says so
 _REGISTERS = {}                                       # session id -> "vos" or "tu", the person's last clear Spanish register
 LONG_VERB = re.compile(r"(?:^|[\s;&|(])gateway\s+(?:image|makevideo|enhance|upscale|transcode|mosh|bajar|download)\b")
@@ -729,19 +740,22 @@ def transform_llm_output(response_text=None, session_id=None, platform=None, tur
     or replaced by a note; (5) a claim of work nothing backs gets one fixed line at the end (work_guard; not after a step 2 notice).
     Here and not in the router: a stack with a pinned model talks to its provider directly, so the router never sees its turns. Steps 1 and 2
     are never for cron or for a delegated subagent (platform "subagent": its reply goes to the parent model, so the notice would be consumed
-    there); steps 0, 3 and 4 are. Returns None when nothing changed."""
+    there); steps 0, 3 and 4 are. A detached fork of the agent (the automatic memory/skill review, /btw) is not a turn of the person either, though it
+    carries their session id and platform: it gets steps 0, 3 and 4 only (its text may still be read), never 1, 2 or 5, so its English summary
+    cannot set a false language slip, consume a notice into a reply nobody sees, or trip the work guard. Returns None when nothing changed."""
     try:
         if not isinstance(response_text, str) or not response_text.strip():
             return None
+        fork = _is_fork(kwargs)
         text = scrub_text(response_text, session_id, turn_id, model)
-        if (platform or "") not in NO_NOTICE_PLATFORMS:
+        if (platform or "") not in NO_NOTICE_PLATFORMS and not fork:
             check_reply_language(text, session_id)              # step 1: counter line and next-turn correction only, the reply is not touched
-        notice = "\n\n".join(x for x in (_job_notice(text, platform), _held_notice(text, platform)) if x)
+        notice = "" if fork else "\n\n".join(x for x in (_job_notice(text, platform), _held_notice(text, platform)) if x)
         clean = _summary_guard(text)                        # step 3: a replayed compaction summary never reaches the person
         if clean is not None:
             text = clean
         body = _link_filter(text, platform)                # the notice is the ledger's own text: it carries no links, so it is not filtered
-        guard = "" if notice else work_guard(text, platform, session_id, turn_id)   # step 5: appended, the model's text stays as it is
+        guard = "" if notice or fork else work_guard(text, platform, session_id, turn_id)   # step 5: appended, the model's text stays as it is
         if not notice and not guard and body is None and text == response_text:
             return None
         return (notice + "\n\n" if notice else "") + (text if body is None else body) + ("\n\n" + guard if guard else "")

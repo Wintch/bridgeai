@@ -214,6 +214,31 @@ check("an English plan with four ordinary headings is untouched",
                              platform="telegram", turn_id="s7") is None)
 check("an ordinary answer is untouched", p.transform_llm_output(response_text="Listo, acá está el resumen de tu día: nada urgente.", platform="telegram", turn_id="s6") is None)
 
+# A detached fork of the person's agent (the automatic memory review, /btw) shares their session id and platform but is no turn of theirs
+# (hernik 2026-12-04: the review's English summary set a false wrong_lang and would have corrected the person's next turn). patches/fork_hook_origin.py
+# gives the hook `detached` and `turn_origin`; steps 1 (language), 2 (notices) and 5 (work guard) skip a fork, steps 0, 3 and 4 still run.
+reset()
+_calls = {"lang": 0, "guard": 0}
+_cl, _wg = p.check_reply_language, p.work_guard
+p.check_reply_language = lambda *a, **k: _calls.__setitem__("lang", _calls["lang"] + 1)
+p.work_guard = lambda *a, **k: (_calls.__setitem__("guard", _calls["guard"] + 1) or "")
+c6 = t.start("clip f1", "video", "gateway makevideo --secs 5 -- 'a tram' /workdir/descargas/f1.mp4", pid=None)
+t.finish(c6, 143, state="cortado", reason="stopped by a signal")
+for kw in ({"detached": True}, {"turn_origin": "background_review"}, {"turn_origin": "side_question"}, {"detached": True, "turn_origin": "background_review"}):
+    check(f"a fork ({kw}) consumes no pending notice and changes nothing",
+          p.transform_llm_output(response_text="Saved the preference to memory.", platform="telegram", session_id="sf", turn_id="fk", **kw) is None)
+check("a fork runs neither the language check nor the work guard", _calls == {"lang": 0, "guard": 0}, str(_calls))
+out = p.transform_llm_output(response_text="Готово, смотрите.", platform="telegram", session_id="sf", turn_id="fk2", detached=False, turn_origin="")
+check("the notice the forks left alone still reaches the person on their next real turn (once)",
+      isinstance(out, str) and out.startswith("⚠️ Оборвалось: clip f1") and out.endswith("Готово, смотрите."), repr(out))
+check("a normal turn runs the language check (the work guard waits: a notice went out, by design)", _calls == {"lang": 1, "guard": 0}, str(_calls))
+check("a Hermes without the patch (neither key) treats the turn as the person's: language check and work guard both run",
+      p.transform_llm_output(response_text="otra", platform="telegram", session_id="sf", turn_id="fk3") is None and _calls == {"lang": 2, "guard": 1}, str(_calls))
+p.check_reply_language, p.work_guard = _cl, _wg
+check("a fork's reply that is a replayed compaction summary is still cut (its text can be read)",
+      p.transform_llm_output(response_text=BODY, platform="api_server", turn_id="fk4", detached=True, turn_origin="side_question") == p.SUMMARY_LEAK_TEXT["es"])
+check("an unreadable flag does not turn a person's turn into a fork", p._is_fork({"detached": None, "turn_origin": None}) is False and p._is_fork(None) is False)
+
 class Ctx:
     hooks = {}
 

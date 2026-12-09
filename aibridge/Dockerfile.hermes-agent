@@ -465,6 +465,13 @@ COPY patches/web_status_visible.py /tmp/web_status_visible.py
 RUN python3 /tmp/web_status_visible.py /root/.hermes/hermes-agent/gateway/platforms/api_server_openai_routes.py \
     && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/api_server_openai_routes.py \
     && rm /tmp/web_status_visible.py
+# Thirty-seventh patch: the transform_llm_output hook payload also carries `detached` (the agent is a fork with persistence off) and `turn_origin`
+# ("background_review", "side_question", or "" for a person's turn), so aibridge-jobs does not treat the automatic memory review's or /btw's
+# reply as one to the person (false language slip, a notice consumed into a reply nobody reads, a false work-guard line). Payload keys only.
+COPY patches/fork_hook_origin.py /tmp/fork_hook_origin.py
+RUN python3 /tmp/fork_hook_origin.py /root/.hermes/hermes-agent/agent/turn_finalizer.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/turn_finalizer.py \
+    && rm /tmp/fork_hook_origin.py
 # Feedback plugin: a 👍/👎 reaction on a bot reply goes to the router's evaluation log for the model that
 # answered (start_hermes.sh enables it; Hermes plugins are opt-in).
 COPY hermes_plugins/aibridge-feedback /root/.hermes/plugins/aibridge-feedback
