@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Benchmark the router's cloud models on Russian text: which one writes clean Russian.
 
-  docker exec -i aibridge-hermes-agent python3 - [--runs 2] [--only NAME ...] [--trials] [--out FILE] < ops/bench_russian.py
+  docker exec -i aibridge-hermes-agent python3 - [--runs 2] [--only NAME ...] [--trials] [--max-tokens N] [--out FILE] < ops/bench_russian.py
 
 Run it in the operator's own container (the keys come from its environment, never printed; a person's key is never used). Only the
 standard library. Every model of the router's CANDIDATES gets the same eight Russian prompts (chat, explanation, summary of an English
@@ -72,16 +72,19 @@ def measure(text):
     return cyr, cyr + lat, len(words), fused, len(ODD.findall(t))
 
 
+MAX_TOKENS = 900   # --max-tokens: a model that thinks first (GLM, gpt-oss) can spend all of 900 on reasoning and answer nothing
+
+
 def ask(model, prompt, timeout=120):
     name, base, mid, env = model
     key = os.environ.get(env)
     if not key:
         return None, 0.0, "no key"
-    body = {"model": mid, "messages": [{"role": "user", "content": prompt}], "max_tokens": 900, "temperature": 0.3}
+    body = {"model": mid, "messages": [{"role": "user", "content": prompt}], "max_tokens": MAX_TOKENS, "temperature": 0.3}
     body.update(EXTRA.get(name, {}))
     base = re.sub(r"\{(\w+)\}", lambda m: re.sub(r"[^0-9A-Za-z_-]", "", os.environ.get(m.group(1), "")), base)
     req = urllib.request.Request(base + "/chat/completions", json.dumps(body).encode(),
-                                 {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+                                 {"Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "aibridge-bench/1"})   # Groq answers 403 to urllib's own
     t = time.time()
     try:
         d = json.load(urllib.request.urlopen(req, timeout=timeout))
@@ -123,8 +126,11 @@ def main():
     ap.add_argument("--runs", type=int, default=2)
     ap.add_argument("--only", nargs="+", help="part of a model name (case-insensitive); default: every model with a key here")
     ap.add_argument("--out", default="/tmp/bench-russian.json")
+    ap.add_argument("--max-tokens", type=int, default=900)
     ap.add_argument("--trials", action="store_true", help="also the providers under study (TRIALS: Z.ai, Groq, Cloudflare)")
     a = ap.parse_args()
+    global MAX_TOKENS
+    MAX_TOKENS = a.max_tokens
     allm = MODELS + (TRIALS if a.trials else [])
     models = [m for m in allm if os.environ.get(m[3]) and (not a.only or any(o.lower() in m[0].lower() for o in a.only))]
     for m in allm:
