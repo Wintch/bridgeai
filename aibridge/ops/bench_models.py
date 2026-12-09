@@ -69,7 +69,7 @@ def call(prov, body, timeout=60):
     base, env = base_of(prov), PROV[prov][1]
     body = {**body, **EXTRA}
     req = urllib.request.Request(base + "/chat/completions", json.dumps(body).encode(),
-                                 {"Authorization": "Bearer " + api_key(env), "Content-Type": "application/json"})
+                                 {"Authorization": "Bearer " + api_key(env), "Content-Type": "application/json", "User-Agent": "aibridge-bench/1"})   # Groq answers 403 to urllib's own
     t = time.time()
     try:
         d = json.load(urllib.request.urlopen(req, timeout=timeout))
@@ -84,7 +84,7 @@ def discover(prov):
     if prov == "cloudflare":
         sys.exit("Cloudflare's OpenAI-compatible API has no /models list: pick ids from its model catalog and use --run")
     base, env = PROV[prov]
-    req = urllib.request.Request(base + "/models", headers={"Authorization": "Bearer " + api_key(env)})
+    req = urllib.request.Request(base + "/models", headers={"Authorization": "Bearer " + api_key(env), "User-Agent": "aibridge-bench/1"})
     ids = [m["id"] for m in json.load(urllib.request.urlopen(req, timeout=30))["data"]]
     ids = [i for i in ids if not SKIP.search(i)]
     print("%d chat-looking models, probing each with 'say ok' (25 s cap)" % len(ids), flush=True)
