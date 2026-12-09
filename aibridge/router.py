@@ -56,7 +56,7 @@ that times out or answers 429 goes last for a while (COOLDOWN, doubling on timeo
 metadata line to EVAL_LOG, which ops/model_scores.py turns into a ranking and a recommended "cloud_order". A turn to a model in
 MODEL_EXTRA gets its extra fields (nemotron-3.5-super: thinking on with reasoning_budget, "rb" in the line). Speed and
 errors alone ranked gpt-oss-20b first after the first night, while its replies read worst, so each line also
-counts stray-script characters and tool arguments leaked as text (Meter), and a 👍/👎 on a reply lands there too
+counts stray-script characters, words that fuse Latin and Cyrillic letters ("mix") and tool arguments leaked as text (Meter), and a 👍/👎 on a reply lands there too
 (POST /router/feedback, from hermes_plugins/aibridge-feedback).
 
 What travels to the cloud (ROUTER_CLOUD_CONTEXT): "full" (default, the operator's choice) = the whole conversation;

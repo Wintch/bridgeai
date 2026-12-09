@@ -490,9 +490,9 @@ Cloud model choice:
     pay-per-token. OpenAI Codex is OAuth only, run by the person.
 - `router.key()` order: the person's own key first (credential pool by priority, or a line in their `.env`), then the stack's environment. A key the provider refuses (401, 402, 403) is set
   aside for an hour only if the stack has another key.
-- Evaluation: every cloud call appends a metadata-only line to `.model-eval.jsonl` (model, mode, timings, finish reason, tool-call and bad-argument counts, odd-script and leaked-tool-text
+- Evaluation: every cloud call appends a metadata-only line to `.model-eval.jsonl` (model, mode, timings, finish reason, tool-call and bad-argument counts, odd-script, mixed-word (`mix`: Latin letters fused into a Cyrillic word, e.g. a Russian reply with an English stem) and leaked-tool-text
   flags). Telegram reactions on an answer post a vote to `POST /router/feedback` (plugin `aibridge-feedback`). `ops/model_scores.py` ranks models: 100 x ok x (1-bad args) x (1-length) x
-  (1-empty) x (1-odd) x verdict, minus turn seconds / 6, and prints a recommended `cloud_order`. Blind spot: a wrong but well-formed answer scores fine. `GET /router/state` feeds `gateway
+  (1-empty) x (1-odd) x verdict, minus turn seconds / 6 (an answer with a stray script or a mixed word counts as odd), and prints a recommended `cloud_order`. For a Russian stack, `ops/bench_russian.py` runs eight invented Russian prompts on every router candidate and counts Cyrillic share, mixed words, odd letters, failures and time; a person who reads Russian then judges the saved answers (the counts do not see grammar). Blind spot: a wrong but well-formed answer scores fine. `GET /router/state` feeds `gateway
   estado`.
 
 `ops/model_guard.py` (user timer every 5 min, flock, dry-run by default; `--apply`, `--restart`, `--only`):
