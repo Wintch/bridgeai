@@ -3,6 +3,18 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## e50b7e8 — 2026-12-09
+
+Image 96e418a91a3b. Replaces 8b54e70. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Detached forks are not the person's turn: aibridge-jobs skips language, notices and work guard for them (`e50b7e8`)
+
+**Docs and tests**
+
+- Changelog: 8b54e70 deployed (tecnico first) (`2f74f05`)
+
 ## 8b54e70 — 2026-12-03
 
 Image 1beb532608b2. Replaces c19aac7.
