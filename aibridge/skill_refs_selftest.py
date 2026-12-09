@@ -29,5 +29,15 @@ for name, (core_file, dest, cap) in SPLIT.items():
     check(f"{name}: core under {cap} chars", len(core) <= cap, str(len(core)))
     check(f"{name}: the image copies skill_refs/{name}/ into the skill's references/",
           f"COPY skill_refs/{name}/ /root/.hermes/skills/{dest}/references/" in docker)
+# hereug review 2026-12-09: rules the job-search core must keep (a person waits on every extra round trip)
+js = open(os.path.join(here, "SKILL_job_search.md"), encoding="utf-8").read()
+for label, needle in [
+    ("after a scan the answer is the result, not a menu", "Never end with \"want me to check the rest?\""),
+    ("no message between tool calls", "no message between tool calls"),
+    ("every offer carries its link", "carries its link the first time"),
+    ("an apply e-mail only when written in the page", "An e-mail only if it is written as text"),
+    ("dates are the person's local date, not the container's UTC", "never the container's"),
+]:
+    check(f"job-search: {label}", needle in js)
 print("\n".join(fails) or "skill_refs_selftest: all ok")
 sys.exit(1 if fails else 0)

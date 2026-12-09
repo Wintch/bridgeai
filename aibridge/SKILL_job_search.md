@@ -1,7 +1,7 @@
 ---
 name: job-search
 description: "Job-search assistant for this person: evaluate job offers against their CV, scan job portals, tailor CVs/cover letters (PDF), track applications. Backed by the career-ops system installed in /workdir/jobfinder. Use when the user mentions looking for work, a job posting/URL, their CV, applications, interviews, recruiters, or LinkedIn (or any job portal: ZonaJobs, Bumeran, Computrabajo)."
-version: 1.3.0
+version: 1.4.0
 author: operator
 license: MIT
 platforms: [linux]
@@ -50,9 +50,16 @@ The person is waiting while you work. Keep the turn short: few calls, batched (b
 - **Web chat:** no notice ever comes back (skill `long-tasks`). Start it in the background, say what you started and how
   long it takes, and ask them to write again after that time; then read the result (`tail -3 data/scan-run-output.log`, or
   `process_manage`). Never say "te aviso" on the web.
+- **After a scan, answer with the result, not a menu:** how many postings are new, then triage the pending `- [ ]` ones in the
+  same turn (one `job-search --review`). Never end with "want me to check the rest?".
+- **Quiet while you work:** no message between tool calls; one when the batch is done. Each offer carries its link the first time.
+- **Never invent how to apply.** Give the link. An e-mail only if it is written as text in the page or tool result (copy it
+  exactly); if the page hides it behind "Apply", say so.
+- **Dates you write (`pipeline.md`, tracker) are the person's local date** (their message timestamp), never the container's
+  `date` (UTC).
 - Never wait with `sleep`, `process wait` or a `ps` loop. Code runs without asking (also `python3 -c`, `node -e` on the web).
 - **Fast means batching, never skipping the check**: one `job-search --review` call with every link (about 2 s each) before
-  any list. A list built from search results in a minute, with 3 of 4 offers closed or a month old, cost the person more than the wait.
+  any list. A list built in a minute with 3 of 4 offers closed cost the person more than the wait.
 
 ## Which search tool (decide this first)
 
@@ -62,10 +69,7 @@ gets "0 resultados" again and again, while the person's own engine is never run)
 1. `awk '/^job_boards:/,0' /workdir/jobfinder/portals.yml | grep -c "enabled: true"`. **More than 0: use the person's engine**,
    `cd /workdir/jobfinder && node scan.mjs --verify` in the background (never `nohup ... &`). With a full list it takes 5 to
    15 minutes (~15 000 postings). New offers go to `data/pipeline.md`.
-   - **Never shrink the search to make a scan pass**: do not remove companies from `tracked_companies` or keywords from
-     `title_filter.positive` (a timeout once "fixed" that way dropped almost every posting after). Change `portals.yml` only
-     when the person asks, one change at a time, after a dated copy (`mkdir -p /workdir/.copias && cp portals.yml
-     /workdir/.copias/portals.yml-$(date +%Y%m%d-%H%M)`), and tell them what changed. Never rewrite it by hand.
+   - **Never shrink the search to make a scan pass** and never edit `portals.yml` unasked: `references/status-and-portals.md`.
    - Triage the new links: `job-search --review <url> [<url> ...]` opens each posting and says `✔` (open, nothing
      excluded, has what they require) or why not. Show only the `✔` ones (company, role, link, one line why it fits); for
      the rest, how many and why. Titles alone are not enough ("Character Artist" is usually a 3D job).

@@ -32,3 +32,10 @@ line, as a way to save them that time. Never offer it on a schedule.
   duplicates, a filter, a company to track). Sites they check by hand: add them to `portals.yml` when it is a supported board;
   otherwise list them, one per line with the address, in `data/manual-sources.md`, so a night check can cover them later.
 - Change nothing without their yes, one change at a time, a dated copy first (as for `portals.yml`).
+
+## Never shrink the search to make a scan pass
+
+- **Never shrink the search to make a scan pass**: do not remove companies from `tracked_companies` or keywords from
+  `title_filter.positive` (a timeout once "fixed" that way dropped almost every posting after). Change `portals.yml` only
+  when the person asks, one change at a time, after a dated copy (`mkdir -p /workdir/.copias && cp portals.yml
+  /workdir/.copias/portals.yml-$(date +%Y%m%d-%H%M)`), and tell them what changed. Never rewrite it by hand.
