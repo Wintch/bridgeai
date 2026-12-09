@@ -3,6 +3,23 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 9205ce2 — 2026-12-09
+
+Image 3c1f6b2a845b. Replaces e50b7e8. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- SOUL: "sent" means delivered; outside Telegram and the web chat a MEDIA line delivers nothing (`8673076`)
+- Capabilities index: the site row now says to check gateway web for its link and what is live before saying it is not published (`c2325bb`)
+- Russian quality: a bench for the router's models and a counter for words that fuse Latin and Cyrillic letters (`c63bdca`)
+- Review fixes: no cause named for a GPU refusal for lack of room, no unfinished file sent, no notes in a published site folder, absence of a file is not proof (`7c3575d`)
+- Job check: review the unchecked queue too, and say which offers come from it (`89728a0`)
+- Job-search skill: answer with the result after a scan, stay quiet between calls, never invent how to apply, write local dates (`c1b6d03`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- stack_keys.py: Token Harbor keys can be stored from the operator terminal (gateway servicios guardar), plus the e50b7e8 changelog entry (`9205ce2`)
+
 ## e50b7e8 — 2026-12-09
 
 Image 96e418a91a3b. Replaces 8b54e70. Some stacks were awake and update when idle.
