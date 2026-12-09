@@ -528,7 +528,8 @@ GATE_TRY_LATER = "tell the person to try again later. Do not retry in a loop and
 GATE_SAYS = {
     "vr": "GPU: in use. The GPU machine is in use right now (VR, a game or video editing): " + GATE_TRY_LATER,
     "busy": "GPU: reserved. The operator marked the GPU machine busy: " + GATE_TRY_LATER,
-    "vram": "GPU: busy. The GPU is busy with a job that is not in this bot's own queue (another bot's, or the machine's other use): " + GATE_TRY_LATER,
+    "vram": ("GPU: busy. The card has no room for this job right now: something else is using it (another bot, another chat of this bot, or the "
+             "machine's own use, such as a game or a desktop left open). You cannot tell which, so name no cause: " + GATE_TRY_LATER),
 }
 GATE_SAYS["maintenance"] = ("GPU: maintenance. The operator is doing maintenance on the GPU machine{until}; nothing new can start on it until then. "
                             "Tell the person plainly, once, and do not retry in a loop.")

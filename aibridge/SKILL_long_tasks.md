@@ -40,6 +40,9 @@ Never give a time you do not believe. A step whose length you cannot know (a ser
 - A command (download, render, conversion, a script over many files): start it with background=true and notify_on_complete=true,
   answer at once ("lo dejé corriendo, te aviso al terminar"), and end the turn. The system tells you when it finishes. Work you did
   not start in this turn (a ledger job, a file that will appear): `gateway notice done` first, then "te aviso" with its id.
+- **Never send a file a running job is still writing** (`MEDIA:`, an attachment, a link): a video cut off mid-write has no index and
+  opens as broken. Send it only after the process has ended with exit 0 (`process_manage`) and, for audio/video, `ffprobe` reads its duration.
+  Killed (exit 137 = out of memory) or still running: say so; do not send what is there.
 - Several long jobs: queue them in the work ledger (`trabajos plan`) and start them, following the rule "Background work ledger".
 - **Web chat (no Telegram): nothing comes back by itself.** There `delegate_task` runs INSIDE this turn (the person waits; the
   tasks of one call run in parallel, so split independent parts into several tasks of ONE call), and a background=true command

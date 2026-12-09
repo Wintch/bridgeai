@@ -199,8 +199,8 @@ check("202 that never turns up: /done is still sent", plain(posts(gate, "/done")
 # 4. every refusal reason has its fixed sentence and exit 5; host text is never shown
 svc["up"] = True
 for why, want in (("vr", "in use right now (VR, a game or video editing)"), ("busy", "operator marked the GPU machine busy"),
-                  ("vram", "The GPU is busy with a job that is not in this bot"), ("exclusive", "still making a video or a picture"),
-                  ("<script>alert(1)</script>", "The GPU is busy with a job that is not in this bot")):
+                  ("vram", "The card has no room for this job right now"), ("exclusive", "still making a video or a picture"),
+                  ("<script>alert(1)</script>", "The card has no room for this job right now")):
     gate["calls"].clear()
     gate["wake"][sport] = (409, {"why": why, "detail": "SECRET-HOST-TEXT"})
     code, out, _ = image()

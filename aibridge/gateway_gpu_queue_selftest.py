@@ -433,7 +433,7 @@ sib.kill(); sib.wait()
 os.unlink(fresh_tmp)
 
 # 13. the sentences of a gate refusal say whose work it was
-check("a refusal for lack of room says it is not this bot's own queue", "not in this bot's own queue" in gw.GATE_SAYS["vram"], gw.GATE_SAYS["vram"])
+check("a refusal for lack of room names no cause (it cannot tell which one holds the card)", ("You cannot tell which, so name no cause" in gw.GATE_SAYS["vram"], "not in this bot's own queue" in gw.GATE_SAYS["vram"]), (True, False))
 check("the 30-minute sentence says whose work it was, in minutes for a real budget",
       all(x in gw.busy_budget_say(None) for x in ("30 minutes", "not from this bot's own queue", "another bot's video")) if (setattr(gw, "VIDEO_QUEUE_WAIT", 1800) or True) else False)
 

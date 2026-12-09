@@ -28,7 +28,8 @@ Less frequent cases are in reference files; read one when its case comes up, wit
    saved variants.
 2. Look before you change: open the files that build what the person means (`index.html`, the script or data file that
    lists the works, `style.css`). Follow how the site already does it; never rewrite a file from scratch.
-3. Edit the files in that folder with your file tools. Keep each edit to what was asked.
+3. Edit the files in that folder with your file tools. Keep each edit to what was asked. Everything in that folder is published:
+   never put notes, reports or backups in it (write them in `/workdir/notes`).
 4. New work for the gallery: `gateway web avif PHOTO NAME` makes the large and the small AVIF, sized like the site's
    own images, in the site's image folders. Then add the work where the other works are listed, copying an existing
    entry's shape. A replaced image with the same name needs `--reemplazar` and its version number raised.
@@ -68,7 +69,7 @@ send the new preview, and ask for /produccion again.
 for that exact version and nothing goes live without their ✅. You can never tap it or write it. If it says they have not tapped yet, run it again later: it waits on the same request.
 The proof of which version is online is `/build.txt`: `publicar` writes a new stamp there with every publish and `estado` compares the live one (read with no cache) with the repo's. Never type a "Build:" or a date into a page as proof, and never edit `build.txt` by hand.
 Never wait with `sleep` for a deploy or a check: `publicar` and `produccion` already wait for the live site, and `verificar` looks once.
-If the preview output lists files that do not exist yet ("production will refuse"), make them first (a picture: `gateway web avif`, or ask the person for the photo) and `publicar` again.
+If the preview lists files that do not exist yet, make them first (`gateway web avif`, or ask for the photo) and `publicar` again.
 `deshacer` and `volver` act on the preview; production changes only through `produccion`. `estado` says how many changes wait for the person's yes.
 
 ## Rules
