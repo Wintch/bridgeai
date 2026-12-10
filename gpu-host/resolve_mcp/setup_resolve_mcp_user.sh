@@ -236,6 +236,9 @@ for p in "" /.ssh /.ssh/authorized_keys /.asoundrc /input /output /Videos /.loca
          /.local/share/DaVinciResolve /.local/share/DaVinciResolve/configs; do
   [ ! -L "$HOME_DIR$p" ] || die "$HOME_DIR$p is a symlink: look at it and remove it by hand"
 done
+# a FIFO or a device where the keys go would hang root in cp or ssh-keygen
+plain_keys() { [ ! -e "$1" ] || [ -f "$1" ] || die "$1 is not a regular file: look at it and remove it by hand"; }
+plain_keys "$HOME_DIR/.ssh/authorized_keys"
 want_mode() {  # $1 path, $2 owner:group, $3 octal mode -> "" when it already matches
   [ -e "$1" ] || { echo missing; return; }
   [ "$(stat -c '%U:%G %a' "$1")" = "$2 $3" ] || stat -c '%U:%G %a' "$1"
@@ -265,8 +268,12 @@ else
   [ ! -L "$HOME_DIR/.ssh" ] || die "$HOME_DIR/.ssh became a symlink: stop what $USER_NAME is running and look"
   dir_as "$HOME_DIR/.ssh" root "$USER_NAME" 750
   [ ! -L "$AK" ] || die "$AK is a symlink: look at it and remove it by hand"
+  plain_keys "$AK"
   if [ -e "$AK" ]; then
-    bak="$AK.bak-$(date +%Y%m%d%H%M%S)"
+    # the account may have owned .ssh until now and planted links under any name it can guess: take a new file (O_EXCL,
+    # random suffix) now that the folder is root's and it cannot add or rename anything
+    bak="$AK.bak-$(date +%Y%m%d%H%M%S)-XXXXXX"
+    [ "$APPLY" != 1 ] || bak="$(mktemp "$bak")"
     act "keep the old authorized_keys as $bak" cp -p "$AK" "$bak"
     note "old keys: $(ssh-keygen -lf "$AK" 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
   fi

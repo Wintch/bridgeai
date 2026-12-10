@@ -2,7 +2,7 @@
 """Offline test of the service-account scripts: setup_resolve_mcp_user.sh (root steps; only its dry run and its refusals: getent and
 id are stubs reading a fake passwd/group, nothing is created) and deploy_resolve_mcp.sh (code: dry run, apply, undo and refusals into a
 temp base; community: the dry run and its refusals, no network). Runs as a normal user; no sudo, no ssh, no network."""
-import hashlib, os, shutil, stat, subprocess, sys, tempfile
+import hashlib, os, re, shutil, stat, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETUP = os.path.join(HERE, "setup_resolve_mcp_user.sh")
@@ -140,6 +140,27 @@ def setup_scenarios():
             ["bash", SETUP, "--mcp-key", MCP, "--shell-key", SH, "--host-env", hostenv(), "--admin", "adminx", "--base", base],
             capture_output=True, text=True, env=dict(os.environ, PATH=BIN + os.pathsep + os.environ["PATH"], FAKE_DIR=world(), RESOLVE_MCP_TEST_HOMES=homes)))
         check(f"refused: {planted} is a link", (rc, f"{where} is a symlink" in err), (2, True))
+
+    print("-- setup: the old authorized_keys")
+    def with_keys(make):
+        homes = tempfile.mkdtemp(dir=T)
+        ak = os.path.join(homes, "resolve-mcp", ".ssh", "authorized_keys")
+        os.makedirs(os.path.dirname(ak))
+        make(ak)
+        r = subprocess.run(["bash", SETUP, "--mcp-key", MCP, "--shell-key", SH, "--host-env", hostenv(), "--admin", "adminx", "--base", base],
+                           capture_output=True, text=True, timeout=20,
+                           env=dict(os.environ, PATH=BIN + os.pathsep + os.environ["PATH"], FAKE_DIR=world(), RESOLVE_MCP_TEST_HOMES=homes))
+        return ak, r
+    ak, r = with_keys(lambda p: open(p, "w").write(open(SH).read()))
+    check("the backup gets a name nobody can guess (mktemp suffix), not just the time",
+          (r.returncode, bool(re.search(re.escape(ak) + r"\.bak-\d{14}-XXXXXX", r.stdout))), (0, True))
+    for kind, make in (("a FIFO", os.mkfifo), ("a directory", os.mkdir)):
+        try:
+            ak, r = with_keys(make)
+            got = (r.returncode, f"{ak} is not a regular file" in r.stderr)
+        except subprocess.TimeoutExpired:
+            got = "hung"
+        check(f"refused: authorized_keys is {kind}", got, (2, True))
 
     print("-- setup: a sound device for the account")
     rc, out, _ = setup()
