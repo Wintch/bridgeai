@@ -127,6 +127,9 @@ class Box:
                   f"{self.root}/lib/modules/{KVER}/build/include", f"{self.root}/lib/modules/6.0-old/build/include"):
             os.makedirs(p)
         open(f"{self.root}/proc/modules", "w").close()
+        os.makedirs(f"{self.root}/usr/lib/x86_64-linux-gnu")
+        for lib in ("libGL.so.1", "libEGL.so.1", "libGLX.so.0"):
+            open(f"{self.root}/usr/lib/x86_64-linux-gnu/{lib}", "w").close()
         self.set_card("0x1b82")
         open(f"{self.root}/etc/modprobe.d/nvidia.conf", "w").write("install nvidia modprobe -i nvidia-current\n")
         stub = os.path.join(self.bin, "stub")
@@ -271,6 +274,11 @@ rc, out = b.run("30-verify.sh", FAKE_SMI=f"{NEW}\n{NEW}")
 check("verify passes with two cards on the same driver", rc == 0, out)
 rc, out = b.run("30-verify.sh", FAKE_SMI=OLD)
 check("verify fails when another driver is loaded", rc != 0 and "VERIFY FAILED" in out, out)
+egl = f"{b.root}/usr/lib/x86_64-linux-gnu/libEGL.so.1"
+os.remove(egl)
+rc, out = b.run("30-verify.sh")
+check("verify fails when a GL or EGL library is gone", rc != 0 and "missing libEGL.so.1" in out, out)
+open(egl, "w").close()
 
 # --- the way back ---
 shutil.copytree(b.d, b.d + "-failing", symlinks=True)

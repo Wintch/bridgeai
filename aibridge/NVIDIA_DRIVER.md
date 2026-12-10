@@ -62,9 +62,14 @@ is removed, which is what the way back is for.
   DKMS line: reading `dkms status` through `| grep -q` under `pipefail` could report a failure that was not there, in the
   rollback too. Fixed, with a test that fails without the fix. Run again after the fix: every check passed.
 
+- 2026-12-10, a Debian 13 VM with a GTX 1660 SUPER passed through, 580.178.04: running the `.run` again over a `.run`
+  install (to change to the `open` module) deleted `libEGL.so.1`, `libGL.so` and `libGLX.so`, which the first run had
+  installed itself. CUDA and NVENC kept working and Vulkan saw only the CPU. `--install-libglvnd` avoids it; on a normal
+  Debian these libraries come from packages (`20-install.sh` installs `libglvnd-dev` first). `30-verify.sh` checks them.
+
 ## Not tried
 
-Suspend and wake, Steam and VR after the change; the `open` module; a card other than Pascal; Ubuntu or another distribution;
+Suspend and wake, Steam and VR after the change; the `open` module on a real machine (only in that VM); a card other than Pascal; Ubuntu or another distribution;
 the rollback of these scripts on a real machine (only in the container).
 
 ## Rust drivers

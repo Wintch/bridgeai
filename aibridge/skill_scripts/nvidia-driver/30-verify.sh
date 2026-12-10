@@ -20,6 +20,9 @@ for c in "$R"/sys/class/drm/card*-*; do
 done
 [ $kms = 1 ] && ok "nvidia-drm drives the screen connectors (modesetting on)" \
   || { seen=" (but read the note on screen connectors)"; echo "  note no screen connector on nvidia-drm: fine on a machine with no monitor, not fine on a desktop"; }
+# A .run installed over another .run can take the generic GL/EGL libraries with it: CUDA still works, Vulkan sees no card.
+miss=""; for l in libGL.so.1 libEGL.so.1 libGLX.so.0; do [ -e "$R/usr/lib/x86_64-linux-gnu/$l" ] || miss="$miss $l"; done
+[ -z "$miss" ] && ok "GL and EGL libraries present" || no "missing$miss: as root, apt-get install --reinstall libgl1 libegl1 libglx0"
 if [ -n "${NVIDIA_TEST_IMAGE:-}" ]; then
   seen_by=$(docker run --rm --gpus all --entrypoint nvidia-smi "$NVIDIA_TEST_IMAGE" --query-gpu=driver_version --format=csv,noheader 2>&1)
   grep -qx "$want" <<<"$seen_by" && ok "a container sees driver $want" || no "a container does not see driver $want"
