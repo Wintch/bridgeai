@@ -61,7 +61,10 @@ else update-initramfs -u -k "$k" || rc=1; fi
 
 echo "== 6/6 check"
 [ "$(distro_version)" = "$old" ] || rc=1
-for p in $(awk '{print $1}' "$BK/packages.txt"); do [ -n "$(installed "$p")" ] || { echo "not installed: $p"; rc=1; }; done
+# the exact version: after a package update the upstream version can be the same and only the revision differ
+while read -r p v; do
+  [ "$(installed "$p" | awk '{print $2}')" = "$v" ] || { echo "not installed at $v: $p"; rc=1; }
+done < "$BK/packages.txt"
 installed nvidia-driver
 dkms status | grep -i nvidia || true
 grep -q "^nvidia[^/]*/$old, $k, .*: installed" <<<"$(dkms status)" || { echo "DKMS has no $old module installed for $k"; rc=1; }

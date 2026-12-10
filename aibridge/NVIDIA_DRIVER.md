@@ -21,7 +21,17 @@ them and test them after it, and keep their CUDA no newer than what the driver s
 
 ## Using the scripts
 
-Download `NVIDIA-Linux-x86_64-<version>.run` from NVIDIA, then:
+With the distribution's package (a newer point release, or a suite such as backports that is already a source):
+
+```
+./20-apt-update.sh [SUITE]          # root; what would change; installs nothing
+./10-backup.sh                      # root; saves the installed packages
+./20-apt-update.sh [SUITE] --yes    # root; restart after
+./30-verify.sh                      # your user
+./90-rollback.sh                    # root, if needed; the saved packages again, offline
+```
+
+With NVIDIA's installer, download `NVIDIA-Linux-x86_64-<version>.run` from NVIDIA, then:
 
 ```
 ./00-preflight.sh NVIDIA-Linux-x86_64-<version>.run      # your user; changes nothing; builds the module in a temporary folder
@@ -66,6 +76,9 @@ is removed, which is what the way back is for.
   install (to change to the `open` module) deleted `libEGL.so.1`, `libGL.so` and `libGLX.so`, which the first run had
   installed itself. CUDA and NVENC kept working and Vulkan saw only the CPU. `--install-libglvnd` avoids it; on a normal
   Debian these libraries come from packages (`20-install.sh` installs `libglvnd-dev` first). `30-verify.sh` checks them.
+
+- `20-apt-update.sh` (the distribution's package) was added after the guest bot, with no script for that path, wrote its own
+  `apt` commands, and one of them would have named packages that are not installed.
 
 ## Not tried
 

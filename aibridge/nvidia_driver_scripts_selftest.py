@@ -39,6 +39,19 @@ elif name == "apt-get":
     if "autoremove" in a:
         if any(st == "rc" and p == "nvidia-driver" for st, p, _ in db()):
             print("Remv nvidia-support [1]")
+    elif "-s" in a and "install" in a:
+        if os.environ.get("FAKE_NEWER"):
+            print(f"Inst nvidia-driver [550.1.01-2] ({os.environ['FAKE_NEWER']} Debian Backports [amd64])")
+        if os.environ.get("FAKE_APT_REMOVES"):
+            print("Remv something-else [1]")
+        if os.environ.get("FAKE_APT_KERNEL"):
+            print("Inst linux-image-9.9 (9.9-1 Debian [amd64])")
+    elif a[0] == "install" and "--allow-downgrades" not in a and os.environ.get("FAKE_NEWER"):
+        log()
+        v = os.environ["FAKE_NEWER"]
+        wanted = set(a)
+        save([[st, p, v if p in wanted else old] for st, p, old in db()])
+        open(F + "/deb-new", "w").close()
     elif "-s" in a:
         if os.environ.get("FAKE_SIM_FAILS"):
             sys.exit(100)
@@ -64,8 +77,9 @@ elif name == "apt-get":
         log(" [one-kernel]" if os.path.exists(R + "/etc/dkms/framework.conf.d/zz-nvidia-rollback.conf") else " [all-kernels]")
         if os.environ.get("FAKE_APT_FAILS"):
             sys.exit(100)
-        back = {os.path.basename(x).split("_")[0] for x in a if x.endswith(".deb")}
-        save([[("ii" if p in back else st), p, v] for st, p, v in db()])
+        back = dict(os.path.basename(x).split("_")[:2] for x in a if x.endswith(".deb"))
+        keep = back if not os.environ.get("FAKE_STAYS_NEW") else {}
+        save([[("ii" if p in back else st), p, keep.get(p, v)] for st, p, v in db()])
     else:
         log()
 elif name == "apt-mark":
@@ -75,6 +89,8 @@ elif name == "apt-mark":
         log()
 elif name == "dkms":
     if a[0] == "status":
+        if os.path.exists(F + "/deb-new") and not os.environ.get("FAKE_NO_NEW_MODULE"):
+            print(f"nvidia-current/560.3.03, {os.uname().release}, x86_64: installed")
         if os.path.exists(F + "/new-installed"):
             print(f"nvidia/580.2.02, {os.uname().release}, x86_64: installed")
         if not os.environ.get("FAKE_NO_OLD_MODULE"):
@@ -332,6 +348,51 @@ rc, out = f.run("90-rollback.sh", FAKE_NO_OLD_MODULE="1")
 check("packages back but no module built ends in an error too", rc != 0 and "ROLLBACK DONE" not in out and "DKMS has no" in out, out)
 f.close()
 b.close()
+
+# --- the distribution-package way ---
+NEWER = "560.3.03-1~bpo13+1"
+g = Box()
+rc, out = g.run("20-apt-update.sh", "trixie-backports", FAKE_NEWER=NEWER)
+check("apt update: without --yes it shows the change and installs nothing",
+      rc == 0 and f"550.1.01-2 -> {NEWER}" in out and "apt-get install -y" not in g.calls(), out)
+rc, out = g.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER)
+check("apt update: refused without a backup", rc != 0 and "10-backup.sh first" in out and "apt-get install -y" not in g.calls(), out)
+rc, out = g.run("20-apt-update.sh", "--yes")
+check("apt update: nothing newer is said, not an error", rc == 0 and "Nothing newer" in out, out)
+g.run("10-backup.sh")
+for var, said in (("FAKE_APT_REMOVES", "also remove: something-else"), ("FAKE_APT_KERNEL", "another kernel")):
+    rc, out = g.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER, **{var: "1"})
+    check(f"apt update: refused when apt would {said}", rc != 0 and said in out and "apt-get install -y" not in g.calls(), out)
+open(f"{g.root}/boot/vmlinuz-99.0", "w").close()
+rc, out = g.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER)
+check("apt update: refused with a newer kernel waiting", rc != 0 and "restart first" in out and "apt-get install -y" not in g.calls(), out)
+os.remove(f"{g.root}/boot/vmlinuz-99.0")
+shutil.copytree(g.d, g.d + "-nomodule", symlinks=True)
+open(f"{g.fake}/calls", "w").close()
+rc, out = g.run("20-apt-update.sh", "trixie-backports", "--yes", FAKE_NEWER=NEWER)
+calls = g.calls()
+check("apt update: installs the whole stack from the suite",
+      rc == 0 and "UPDATE DONE" in out and "apt-get install -y -t trixie-backports" in calls and "libcuda1:amd64" in calls, out + calls)
+check("apt update: packages that were not manual stay automatic",
+      "apt-mark auto libcuda1" in calls and "libnvidia-ml1" not in "".join(l for l in calls.splitlines() if l.startswith("apt-mark auto")), calls)
+rc, out = g.run("30-verify.sh", FAKE_SMI="560.3.03")
+check("verify finds a Debian module (DKMS calls it nvidia-current)", rc == 0 and "VERIFY OK" in out, out)
+rc, out = g.run("90-rollback.sh", FAKE_STAYS_NEW="1")
+check("rollback that leaves a package at the new version says so", rc != 0 and "not installed at 550.1.01-2" in out, out)
+rc, out = g.run("90-rollback.sh")
+check("rollback after an apt update reinstalls the saved packages", rc == 0 and "ROLLBACK DONE" in out and "--allow-downgrades" in g.calls(), out)
+h = Box.__new__(Box)
+h.d = g.d + "-nomodule"
+h.fake, h.root, h.bin = (os.path.join(h.d, x) for x in ("fake", "root", "bin"))
+h.bk = f"{h.root}/var/backups/nvidia-driver"
+for n in os.listdir(h.bin):
+    if n != "stub":
+        os.remove(os.path.join(h.bin, n))
+        os.symlink(os.path.join(h.bin, "stub"), os.path.join(h.bin, n))
+rc, out = h.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER, FAKE_NO_NEW_MODULE="1")
+check("apt update: no module built says not to restart", rc != 0 and "do not restart" in out and "UPDATE DONE" not in out, out)
+h.close()
+g.close()
 
 # --- the skill points at what exists ---
 skill = open(os.path.join(HERE, "SKILL_nvidia_driver.md"), encoding="utf-8").read()

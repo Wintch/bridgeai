@@ -10,8 +10,8 @@ bad=0; ok() { echo "  ok   $*"; }; no() { echo "  FAIL $*"; bad=1; }
 v=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | sort -u)   # one line per card
 [ "$v" = "$want" ] && ok "driver $v loaded" || no "driver is '$v', expected $want"
 # (read whole first: with pipefail, `... | grep -q` fails when grep stops reading before the writer ends)
-grep -q "nvidia/$want.*$(uname -r).*installed" <<<"$(dkms status 2>/dev/null)" \
-  && ok "DKMS has the module for this kernel" || no "DKMS does not list nvidia/$want for $(uname -r)"
+grep -q "^nvidia[^/]*/$want, $(uname -r), .*installed" <<<"$(dkms status 2>/dev/null)" \
+  && ok "DKMS has the module for this kernel" || no "DKMS does not list the $want module for $(uname -r)"
 # /sys/module/nvidia_drm/parameters/modeset is readable by root only: look at the screen connectors, which exist
 # only with modesetting on. A machine with no monitor has nothing to check here.
 kms=0; seen=""

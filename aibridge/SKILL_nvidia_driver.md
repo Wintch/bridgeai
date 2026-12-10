@@ -1,7 +1,7 @@
 ---
 name: nvidia-driver
 description: "NVIDIA driver on a person's own Linux machine: what is installed, which version is the newest today, which branch the card can use, how to install it with a way back, and what the Rust drivers (Nova, nvdriver) can and cannot do. Triggers: actualizá el driver de nvidia, qué driver de nvidia hay, volvé al driver anterior, update my nvidia driver, nvidia rollback, обнови драйвер nvidia, откатить драйвер."
-version: 1.0.0
+version: 1.1.0
 author: operator
 license: MIT
 platforms: [linux]
@@ -59,12 +59,32 @@ CUDA 13.0). After a driver change, restart the GPU containers and test them agai
 The distribution's package first. NVIDIA's `.run` installer only when no package carries the version they need: it lives outside
 the package manager, and DKMS must rebuild it on every kernel update.
 
-## 5. The `.run` installer on Debian: the scripts
+## 5. Updating on Debian: the scripts
 
-Done once end to end on a desktop (Debian 13, kernel 6.12, a Pascal GeForce, Debian's 550 replaced by 580.196.11). On other
-distributions the scripts do not apply; on other cards say it is untried. Give them the scripts as files, never retyped:
+On other distributions the scripts do not apply; on other cards say it is untried. Give them the scripts as files, never
+retyped, and do not write your own `apt` commands for this: the list of section 1 also names removed and never installed
+packages, and apt fails on them.
 `tar czf /workdir/descargas/nvidia-driver-scripts.tgz -C /root/.hermes/skills/devops/nvidia-driver scripts` and send that file.
 Read any of them with `skill_view("nvidia-driver", "scripts/<name>")`.
+
+### The distribution's package
+
+`SUITE` is optional, e.g. `trixie-backports` when it is already one of their sources.
+
+| step | who | command |
+|---|---|---|
+| 1 what would change (refreshes the package lists, installs nothing) | root | `./20-apt-update.sh [SUITE]` |
+| 2 save the way back, offline | root | `./10-backup.sh` |
+| 3 update | root | `./20-apt-update.sh [SUITE] --yes`, then restart |
+| 4 verify, with the version step 3 installed | person | `./30-verify.sh` |
+| way back, if anything is wrong; text console | root | `./90-rollback.sh`, restart |
+
+"Nothing newer" is a normal answer: say which version NVIDIA has (section 2) and that their distribution does not package it
+yet. The script refuses an update that would remove other packages or bring another kernel.
+
+### NVIDIA's `.run`
+
+Done once end to end on a desktop (Debian 13, kernel 6.12, a Pascal GeForce, Debian's 550 replaced by 580.196.11).
 
 | step | who | command |
 |---|---|---|

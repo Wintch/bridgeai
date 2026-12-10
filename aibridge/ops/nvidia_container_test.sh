@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the NVIDIA driver scripts (skill_scripts/nvidia-driver) for real in a throwaway Debian 13 container: the
 # distribution's driver is installed, backed up, replaced by the .run (DKMS builds for the host's kernel) and
-# brought back with the network disconnected, twice. Only what needs a real machine is replaced: systemctl,
+# brought back with the network disconnected, twice; then updated from backports with 20-apt-update.sh and brought back. Only what needs a real machine is replaced: systemctl,
 # modprobe, rmmod, nvidia-smi. A container sees the modules loaded on its host, so the installer is also told to go on
 # with a driver already running and not to load the new one. No card is used and nothing on this machine changes.
 #   ops/nvidia_container_test.sh /path/NVIDIA-Linux-x86_64-<version>.run [debian-version-to-expect]
@@ -59,5 +59,24 @@ for n in 1 2; do
   check "rollback $n: no package of the stack left marked manual" '! comm -13 "$log/manual.before" "$log/manual.after$n" | grep -qiE "nvidia|cuda|nvcuvid"'
   check "rollback $n: dpkg is consistent" '[ -z "$(x "dpkg --audit")" ]'
 done
+
+# the distribution's way: a newer package revision from backports, and the same way back
+docker network connect bridge "$name" || exit 1
+step "backports as a source, and a fresh backup" '
+  printf "Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie-backports\nComponents: main contrib non-free non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n" > /etc/apt/sources.list.d/backports.sources
+  ./10-backup.sh' backports; check "backup before the update succeeds" '[ $rc = 0 ]'
+step "what the update would change" './20-apt-update.sh trixie-backports' preview; check "preview succeeds and installs nothing" '[ $rc = 0 ] && [ "$(ver)" = "$old" ]'
+sed 's/^/   /' "$log/preview.log" | tail -4
+step "package update" './20-apt-update.sh trixie-backports --yes' update; check "update succeeds" '[ $rc = 0 ]'
+[ $rc = 0 ] || tail -25 "$log/update.log"
+check "nvidia-driver moved to the backports revision" '[[ $(ver) == *bpo* ]]'
+check "verify agrees on DKMS after the update" 'grep -q "ok   DKMS" <<<"$(x "./30-verify.sh")"'
+docker network disconnect bridge "$name" || exit 1
+step "rollback of the update, no network" './90-rollback.sh' rollback3; check "rollback of the update succeeds" '[ $rc = 0 ]'
+[ $rc = 0 ] || tail -25 "$log/rollback3.log"
+check "nvidia-driver back at $old" '[ "$(ver)" = "$old" ]'
+x 'apt-mark showmanual | sort' > "$log/manual.after3"
+check "no package of the stack left marked manual" '! comm -13 "$log/manual.before" "$log/manual.after3" | grep -qiE "nvidia|cuda|nvcuvid"'
+check "dpkg is consistent" '[ -z "$(x "dpkg --audit")" ]'
 
 echo; [ $fails = 0 ] && echo "ALL OK (logs in $log)" || { echo "$fails FAILED (logs in $log)"; exit 1; }
