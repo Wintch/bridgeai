@@ -246,12 +246,186 @@ os.system(f"rm -rf {SPOOL}")
 n = br.tick([bad, good], store, ssh, notify, T)
 check("a person whose queue cannot be read is skipped; the other is served", n["skipped"] == 1 and n["submitted"] == 1 and open(os.path.join(bad["workdir"], "background", "queue.json")).read() == "{broken" and not bg.alive(bad["workdir"], T + 1), n)
 
+# ---- review round: one person's files can fail ANY way and the others still go (the person's bot owns those files)
+def flaky_store(fail_for, ops=("claim", "submitted", "finish", "dropped", "beat")):
+    def st(wd, op, **a):
+        if op in ops and wd == fail_for:
+            raise OSError("not a folder: " + wd)
+        return store(wd, op, **a)
+    return st
+
+
+for op in ("claim", "submitted", "finish", "dropped"):
+    os.system(f"rm -rf {SPOOL}")
+    pa, pb = person("iso-a-" + op), person("iso-b-" + op)
+    for pp in (pa, pb):
+        bg.add(pp["workdir"], "tarea de " + pp["stack"], T)
+    if op != "claim":                       # the failing step needs something to act on: a sent task, a result, a cancelled one
+        br.tick([pa, pb], store, ssh, notify, T)
+        if op == "finish":
+            run_worker()
+        if op == "dropped":
+            bg.cancel(pa["workdir"], "b1", T + 1)
+        if op == "submitted":
+            bg.add(pa["workdir"], "otra", T + 2)
+    told.clear()
+    n = br.tick([pa, pb], flaky_store(pa["workdir"], (op,)), ssh, notify, T + 5)
+    ok = n["skipped"] >= 1
+    if op == "claim":
+        ok = ok and bg.read(pb["workdir"])["tasks"][0]["state"] == "sent"
+    if op == "finish":
+        ok = ok and bg.read(pb["workdir"])["tasks"][0]["state"] == "done" and any(s == "iso-b-finish" for s, _ in told)
+    check(f"a person whose `{op}` fails is skipped; the other person is still carried and told", ok, (n, told))
+os.system(f"rm -rf {SPOOL}")
+pa, pb = person("raise-a"), person("raise-b")
+for pp in (pa, pb):
+    bg.add(pp["workdir"], "t", T)
+n = br.tick([pa, pb], flaky_store(pa["workdir"], ("beat",)), ssh, notify, T)
+check("a person whose heartbeat fails is not carried either (their files are broken), the other is", n["skipped"] == 1 and n["submitted"] == 1
+      and bg.read(pa["workdir"])["tasks"][0]["state"] == "queued" and bg.read(pb["workdir"])["tasks"][0]["state"] == "sent", n)
+lone = person("lone")
+bg.add(lone["workdir"], "x", T)
+bg.add(lone["workdir"], "buena", T)
+q = json.load(open(os.path.join(lone["workdir"], "background", "queue.json")))
+q["tasks"][0]["prompt"] = "\ud800"                   # valid JSON, not encodable as UTF-8
+open(os.path.join(lone["workdir"], "background", "queue.json"), "w").write(json.dumps(q))
+good2 = person("good2")
+bg.add(good2["workdir"], "y", T)
+os.system(f"rm -rf {SPOOL}")
+n = br.tick([lone, good2], store, ssh, notify, T)
+check("a hand-edited task with a lone surrogate is dropped as junk: the person's good task and the other person are served", n["skipped"] == 0
+      and [t["prompt"] for t in bg.read(lone["workdir"])["tasks"]] == ["buena"] and bg.read(lone["workdir"])["tasks"][0]["state"] == "sent"
+      and bg.read(good2["workdir"])["tasks"][0]["state"] == "sent", n)
+check("and the ssh transport itself refuses text that is not UTF-8 instead of crashing", ssh.submit("w" + "12" * 8, "\ud800", 60).startswith("refused"))
+# a folder swapped for a link (res/) and a lock held by the bot do not stop the tick either
+sw = person("swapped")
+bg.add(sw["workdir"], "z", T)
+bg.claim(sw["workdir"], "b1", "w" + "77" * 8, T)
+shutil_rm = os.path.join(sw["workdir"], "background", "res")
+os.rmdir(shutil_rm)
+os.symlink(tmp, shutil_rm)
+ok_p = person("okp")
+bg.add(ok_p["workdir"], "w", T)
+os.system(f"rm -rf {SPOOL}")
+n = br.tick([sw, ok_p], store, ssh, notify, T)
+check("a `res` folder swapped for a link: that person is skipped, the tick goes on", n["skipped"] >= 1 and bg.read(ok_p["workdir"])["tasks"][0]["state"] == "sent", n)
+bg.LOCK_WAIT_S = 0.3
+hold = person("locked")
+bg.add(hold["workdir"], "q", T)
+import subprocess
+holder = subprocess.Popen([sys.executable, "-c", "import fcntl,os,sys,time;fd=os.open(sys.argv[1],os.O_RDWR);fcntl.lockf(fd,fcntl.LOCK_EX);print('held',flush=True);time.sleep(30)",
+                           os.path.join(hold["workdir"], "background", ".lock")], stdout=subprocess.PIPE, text=True)
+holder.stdout.readline()                                        # the bot's process holds the lock
+t0 = time.time()
+ok_q = person("okq")
+bg.add(ok_q["workdir"], "w", T)
+os.system(f"rm -rf {SPOOL}")
+n = br.tick([hold, ok_q], store, ssh, notify, T)
+holder.kill()
+holder.wait()
+check("a lock the bot holds does not hang the tick: that person times out, the other is served", time.time() - t0 < 10 and n["skipped"] >= 1
+      and bg.read(ok_q["workdir"])["tasks"][0]["state"] == "sent", n)
+bg.LOCK_WAIT_S = 5
+
+# ---- the bridge's own cap: what the person's file says is not trusted
+os.system(f"rm -rf {SPOOL}")
+flood = person("flood")
+q = {"v": 1, "next": 1000, "day": "2027-01-01", "today": 0, "tasks": [{"id": f"b{i}", "state": "queued", "prompt": "p", "title": "t", "created": T, "timeout": 600}
+                                                                  for i in range(1, 700)]}
+os.makedirs(os.path.join(flood["workdir"], "background"), exist_ok=True)
+open(os.path.join(flood["workdir"], "background", "queue.json"), "w").write(json.dumps(q))
+memo = {}
+sent_total = 0
+for i in range(200):                                            # many ticks, the worker finishing everything each time
+    n = br.tick([flood], store, ssh, notify, T + i * 60, memo=memo)
+    sent_total += n["submitted"]
+    run_worker()
+check("a hand-written queue of 700 is carried only up to the bridge's own daily cap (600)", sent_total == br.DAY_BACKSTOP and memo["carried"]["flood"] == br.DAY_BACKSTOP, (sent_total, memo))
+
+# ---- fairness: a freed slot goes to the person with the fewest in flight, not always to the first in the list
+os.system(f"rm -rf {SPOOL}")
+fa, fb, fc = person("fa"), person("fb"), person("fc")
+for pp in (fa, fb):
+    for i in range(10):
+        bg.add(pp["workdir"], f"t{i}", T)
+br.tick([fa, fb, fc], store, ssh, notify, T)
+inf = lambda pp: len([t for t in bg.read(pp["workdir"])["tasks"] if t["state"] == "sent"])
+check("two people with backlogs hold the 8 slots (4 and 4)", (inf(fa), inf(fb)) == (4, 4))
+bg.add(fc["workdir"], "late arrival", T + 1)
+for stack in (fa, fb):                                          # one task of each finishes, freeing two slots
+    first = next(t for t in bg.read(stack["workdir"])["tasks"] if t["state"] == "sent")
+    run_worker()
+    break
+br.tick([fa, fb, fc], store, ssh, notify, T + 2)
+br.tick([fa, fb, fc], store, ssh, notify, T + 3)
+check("the third person, arriving later, gets a slot as soon as the runner frees some (fewest in flight first)", inf(fc) == 1, (inf(fa), inf(fb), inf(fc)))
+
+# ---- an outage of the worker is not task age
+class Held:
+    """The worker answers, holds the task as `running`, never finishes it (a stuck runner)."""
+    def ping(self): return True
+    def submit(self, remote, prompt, timeout): return "ok"
+    def results(self, remotes): return {x: {"state": "running"} for x in remotes}
+    def forget(self, remotes): pass
+
+
+class Out(Held):
+    def ping(self): raise br.TransportError("down")
+
+
+og = person("outage")
+bg.add(og["workdir"], "larga", T)
+memo = {}
+br.tick([og], store, Held(), notify, T, memo=memo)
+for i in range(1, 4):
+    br.tick([og], store, Held(), notify, T + 60 * i, memo=memo)
+k = 5
+while k < 180:                                                  # the worker VM is out of reach for 3 hours; the ticks keep coming
+    br.tick([og], store, Out(), notify, T + 60 * k, memo=memo)
+    k += 1
+back = T + 60 * 180
+n = br.tick([og], store, Held(), notify, back, memo=memo)
+check("after an outage a task the worker still holds is NOT declared lost on the first tick back", n["lost"] == 0 and bg.read(og["workdir"])["tasks"][0]["state"] == "sent", n)
+lost = 0
+for i in range(1, br.LOST_MAX_S // 60 + 10):
+    lost += br.tick([og], store, Held(), notify, back + 60 * i, memo=memo)["lost"]
+check("and a task really stuck is lost once the grace (2 h 10 after the outage) is over", lost == 1 and bg.read(og["workdir"])["tasks"][0]["status"] == "lost", lost)
+og2 = person("outage2")
+bg.add(og2["workdir"], "larga", T)
+br.tick([og2], store, Held(), notify, T)
+n = br.tick([og2], store, Held(), notify, T + br.LOST_MAX_S + 60)
+check("without any outage a stuck task is lost after LOST_MAX_S as before", n["lost"] == 1, n)
+
+# ---- cancel of a task the runner already started: `drop` stays until the worker lets go of it
+os.system(f"rm -rf {SPOOL}")
+rc_ = person("cancelrun")
+bg.add(rc_["workdir"], "ya corre", T)
+br.tick([rc_], store, ssh, notify, T)
+rem = bg.read(rc_["workdir"])["tasks"][0]["remote"]
+os.rename(os.path.join(R.folders(SPOOL)["inbox"], rem + ".json"), os.path.join(R.folders(SPOOL)["running"], rem + ".json"))    # the runner took it
+bg.cancel(rc_["workdir"], "b1", T + 1)
+br.tick([rc_], store, ssh, notify, T + 2)
+check("a cancelled task that is running stays in `drop` (the worker cannot forget it yet)", bg.view(rc_["workdir"])["drop"] == [rem])
+os.rename(os.path.join(R.folders(SPOOL)["running"], rem + ".json"), os.path.join(R.folders(SPOOL)["done"], rem + ".json"))        # it finished
+open(os.path.join(R.folders(SPOOL)["done"], rem + ".json"), "w").write(json.dumps({"status": "ok", "secs": 1, "output": "late"}))
+br.tick([rc_], store, ssh, notify, T + 3)
+check("when it has finished the next tick forgets its result and clears `drop`", bg.view(rc_["workdir"])["drop"] == [] and os.listdir(R.folders(SPOOL)["done"]) == [])
+old = os.path.join(R.folders(SPOOL)["done"], "w" + "55" * 8 + ".json")
+open(old, "w").write("{}")
+os.utime(old, (T - 5 * 86400, T - 5 * 86400))
+W._sweep(SPOOL, T)
+check("the worker sweeps a finished result nobody fetched for 3 days", not os.path.exists(old))
+open(old, "w").write("{}")
+os.utime(old, (T - 3600, T - 3600))
+W._sweep(SPOOL, T)
+check("and keeps a recent one", os.path.exists(old))
+
 # ---- the forced command's grammar (no shell, strict ids, limits)
 rid = "w" + "ab" * 8
 os.system(f"rm -rf {SPOOL}")
 H = lambda cmd, data=b"": W.handle(cmd, data, SPOOL)
 check("bad commands exit 2", all(H(c)[0] == 2 for c in ("", "ls", "ping extra", "ping; id", "submit", f"submit {rid}", f"submit {rid} abc", f"submit {rid.upper()} 60", "submit w123 60",
-      f"submit {rid} 60 extra", "results", f"results {rid};id", "forget", "forget ../x", "results " + " ".join([rid] * 17), f"results  {rid}", "$(id)", "ping\nid")), [H(c) for c in ("", "ls")])
+      f"submit {rid} 60 extra", "results", f"results {rid};id", "results abc", "results w123", "results W" + "ab" * 8, "forget", "forget ../x", "forget abc123", "forget w" + "AB" * 8, "results " + " ".join([rid] * 17), f"results  {rid}", "$(id)", "ping\nid")), [H(c) for c in ("", "ls")])
 check("ping counts", H("ping") == (0, {"inbox": 0, "running": 0, "done": 0, "ok": True}))
 check("submit: ok; again: existing", H(f"submit {rid} 60", b"hola") == (0, {"ok": True}) and H(f"submit {rid} 60", b"hola") == (0, {"ok": True, "existing": True}))
 check("submit: the runner's rules come back as refused (timeout out of range)", H("submit w" + "cd" * 8 + " 99999", b"x")[1].get("refused", "").startswith("timeout"))

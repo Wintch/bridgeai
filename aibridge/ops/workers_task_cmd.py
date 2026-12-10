@@ -19,12 +19,14 @@ import json
 import os
 import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import oneshot_runner as R   # noqa: E402
 
 ID = re.compile(r"w[0-9a-f]{16}")
 MAX_IDS = 16
+DONE_KEEP_S = 3 * 86400       # a finished task nobody asked for (cancelled while it ran, a bridge that never came back) is swept after this
 MAX_WAITING = 100             # tasks in inbox/: a bridge that floods the worker is told "busy"
 STDIN_MAX = R.MAX_PROMPT * 4 + 16   # bytes: 8000 characters of UTF-8 at most
 
@@ -37,6 +39,22 @@ def _path(root, folder, tid):
     return os.path.join(root, folder, tid + ".json")
 
 
+def _sweep(root, now=None):
+    """Remove finished results older than DONE_KEEP_S: the bridge forgets what it fetched, but a task cancelled while it ran leaves one."""
+    now = now or time.time()
+    d = os.path.join(root, "done")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return
+    for name in names:
+        try:
+            if name.endswith(".json") and now - os.stat(os.path.join(d, name)).st_mtime > DONE_KEEP_S:
+                os.unlink(os.path.join(d, name))
+        except OSError:
+            pass
+
+
 def handle(cmd, stdin_bytes=b"", root=None):
     """(exit code, dict) for one command string. Never raises for a bad command: it answers {"ok": false, "error": ...} and exit 2."""
     root = root or _spool()
@@ -46,6 +64,7 @@ def handle(cmd, stdin_bytes=b"", root=None):
         return 2, {"ok": False, "error": "bad command"}
     f = R.folders(root)
     if verb == "ping" and not args:
+        _sweep(root)
         return 0, dict(R.counts(root), ok=True)
     if verb == "submit" and len(args) == 2 and ID.fullmatch(args[0]) and args[1].isdigit():
         if len(stdin_bytes) > STDIN_MAX:

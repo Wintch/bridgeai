@@ -28,9 +28,11 @@ itself goes through the person's notice hours and push (avisos.py, kind `trabajo
 """
 import datetime
 import fcntl
+import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -46,6 +48,7 @@ HOLD_MAX_S = 6 * 3600            # al_final: a finished task is told after this 
 KEEP_DAYS = 14                   # finished tasks stay listed this long
 KEEP_MAX = 200                   # and never more than this many finished ones
 READ_MAX = 64 * 1024 * 1024
+LOCK_WAIT_S = 5                  # a lock held longer than this (the person's bot may hold it on purpose) is an error, not a hang
 LIVE = ("queued", "sent")
 MODES = ("cada", "al_final")
 PUSH = ("siempre", "horario", "nunca")
@@ -87,14 +90,39 @@ def _day(now, tz):
     return datetime.datetime.fromtimestamp(now, _zone(tz)).date().isoformat()
 
 
+def _read_file(path, cap):
+    """The bytes of a regular file opened WITHOUT following a link (the person's bot owns these folders and may swap a file for a link
+    to something the reader can see but the person cannot): None when missing, a link, not a regular file, or bigger than `cap`."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        chunks, left = [], cap + 1
+        while left > 0:
+            b = os.read(fd, min(65536, left))
+            if not b:
+                break
+            chunks.append(b)
+            left -= len(b)
+        data = b"".join(chunks)
+        return data if len(data) <= cap else None
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
 def _json(path, cap):
     """A JSON object from a file, or None (missing, too big, not JSON, not an object, a link)."""
+    raw = _read_file(path, cap)
+    if raw is None:
+        return None
     try:
-        if os.path.islink(path) or os.path.getsize(path) > cap:
-            return None
-        with open(path, encoding="utf-8") as f:
-            d = json.load(f)
-    except (OSError, ValueError):
+        d = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeError):
         return None
     return d if isinstance(d, dict) else None
 
@@ -139,8 +167,14 @@ def _dirs(wd):
 
 
 def _valid_task(t):
-    return (isinstance(t, dict) and isinstance(t.get("id"), str) and ID_RE.fullmatch(t["id"]) and t.get("state") in
-            ("queued", "sent", "done", "failed", "cancelled") and isinstance(t.get("prompt", ""), str))
+    if not (isinstance(t, dict) and isinstance(t.get("id"), str) and ID_RE.fullmatch(t["id"]) and t.get("state") in
+            ("queued", "sent", "done", "failed", "cancelled") and isinstance(t.get("prompt", ""), str)):
+        return False
+    try:                                  # a lone surrogate is valid JSON but cannot be written back as UTF-8: a hand-edited entry, dropped
+        json.dumps(t, ensure_ascii=False).encode("utf-8")
+    except (ValueError, TypeError):
+        return False
+    return True
 
 
 def _norm(t):
@@ -188,7 +222,15 @@ def mutate(wd, fn):
     d, path, lock, _ = _paths(wd)
     fd = os.open(lock, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
-        fcntl.lockf(fd, fcntl.LOCK_EX)
+        end = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= end:
+                    raise OSError("background queue locked: " + path)
+                time.sleep(0.05)
         if unreadable(wd):
             raise OSError("background queue unreadable: " + path)
         q = read(wd)
@@ -215,7 +257,11 @@ def mutate(wd, fn):
 
 
 def _prune(q, now):
-    done = [t for t in q["tasks"] if t["state"] in ("done", "failed", "cancelled") and not t["drop"]]
+    """Old finished tasks go (KEEP_DAYS, KEEP_MAX); one the person was never told about stays until it is told, or 4 times as long."""
+    def prunable(t):
+        return t["state"] in ("done", "failed", "cancelled") and not t["drop"] and (t["notified"] or t["state"] == "cancelled" or
+                                                                                  (t.get("finished_at") or t.get("created") or now) < now - 4 * KEEP_DAYS * 86400)
+    done = [t for t in q["tasks"] if prunable(t)]
     old = {t["id"] for t in done if (t.get("finished_at") or t.get("created") or now) < now - KEEP_DAYS * 86400}
     extra = sorted(done, key=lambda t: t.get("finished_at") or t.get("created") or 0)[:-KEEP_MAX] if len(done) > KEEP_MAX else []
     old |= {t["id"] for t in extra}
@@ -277,23 +323,21 @@ def _light(t):
     return {k: t.get(k) for k in ("id", "state", "title", "lote", "created", "finished_at", "secs", "status", "push", "lang")}
 
 
-def listing(wd):
+def listing(wd, tz=None):
     q = read(wd)
-    return {"tasks": [_light(t) for t in q["tasks"]], "mode": mode(wd), "today": q["today"],
+    today = q["today"] if q["day"] == _day(time.time(), tz) else 0       # the counter resets inside `add`: do not show yesterday's
+    return {"tasks": [_light(t) for t in q["tasks"]], "mode": mode(wd), "today": today,
             "max_queued": MAX_QUEUED, "max_day": MAX_PER_DAY}
 
 
 def result_text(wd, tid):
     if not ID_RE.fullmatch(str(tid)):
         return None
-    path = os.path.join(_paths(wd)[3], tid + ".md")
-    try:
-        if os.path.islink(path) or os.path.getsize(path) > RES_CAP * 4 + 4096:
-            return None
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read()
-    except OSError:
+    res = _paths(wd)[3]
+    if os.path.islink(res) or os.path.islink(os.path.dirname(res)):
         return None
+    raw = _read_file(os.path.join(res, tid + ".md"), RES_CAP * 4 + 4096)
+    return None if raw is None else raw.decode("utf-8", "replace")
 
 
 def get(wd, tid):
@@ -461,6 +505,8 @@ def notice_text(tasks, lang, lote=None, first_result=None):
     badtxt = t["many_bad"].format(n=len(bad)) if bad else ""
     head = (t["lote"].format(lote=lote, ok=len(ok), bad=badtxt, ids=ids) if lote
             else t["many"].format(ok=len(ok), bad=badtxt, ids=ids))
+    if not ok:
+        head = head.replace("✅", "⚠️", 1)                 # nothing succeeded: not a check mark
     return head + "\n" + t["ask"].format(id=(ok or tasks)[0]["id"])
 
 
@@ -489,7 +535,9 @@ def notices(wd, now=None, base=None):
         first = result_text(wd, ts[0]["id"]) if len(ts) == 1 and ts[0]["state"] == "done" else None
         if first:
             first = first.split("\n\n", 1)[1] if "\n\n" in first else first
-        out.append({"key": ("lote:" + name if name else "b:" + ",".join(x["id"] for x in ts)), "ids": [x["id"] for x in ts], "lote": name,
+        ids = [x["id"] for x in ts]
+        digest = hashlib.sha1(",".join(ids).encode()).hexdigest()[:12]          # a name used again for a later wave is another group
+        out.append({"key": ("lote:" + name + ":" + digest if name else "b:" + digest), "ids": ids, "lote": name,
                     "text": notice_text(ts, lang, name, first), "push": _push_of(ts), "lang": lang})
     return out
 

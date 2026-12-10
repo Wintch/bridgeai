@@ -213,7 +213,7 @@ def load_catalog(root):
 # English is the canonical gateway verb; the older names stay accepted (gateway.py VERB_EN, the same pairs)
 OLDER_VERBS = {"desktop": "escritorio", "place": "lugar", "machine": "maquina", "notice": "aviso", "notices": "avisos", "tasks": "tareas",
                "map": "mapa", "data": "dato", "services": "servicios", "download": "bajar", "links": "enlaces", "idle": "ocio",
-               "channel": "canal", "electricity": "electricidad", "vehicles": "vehiculos", "models": "modelos"}
+               "channel": "canal", "electricity": "electricidad", "vehicles": "vehiculos", "models": "modelos", "background": "fondo"}
 
 
 def load_command_map(root):

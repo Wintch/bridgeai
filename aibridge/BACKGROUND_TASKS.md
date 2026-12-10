@@ -17,7 +17,7 @@ them or one by one, inside their notice hours. More tasks can be piled on meanwh
    worker.py bg-tick  (a timer, every minute, never wakes a stack)
      1. heartbeat -> background/bridge.json   (`add` refuses to promise anything when it is older than 10 minutes)
      2. results back  <---- ssh, one forced command ----  task worker VM:  ops/workers_task_cmd.py -> ops/oneshot_runner.py
-     3. new tasks out ----> (fair: 4 per person, 8 in all, oldest first, one person after the other)   hermes -z in a guest container
+     3. new tasks out ----> (fair: 4 per person, 8 in all; a freed slot goes to whoever has the fewest in flight)   hermes -z in a guest container
      4. due notices -> avisos.py (hours and push) -> the person's own bot, or held for the morning / the next message
 ```
 
@@ -64,14 +64,19 @@ The task worker never calls the LAN: the bridge pulls results; nothing is pushed
 | Symptom | Reading it |
 |---|---|
 | `gateway background add` says it cannot carry tasks | no heartbeat for 10 min: the timer is off, the machine is down, or this person's queue file is unreadable (the events say `person skipped`) |
-| tasks stay "en cola" | the worker VM does not answer (`worker_down` in `background_tick` events), or 8 tasks are already in flight |
+| tasks stay "en cola" | the worker VM does not answer (`worker_down` in `background_tick` events), 8 tasks are already in flight, or this person reached the bridge's own cap (600 carried per UTC day, `daily cap reached` in the log) |
 | a task shows "con problemas" | status in `res/ID.md`: `failed`, `timeout`, `refused` (the worker's rules), `lost` (the worker no longer knew it for 10 min: a rebuilt VM) |
 | a notice came twice | it should not: the queue item's `src` is the group; look at the events for `background_notice` with `send_failed` |
+
+One person's broken files never stop the others: the bridge skips that person (`person skipped`, with the exception class only) and goes on. After an
+outage of the worker VM (no answer for 3 minutes or more) a task is not declared lost by age for 2 h 10 min, because the worker kept running it unseen.
+The bridge keeps its own memory (`background-bridge.json` in the worker's state folder: last answer, tasks carried per person today).
+The worker VM sweeps finished results nobody fetched after 3 days.
 
 Events (ops bot / events.jsonl) carry counts only: `background_tick` (people, beat, submitted, finished, lost, notices, skipped, worker_down)
 and `background_notice` (tasks, sent, send_failed). Never a task text.
 
 ## Not built yet
 Files for a task (the worker sees text only), a per-task container with a repository or branch, cancelling a task the runner already started
-(its result is dropped and the worker forgets it; the compute is spent), per-person fairness inside the runner itself (the bridge shares what it
+(its result is dropped; the worker forgets it once it finishes, `drop` stays on the person's task until then; the compute is spent), per-person fairness inside the runner itself (the bridge shares what it
 sends instead).

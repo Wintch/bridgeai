@@ -237,6 +237,39 @@ def run_all(tmp, bot_api):
     worker.cmd_agenda_tick(cfg, only="ana", spawn=False, now=t2 + 70 + worker.avisos.RETRY_S + 1)
     ok([x["body"]["chat_id"] for x in sends()] == ["222"], "the retry goes only to the chat that missed it", [x["body"]["chat_id"] for x in sends()])
 
+    # --- review round: the bridge's memory, a hiccup reading the bot, a folder the bridge cannot enter -----------------------------------------
+    memo = json.load(open(os.path.join(state, "background-bridge.json")))
+    ok(isinstance(memo.get("last_ok"), int) and isinstance(memo.get("carried"), dict) and memo["carried"].get("ana", 0) >= 1,
+       "the bridge keeps its own memory (last answer, tasks carried per person) outside the people's folders", memo)
+    group = {"key": "b:cafe", "ids": ["b90"], "text": "✅ prueba de aviso", "push": "siempre", "lang": "es"}
+    real_ready = worker.send_ready
+    try:
+        worker.send_ready = lambda cfg_, stack_: (None, "read_5", {})
+        before = len(json.load(open(os.path.join(wd["web"], ".avisos-cola.json")))["items"])
+        got = worker.background_notify(cfg, {"stack": "web", "workdir": wd["web"]}, group, t + 500)
+        ok(got is False and len(json.load(open(os.path.join(wd["web"], ".avisos-cola.json")))["items"]) == before,
+           "a hiccup reading the person's bot (not 'no bot') is NOT filed as web-only: not told yet, tried again next tick", got)
+        worker.send_ready = lambda cfg_, stack_: (None, "no_bot", {})
+        ok(worker.background_notify(cfg, {"stack": "web", "workdir": wd["web"]}, group, t + 500) is True, "and 'no bot' still keeps it for the next message")
+    finally:
+        worker.send_ready = real_ready
+    real_stat = os.stat
+    docker_cfg = {"apply": "docker"}
+    qpath, qlock = os.path.join(wd["ana"], "background", "queue.json"), os.path.join(wd["ana"], "background", ".lock")
+
+    def deny(path, *a, **k):
+        if str(path) == qpath:
+            raise PermissionError(13, "denied", path)
+        return real_stat(path, *a, **k)
+    os.stat = deny
+    try:
+        ok(worker._in_process(docker_cfg, wd["ana"], qpath, qlock, False) is False,
+           "docker mode: a queue the bridge's user cannot even stat (another user's 0700 folder) is read through the container, not as 'missing'")
+    finally:
+        os.stat = real_stat
+    ok(worker._in_process(docker_cfg, wd["ana"], os.path.join(wd["ana"], "nothing-here.json"), qlock, False) is True,
+       "docker mode: a file that does not exist is an empty read in this process")
+
     # --- events: counts only -----------------------------------------------------------------------------------------------------------------
     raw = open(os.path.join(state, "events.jsonl")).read()
     evs = events(state)

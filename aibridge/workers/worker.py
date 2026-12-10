@@ -1397,9 +1397,9 @@ def _in_process(cfg, lwd, path, lock, write, create=False, reads=()):
         return False
     try:
         st = os.stat(path)
-    except OSError:
-        if not write:
-            return True                   # missing: an empty read
+    except OSError as e:
+        if not write:                     # missing: an empty read. A folder this user cannot enter (another user's 0700) is NOT missing:
+            return isinstance(e, (FileNotFoundError, NotADirectoryError))      # the one-shot container reads it as its owner
         try:
             return create and os.stat(lwd).st_uid == os.getuid() and os.access(lwd, os.W_OK)
         except OSError:
@@ -2105,7 +2105,9 @@ def background_notify(cfg, person, group, now=None):
     pc, lwd = cfg["people"][stack], cfg["people"][stack]["local_workdir"].rstrip("/")
     bot, reason, counts = send_ready(cfg, stack)
     item_lang = group.get("lang") if group.get("lang") in ("es", "ru", "en") else None
-    if bot is None:                                       # no way to write on its own (web only, no route): kept for their next message
+    if bot is None and reason != "no_bot":
+        return False                                      # a hiccup reading their bot (not "this person has none"): not told yet, tried again next tick
+    if bot is None:                                       # no bot at all (web only): kept for their next message
         item = avisos.make_item("trabajo", "proximo_mensaje", group["text"], push="nunca", checked=now, src=src, lang=item_lang,
                                 tz=person_tz(pc), now=now)
         got = avisos_call(cfg, lwd, "put", json.dumps(item), now)
@@ -2146,7 +2148,20 @@ def cmd_bg_tick(cfg, only=None, now=None, transport=None):
             a["base"] = bases[wd]
         return background_call(cfg, wd, op, **a)
     notify = lambda p, g: background_notify(cfg, p, g, now)         # noqa: E731
-    n = background_bridge.tick(people, store, transport, notify, now)
+    memo_path = os.path.join(cfg["state_dir"], "background-bridge.json")      # the bridge's own memory, outside the people's folders
+    try:
+        memo = json.load(open(memo_path))
+    except (OSError, ValueError):
+        memo = {}
+    n = background_bridge.tick(people, store, transport, notify, now, memo=memo if isinstance(memo, dict) else {})
+    try:
+        os.makedirs(cfg["state_dir"], mode=0o700, exist_ok=True)
+        tmp = memo_path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(memo, f)
+        os.replace(tmp, memo_path)
+    except OSError:
+        pass                                                      # the next tick starts from what it can read; nothing breaks
     agenda_ev(cfg, "background_tick", **{k: v for k, v in n.items() if isinstance(v, int)})
     return 1 if n["worker_down"] or n["skipped"] else 0
 

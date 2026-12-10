@@ -507,7 +507,7 @@ operator's `people.<stack>.avisos` in workers.json keep the stored Spanish ones:
 kinds in parentheses above (avisos.py maps the words, so both are accepted).
 
 **Where the settings live.** Defaults in avisos.py (08:00-22:00); the operator's default per stack in workers.json,
-`people.<stack>.avisos` (`desde`, `hasta`, `resumen`, `push: {type: value}`) and `people.<stack>.timezone` (else the zone of the
+`people.<stack>.avisos` (`desde`, `hasta`, `resumen`, `push: {type: value}`, `tareas`: `cada` | `al_final`, how background tasks are told; the person's `gateway notices tasks each|at_end` wins) and `people.<stack>.timezone` (else the zone of the
 person's jobnight or revista job); the person's own in `/workdir/.avisos.json`, written only by `gateway notices` (the bot runs it when
 the person says "no me escribas después de las 21"). The person's wins. The runner writes its base to `/workdir/.avisos-base.json`
 with its heartbeat, so the stack side (jobwatch, `gateway notice`'s note) decides the same. The window is wall clock in the person's

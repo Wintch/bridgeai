@@ -557,7 +557,7 @@ def binary_new(words, since):
 # also covers `gateway machine`, and the other way round
 GATEWAY_VERB_PAIRS = {"desktop": "escritorio", "place": "lugar", "machine": "maquina", "notice": "aviso", "notices": "avisos", "tasks": "tareas",
                       "map": "mapa", "data": "dato", "services": "servicios", "download": "bajar", "links": "enlaces", "idle": "ocio",
-                      "channel": "canal", "electricity": "electricidad", "vehicles": "vehiculos", "models": "modelos"}
+                      "channel": "canal", "electricity": "electricidad", "vehicles": "vehiculos", "models": "modelos", "background": "fondo"}
 GATEWAY_VERB_PAIRS.update({old: en for en, old in list(GATEWAY_VERB_PAIRS.items())})
 
 

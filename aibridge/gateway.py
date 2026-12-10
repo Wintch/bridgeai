@@ -200,11 +200,13 @@
                                               one daily digest or with the next message; the person changes it by talking
   gateway background add "PROMPT" [--lote NAME] [--push always|hours|never] [--timeout S] [--title T] | list | show ID [--from N] | cancel ID
                                               a long task the person leaves for later (research, a batch, anything that takes minutes): it is
-                                              queued at once ("quedó en cola, te aviso") and run on an isolated task worker, so the chat stays
+                                              queued at once and run on an isolated task worker, so the chat stays
                                               free and tasks can pile up; the person is told when it is done, once for all of them (default)
                                               or per task (`gateway notices tasks each`), inside their notice hours; --lote groups tasks into
                                               one notice; the answer is `show ID`. Limits: 50 waiting, 300 a day. Refused while the carrying
-                                              service is down: do not promise a notice then (aibridge/background.py)
+                                              service is down: do not promise a notice then, and promise only what `add` printed: the person's own
+                                              push setting for jobs (never, digest) or the task's --push never means no message on its own
+                                              (aibridge/background.py)
   gateway channel draft "TEXT" [--photo F|--video F] | list | show N | resend N | discard N | schedule N "YYYY-MM-DD HH:MM" | edit N "TEXT" | delete N
                                               the person's Telegram channel (pack broadcast): draft a post; the OWNER approves in their own
                                               chat with a one-time code the model never receives (there is no publish command here);
@@ -13192,6 +13194,7 @@ BG_MSG = {
            "first": "Es la próxima en salir.", "behind": "Hay {n} antes.",
            "tell_end": "Te aviso una sola vez, cuando terminen todas.", "tell_each": "Te aviso por cada una cuando termine.",
            "tell_lote": "Te aviso cuando termine el lote «{lote}» completo.", "tell_none": "No tengo cómo escribirte por mi cuenta: la vas a ver cuando me escribas.",
+           "tell_digest": "Va en tu resumen diario, no antes.", "stale": "(El servicio que las lleva no responde ahora: lo que está en cola espera y no hay avisos hasta que vuelva.)",
            "keep": "Mientras tanto seguimos con lo que quieras.",
            "head": "Tareas en segundo plano ({live} en curso, hoy {today}/{maxd}):", "empty_list": "No hay tareas en segundo plano.",
            "st": {"queued": "en cola", "sent": "corriendo", "done": "lista", "failed": "con problemas", "cancelled": "cancelada"},
@@ -13210,6 +13213,7 @@ BG_MSG = {
            "first": "Она следующая.", "behind": "Перед ней {n}.",
            "tell_end": "Сообщу один раз, когда закончатся все.", "tell_each": "Сообщу о каждой, когда она закончится.",
            "tell_lote": "Сообщу, когда закончится весь пакет «{lote}».", "tell_none": "Сам написать я не могу: вы увидите это, когда напишете мне.",
+           "tell_digest": "Это попадёт в ваш ежедневный отчёт, не раньше.", "stale": "(Служба, которая их везёт, сейчас не отвечает: очередь ждёт, уведомлений не будет, пока она не вернётся.)",
            "keep": "А пока продолжаем, что хотите.",
            "head": "Фоновые задачи (в работе {live}, сегодня {today}/{maxd}):", "empty_list": "Фоновых задач нет.",
            "st": {"queued": "в очереди", "sent": "выполняется", "done": "готова", "failed": "с проблемами", "cancelled": "отменена"},
@@ -13228,6 +13232,7 @@ BG_MSG = {
            "first": "It is the next one out.", "behind": "{n} ahead of it.",
            "tell_end": "I tell you once, when all of them are done.", "tell_each": "I tell you about each one when it is done.",
            "tell_lote": "I tell you when the whole batch \"{lote}\" is done.", "tell_none": "I cannot write to you on my own: you will see it when you write to me.",
+           "tell_digest": "It goes in your daily digest, not before.", "stale": "(The service that carries them is not answering now: what is queued waits and there are no notices until it is back.)",
            "keep": "Meanwhile we go on with whatever you want.",
            "head": "Background tasks ({live} in progress, today {today}/{maxd}):", "empty_list": "There are no background tasks.",
            "st": {"queued": "queued", "sent": "running", "done": "done", "failed": "with problems", "cancelled": "cancelled"},
@@ -13254,7 +13259,7 @@ def cmd_background(argv):
             rc = 3
             return rc
         if sub == "list":
-            d = mod.listing(WORKDIR)
+            d = mod.listing(WORKDIR, aviso_tz()[0])
             live = sum(1 for t in d["tasks"] if t["state"] in mod.LIVE)
             if not d["tasks"]:
                 print(m["empty_list"])
@@ -13262,6 +13267,8 @@ def cmd_background(argv):
             lines = [m["head"].format(live=live, today=d["today"], maxd=d["max_day"])]
             for t in d["tasks"][-40:]:
                 lines.append(f"• {t['id']} · {m['st'][t['state']]}" + (f" · {t['lote']}" if t.get("lote") else "") + f" · {t['title']}")
+            if live and not mod.alive(WORKDIR, now):
+                lines.append(m["stale"])
             print("\n".join(lines))
             return rc
         if sub == "show":
@@ -13280,7 +13287,7 @@ def cmd_background(argv):
                 print(m["show_gone"].format(id=tid))
                 return rc
             if got["result"] is None:
-                print(m["show_wait"].format(id=tid, st=m["st"][t["state"]]))
+                print(m["show_wait"].format(id=tid, st=m["st"][t["state"]]) + (" " + m["stale"] if t["state"] in mod.LIVE and not mod.alive(WORKDIR, now) else ""))
                 return rc
             start = _aviso_int(opts.get("from", 0), 0, 10 ** 7) or 0
             body = got["result"]
@@ -13345,10 +13352,14 @@ def cmd_background(argv):
             return rc
         pos_txt = m["first"] if r["ahead"] == 0 else m["behind"].format(n=r["ahead"])
         av = avisos_mod()
-        each = av is not None and av.load(WORKDIR, None, aviso_tz()[0]).get("tareas") == "cada"
+        eff = av.load(WORKDIR, None, aviso_tz()[0]) if av is not None else {}
+        each = eff.get("tareas") == "cada"
         tell = m["tell_lote"].format(lote=lote) if lote else (m["tell_each"] if each else m["tell_end"])
-        if push == "nunca" or not aviso_can_push():
+        used = push or (eff.get("push") or {}).get("trabajo")        # the task's own push, else the person's setting for jobs
+        if used == "nunca" or not aviso_can_push():
             tell = m["tell_none"]
+        elif used == "resumen":
+            tell = m["tell_digest"]
         print(m["dup" if r["dup"] else "added"].format(id=r["id"], pos=pos_txt) + " " + tell + " " + m["keep"])
         return rc
     except (OSError, ValueError):

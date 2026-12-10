@@ -48,8 +48,9 @@ check("bad push refused", bg.add(wd, "t", T0, push="always")["why"] == "push")
 check("timeout bounds", [bg.add(wd, "t", T0, timeout=t).get("why") for t in (29, 1801, "5")] == ["timeout"] * 3 and bg.add(wd, "t-ok", T0, timeout=1800)["ok"])
 q = bg.read(wd)
 check("title is the first words, one line, 60 characters", q["tasks"][0]["title"] == "investigá precios de bicicletas")
-check("title option and a long prompt are cut to 60", bg.add(wd, "z " * 100, T0, title="Mi\ntítulo  largo")["ok"] and bg.read(wd)["tasks"][-1]["title"] == "Mi título largo"
-      and len(bg.read(wd)["tasks"][-2]["title"]) <= 60)
+check("a title option has its line breaks and double spaces cleaned", bg.add(wd, "z " * 100, T0, title="Mi\ntítulo  largo")["ok"] and bg.read(wd)["tasks"][-1]["title"] == "Mi título largo")
+bg.add(wd, "palabra " * 40, T0 + 9)
+check("a long prompt gives a title of exactly 60 characters", len(bg.read(wd)["tasks"][-1]["title"]) == 60 and bg.read(wd)["tasks"][-1]["title"].startswith("palabra palabra"), bg.read(wd)["tasks"][-1]["title"])
 
 # ---- files are private; the queue is one JSON file
 qp = os.path.join(wd, "background", "queue.json")
@@ -153,7 +154,7 @@ bg.add(wd, "otra", T0 + 20, lang="en")
 bg.claim(wd, "b2", "w" + "66" * 8, T0)
 bg.finish(wd, "b2", "failed", 2, "boom", T0 + 22)
 n = bg.notices(wd, T0 + 23)
-check("a failed single task says it failed, in its language, without the output", len(n) == 1 and n[0]["ids"] == ["b1", "b2"] or "I could not finish" in n[0]["text"], n)
+check("b1 done and b2 failed, both unnotified: one group of two", len(n) == 1 and n[0]["ids"] == ["b1", "b2"], n)
 bg.notified(wd, ["b1"])
 n = bg.notices(wd, T0 + 24)
 check("single failed task text (English), no output leaked", len(n) == 1 and n[0]["text"].startswith("⚠️ I could not finish task b2") and "boom" not in n[0]["text"], n)
@@ -233,14 +234,23 @@ for lang, needle in (("ru", "Готово в фоне"), ("en", "Done in the bac
     bg.finish(wd, "b1", "ok", 1, "", T0 + 1)
     check(f"notice text in {lang}", needle in bg.notices(wd, T0 + 2)[0]["text"])
 
-# ---- pruning: old finished tasks and their result files go
+# ---- pruning: old finished tasks and their result files go, but one nobody was told about stays
 wd = person()
 bg.add(wd, "old", T0)
 bg.claim(wd, "b1", "w" + "ff" * 8, T0)
 bg.finish(wd, "b1", "ok", 1, "r", T0 + 1)
 check("result exists", bg.result_text(wd, "b1") is not None)
 bg.add(wd, "new", T0 + 15 * 86400)
-check("a finished task older than 14 days leaves the list and its result file goes", [t["id"] for t in bg.read(wd)["tasks"]] == ["b2"] and bg.result_text(wd, "b1") is None)
+check("a finished task nobody was told about stays after 14 days (its notice is still owed)", [t["id"] for t in bg.read(wd)["tasks"]] == ["b1", "b2"] and bg.result_text(wd, "b1") is not None)
+bg.notified(wd, ["b1"])
+bg.add(wd, "newer", T0 + 16 * 86400)
+check("a finished task older than 14 days leaves the list and its result file goes", [t["id"] for t in bg.read(wd)["tasks"]] == ["b2", "b3"] and bg.result_text(wd, "b1") is None)
+wd = person()
+bg.add(wd, "untold", T0)
+bg.claim(wd, "b1", "w" + "ab" * 8, T0)
+bg.finish(wd, "b1", "ok", 1, "r", T0 + 1)
+bg.add(wd, "later", T0 + 80 * 86400)
+check("even an untold one goes after 4 times as long", all(t["id"] != "b1" for t in bg.read(wd)["tasks"]))
 
 # ---- safety
 wd = person()
@@ -278,8 +288,6 @@ wd = person()
 bg.add(wd, "x", T0)
 os.symlink("/etc/passwd", os.path.join(wd, "background", "res", "b9.md")) if os.path.isdir(os.path.join(wd, "background", "res")) else None
 check("result_text never follows a link", bg.result_text(wd, "b9") is None and bg.result_text(wd, "../../etc/passwd") is None and bg.result_text(wd, "b1;rm") is None)
-q = bg.read(wd)
-check("a hand-edited queue with junk entries keeps the good ones", True)
 raw = json.load(open(os.path.join(wd, "background", "queue.json")))
 raw["tasks"] += [{"id": "../x", "state": "queued"}, {"id": "b5", "state": "weird"}, "str", {"id": "b6", "state": "queued", "prompt": 5}]
 raw["tasks"][0]["timeout"] = "9999999"
@@ -287,6 +295,62 @@ raw["tasks"][0]["lote"] = "bad lote!"
 json.dump(raw, open(os.path.join(wd, "background", "queue.json"), "w"))
 q = bg.read(wd)
 check("junk entries are dropped and odd fields are coerced", [t["id"] for t in q["tasks"]] == ["b1"] and q["tasks"][0]["timeout"] == bg.DEFAULT_TIMEOUT and q["tasks"][0]["lote"] is None, q)
+
+# ---- review round
+wd = person()
+for i, l in enumerate(("viaje", "viaje")):
+    bg.add(wd, f"paso {i}", T0, lote="viaje")
+for i in (1, 2):
+    bg.claim(wd, f"b{i}", "w" + f"{i}{i}" * 8, T0)
+    bg.finish(wd, f"b{i}", "ok", 1, "r", T0 + 1)
+first = bg.notices(wd, T0 + 2)
+bg.notified(wd, ["b1", "b2"])
+for i in (3, 4):
+    bg.add(wd, f"otra ola {i}", T0 + 3, lote="viaje")
+    bg.claim(wd, f"b{i}", "w" + f"{i}{i}" * 8, T0 + 3)
+    bg.finish(wd, f"b{i}", "ok", 1, "r", T0 + 4)
+second = bg.notices(wd, T0 + 5)
+check("the same lote name used for a later wave is another group (its key differs: the queue must not take it for the first notice)",
+      len(first) == 1 and len(second) == 1 and first[0]["key"] != second[0]["key"] and first[0]["key"].startswith("lote:viaje:") and len(second[0]["key"]) <= 70, (first, second))
+check("and the same group asked twice has the same key (a retried tick is idempotent)", bg.notices(wd, T0 + 6)[0]["key"] == second[0]["key"])
+wd = person()
+bg.add(wd, "a", T0)
+bg.add(wd, "b", T0)
+for i in (1, 2):
+    bg.claim(wd, f"b{i}", "w" + f"{i}{i}" * 8, T0)
+    bg.finish(wd, f"b{i}", "failed", 1, "x", T0 + 1)
+txt = bg.notices(wd, T0 + 2)[0]["text"]
+check("a group where nothing succeeded does not start with a check mark", txt.startswith("⚠️") and "✅" not in txt and "0 listas, 2 con problemas" in txt, txt)
+wd = person()
+bg.add(wd, "ayer", T0)
+import time as _t
+_real = _t.time
+_t.time = lambda: T0 + 60
+try:
+    check("`list` shows today's count", bg.listing(wd)["today"] == 1)
+    _t.time = lambda: T0 + 3 * 86400
+    check("three days later `list` shows 0 today, not the old count", bg.listing(wd)["today"] == 0, bg.listing(wd))
+finally:
+    _t.time = _real
+wd = person()
+bg.add(wd, "x", T0)
+bg.claim(wd, "b1", "w" + "ab" * 8, T0)
+bg.finish(wd, "b1", "ok", 1, "contenido", T0 + 1)
+secret = os.path.join(person(), "secret.txt")
+open(secret, "w").write("CLAVE-PRIVADA" * 30)
+resp = os.path.join(wd, "background", "res", "b1.md")
+os.unlink(resp)
+os.symlink(secret, resp)
+check("a result file swapped for a link to another file is never read (O_NOFOLLOW)", bg.result_text(wd, "b1") is None and "CLAVE" not in str(bg.notices(wd, T0 + 3)), bg.notices(wd, T0 + 3))
+os.unlink(resp)
+os.mkfifo(resp)
+check("and a named pipe in its place does not hang the reader", bg.result_text(wd, "b1") is None)
+os.unlink(resp)
+res_dir = os.path.join(wd, "background", "res")
+os.rename(res_dir, res_dir + "-real")
+os.symlink(os.path.dirname(secret), res_dir)
+open(os.path.join(os.path.dirname(secret), "b1.md"), "w").write("LEAK")
+check("a `res` folder swapped for a link: no result is read through it", bg.result_text(wd, "b1") is None)
 
 # ---- heartbeat
 wd = person()
