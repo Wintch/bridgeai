@@ -876,10 +876,72 @@ def scenario_dispatch():
         shutil.rmtree(root, ignore_errors=True)
 
 
+# A Resolve that hides its environment even from its own user (21.2.1): the real RealBackend, with a fake community repo and a
+# plain child process in Resolve's place; only reading /proc/<pid>/environ is made to fail.
+HIDDEN_ENVIRON = r"""
+import importlib.util, os, subprocess, sys
+spec = importlib.util.spec_from_file_location('rs', sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+sid_file = os.path.join(m.STATE, "resolve_xvfb_99.sid")
+real_open = open
+def hiding(path, *a, **k):
+    if str(path).startswith("/proc/") and str(path).endswith("/environ"):
+        raise PermissionError(13, "hidden")
+    return real_open(path, *a, **k)
+m.open = hiding
+ours, other = [], subprocess.Popen(["sleep", "30"], start_new_session=True)
+m.resolve_pids = lambda: [p.pid for p in ours if p.poll() is None]
+m.xvfb_pids = lambda: [os.getpid()]            # "our Xvfb is up": none is started
+m.kill_all = lambda pids, sig: None
+real_popen = subprocess.Popen
+def popen(cmd, **k):
+    p = real_popen(cmd, **k); ours.append(p); return p
+m.subprocess.Popen = popen
+def stop(*a, **k):
+    for p in ours:
+        p.kill(); p.wait()
+    return 0
+m.rh = type("RH", (), {"scripting_env": staticmethod(lambda: dict(os.environ)), "wait_until_scriptable": staticmethod(lambda t: object()),
+                       "stop": staticmethod(stop)})
+m.rr = type("RR", (), {"launch_command": staticmethod(lambda headless: ["sleep", "30"])})
+b = m.RealBackend.__new__(m.RealBackend)
+os.makedirs(m.STATE, exist_ok=True)
+out = {}
+out["start"] = b.ensure_session()
+out["ours"] = m.display_of(ours[0].pid) if ours else None
+out["up"] = b.up_here()
+out["again"] = b.ensure_session()
+out["kinds"] = sorted({k for k, _, _ in b.procs()})
+out["other"] = m.display_of(other.pid)
+b.shutdown()
+out["left"] = (len(m.resolve_pids()), os.path.exists(sid_file))
+other.kill()
+sys.__stdout__.write(repr(out))
+"""
+
+
+def scenario_hidden_environ():
+    print("-- a Resolve whose environment cannot be read")
+    d = tempfile.mkdtemp(prefix="rs-hidden-")
+    try:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("RESOLVE_")}
+        r = subprocess.run([sys.executable, "-I", "-c", HIDDEN_ENVIRON, SESSION], capture_output=True, text=True,
+                           env=dict(env, RESOLVE_STATE_DIR=d))
+        out = eval(r.stdout) if r.stdout else {"error": r.stderr[-600:]}
+        check("it is started", out.get("start"), (0, True))
+        check("it is on our display although its environ is hidden", (out.get("ours"), out.get("up")), (":99", True))
+        check("the next call reuses it instead of refusing it as a person's", out.get("again"), (0, False))
+        check("it is in the identities of what we run", out.get("kinds"), ["resolve", "xvfb"])
+        check("a process of another session with a hidden environ is not ours", out.get("other", "?"), None)
+        check("shutdown quits it and forgets its session", out.get("left"), (0, False))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 if __name__ == "__main__":
     for fn in (scenario_lazy_start_and_calls, scenario_refusals, scenario_close_rules, scenario_own_only, scenario_beat_404,
                scenario_fallback_exit, scenario_fallback_probe, scenario_fallback_refused, scenario_bench_env, scenario_go_rules,
-               scenario_acquire_failures, scenario_wake_timeout, scenario_defaults, scenario_dispatch):
+               scenario_acquire_failures, scenario_wake_timeout, scenario_defaults, scenario_dispatch,
+               scenario_hidden_environ):
         fn()
     print()
     if FAIL:

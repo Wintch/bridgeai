@@ -34,11 +34,19 @@ Both may carry `from="<docker-host-address>"`. The code it runs is readable, not
 | `.../gate.env` | root:resolve-mcp, 640 | `GATE_TOKEN`, `GATE_PORT`, `GATE_PORT_RESOLVE` (and `GATE_URL` for a gate bound to one address), copied from the gate's `host.env` |
 | `.../backups/<time>/` | admin | the code files before each `deploy_resolve_mcp.sh code --apply` |
 | `/usr/bin/effectcraft-cli` | package | EffectCraft |
-| `/home/resolve-mcp/` | resolve-mcp, 750 | `input/`, `output/`, `Videos/` (the render root), `.local/share/DaVinciResolve/` (Resolve's own), `.local/state/davinci-resolve-mcp/` (the community server's `logs/` points here) |
+| `/home/resolve-mcp/` | resolve-mcp, 750 | `input/`, `output/`, `Videos/` (the render root), `.local/share/DaVinciResolve/` (Resolve's own), `.local/state/davinci-resolve-mcp/` (the community server's `logs/` points here), `.asoundrc` (below) |
 
 The gate cannot read another account's `/proc/<pid>/environ`, so it would take this account's Resolve for a person's session and
 refuse every lease while it runs. `GATE_RESOLVE_UID=2901` in the gate's `host.env` tells it that a Resolve of that uid is the MCP
 session's (`gpu-host/gate/README.md`).
+
+Resolve 21.2.1 can also leave its environment unreadable to its own user. `resolve_session.py` then recognises the Resolve it
+started by its session id (`/tmp/resolve_xvfb_99.sid`); any other is still taken for a person's.
+
+The account has no desktop session, so it cannot open the sound card, and with no device a render with audio stays at 0 %
+(measured in a container without a card: [UPGRADE-21.2.1.md](https://github.com/Wintch/resolve-linux/blob/main/UPGRADE-21.2.1.md),
+read 2026-12-10; for this account it is expected, not yet measured). The setup writes `~/.asoundrc` with a null default device
+when there is none, instead of adding the account to the `audio` group.
 
 Known limits: the account owns its home, so it can rename `~/.ssh` and put keys of its own there (a shell as itself, nothing more).
 The stronger form is an `AuthorizedKeysFile /etc/ssh/authorized_keys/%u` for this account in an `sshd_config.d` `Match` block. It can
@@ -138,6 +146,7 @@ GPU host. Step 0 (Claude, as `<admin>`, no root): put this branch's `gpu-host/` 
    While Resolve runs, on the GPU host (the token is read, never printed):
    `T=$(sed -n 's/^GATE_TOKEN=//p' <gate tree>/host.env); curl -s -H "Authorization: Bearer $T" http://127.0.0.1:8700/state | python3 -m json.tool | grep -E '"(blocked|running|leases|close)"'`
    must show `resolve` running with its lease and `blocked: null` (a `vr` here means the gate did not get `GATE_RESOLVE_UID`).
+   Render once more from a clip that has sound: it must complete (the render above is video only).
    After the last client leaves and the idle close (`GATE_IDLE_RESOLVE`, 300 s): `pgrep -f '^/opt/resolve/bin/resolve( |$)'` and
    `pgrep -f '^Xvfb :99 '` print nothing, `/tmp/.X11-unix/X99` is gone, and the gate's `usage.jsonl` has the `resolve` run.
    Logs: `ssh resolve-host 'tail -n 50 ~/.local/state/davinci-resolve-mcp/server.log'`.

@@ -39,7 +39,8 @@ the gate (gpu-host/gate) with a lease, so Resolve is one more gate task ("resolv
     touched; the session is shared and counted between the davinci and davinci-native clients under one flock; shutdown
     order is Quit, forced Quit, wait for the process to leave, then the Xvfb; boot timeout RESOLVE_XVFB_BOOT_TIMEOUT.
   * Two registries in RESOLVE_STATE_DIR (default /tmp): resolve_xvfb_99.clients (connected) and resolve_xvfb_99.using
-    (has a lease and uses Resolve). Only "using" decides who is the last one out. resolve_xvfb_99.owned (see
+    (has a lease and uses Resolve). Only "using" decides who is the last one out. resolve_xvfb_99.sid holds the session of
+    the Resolve we started, for one that hides its environment. resolve_xvfb_99.owned (see
     Ownership) says whether what is running is ours to quit.
   * stdout is the MCP channel; status chatter goes to stderr. The gate token comes from GATE_TOKEN or from host.env
     (GATE_HOST_ENV; default the first readable of gpu-host/host.env next to this tree and /srv/bridgeai/resolve-mcp/gate.env, the
@@ -65,6 +66,7 @@ STATE = os.environ.get("RESOLVE_STATE_DIR", "/tmp")
 LOCK_PATH = f"{STATE}/resolve_xvfb_{TAG}.lock"
 CLIENTS = f"{STATE}/resolve_xvfb_{TAG}.clients"     # connected
 USING = f"{STATE}/resolve_xvfb_{TAG}.using"         # holds a lease and uses Resolve
+SID_FILE = f"{STATE}/resolve_xvfb_{TAG}.sid"       # session id of the Resolve this machinery started: see display_of
 OWNED = f"{STATE}/resolve_xvfb_{TAG}.owned"         # identities of the Resolve / Xvfb THIS machinery started
 BEAT_S = float(os.environ.get("RESOLVE_GATE_BEAT_S", "10"))
 PROBE_S = float(os.environ.get("RESOLVE_SESSION_PROBE_S", "60"))
@@ -173,13 +175,40 @@ def xvfb_pids():
 
 
 def display_of(pid):
+    """DISPLAY of a process. Resolve 21.2.1 can leave its environment unreadable even to its own user: then it is on our display
+    only when it is in the session we started it in. Rule and file name from https://github.com/Wintch/resolve-linux (MIT,
+    pipelines/mcp-benchmark/resolve_xvfb_stdio.py, e9b3d4b, read 2026-12-10)."""
     try:
         for kv in open(f"/proc/{pid}/environ", "rb").read().split(b"\0"):
             if kv.startswith(b"DISPLAY="):
                 return kv[8:].decode()
+        return None
     except OSError:
         pass
+    try:
+        if os.lstat(SID_FILE).st_uid == os.getuid() and os.getsid(pid) == int(open(SID_FILE).read()):
+            return DISPLAY
+    except (OSError, ValueError):
+        pass
     return None
+
+
+def forget_sid():
+    try:
+        os.unlink(SID_FILE)
+    except OSError:
+        pass
+
+
+def record_sid(pid):
+    """pid leads its own session (start_new_session): Resolve and what it re-executes stay in it."""
+    forget_sid()
+    try:
+        fd = os.open(SID_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(str(pid))
+    except OSError as e:
+        log(f"warning: cannot write {SID_FILE} ({e.strerror}): a Resolve that hides its environment would not be seen as ours")
 
 
 def xvfb_socket():
@@ -353,6 +382,7 @@ class RealBackend:
         t0 = time.monotonic()
         proc = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, start_new_session=True)
+        record_sid(proc.pid)
         if rh.wait_until_scriptable(BOOT_TIMEOUT) is None:
             log(f"FAILED: not scriptable after {BOOT_TIMEOUT:.0f}s; cleaning up")
             rh._kill_process(proc)
@@ -378,6 +408,7 @@ class RealBackend:
                     break
                 time.sleep(0.5)
         if not resolve_pids():
+            forget_sid()
             kill_all(xvfb_pids(), signal.SIGTERM)
 
 

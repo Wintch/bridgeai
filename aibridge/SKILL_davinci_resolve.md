@@ -122,6 +122,10 @@ works while the home model runs); its "Which tool" table is the routing rule.
   (step 5) and tell the person that Resolve is not available right now. Never stop a service yourself.
 - Never use an ssh shell to drive Resolve when an MCP action exists (`run_script_unsafe` is hidden and refused).
 - Known traps on Resolve 21.2 with these MCP servers:
+  - `RESOLVE_BUSY` (community server 5.14): another client's call holds the server's lock, and yours already waited 30 s.
+    Wait a minute and try once more; if it repeats, tell the person that Resolve is busy. Do not loop.
+  - `media_pool(action="append_to_timeline")` (5.14) first copies the timeline into an `Archive` bin. The copy is a safety
+    copy: keep editing and rendering your own timeline, not the one in `Archive`.
   - Never use `TimelineItem.RippleDeleteSilence`: under `-nogui` it reports success and deletes the whole audio clip, at
     any threshold. Cut silence with ffmpeg (`silenceremove`) instead.
   - `timeline(action="probe_interchange_roundtrip")` leaves another timeline current when it cleans up: set yours again

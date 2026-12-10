@@ -18,6 +18,8 @@
 #     and read ~/output with scp, and run short read-only commands)
 #   * the account's writable places: ~/input, ~/output, ~/Videos (Resolve renders only under a Media Storage root, the skill uses
 #     ~/Videos), ~/.local/state/davinci-resolve-mcp (the community server's logs/)
+#   * ~/.asoundrc with a null default sound device, only when there is none: with no desktop session the account cannot open the
+#     sound card, and Resolve with no device leaves a render with audio at 0 %. The account is NOT added to the audio group
 #   * BASE (default /srv/bridgeai/resolve-mcp) 0755 owned by ADMIN (the account reads, cannot write; ADMIN deploys there with
 #     deploy_resolve_mcp.sh, no sudo)
 #   * BASE/gate.env 0640 root:USER with only GATE_TOKEN, GATE_PORT, GATE_PORT_RESOLVE (and GATE_URL when the gate is bound to one
@@ -230,7 +232,7 @@ say "2. home and ssh keys"
 # The account owns its home and has a shell key, so it can rename what is in there or plant links. Root never writes
 # through a path the account controls: its own folders are handled as the account, and the home is held as root while
 # the keys are written.
-for p in "" /.ssh /.ssh/authorized_keys /input /output /Videos /.local /.local/share /.local/state /.local/state/davinci-resolve-mcp \
+for p in "" /.ssh /.ssh/authorized_keys /.asoundrc /input /output /Videos /.local /.local/share /.local/state /.local/state/davinci-resolve-mcp \
          /.local/share/DaVinciResolve /.local/share/DaVinciResolve/configs; do
   [ ! -L "$HOME_DIR$p" ] || die "$HOME_DIR$p is a symlink: look at it and remove it by hand"
 done
@@ -277,6 +279,9 @@ for d in input output Videos .local .local/share .local/state .local/state/davin
   case "$d" in input|output|Videos) m=750 ;; *) m=700 ;; esac
   acct_dir "$HOME_DIR/$d" "$m"
 done
+RC="$HOME_DIR/.asoundrc"
+if [ -e "$RC" ]; then ok "$RC exists: kept (a render with audio needs a default sound device this account can open)"
+else act "write $RC: a null default sound device" runuser -u "$USER_NAME" -- sh -c 'printf "pcm.!default { type null }\n" > "$1"' _ "$RC"; fi
 
 say "3. code base $BASE"
 parent="$(dirname "$BASE")"

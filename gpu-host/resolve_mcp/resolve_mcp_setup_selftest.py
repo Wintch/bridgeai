@@ -131,7 +131,7 @@ def setup_scenarios():
     check("no configs at the source: a note, nothing copied", "does not exist: nothing to copy" in out, True)
 
     print("-- setup: links the account planted in its home")
-    for planted in ("input", ".ssh", ".ssh/authorized_keys", ".local/share"):
+    for planted in ("input", ".ssh", ".ssh/authorized_keys", ".local/share", ".asoundrc"):
         homes = tempfile.mkdtemp(dir=T)
         where = os.path.join(homes, "resolve-mcp", planted)
         os.makedirs(os.path.dirname(where))
@@ -140,6 +140,18 @@ def setup_scenarios():
             ["bash", SETUP, "--mcp-key", MCP, "--shell-key", SH, "--host-env", hostenv(), "--admin", "adminx", "--base", base],
             capture_output=True, text=True, env=dict(os.environ, PATH=BIN + os.pathsep + os.environ["PATH"], FAKE_DIR=world(), RESOLVE_MCP_TEST_HOMES=homes)))
         check(f"refused: {planted} is a link", (rc, f"{where} is a symlink" in err), (2, True))
+
+    print("-- setup: a sound device for the account")
+    rc, out, _ = setup()
+    check("a null default device is written, as the account", "write /home/resolve-mcp/.asoundrc: a null default sound device: runuser -u resolve-mcp -- sh -c" in out, True)   # content: see the printf below
+    check("with this content", r"pcm.\!default\ \{\ type\ null\ \}" in out, True)
+    check("the account is not added to the audio group", "audio" in out.replace("a render with audio", ""), False)
+    homes = tempfile.mkdtemp(dir=T)
+    os.makedirs(os.path.join(homes, "resolve-mcp"))
+    open(os.path.join(homes, "resolve-mcp", ".asoundrc"), "w").write("pcm.!default { type hw card 1 }\n")
+    r = subprocess.run(["bash", SETUP, "--mcp-key", MCP, "--shell-key", SH, "--host-env", hostenv(), "--admin", "adminx", "--base", base],
+                       capture_output=True, text=True, env=dict(os.environ, PATH=BIN + os.pathsep + os.environ["PATH"], FAKE_DIR=world(), RESOLVE_MCP_TEST_HOMES=homes))
+    check("an existing .asoundrc is kept", (r.returncode, ".asoundrc exists: kept" in r.stdout, "write " + homes + "/resolve-mcp/.asoundrc" in r.stdout), (0, True, False))
 
     print("-- setup: an account that already exists")
     good = "adminx:x:1000:1000::/home/adminx:/bin/bash\nresolve-mcp:x:2901:2901:mcp:/home/resolve-mcp:/bin/bash\n"
