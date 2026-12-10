@@ -40,7 +40,9 @@ elif name == "apt-get":
         if any(st == "rc" and p == "nvidia-driver" for st, p, _ in db()):
             print("Remv nvidia-support [1]")
     elif "-s" in a and "install" in a:
-        if os.environ.get("FAKE_NEWER"):
+        if os.environ.get("FAKE_UPGRADES_OTHER"):
+            print("Inst nvidia-support [1] (2 Debian [amd64])")
+        if os.environ.get("FAKE_NEWER") and ("-t" in a or not os.environ.get("FAKE_ONLY_IN_SUITE")):
             print(f"Inst nvidia-driver [550.1.01-2] ({os.environ['FAKE_NEWER']} Debian Backports [amd64])")
         if os.environ.get("FAKE_APT_REMOVES"):
             print("Remv something-else [1]")
@@ -90,7 +92,7 @@ elif name == "apt-mark":
 elif name == "dkms":
     if a[0] == "status":
         if os.path.exists(F + "/deb-new") and not os.environ.get("FAKE_NO_NEW_MODULE"):
-            print(f"nvidia-current/560.3.03, {os.uname().release}, x86_64: installed")
+            print(f"nvidia-current/550.3.03, {os.uname().release}, x86_64: installed")
         if os.path.exists(F + "/new-installed"):
             print(f"nvidia/580.2.02, {os.uname().release}, x86_64: installed")
         if not os.environ.get("FAKE_NO_OLD_MODULE"):
@@ -350,7 +352,8 @@ f.close()
 b.close()
 
 # --- the distribution-package way ---
-NEWER = "560.3.03-1~bpo13+1"
+NEWER = "550.3.03-1~bpo13+1"   # same branch
+NEXT = "560.3.03-1~bpo13+1"
 g = Box()
 rc, out = g.run("20-apt-update.sh", "trixie-backports", FAKE_NEWER=NEWER)
 check("apt update: without --yes it shows the change and installs nothing",
@@ -359,7 +362,30 @@ rc, out = g.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER)
 check("apt update: refused without a backup", rc != 0 and "10-backup.sh first" in out and "apt-get install -y" not in g.calls(), out)
 rc, out = g.run("20-apt-update.sh", "--yes")
 check("apt update: nothing newer is said, not an error", rc == 0 and "Nothing newer" in out, out)
+rc, out = g.run("20-apt-update.sh", "trixie-backports", FAKE_NEWER=NEWER, FAKE_ONLY_IN_SUITE="1")
+check("apt update: the preview asks the named suite", rc == 0 and f"-> {NEWER}" in out, out)
 g.run("10-backup.sh")
+rc, out = g.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEXT)
+check("apt update: another driver branch is not taken unasked", rc != 0 and "another driver branch" in out and "apt-get install -y" not in g.calls(), out)
+rc, out = g.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER, FAKE_UPGRADES_OTHER="1")
+check("apt update: refused when apt would upgrade a package that is not saved",
+      rc != 0 and "does not save: nvidia-support" in out and "apt-get install -y" not in g.calls(), out)
+kept = open(f"{g.fake}/db").read()
+open(f"{g.fake}/db", "w").write(kept.replace("ii libnvidia-ml1:amd64 550.1.01-2", "ii libnvidia-ml1:amd64 550.1.01-3"))
+rc, out = g.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER)
+check("apt update: a backup of other versions is not enough", rc != 0 and "10-backup.sh first" in out and "apt-get install -y" not in g.calls(), out)
+open(f"{g.fake}/db", "w").write(kept)
+deb = os.path.join(g.bk, "debs", sorted(os.listdir(f"{g.bk}/debs"))[0])
+good = open(deb).read()
+os.remove(deb)
+rc, out = g.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER)
+check("apt update: a missing saved package stops it", rc != 0 and "missing or damaged" in out and "apt-get install -y" not in g.calls(), out)
+open(deb, "w").write(good)
+headers = f"{g.root}/lib/modules/{KVER}/build/include"
+os.rmdir(headers)
+rc, out = g.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER)
+check("apt update: refused without headers for this kernel", rc != 0 and "no headers" in out and "apt-get install -y" not in g.calls(), out)
+os.mkdir(headers)
 for var, said in (("FAKE_APT_REMOVES", "also remove: something-else"), ("FAKE_APT_KERNEL", "another kernel")):
     rc, out = g.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER, **{var: "1"})
     check(f"apt update: refused when apt would {said}", rc != 0 and said in out and "apt-get install -y" not in g.calls(), out)
@@ -375,10 +401,11 @@ check("apt update: installs the whole stack from the suite",
       rc == 0 and "UPDATE DONE" in out and "apt-get install -y -t trixie-backports" in calls and "libcuda1:amd64" in calls, out + calls)
 check("apt update: packages that were not manual stay automatic",
       "apt-mark auto libcuda1" in calls and "libnvidia-ml1" not in "".join(l for l in calls.splitlines() if l.startswith("apt-mark auto")), calls)
-rc, out = g.run("30-verify.sh", FAKE_SMI="560.3.03")
+rc, out = g.run("30-verify.sh", FAKE_SMI="550.3.03")
 check("verify finds a Debian module (DKMS calls it nvidia-current)", rc == 0 and "VERIFY OK" in out, out)
 rc, out = g.run("90-rollback.sh", FAKE_STAYS_NEW="1")
 check("rollback that leaves a package at the new version says so", rc != 0 and "not installed at 550.1.01-2" in out, out)
+open(f"{g.fake}/calls", "w").close()
 rc, out = g.run("90-rollback.sh")
 check("rollback after an apt update reinstalls the saved packages", rc == 0 and "ROLLBACK DONE" in out and "--allow-downgrades" in g.calls(), out)
 h = Box.__new__(Box)
@@ -391,6 +418,14 @@ for n in os.listdir(h.bin):
         os.symlink(os.path.join(h.bin, "stub"), os.path.join(h.bin, n))
 rc, out = h.run("20-apt-update.sh", "--yes", FAKE_NEWER=NEWER, FAKE_NO_NEW_MODULE="1")
 check("apt update: no module built says not to restart", rc != 0 and "do not restart" in out and "UPDATE DONE" not in out, out)
+# the same broken state, run again: it must say so, and a new backup must not replace the good one
+open(f"{h.fake}/db", "a").write(f"ii nvidia-kernel-dkms {NEWER}\n")
+rc, out = h.run("20-apt-update.sh", FAKE_NO_NEW_MODULE="1")
+check("apt update: run again after that, it does not call it nothing newer", rc != 0 and "do not restart" in out, out)
+listed = open(f"{h.bk}/packages.txt").read()
+rc, out = h.run("10-backup.sh", FAKE_NO_NEW_MODULE="1")
+check("a backup does not replace the way back while the module is not built",
+      rc != 0 and "that backup is the way back" in out and open(f"{h.bk}/packages.txt").read() == listed, out)
 h.close()
 g.close()
 

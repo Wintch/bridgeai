@@ -65,6 +65,8 @@ docker network connect bridge "$name" || exit 1
 step "backports as a source, and a fresh backup" '
   printf "Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie-backports\nComponents: main contrib non-free non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n" > /etc/apt/sources.list.d/backports.sources
   ./10-backup.sh' backports; check "backup before the update succeeds" '[ $rc = 0 ]'
+versions() { x 'dpkg-query -W -f="\${db:Status-Abbrev} \${binary:Package} \${Version}\n" | grep "^ii" | sort'; }
+versions > "$log/packages.before-update"
 step "what the update would change" './20-apt-update.sh trixie-backports' preview; check "preview succeeds and installs nothing" '[ $rc = 0 ] && [ "$(ver)" = "$old" ]'
 sed 's/^/   /' "$log/preview.log" | tail -4
 step "package update" './20-apt-update.sh trixie-backports --yes' update; check "update succeeds" '[ $rc = 0 ]'
@@ -75,6 +77,8 @@ docker network disconnect bridge "$name" || exit 1
 step "rollback of the update, no network" './90-rollback.sh' rollback3; check "rollback of the update succeeds" '[ $rc = 0 ]'
 [ $rc = 0 ] || tail -25 "$log/rollback3.log"
 check "nvidia-driver back at $old" '[ "$(ver)" = "$old" ]'
+versions > "$log/packages.after-rollback"
+check "every package that was there is back at its version" '[ -z "$(comm -23 "$log/packages.before-update" "$log/packages.after-rollback")" ]'
 x 'apt-mark showmanual | sort' > "$log/manual.after3"
 check "no package of the stack left marked manual" '! comm -13 "$log/manual.before" "$log/manual.after3" | grep -qiE "nvidia|cuda|nvcuvid"'
 check "dpkg is consistent" '[ -z "$(x "dpkg --audit")" ]'

@@ -80,7 +80,9 @@ Read any of them with `skill_view("nvidia-driver", "scripts/<name>")`.
 | way back, if anything is wrong; text console | root | `./90-rollback.sh`, restart |
 
 "Nothing newer" is a normal answer: say which version NVIDIA has (section 2) and that their distribution does not package it
-yet. The script refuses an update that would remove other packages or bring another kernel.
+yet. The script refuses an update that would remove or upgrade packages the way back does not save, bring another kernel, or change
+driver branch (for that: check section 3 for their card first, then `NVIDIA_NEW_BRANCH=1`). If it says "do not restart", the
+way back is `./90-rollback.sh`, never a new backup.
 
 ### NVIDIA's `.run`
 

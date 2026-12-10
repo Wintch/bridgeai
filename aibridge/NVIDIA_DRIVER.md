@@ -41,10 +41,15 @@ With NVIDIA's installer, download `NVIDIA-Linux-x86_64-<version>.run` from NVIDI
 ./90-rollback.sh                                         # root, text console; back to the distribution's driver, offline; restart after
 ```
 
-What stops them before anything is removed: a card the installer does not list, or a module type that card cannot use (read
-from the installer's own `supported-gpus.json`); a newer kernel installed but not running; a damaged or missing backup; a module
-that does not build; apt wanting to remove or install anything else; a terminal window inside the desktop that is about to stop
-(SSH and the text console are fine). A backup that fails leaves the previous one as it was. After the removal, the
+What stops them before anything changes. Both ways: a newer kernel installed but not running; a damaged or missing backup. The
+`.run` way: a card the installer does not list, or a module type that card cannot use (read from the installer's own
+`supported-gpus.json`); a module that does not build; apt wanting to remove or install anything besides the driver's removal; a
+terminal window inside the desktop that is about to stop (SSH and the text console are fine). The package way: apt wanting to
+remove or upgrade a package that is not saved, or to bring another kernel; no headers for the running kernel; another driver
+branch (no list of cards to check against: `NVIDIA_NEW_BRANCH=1` after checking).
+
+A backup that fails leaves the previous one as it was, and after an update that built no module a new backup does not replace
+it. After the removal, the
 dependencies that stay are marked manual so a routine `apt autoremove` cannot take them, and the way back marks them automatic
 again. The way back ends in "ROLLBACK DONE" only with every package installed and the old module built for the running kernel.
 

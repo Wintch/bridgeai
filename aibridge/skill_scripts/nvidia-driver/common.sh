@@ -48,6 +48,12 @@ removal_extras() {
     awk '/^Inst /{print $2 " (apt would install it instead)"}' <<<"$sim"; } | sed '/^$/d'
 }
 
+# unbuilt_module VERSION: true when the driver is built by DKMS here and there is no module of VERSION for this kernel.
+unbuilt_module() {
+  [ -n "$(installed nvidia-kernel-dkms nvidia-open-kernel-dkms)" ] || return 1
+  ! grep -q "^nvidia[^/]*/$1, $(uname -r), .*: installed" <<<"$(dkms status)"
+}
+
 # Packages a routine `apt autoremove` would take now.
 orphans() { apt-get -s autoremove 2>/dev/null | awk '/^Remv /{print $2}' | sort -u; }
 

@@ -8,6 +8,11 @@ old=$(distro_version)
 mapfile -t STACK < <(old_stack "$old")
 [ "${#STACK[@]}" -gt 0 ] || die "no packages found at $old"
 
+# After an update that did not build its module, a new backup would replace the only way back with the broken state.
+if unbuilt_module "$old" && [ -s "$BK/packages.txt" ] && ! cmp -s "$BK/packages.txt" <(installed | awk -v v="^$old-" '$2 ~ v' | sort); then
+  die "DKMS has no $old module for this kernel, and $BK holds another version: that backup is the way back (./90-rollback.sh)"
+fi
+
 new=$BK/staging                      # built aside: a backup that fails leaves the previous one as it was
 rm -rf "$new"; mkdir -p "$new/debs" "$BK/moved"
 echo "$old" > "$new/old-version.txt"
@@ -30,4 +35,5 @@ mv "$new/modprobe.d" "$BK/etc/"
 mv "$new"/debs "$new"/*.txt "$new/debs.sha256" "$BK/"
 rmdir "$new"
 echo "BACKUP OK: $n packages of $old in $BK ($(du -sh "$BK" | cut -f1))."
-echo "Next, from a root login on a text console (Ctrl+Alt+F3): ./20-install.sh NVIDIA-Linux-x86_64-<version>.run --yes"
+echo "Next, either the distribution's newer package:  ./20-apt-update.sh [SUITE] --yes"
+echo "or NVIDIA's installer, from a root login on a text console (Ctrl+Alt+F3):  ./20-install.sh NVIDIA-Linux-x86_64-<version>.run --yes"

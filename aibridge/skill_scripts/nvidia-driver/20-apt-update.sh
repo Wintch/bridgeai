@@ -20,6 +20,8 @@ sim=$(apt-get -s install "${target[@]}" "${STACK[@]}") \
   || die "apt cannot work out the update: run 'apt-get -s install ${suite:+-t $suite }nvidia-driver' and read why"
 to=$(sed -n 's/^Inst nvidia-driver \[[^]]*\] (\([^ ]*\) .*/\1/p' <<<"$sim")
 if [ -z "$to" ]; then
+  ! unbuilt_module "${from%%-*}" \
+    || die "DKMS has no ${from%%-*} module for $(uname -r): do not restart. To go back, as root: ./90-rollback.sh"
   echo "Nothing newer: nvidia-driver $from is the newest your package sources offer${suite:+ in $suite}."
   echo "NVIDIA may have newer versions that your distribution does not package."
   exit 0
@@ -28,6 +30,12 @@ new=${to%%-*}
 # what would not come back with the rollback, and what would change more than the driver
 extra=$(awk '/^Remv /{print $2}' <<<"$sim" | sed 's/:.*//' | sort -u | comm -13 <(printf '%s\n' "${STACK[@]%%:*}" | sort -u) -)
 [ -z "$extra" ] || die "apt would also remove: $(echo $extra). Nothing was changed"
+# an upgrade of a package that is not saved would stay after the way back ("Inst name [old] (new ...")
+outside=$(awk '$1 == "Inst" && $3 ~ /^\[/ {print $2}' <<<"$sim" | sed 's/:.*//' | sort -u | comm -13 <(printf '%s\n' "${STACK[@]%%:*}" | sort -u) -)
+[ -z "$outside" ] || die "apt would also upgrade packages the way back does not save: $(echo $outside). Nothing was changed"
+# a new branch can drop the card, and a package has no list of cards to check, unlike the .run
+[ "${new%%.*}" = "${old%%.*}" ] || [ -n "${NVIDIA_NEW_BRANCH:-}" ] \
+  || die "$old -> $new is another driver branch: check that it still supports the card, then run again with NVIDIA_NEW_BRANCH=1"
 ! grep -q '^Inst linux-image' <<<"$sim" \
   || die "apt would also install another kernel: one change at a time. Update the kernel, restart, then run this again"
 echo "nvidia-driver $from -> $to; packages apt would install or upgrade: $(grep -c '^Inst ' <<<"$sim")"
@@ -38,6 +46,9 @@ fi
 
 [ -s "$BK/packages.txt" ] && cmp -s "$BK/packages.txt" <(installed | awk -v v="^$old-" '$2 ~ v' | sort) \
   || die "run ./10-backup.sh first: the saved packages are not the ones installed now"
+( cd "$BK" && sha256sum -c --quiet debs.sha256 ) || die "a backed-up .deb is missing or damaged: run ./10-backup.sh again"
+[ -d "$R/lib/modules/$(uname -r)/build/include" ] \
+  || die "no headers for $(uname -r), so the new module could not be built: apt-get install linux-headers-$(uname -r)"
 nk=$(pending_kernel)
 [ -z "$nk" ] || die "a newer kernel ($nk) is installed but not running: restart first"
 mkdir -p "$(dirname "$LOG")"
