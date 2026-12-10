@@ -79,6 +79,8 @@ is removed, which is what the way back is for.
 
 - `20-apt-update.sh` (the distribution's package) was added after the guest bot, with no script for that path, wrote its own
   `apt` commands, and one of them would have named packages that are not installed.
+  In the same container, with trixie-backports added: 550.163.01-2 updated to 550.163.01-4~bpo13+1 (DKMS build, module not
+  loaded) and brought back with the network disconnected. Not run on a real machine.
 
 ## Not tried
 
