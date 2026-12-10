@@ -9,8 +9,11 @@ mapfile -t STACK < <(old_stack "$old")
 [ "${#STACK[@]}" -gt 0 ] || die "no packages found at $old"
 
 # After an update that did not build its module, a new backup would replace the only way back with the broken state.
-if unbuilt_module "$old" && [ -s "$BK/packages.txt" ] && ! cmp -s "$BK/packages.txt" <(installed | awk -v v="^$old-" '$2 ~ v' | sort); then
-  die "DKMS has no $old module for this kernel, and $BK holds another version: that backup is the way back (./90-rollback.sh)"
+# The same shows after the person's own package upgrade and a new kernel, so the refusal names the ways on.
+if [ -z "${NVIDIA_REPLACE_BACKUP:-}" ] && unbuilt_module "$old" && [ -s "$BK/packages.txt" ] && ! cmp -s "$BK/packages.txt" <(installed | awk -v v="^$old-" '$2 ~ v' | sort); then
+  die "DKMS has no $old module for this kernel, and $BK holds another version: that backup is the way back (./90-rollback.sh).
+If only the headers are missing, 'apt-get install linux-headers-$(uname -r)' builds the module: then run this again.
+If $old came from your own package upgrade and you give up the saved version: NVIDIA_REPLACE_BACKUP=1 ./10-backup.sh"
 fi
 
 new=$BK/staging                      # built aside: a backup that fails leaves the previous one as it was

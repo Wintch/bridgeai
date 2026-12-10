@@ -426,6 +426,10 @@ listed = open(f"{h.bk}/packages.txt").read()
 rc, out = h.run("10-backup.sh", FAKE_NO_NEW_MODULE="1")
 check("a backup does not replace the way back while the module is not built",
       rc != 0 and "that backup is the way back" in out and open(f"{h.bk}/packages.txt").read() == listed, out)
+check("the refusal names the ways on, so it is not a circle",
+      "linux-headers-" in out and "NVIDIA_REPLACE_BACKUP=1" in out, out)
+rc, out = h.run("10-backup.sh", FAKE_NO_NEW_MODULE="1", NVIDIA_REPLACE_BACKUP="1")
+check("replacing the backup on purpose works", rc == 0 and "BACKUP OK" in out and open(f"{h.bk}/packages.txt").read() != listed, out)
 h.close()
 g.close()
 

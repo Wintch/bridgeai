@@ -49,7 +49,8 @@ remove or upgrade a package that is not saved, or to bring another kernel; no he
 branch (no list of cards to check against: `NVIDIA_NEW_BRANCH=1` after checking).
 
 A backup that fails leaves the previous one as it was, and after an update that built no module a new backup does not replace
-it. After the removal, the
+it. The same state shows after your own package upgrade followed by a kernel with no module: install the headers for that
+kernel, or, to give up the saved version on purpose, `NVIDIA_REPLACE_BACKUP=1 ./10-backup.sh`. After the removal, the
 dependencies that stay are marked manual so a routine `apt autoremove` cannot take them, and the way back marks them automatic
 again. The way back ends in "ROLLBACK DONE" only with every package installed and the old module built for the running kernel.
 
