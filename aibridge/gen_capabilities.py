@@ -38,7 +38,7 @@ ROWS = [
         ("alerts, how a server is doing", "gateway zabbix hosts|problems|host|item|events|focus; zabbix (same)", ""),
         ("Proxmox, backups, LAN machines (read-only)", "gateway proxmox; gateway lan", "proxmox"),
         ("own site as visitors see it, own server audit", "gateway sysadmin web DOMAIN|creds|connect|audit", "sysadmin"),
-        ("their NVIDIA driver on Linux: which version, install, way back", "the skill's scripts/ (they run them)", "nvidia-driver"),
+        ("NVIDIA driver on their Linux", "scripts in the skill", "nvidia-driver"),
         ("the person's site: its link, what is live, edit and publish (check here BEFORE saying it is not published)", "gateway web estado|...", "website"),
     ]),
     ("Read media and files", [

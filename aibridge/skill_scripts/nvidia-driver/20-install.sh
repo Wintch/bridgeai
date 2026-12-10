@@ -7,6 +7,9 @@ use_run "${1:-}"
 [ "${2:-}" = "--yes" ] || die "this ends your desktop session and replaces the graphics driver. Add --yes to go on"
 [ -s "$BK/packages.txt" ] && [ -s "$BK/debs.sha256" ] || die "no backup in $BK: run 10-backup.sh first"
 [ "$(distro_version)" = "$(cat "$BK/old-version.txt")" ] || die "the backup is of another driver version: run 10-backup.sh again"
+( cd "$BK" && sha256sum -c --quiet debs.sha256 ) || die "the backup is damaged: run 10-backup.sh again"
+k=$(pending_kernel); [ -z "$k" ] || die "kernel $k is installed but not running: restart first"
+need_console
 mkdir -p "$(dirname "$LOG")"
 exec > >(tee -a "$LOG") 2>&1
 echo "== $(date -Is) 20-install.sh $VER ($MODULE)"
@@ -27,6 +30,8 @@ apt-get install -y dkms libglvnd-dev pkg-config "linux-headers-$(uname -r)" >/de
 echo "== 2/8 build the new module first, while the old driver is still in place"
 tmp=$(mktemp -d -p "$BK")
 build_test "$tmp" || die "the $VER module does not build for $(uname -r): see $tmp/build.log"
+p=$(card_problems "$tmp/x")
+[ -z "$p" ] || die "$p"
 rm -rf "$tmp"
 
 echo "== 3/8 end the graphical session"
@@ -43,7 +48,11 @@ CHANGED=1
 # removing the Debian packages drops their nouveau blacklist: write ours first, so the initramfs they
 # regenerate on removal already carries it
 printf 'blacklist nouveau\noptions nouveau modeset=0\n' > "$NOUVEAU_CONF"
+before=$(orphans)
 apt-get remove -y "${STACK[@]}"
+# the stack's dependencies are orphans now: keep them, or an autoremove would leave the way back without them
+comm -13 <(echo "$before") <(orphans) | sed '/^$/d' > "$BK/kept.txt"
+[ ! -s "$BK/kept.txt" ] || xargs apt-mark manual < "$BK/kept.txt" >/dev/null
 # the Debian redirect rules (nvidia -> nvidia-current) would stop the new modules from loading
 if [ -f "$MODPROBE_D/nvidia.conf" ]; then mv "$MODPROBE_D/nvidia.conf" "$BK/moved/nvidia.conf"; fi
 

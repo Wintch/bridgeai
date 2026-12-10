@@ -28,11 +28,18 @@ Download `NVIDIA-Linux-x86_64-<version>.run` from NVIDIA, then:
 ./10-backup.sh                                           # root; saves the distribution's packages in /var/backups/nvidia-driver
 ./20-install.sh NVIDIA-Linux-x86_64-<version>.run --yes  # root, text console; ends the desktop session; restart after
 ./30-verify.sh                                           # your user
-./90-rollback.sh                                         # root; back to the distribution's driver, offline; restart after
+./90-rollback.sh                                         # root, text console; back to the distribution's driver, offline; restart after
 ```
 
-Settings (environment): `NVIDIA_MODULE=open` for Turing or newer, `NVIDIA_QUIET_UNITS` for other services that hold the card,
-`NVIDIA_BK` for another backup folder, `NVIDIA_TEST_IMAGE` for the container check. Log: `/var/log/nvidia-driver-switch.log`.
+What stops them before anything is removed: a card the installer does not list, or a module type that card cannot use (read
+from the installer's own `supported-gpus.json`); a newer kernel installed but not running; a damaged or missing backup; a module
+that does not build; apt wanting to remove or install anything else; a terminal window inside the desktop that is about to stop
+(SSH and the text console are fine). A backup that fails leaves the previous one as it was. After the removal, the
+dependencies that stay are marked manual so a routine `apt autoremove` cannot take them, and the way back marks them automatic
+again. The way back ends in "ROLLBACK DONE" only with every package installed and the old module built for the running kernel.
+
+Settings (environment): `NVIDIA_MODULE=open` for Turing or newer (some new cards work with nothing else), `NVIDIA_QUIET_UNITS` for other services that hold the card,
+`NVIDIA_BK` for another backup folder, `NVIDIA_ANY_KERNEL=1` to go on with a newer kernel pending, `NVIDIA_TEST_IMAGE` for the container check. Log: `/var/log/nvidia-driver-switch.log`.
 
 Limits: Debian only; the starting point must be the distribution's `nvidia-driver` package (moving from one `.run` to
 another is not covered); the `.run` installer has no dry run, so a new reason to refuse can still appear after the old driver
@@ -48,6 +55,12 @@ is removed, which is what the way back is for.
   hook killing it; a rollback that downloaded the packages although they were saved, and marked them all as manual.
 - A rollback of the first version took about 6 minutes, most of it DKMS building for four kernels. The one-kernel override
   came after: see the container test for what it covers.
+
+- 2026-12-10, these scripts in a throwaway container (`ops/nvidia_container_test.sh`, the host's 6.12 kernel): Debian's
+  550.163.01 installed, backed up, replaced by 580.196.11 (DKMS build; the module is not loaded there), an
+  `apt autoremove`, then the way back twice with the network disconnected. Everything passed except the verify script's
+  DKMS line: reading `dkms status` through `| grep -q` under `pipefail` could report a failure that was not there, in the
+  rollback too. Fixed, with a test that fails without the fix.
 
 ## Not tried
 

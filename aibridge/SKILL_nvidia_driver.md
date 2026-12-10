@@ -72,9 +72,11 @@ Read any of them with `skill_view("nvidia-driver", "scripts/<name>")`.
 | 2 save the way back, offline | root | `./10-backup.sh` |
 | 3 install; ends the desktop session; text console (Ctrl+Alt+F3) | root | `./20-install.sh NVIDIA-...run --yes`, then restart |
 | 4 verify | person | `./30-verify.sh` (`NVIDIA_TEST_IMAGE=<image>` to check containers) |
-| way back, if anything is wrong | root | `./90-rollback.sh`, restart; later `--other-kernels` |
+| way back, if anything is wrong; text console | root | `./90-rollback.sh`, restart; later `--other-kernels` |
 
-Turing or newer may use `NVIDIA_MODULE=open`. If preflight says FAIL, stop and read why: do not edit a script to get past it.
+Turing or newer may use `NVIDIA_MODULE=open`, and some new cards need it. The scripts refuse a card the installer does not list,
+a newer kernel that is waiting for a restart, and a terminal window inside the desktop (it would die with the desktop; SSH or a
+text console are fine). If preflight says FAIL, stop and read why: do not edit a script to get past it.
 
 What the scripts take care of, so that you can explain it: the module is built **before** the working driver is removed; Debian's
 `nvidia-installer-cleanup` stays installed and would stop the `.run` twice (a marker that aborts a silent run, and a hook that
@@ -109,6 +111,6 @@ code from a stranger running with full rights: the person decides, knowing that.
 
 ## Never
 
-- Run a root step or a restart yourself, or say an update worked without the checks of step 8.
+- Run a root step or a restart yourself, or say an update worked before `30-verify.sh` and their own programs say so.
 - Offer a version, a support table or a result from memory.
 - Remove the working driver before the new module has built and the way back is saved.

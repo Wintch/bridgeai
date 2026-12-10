@@ -8,22 +8,26 @@ old=$(distro_version)
 mapfile -t STACK < <(old_stack "$old")
 [ "${#STACK[@]}" -gt 0 ] || die "no packages found at $old"
 
-mkdir -p "$BK/debs" "$BK/etc" "$BK/moved"
-rm -f "$BK/debs"/*.deb               # a second run must not keep files of another version
-echo "$old" > "$BK/old-version.txt"
-installed | awk -v v="^$old-" '$2 ~ v' | sort > "$BK/packages.txt"
-apt-mark showmanual | sort > "$BK/manual.txt"
-uname -r > "$BK/kernel.txt"
+new=$BK/staging                      # built aside: a backup that fails leaves the previous one as it was
+rm -rf "$new"; mkdir -p "$new/debs" "$BK/moved"
+echo "$old" > "$new/old-version.txt"
+installed | awk -v v="^$old-" '$2 ~ v' | sort > "$new/packages.txt"
+apt-mark showmanual | sort > "$new/manual.txt"
+uname -r > "$new/kernel.txt"
 
 # apt downloads as the user _apt: lend it the folder, or it complains for every package
-chown -R _apt "$BK/debs" 2>/dev/null || true
-trap 'chown -R root:root "$BK/debs" 2>/dev/null || true' EXIT
-( cd "$BK/debs" && while read -r pkg ver; do apt-get download "$pkg=$ver" >/dev/null; done < "$BK/packages.txt" )
-n=$(find "$BK/debs" -name '*.deb' | wc -l)
-[ "$n" -ge "$(wc -l < "$BK/packages.txt")" ] || die "downloaded $n .deb files for $(wc -l < "$BK/packages.txt") packages"
+chown -R _apt "$new/debs" 2>/dev/null || true
+( cd "$new/debs" && while read -r pkg ver; do apt-get download "$pkg=$ver" >/dev/null || exit 1; done < "$new/packages.txt" ) \
+  || die "a package could not be downloaded; the previous backup, if there is one, is untouched"
+chown -R root:root "$new/debs" 2>/dev/null || true
+n=$(find "$new/debs" -name '*.deb' | wc -l)
+[ "$n" -ge "$(wc -l < "$new/packages.txt")" ] || die "downloaded $n .deb files for $(wc -l < "$new/packages.txt") packages"
+cp -a "$MODPROBE_D" "$new/modprobe.d"
+( cd "$new" && sha256sum debs/*.deb > debs.sha256 )
 
-rm -rf "$BK/etc/modprobe.d"
-cp -a "$MODPROBE_D" "$BK/etc/modprobe.d"
-( cd "$BK" && sha256sum debs/*.deb > debs.sha256 )
+rm -rf "$BK/debs" "$BK/etc"; mkdir -p "$BK/etc"
+mv "$new/modprobe.d" "$BK/etc/"
+mv "$new"/debs "$new"/*.txt "$new/debs.sha256" "$BK/"
+rmdir "$new"
 echo "BACKUP OK: $n packages of $old in $BK ($(du -sh "$BK" | cut -f1))."
 echo "Next, from a root login on a text console (Ctrl+Alt+F3): ./20-install.sh NVIDIA-Linux-x86_64-<version>.run --yes"

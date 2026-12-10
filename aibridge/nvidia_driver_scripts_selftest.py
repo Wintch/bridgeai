@@ -36,12 +36,21 @@ if name == "dpkg-query":
         if not want or p in want:
             print(f"{st} {p} {v}" if any("db:Status" in x for x in a) else f"{p}\t{v}")
 elif name == "apt-get":
-    if "-s" in a:
+    if "autoremove" in a:
+        if any(st == "rc" and p == "nvidia-driver" for st, p, _ in db()):
+            print("Remv nvidia-support [1]")
+    elif "-s" in a:
+        if os.environ.get("FAKE_SIM_FAILS"):
+            sys.exit(100)
+        if os.environ.get("FAKE_INST"):
+            print("Inst replacement-driver (2)")
         for p in a[a.index("remove") + 1:]:
             print(f"Remv {p} [x]")
         if os.environ.get("FAKE_EXTRA"):
             print("Remv something-else [1]")
     elif a[0] == "download":
+        if os.environ.get("FAKE_DOWNLOAD_FAILS"):
+            sys.exit(100)
         p, v = a[1].split("=")
         open(f"{p}_{v}_amd64.deb", "w").write(p)
         log()
@@ -61,14 +70,23 @@ elif name == "apt-get":
         log()
 elif name == "apt-mark":
     if a[0] == "showmanual":
-        print("nvidia-driver")
+        print("nvidia-driver\nlibnvidia-ml1")
     else:
         log()
 elif name == "dkms":
     if a[0] == "status":
         if os.path.exists(F + "/new-installed"):
             print(f"nvidia/580.2.02, {os.uname().release}, x86_64: installed")
-        print(f"nvidia-current/550.1.01, {os.uname().release}, x86_64: installed")
+        if not os.environ.get("FAKE_NO_OLD_MODULE"):
+            print(f"nvidia-current/550.1.01, {os.uname().release}, x86_64: installed")
+        if os.environ.get("FAKE_LONG_DKMS"):     # a long list after the match: with pipefail, `dkms | grep -q` reads it as a failure
+            for i in range(20000):
+                print(f"other-module/1.0, 6.0.{i}, x86_64: installed", flush=True)
+    else:
+        log()
+elif name == "dpkg":
+    if a == ["--print-architecture"]:
+        print("amd64")
     else:
         log()
 elif name == "make":
@@ -87,7 +105,14 @@ else:
 
 RUN_FILE = r'''#!/bin/sh
 case "$1" in
-  --extract-only) mkdir -p "$3/kernel" "$3/kernel-open";;
+  --extract-only) mkdir -p "$3/kernel" "$3/kernel-open" "$3/supported-gpus"
+    cat >"$3/supported-gpus/supported-gpus.json" <<'J'
+{"chips":[{"devid":"0x1B82","name":"an older card","features":["hdmi4k"]},
+{"devid":"0x1005","name":"a legacy card","legacybranch":"470.xx","features":[]},
+{"devid":"0x1E04","name":"either module","features":["kernelopen","gsp_proprietary_supported"]},
+{"devid":"0x2B85","name":"open only","features":["kernelopen"]}]}
+J
+    ;;
   --check) exit 0;;
   *) echo "run $*" >>"$FAKE/calls"; : >"$FAKE/new-installed";;
 esac
@@ -102,6 +127,7 @@ class Box:
                   f"{self.root}/lib/modules/{KVER}/build/include", f"{self.root}/lib/modules/6.0-old/build/include"):
             os.makedirs(p)
         open(f"{self.root}/proc/modules", "w").close()
+        self.set_card("0x1b82")
         open(f"{self.root}/etc/modprobe.d/nvidia.conf", "w").write("install nvidia modprobe -i nvidia-current\n")
         stub = os.path.join(self.bin, "stub")
         open(stub, "w").write(STUB)
@@ -111,11 +137,18 @@ class Box:
             os.symlink(stub, os.path.join(self.bin, n))
         # nvidia-driver and a library at the old version, a helper with its own version, and a leftover of a removed package
         self.set_db([("ii", "nvidia-driver", f"{OLD}-2"), ("ii", "libcuda1:amd64", f"{OLD}-2"),
-                     ("ii", "nvidia-installer-cleanup", "2024+1"), ("rc", "libnvidia-gone", f"{OLD}-2")])
+                     ("ii", "nvidia-installer-cleanup", "2024+1"), ("rc", "libnvidia-gone", f"{OLD}-2"),
+                     ("ii", "libnvidia-ml1:amd64", f"{OLD}-2")])
         open(f"{self.fake}/calls", "w").close()
         self.run_file = os.path.join(self.d, f"NVIDIA-Linux-x86_64-{NEW}.run")
         open(self.run_file, "w").write(RUN_FILE)
         self.bk = f"{self.root}/var/backups/nvidia-driver"
+
+    def set_card(self, device):
+        d = f"{self.root}/sys/bus/pci/devices/0000:07:00.0"
+        os.makedirs(d, exist_ok=True)
+        for n, v in (("vendor", "0x10de"), ("class", "0x030000"), ("device", device)):
+            open(f"{d}/{n}", "w").write(v + "\n")
 
     def set_db(self, rows):
         open(f"{self.fake}/db", "w").write("".join(" ".join(r) + "\n" for r in rows))
@@ -142,7 +175,7 @@ b = Box()
 rc, out = b.run("20-install.sh", b.run_file, "--yes")
 check("install refuses without a backup", rc != 0 and "no backup" in out, out)
 rc, out = b.run("00-preflight.sh", b.run_file)
-check("preflight passes on a good machine", rc == 0 and "PREFLIGHT OK" in out and "2 packages" in out, out)
+check("preflight passes on a good machine", rc == 0 and "PREFLIGHT OK" in out and "3 packages" in out, out)
 check("preflight changes nothing", "apt-get remove" not in b.calls() and "run " not in b.calls(), b.calls())
 rc, out = b.run("00-preflight.sh", b.run_file, FAKE_EXTRA="1")
 check("preflight fails when the removal would drag in another package", rc != 0 and "something-else" in out, out)
@@ -155,11 +188,58 @@ open(bad, "w").write(RUN_FILE)
 rc, out = b.run("00-preflight.sh", bad)
 check("a file that is not named like NVIDIA's installer is refused", rc != 0 and "not an NVIDIA installer name" in out, out)
 
+rc, out = b.run("00-preflight.sh", b.run_file, FAKE_SIM_FAILS="1")
+check("preflight fails when apt cannot simulate the removal", rc != 0 and "could not simulate" in out, out)
+rc, out = b.run("00-preflight.sh", b.run_file, FAKE_INST="1")
+check("preflight fails when apt would install a replacement", rc != 0 and "replacement-driver" in out, out)
+rc, out = b.run("00-preflight.sh", b.run_file, NVIDIA_MODULE="opne")
+check("a mistyped module type is refused", rc != 0 and "proprietary or open" in out, out)
+rc, out = b.run("00-preflight.sh", b.run_file, NVIDIA_MODULE="open")
+check("the open module is refused for a card that has none", rc != 0 and "no open module" in out, out)
+b.set_card("0x1005")
+rc, out = b.run("00-preflight.sh", b.run_file)
+check("a card the installer does not support is refused", rc != 0 and "does not support" in out, out)
+b.set_card("0x2b85")
+rc, out = b.run("00-preflight.sh", b.run_file)
+check("a card that needs the open module is not given the proprietary one", rc != 0 and "only with the open module" in out, out)
+rc, out = b.run("00-preflight.sh", b.run_file, NVIDIA_MODULE="open")
+check("and passes with the open module", rc == 0, out)
+b.set_card("0x1b82")
+open(f"{b.root}/boot/vmlinuz-99.0", "w").close()
+rc, out = b.run("00-preflight.sh", b.run_file)
+check("a newer kernel waiting for a restart fails preflight", rc != 0 and "restart first" in out, out)
+os.remove(f"{b.root}/boot/vmlinuz-99.0")
+
+def sh(code, **env):
+    e = {"PATH": "/usr/bin:/bin", **env}
+    return subprocess.run(["bash", "-c", f". {SCRIPTS}/common.sh; {code}"], env=e, capture_output=True, text=True).returncode
+
+check("a terminal window of a desktop session is recognised", sh("in_desktop_terminal", DISPLAY=":9") == 0)
+check("a root shell without /usr/sbin still finds its tools", sh('[[ :$PATH: == *:/usr/sbin:* ]]') == 0)
+for s in ("20-install.sh", "90-rollback.sh"):
+    check(f"{s} asks for a console", "\nneed_console\n" in open(os.path.join(SCRIPTS, s)).read())
+
 # --- backup ---
 rc, out = b.run("10-backup.sh")
 listed = open(f"{b.bk}/packages.txt").read() if rc == 0 else ""
 check("backup saves the installed packages of the old version only (not a removed one's leftover)",
       rc == 0 and "libcuda1:amd64" in listed and "nvidia-driver" in listed and "gone" not in listed and "cleanup" not in listed, out + listed)
+
+rc, out = b.run("10-backup.sh", FAKE_DOWNLOAD_FAILS="1")
+check("a second backup that fails leaves the first one whole",
+      rc != 0 and open(f"{b.bk}/packages.txt").read() == listed
+      and subprocess.run("sha256sum -c --quiet debs.sha256", shell=True, cwd=b.bk).returncode == 0, out)
+deb = os.path.join(b.bk, "debs", sorted(os.listdir(f"{b.bk}/debs"))[0])
+good = open(deb).read()
+open(deb, "w").write("damaged")
+rc, out = b.run("20-install.sh", b.run_file, "--yes")
+check("a damaged backup stops the install", rc != 0 and "damaged" in out and "apt-get remove" not in b.calls(), out)
+open(deb, "w").write(good)
+b.set_card("0x1005")
+rc, out = b.run("20-install.sh", b.run_file, "--yes")
+check("an unsupported card stops the install before anything is removed",
+      rc != 0 and "does not support" in out and "apt-get remove" not in b.calls(), out)
+b.set_card("0x1b82")
 
 # --- install: nothing removed until it can work ---
 rc, out = b.run("20-install.sh", b.run_file)
@@ -182,9 +262,13 @@ check("the nouveau blacklist is written before the packages are removed", "[nouv
 check("the old redirect rules are moved aside and kept", not os.path.exists(f"{b.root}/etc/modprobe.d/nvidia.conf")
       and os.path.exists(f"{b.bk}/moved/nvidia.conf"))
 
+check("the dependencies that stay are kept from an autoremove", "apt-mark manual nvidia-support" in b.calls(), b.calls())
+
 # --- verify ---
 rc, out = b.run("30-verify.sh")
 check("verify passes with the new driver", rc == 0 and "VERIFY OK" in out, out)
+rc, out = b.run("30-verify.sh", FAKE_SMI=f"{NEW}\n{NEW}")
+check("verify passes with two cards on the same driver", rc == 0, out)
 rc, out = b.run("30-verify.sh", FAKE_SMI=OLD)
 check("verify fails when another driver is loaded", rc != 0 and "VERIFY FAILED" in out, out)
 
@@ -203,8 +287,19 @@ check("DKMS is limited to one kernel while reinstalling, and the limit is remove
 check("every initramfs is rebuilt after an install that rebuilt every one", "update-initramfs -u -k all" in calls, calls)
 check("the moved configuration is back and ours is gone", os.path.exists(f"{b.root}/etc/modprobe.d/nvidia.conf")
       and not os.path.exists(f"{b.root}/etc/modprobe.d/nvidia-run-nouveau.conf"))
-check("packages that were not manual are marked automatic again", "apt-mark auto libcuda1:amd64" in calls, calls)
+check("packages that were not manual are marked automatic again", "apt-mark auto libcuda1" in calls, calls)
+check("a package that was manual stays manual (dpkg says name:amd64, apt-mark says name)", "libnvidia-ml1" not in
+      "".join(l for l in calls.splitlines() if l.startswith("apt-mark auto")), calls)
+check("and the kept dependencies go back to automatic", "apt-mark auto nvidia-support" in calls, calls)
 check("the new driver is removed from DKMS", f"dkms remove nvidia/{NEW} --all" in calls, calls)
+open(f"{b.fake}/calls", "w").close()
+rc, out = b.run("90-rollback.sh")
+rc, out = b.run("90-rollback.sh", FAKE_LONG_DKMS="1")
+check("a long DKMS list does not make a good rollback look failed", rc == 0 and "ROLLBACK DONE" in out, out[-600:])
+open(f"{b.fake}/new-installed", "w").close()
+rc, out = b.run("30-verify.sh", NEW, FAKE_LONG_DKMS="1")
+check("nor a good install look failed", rc == 0 and "VERIFY OK" in out, out[-600:])
+os.remove(f"{b.fake}/new-installed")
 open(f"{b.fake}/calls", "w").close()
 rc, out = b.run("90-rollback.sh")
 check("a second rollback is harmless and rebuilds only this kernel's initramfs",
@@ -225,6 +320,8 @@ for n in os.listdir(f.bin):
 rc, out = f.run("90-rollback.sh", FAKE_APT_FAILS="1")
 check("a failed reinstall ends in an error, not in ROLLBACK DONE", rc != 0 and "ROLLBACK DONE" not in out and "NOT back" in out, out)
 check("and still removes the DKMS limit", not os.path.exists(f"{f.root}/etc/dkms/framework.conf.d/zz-nvidia-rollback.conf"))
+rc, out = f.run("90-rollback.sh", FAKE_NO_OLD_MODULE="1")
+check("packages back but no module built ends in an error too", rc != 0 and "ROLLBACK DONE" not in out and "DKMS has no" in out, out)
 f.close()
 b.close()
 

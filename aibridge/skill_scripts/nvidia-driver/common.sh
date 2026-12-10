@@ -15,8 +15,11 @@ MODULE=${NVIDIA_MODULE:-proprietary}                       # proprietary (needed
 PROC_MODULES=${NVTEST_PROC_MODULES:-$R/proc/modules}
 QUIET_UNITS=${NVIDIA_QUIET_UNITS:-"cron.service zabbix-agent2.service nvidia-persistenced.service nvidia-cdi-refresh.path nvidia-cdi-refresh.service"}
 STOPPED=""
+# a root shell from a plain `su` has no /usr/sbin: dkms, dpkg's helpers and update-initramfs live there
+PATH=$PATH:/usr/sbin:/sbin
 
 die() { echo "STOP: $*" >&2; exit 1; }
+case $MODULE in proprietary|open) ;; *) die "NVIDIA_MODULE must be proprietary or open, not '$MODULE'";; esac
 need_root() { [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run this as root (a root login on a text console)"; }
 
 # use_run FILE: sets RUN and VER from the installer's name.
@@ -37,12 +40,60 @@ distro_version() { installed nvidia-driver | sed -n 's/^[^ ]* \([0-9][0-9.]*\)-.
 # Debian packages of the driver stack at that version (name[:arch]), one per line.
 old_stack() { installed | awk -v v="^$1-" '$2 ~ v {print $1}' | sort; }
 
-# Names that apt would remove and that are not in the list given: they would not come back with the rollback.
+# What apt would do besides removing the packages given: anything here would not come back with the rollback.
 removal_extras() {
-  local sim names
-  sim=$(apt-get -s remove "$@" | awk '/^Remv /{print $2}' | sed 's/:.*//' | sort -u)
-  names=$(printf '%s\n' "$@" | sed 's/:.*//' | sort -u)
-  comm -13 <(echo "$names") <(echo "$sim") | sed '/^$/d'
+  local sim
+  sim=$(apt-get -s remove "$@") || { echo "(apt could not simulate the removal)"; return; }
+  { awk '/^Remv /{print $2}' <<<"$sim" | sed 's/:.*//' | sort -u | comm -13 <(printf '%s\n' "$@" | sed 's/:.*//' | sort -u) -
+    awk '/^Inst /{print $2 " (apt would install it instead)"}' <<<"$sim"; } | sed '/^$/d'
+}
+
+# Packages a routine `apt autoremove` would take now.
+orphans() { apt-get -s autoremove 2>/dev/null | awk '/^Remv /{print $2}' | sort -u; }
+
+# PCI ids of the NVIDIA display devices.
+cards() {
+  local d
+  for d in "$R"/sys/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+    case "$(cat "$d/class" 2>/dev/null)" in 0x03*) cat "$d/device";; esac
+  done
+}
+
+# card_problems DIR (the extracted installer): why this installer and module type cannot drive a card here.
+card_problems() {
+  local list="$1/supported-gpus/supported-gpus.json" id hex e found=0
+  [ -f "$list" ] || { echo "the installer carries no list of supported cards"; return; }
+  for id in $(cards); do
+    found=1; hex=$(printf '0x%04X' "$id")
+    e=$(tr -d '\n' <"$list" | grep -o '{[^{}]*}' | grep -iE "\"devid\": *\"$hex\"" | grep -v '"legacybranch"')
+    if [ -z "$e" ]; then echo "driver $VER does not support the card $hex (an older card needs an older branch)"
+    elif [ "$MODULE" = open ] && ! grep -q '"kernelopen"' <<<"$e"; then echo "the card $hex has no open module: use NVIDIA_MODULE=proprietary"
+    elif [ "$MODULE" = proprietary ] && grep -q '"kernelopen"' <<<"$e" && ! grep -q '"gsp_proprietary_supported"' <<<"$e"; then
+      echo "the card $hex works only with the open module: use NVIDIA_MODULE=open"
+    fi
+  done
+  [ $found = 1 ] || echo "no NVIDIA card found on the PCI bus"
+}
+
+# A newer kernel that is installed but not running would boot next, without a module built and checked for it.
+pending_kernel() {
+  local f n
+  n=$(for f in "$R"/boot/vmlinuz-*; do [ -e "$f" ] && echo "${f##*/vmlinuz-}"; done | sort -V | tail -1)
+  [ -z "$n" ] || [ "$n" = "$(uname -r)" ] || [ -n "${NVIDIA_ANY_KERNEL:-}" ] || echo "$n"
+}
+
+# True in a terminal window of a desktop session: stopping the desktop would kill the window and the script with it.
+in_desktop_terminal() {
+  local p=$$
+  while [ "${p:-0}" -gt 1 ]; do
+    grep -qzE '^(WAYLAND_DISPLAY=.|DISPLAY=:)' "/proc/$p/environ" 2>/dev/null && return 0
+    p=$(awk '/^PPid:/{print $2}' "/proc/$p/status" 2>/dev/null)
+  done
+  return 1
+}
+need_console() {
+  [ -n "$R" ] || ! in_desktop_terminal || die "this stops the desktop: run it from a text console (Ctrl+Alt+F3, log in as root) or over SSH"
 }
 
 # Builds the new kernel module for the running kernel inside an empty folder, installing nothing.

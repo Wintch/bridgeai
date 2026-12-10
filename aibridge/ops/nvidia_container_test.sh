@@ -2,7 +2,8 @@
 # Runs the NVIDIA driver scripts (skill_scripts/nvidia-driver) for real in a throwaway Debian 13 container: the
 # distribution's driver is installed, backed up, replaced by the .run (DKMS builds for the host's kernel) and
 # brought back with the network disconnected, twice. Only what needs a real machine is replaced: systemctl,
-# modprobe, rmmod, nvidia-smi. No card is used and nothing on this machine changes.
+# modprobe, rmmod, nvidia-smi. A container sees the modules loaded on its host, so the installer is also told to go on
+# with a driver already running and not to load the new one. No card is used and nothing on this machine changes.
 #   ops/nvidia_container_test.sh /path/NVIDIA-Linux-x86_64-<version>.run [debian-version-to-expect]
 # Needs docker, the network for the first part (about 1 GB of packages) and 10-20 minutes. Not part of the selftests.
 set -uo pipefail
@@ -12,9 +13,9 @@ name=nvidia-driver-test-$$
 f=$(basename "$run")
 fails=0
 check() { if eval "$2" >/dev/null 2>&1; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
-x() { docker exec -e NVTEST_PROC_MODULES=/dev/null -w /s "$name" bash -c "$1"; }
+x() { docker exec -e NVTEST_PROC_MODULES=/dev/null -e NVIDIA_EXTRA_FLAGS="--allow-installation-with-running-driver --skip-module-load" -w /s "$name" bash -c "$1"; }
 ver() { x 'dpkg-query -W -f="\${Version}" nvidia-driver'; }
-installed() { x 'dpkg -s nvidia-driver | grep -q "^Status: install ok installed"'; }
+installed() { grep -q "^Status: install ok installed" <<<"$(x 'dpkg -s nvidia-driver')"; }
 step() { local t=$SECONDS; echo "== $1"; x "$2" >"$log/$3.log" 2>&1; rc=$?; echo "   exit $rc, $((SECONDS - t)) s ($log/$3.log)"; return $rc; }
 
 log=$(mktemp -d)
@@ -40,17 +41,18 @@ step "install $f" "./20-install.sh /run-file/$f --yes" install; check "install s
 [ $rc = 0 ] || tail -25 "$log/install.log"
 new=$(sed -n 's/^NVIDIA-Linux-x86_64-\(.*\)\.run$/\1/p' <<<"$f")
 check "the distribution package is gone" '! installed'
-check "DKMS has $new for the running kernel" 'x "dkms status" | grep -q "nvidia/$new.*$(uname -r).*installed"'
+check "DKMS has $new for the running kernel" 'grep -q "nvidia/$new.*$(uname -r).*installed" <<<"$(x "dkms status")"'
 check "Debian's installer hook is there (so the flag that skips it matters)" 'x "test -x /usr/lib/nvidia/pre-install"'
-check "verify script agrees on DKMS" 'x "./30-verify.sh" | grep -q "ok   DKMS"'
+check "verify script agrees on DKMS" 'grep -q "ok   DKMS" <<<"$(x "./30-verify.sh")"'
 
+step "a routine autoremove before going back" 'DEBIAN_FRONTEND=noninteractive apt-get -y autoremove' autoremove; check "autoremove runs" '[ $rc = 0 ]'
 docker network disconnect bridge "$name" || exit 1
 for n in 1 2; do
   step "rollback $n, no network" './90-rollback.sh' rollback$n; check "rollback $n succeeds" '[ $rc = 0 ]'
   [ $rc = 0 ] || tail -25 "$log/rollback$n.log"
   check "rollback $n: nvidia-driver back at $old" 'installed && [ "$(ver)" = "$old" ]'
-  check "rollback $n: DKMS has the old module for the running kernel" 'x "dkms status" | grep -q "nvidia-current/${old%-*}.*$(uname -r).*installed"'
-  check "rollback $n: no $new left in DKMS" '! x "dkms status" | grep -q "$new"'
+  check "rollback $n: DKMS has the old module for the running kernel" 'grep -q "nvidia-current/${old%-*}.*$(uname -r).*installed" <<<"$(x "dkms status")"'
+  check "rollback $n: no $new left in DKMS" '! grep -q "$new" <<<"$(x "dkms status")"'
   check "rollback $n: the one-kernel DKMS override is gone" '! x "test -e /etc/dkms/framework.conf.d/zz-nvidia-rollback.conf"'
   x 'apt-mark showmanual | sort' > "$log/manual.after$n"
   check "rollback $n: no package of the stack left marked manual" '! comm -13 "$log/manual.before" "$log/manual.after$n" | grep -qiE "nvidia|cuda|nvcuvid"'

@@ -12,12 +12,19 @@ sh "$RUN" --check >/dev/null 2>&1 && ok "its own integrity check passes" || no "
 
 echo "== the running kernel ($(uname -r))"
 [ -d "$R/lib/modules/$(uname -r)/build" ] && ok "headers present" || no "no headers (apt install linux-headers-$(uname -r))"
-for t in gcc make dkms; do command -v $t >/dev/null || [ -x /usr/sbin/$t ] && ok "$t" || no "$t missing"; done
+for t in gcc make dkms; do command -v $t >/dev/null && ok "$t" || no "$t missing"; done
+k=$(pending_kernel); [ -z "$k" ] && ok "no newer kernel waiting for a restart" || no "kernel $k is installed but not running: restart first"
 [ -d "$R/sys/firmware/efi" ] && echo "  note EFI boot: with Secure Boot on, an unsigned module will not load" || ok "BIOS boot: no Secure Boot"
 
 echo "== the $MODULE module builds for this kernel (a minute or so)"
 tmp=$(mktemp -d)
-if build_test "$tmp"; then ok "module built"; rm -rf "$tmp"; else no "build failed, see $tmp/build.log"; fi
+built=0
+if build_test "$tmp"; then ok "module built"; built=1; else no "build failed, see $tmp/build.log"; fi
+
+echo "== this installer and the card"
+p=$(card_problems "$tmp/x")
+if [ -z "$p" ]; then ok "the installer lists the card for the $MODULE module"; else while read -r l; do no "$l"; done <<<"$p"; fi
+[ $built = 0 ] || rm -rf "$tmp"
 
 echo "== the installed distribution driver"
 old=$(distro_version)
