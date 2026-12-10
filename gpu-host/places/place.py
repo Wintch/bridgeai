@@ -384,6 +384,18 @@ def games_options(env=None):
     return ["--security-opt", f"seccomp={path}", "--security-opt", f"apparmor={GAMES_APPARMOR}", "--security-opt", "systempaths=unconfined"]
 
 
+def need_gpu_runtime():
+    """A GPU place without the games profile runs with `--runtime nvidia`. A host whose containers get the card only through `--gpus` has no such runtime
+    registered and docker refuses the create: say so before anything is written or removed. Docker that cannot list its runtimes is left to the create."""
+    r = subprocess.run([DOCKER, "info", "--format", "{{json .Runtimes}}"], capture_output=True, text=True)
+    try:
+        runtimes = json.loads(r.stdout)
+    except ValueError:
+        return
+    if r.returncode == 0 and runtimes and "nvidia" not in runtimes:
+        die("docker has no 'nvidia' runtime: run once, as root, `nvidia-ctk runtime configure --runtime=docker && systemctl reload docker`", 3)
+
+
 # ---------------------------------------------------------------- GPU caches
 # Shader caches depend on the GPU model and the driver, are rebuilt by the programs themselves, and are large (one games place: about 4 GB of
 # Steam's per-game shader pre-caching). So they do not live in the person's home: they live in PLACES_ROOT/hostcache/NAME (a subvolume of its own
@@ -1411,6 +1423,8 @@ def _recreate_locked(name, image, gpu, bind, udp, sunshine, games, library, d, p
         die(f"{busy[0][0]} is {busy[0][1]}: stop it first (a place is never recreated under the person's hands)", 3)
     if library and not library_mount_ok(name):
         die(f"{name}: SteamLibraryExtra in the home is a link or a file: the library cannot be mounted there. Look at it first", 3)
+    if gpu and not games:
+        need_gpu_runtime()                       # before the old container is removed
     own_areas(d, place_uid(name))               # the person may have changed the modes of their folders; the gate needs these
     caches = prepare_hostcache(name, library) if gpu else []
     if running_containers(name):                 # started anyway: stop here, the person's session must not lose its container
@@ -1451,6 +1465,8 @@ def create(name, image, bind=None, gpu=False, ports=None, udp=None, sunshine=Non
     limits()                                     # a bad PLACE_MEM must stop us before anything is written
     if games:
         games_options()                          # and so must a host without the games profiles
+    elif gpu:
+        need_gpu_runtime()
     udp = check_udp(udp)
     if os.path.exists(os.path.join(d, ".desktop.env")):
         die(f"{name} already has a place ({d}): remove it first, nothing was changed", 3)
@@ -1473,6 +1489,7 @@ def create(name, image, bind=None, gpu=False, ports=None, udp=None, sunshine=Non
     fd = os.open(os.path.join(d, ".desktop.env"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(f"CUSTOM_USER={name}\nPASSWORD={pw}\n")
+    had_ports = os.path.exists(os.path.join(d, ".ports"))
     with open(os.path.join(d, ".ports"), "w") as f:
         f.write(f"{ports[0]} {ports[1]}\n")
     if sunshine:
@@ -1481,6 +1498,9 @@ def create(name, image, bind=None, gpu=False, ports=None, udp=None, sunshine=Non
     ensure_net(name, ports)
     r = subprocess.run(run_args(name, image, addr, ports, gpu, udp=udp, sunshine=sunshine, games=games, library=library, caches=caches), capture_output=True, text=True)
     if r.returncode != 0:
+        # no container: drop what would make the next create refuse this name (the folders stay)
+        for f in (".desktop.env",) + (() if had_ports else (".ports",)):
+            os.unlink(os.path.join(d, f))
         die(f"docker could not create the container: {r.stderr.strip()[:300]}", 1)
     save_settings(name, image, addr, gpu, udp, sunshine, games, library)
     make_gate_token(name)

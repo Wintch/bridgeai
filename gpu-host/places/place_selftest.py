@@ -6,7 +6,7 @@ tmp = tempfile.mkdtemp(prefix="selftest-"); _a.register(_s.rmtree, tmp, True)
 HERE = os.path.dirname(os.path.abspath(__file__))
 fake = os.path.join(tmp, "docker"); log = os.path.join(tmp, "calls.txt")
 # FAKE_STATEFILE: NAMEdoc's state lives in that file (stop -> exited, start/unpause -> running, a paused one cannot be stopped); otherwise FAKE_RUNNING says running
-open(fake, "w").write('#!/bin/sh\necho "$@" >> ' + log + '\n[ "$1" = "create" ] && [ -n "$FAKE_FAIL" ] && { echo boom >&2; exit 1; }\n[ "$1" = "network" ] && [ "$2" = "inspect" ] && [ -z "$FAKE_NET" ] && exit 1\n'
+open(fake, "w").write('#!/bin/sh\necho "$@" >> ' + log + '\n[ "$1" = "info" ] && { echo "$FAKE_RUNTIMES"; exit 0; }\n[ "$1" = "create" ] && [ -n "$FAKE_FAIL" ] && { echo boom >&2; exit 1; }\n[ "$1" = "network" ] && [ "$2" = "inspect" ] && [ -z "$FAKE_NET" ] && exit 1\n'
                       'if [ -n "$FAKE_STATEFILE" ]; then case "$1" in\n'
                       '  stop) [ "$(cat "$FAKE_STATEFILE")" = paused ] && { echo "cannot stop a paused container" >&2; exit 1; }; echo exited > "$FAKE_STATEFILE"; exit 0;;\n'
                       '  start|unpause) echo running > "$FAKE_STATEFILE"; exit 0;;\n'
@@ -113,6 +113,20 @@ check("a games place encodes every frame", ("SELKIES_VIDEO_STREAMING_MODE", "tru
 check("a games place has a fixed 1920x1080 screen (the browser scales it), a plain GPU place follows the window",
       ("SELKIES_MANUAL_WIDTH", "1920") in _place.web_stream_env(True) and ("SELKIES_MANUAL_HEIGHT", "1080") in _place.web_stream_env(True)
       and not any(k.startswith("SELKIES_MANUAL") for k, _ in _place.web_stream_env(False)), _place.web_stream_env(True))
+no_rt = dict(env, FAKE_RUNTIMES='{"runc":{}}')
+r = run("create", "hernort", "--gpu", e=no_rt)
+check("--gpu on a docker without the nvidia runtime is refused with the command to add it, and nothing is written",
+      r.returncode == 3 and "nvidia-ctk runtime configure" in r.stderr and not os.path.exists(os.path.join(root, "hernort")), r.stdout + r.stderr)
+n = len(open(log).read().splitlines())
+r = run("recreate", "herstr", e=no_rt)
+check("... a recreate of a GPU place is refused too, before the old container is removed",
+      r.returncode == 3 and not any(l.startswith("rm ") for l in open(log).read().splitlines()[n:]), r.stdout + r.stderr)
+r = run("create", "hernort", "--gpu", e=dict(env, FAKE_RUNTIMES='{"nvidia":{},"runc":{}}', FAKE_FAIL="1"))
+check("a create that docker refuses leaves no credentials or ports behind", r.returncode == 1
+      and not os.path.exists(os.path.join(root, "hernort", ".desktop.env")) and not os.path.exists(os.path.join(root, "hernort", ".ports")), r.stdout + r.stderr)
+r = run("create", "hernort", "--gpu", e=dict(env, FAKE_RUNTIMES='{"nvidia":{},"runc":{}}'))
+check("... so the same create can be run again", r.returncode == 0, r.stdout + r.stderr)
+run("rm", "hernort")
 for bad in ("Bad", "a", "x" * 25, "../x", "1abc", "a b"):
     check(f"a name like {bad!r} is refused", run("create", bad).returncode == 2)
 r = run("create", "other", e=dict(env, PLACE_BIND="8.8.8.8"))
