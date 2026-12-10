@@ -2,7 +2,7 @@
 """Offline test of the service-account scripts: setup_resolve_mcp_user.sh (root steps; only its dry run and its refusals: getent and
 id are stubs reading a fake passwd/group, nothing is created) and deploy_resolve_mcp.sh (code: dry run, apply, undo and refusals into a
 temp base; community: the dry run and its refusals, no network). Runs as a normal user; no sudo, no ssh, no network."""
-import hashlib, os, re, shutil, stat, subprocess, sys, tempfile
+import hashlib, os, shutil, stat, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETUP = os.path.join(HERE, "setup_resolve_mcp_user.sh")
@@ -152,12 +152,31 @@ def setup_scenarios():
                            env=dict(os.environ, PATH=BIN + os.pathsep + os.environ["PATH"], FAKE_DIR=world(), RESOLVE_MCP_TEST_HOMES=homes))
         return ak, r
     ak, r = with_keys(lambda p: open(p, "w").write(open(SH).read()))
-    check("the backup gets a name nobody can guess (mktemp suffix), not just the time",
-          (r.returncode, bool(re.search(re.escape(ak) + r"\.bak-\d{14}-XXXXXX", r.stdout))), (0, True))
-    for kind, make in (("a FIFO", os.mkfifo), ("a directory", os.mkdir)):
+    check("the old keys are kept and shown by fingerprint",
+          (r.returncode, "keep the old authorized_keys beside it" in r.stdout, "old keys: SHA256:" in r.stdout), (0, True, True))
+    # the backup for real, with links planted under every name a plain time stamp could give
+    src = open(SETUP).read()
+    fn = src[src.index("# --- backup_keys"):src.index("# --- end backup_keys")]
+    d = tempfile.mkdtemp(dir=T)
+    victim, ak, copy = os.path.join(d, "victim"), os.path.join(d, "authorized_keys"), os.path.join(d, "copy")
+    open(victim, "w").write("root only\n")
+    open(copy, "w").write("old keys\n")
+    for i in range(60):
+        stamp = time.strftime("%Y%m%d%H%M%S", time.localtime(time.time() + i))
+        os.symlink(victim, f"{ak}.bak-{stamp}")
+    r = subprocess.run(["bash", "-c", 'set -euo pipefail; say() { printf "%s\\n" "$*"; }\n' + fn + '\nbackup_keys "$1" "$2"', "_", ak, copy],
+                       capture_output=True, text=True, timeout=20)
+    new = [n for n in os.listdir(d) if n.startswith("authorized_keys.bak-") and not os.path.islink(os.path.join(d, n))]
+    check("the backup is a new file no planted link can catch",
+          (r.returncode, open(victim).read(), len(new), open(os.path.join(d, new[0])).read() if new else None), (0, "root only\n", 1, "old keys\n"))
+    def huge(p):
+        with open(p, "w") as f:
+            f.truncate(20 * 1024 ** 2)
+    for kind, make, why in (("a FIFO", os.mkfifo, "is not a regular file"), ("a directory", os.mkdir, "is not a regular file"),
+                            ("a huge file", huge, "is too big")):
         try:
             ak, r = with_keys(make)
-            got = (r.returncode, f"{ak} is not a regular file" in r.stderr)
+            got = (r.returncode, f"{ak} {why}" in r.stderr)
         except subprocess.TimeoutExpired:
             got = "hung"
         check(f"refused: authorized_keys is {kind}", got, (2, True))

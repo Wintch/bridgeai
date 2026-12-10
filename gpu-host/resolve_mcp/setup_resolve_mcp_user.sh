@@ -236,8 +236,26 @@ for p in "" /.ssh /.ssh/authorized_keys /.asoundrc /input /output /Videos /.loca
          /.local/share/DaVinciResolve /.local/share/DaVinciResolve/configs; do
   [ ! -L "$HOME_DIR$p" ] || die "$HOME_DIR$p is a symlink: look at it and remove it by hand"
 done
-# a FIFO or a device where the keys go would hang root in cp or ssh-keygen
-plain_keys() { [ ! -e "$1" ] || [ -f "$1" ] || die "$1 is not a regular file: look at it and remove it by hand"; }
+# a FIFO or a device where the keys go would hang root, and a huge file would eat the machine's memory in ssh-keygen
+plain_keys() {
+  [ ! -e "$1" ] || [ -f "$1" ] || die "$1 is not a regular file: look at it and remove it by hand"
+  [ ! -f "$1" ] || [ "$(stat -c %s "$1")" -le 65536 ] || die "$1 is too big for authorized_keys: look at it and remove it by hand"
+}
+# The account can swap what is at that path while root looks (until the home is held, and by an open file afterwards), so
+# root reads the keys once into its own folder: bounded, never blocking, never through a link. Everything else uses the copy.
+read_keys() {  # $1 = file -> $TMP/old; fails when there is nothing regular to read
+  rm -f "$TMP/old"
+  [ -f "$1" ] && dd if="$1" of="$TMP/old" iflag=nofollow,nonblock bs=65536 count=1 status=none 2>/dev/null
+}
+# --- backup_keys (the selftest runs this function by itself)
+# A new file with a random suffix (mktemp creates it exclusively): the account may have planted links under any name it
+# can guess while .ssh was still its own.
+backup_keys() {  # $1 = authorized_keys, $2 = the copy to keep
+  local b
+  b="$(mktemp "$1.bak-$(date +%Y%m%d%H%M%S)-XXXXXX")" || return 1
+  cat "$2" > "$b" && say "          saved as $b"
+}
+# --- end backup_keys
 plain_keys "$HOME_DIR/.ssh/authorized_keys"
 want_mode() {  # $1 path, $2 owner:group, $3 octal mode -> "" when it already matches
   [ -e "$1" ] || { echo missing; return; }
@@ -259,7 +277,7 @@ acct_dir() {  # $1 path inside the home, $2 mode: done as the account
 }
 dir_as "$HOME_DIR" "$USER_NAME" "$USER_NAME" 750
 AK="$HOME_DIR/.ssh/authorized_keys"
-if [ -f "$AK" ] && cmp -s "$TMP/authorized_keys" "$AK" && [ -z "$(want_mode "$AK" "root:$USER_NAME" 640)" ] \
+if read_keys "$AK" && cmp -s "$TMP/authorized_keys" "$TMP/old" && [ -z "$(want_mode "$AK" "root:$USER_NAME" 640)" ] \
    && [ -z "$(want_mode "$HOME_DIR/.ssh" "root:$USER_NAME" 750)" ]; then
   ok "$AK already holds these two keys (root:$USER_NAME 640)"
 else
@@ -269,13 +287,9 @@ else
   dir_as "$HOME_DIR/.ssh" root "$USER_NAME" 750
   [ ! -L "$AK" ] || die "$AK is a symlink: look at it and remove it by hand"
   plain_keys "$AK"
-  if [ -e "$AK" ]; then
-    # the account may have owned .ssh until now and planted links under any name it can guess: take a new file (O_EXCL,
-    # random suffix) now that the folder is root's and it cannot add or rename anything
-    bak="$AK.bak-$(date +%Y%m%d%H%M%S)-XXXXXX"
-    [ "$APPLY" != 1 ] || bak="$(mktemp "$bak")"
-    act "keep the old authorized_keys as $bak" cp -p "$AK" "$bak"
-    note "old keys: $(ssh-keygen -lf "$AK" 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
+  if read_keys "$AK"; then
+    act "keep the old authorized_keys beside it (.bak-<time>-<random>)" backup_keys "$AK" "$TMP/old"
+    note "old keys: $(ssh-keygen -lf "$TMP/old" 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
   fi
   act "write $AK (root:$USER_NAME 640)" install -o root -g "$USER_NAME" -m 640 "$TMP/authorized_keys" "$AK"
   sed 's/^/          | /' "$TMP/authorized_keys"
