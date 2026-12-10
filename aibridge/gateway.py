@@ -8303,7 +8303,7 @@ def cmd_lugar(argv):
                 code, out = lg_req(h, "POST", "/host/power", {"action": LG_POWER[sub]})
                 if code == 200:
                     print(f"Listo: {host} se {'congela' if sub == 'congelar' else 'apaga'} en unos segundos. "
-                          + ("Para despertarla pedímelo; si desde acá no llego, la prende el administrador." if sub == "congelar"
+                          + ("Para despertarla hay que mandarle el Wake-on-LAN: pedímelo y lo intento; si desde acá no llego, lo hace el administrador." if sub == "congelar"
                              else "Para volver a prenderla hay que usar el Wake-on-LAN o el botón."))
                     rc = 0
                 else:
