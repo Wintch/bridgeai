@@ -295,5 +295,20 @@ check("wake_call: answered -> True, the reason in the query", (m.wake_call(WAKE,
 M["wake_code"] = 503
 check("wake_call: an HTTP error or no answer -> False", (m.wake_call(WAKE, "x"), m.wake_call("http://127.0.0.1:9/despertar", "x", timeout=1)), (False, False))
 
+# 11. `gateway gpu wake`: the person asks for the machine to be turned on
+M["wake_code"] = 200
+asleep()
+setconf({"gates": {"box": {"url": G["url"], "token": GT, "wake_url": WAKE}}, "stack": "stk"})
+code, out, err = run(["gpu", "wake"])
+check("gpu wake: one call with the stack as the reason, and it says awake", (code, M["wakes"], "box is awake now" in out), (0, ["/despertar?maquina=box&motivo=stk%3Awake"], True))
+M["wakes"].clear()
+code, out, err = run(["gpu", "wake", "box"])
+check("gpu wake on an awake machine: no call", (code, M["wakes"], "already awake" in out), (0, [], True))
+check("gpu wake of a machine that is not this bot's: refused", run(["gpu", "wake", "other"])[0], 2)
+asleep()
+setconf({"gates": {"box": {"url": G["url"], "token": GT}}, "stack": "stk"})
+code, out, err = run(["gpu", "wake"])
+check("gpu wake with no wake_url: says it cannot, no call", (code, M["wakes"], "cannot turn" in out), (3, [], True))
+
 print("gateway_gpu_wake_selftest: " + ("FAILED: " + "; ".join(FAIL) if FAIL else "all ok"))
 sys.exit(1 if FAIL else 0)

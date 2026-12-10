@@ -107,6 +107,8 @@ A kind with no host in the stack's config answers "GPU: not on this bot". Both s
 connected by the operator, and another bot (`gateway tasks`) only when the stack has a task board. `gpu_only` in the master list (ops/gateways_sync.py) limits a host to some services for one
 stack. A missing output folder inside /workdir is created by image, makevideo, enhance and mosh. `gateway gpu off [KIND]` ends this stack's interactive leases on every gate (or only the service of that kind); it is for when the
 person asks, and it never touches a batch.
+`gateway gpu wake [MACHINE]` turns the GPU machine on when the person asks: the same wake a GPU job does, only for a machine this stack's gates
+give a wake address to; the wake service still refuses a machine in maintenance, and the machine suspends by itself when idle.
 
 ## 2. The services
 

@@ -692,7 +692,9 @@ def batch_release(b):
         g = gate_of(host)
         if g is None:
             continue                     # this stack no longer has that gate: nothing to ask
-        if gate_call(g, "POST", "/release", {"lease": lease, "close": True}, timeout=GATE_WAKE_TIMEOUT)[0] == 200:
+        code, d = gate_call(g, "POST", "/release", {"lease": lease, "close": True}, timeout=GATE_WAKE_TIMEOUT)
+        # the gate drops a batch's lease itself with its last job (or on a restart): nothing left to release
+        if code == 200 or (code == 404 and d.get("why") == "unknown_lease"):
             ok.append(host)
         else:
             failed[host] = lease
@@ -1417,7 +1419,7 @@ def queue_say(now=None):
     return lines, len(live)
 
 
-GPU_USAGE = ("usage: gateway gpu status | gateway gpu off [KIND] | gateway gpu batch start --jobs N [--name NAME] | "
+GPU_USAGE = ("usage: gateway gpu status | gateway gpu wake [MACHINE] | gateway gpu off [KIND] | gateway gpu batch start --jobs N [--name NAME] | "
              "gateway gpu batch start --until-end [--name NAME] | gateway gpu batch end")
 GPU_STATE = {None: "available", "vr": "in use right now by someone on that computer (VR, a game or video editing), not by this bot",
              "busy": "marked busy by the operator, not by this bot"}
@@ -1531,6 +1533,28 @@ def gpu_off(kind):
     return 0
 
 
+def gpu_wake_now(name):
+    """`gateway gpu wake [MACHINE]`: the person asks for the GPU machine to be turned on. The same wake a GPU job does (the wake service
+    decides: a machine in maintenance stays off), and it goes back to sleep by itself when idle."""
+    gates = conf().get("gates") if isinstance(conf().get("gates"), dict) else {}
+    if name is not None and name not in gates:
+        print(f"unknown machine; one of: {', '.join(sorted(gates)) or 'none'}")
+        return 2
+    wakeable = [(n, g) for n in ([name] if name else sorted(gates)) for g in [gate_of(n)] if g and g.get("wake_url")]
+    if not wakeable:
+        print("this bot cannot turn that machine on: the operator can. Say so and do not promise it.")
+        return 3
+    for n, g in wakeable:
+        if gate_alive(g):
+            print(f"{n} is already awake")
+            return 0
+        if gpu_wake(g, n, "wake"):
+            print(f"{n} is awake now; it goes back to sleep by itself when nothing uses it")
+            return 0
+    print("the machine did not wake up (off the network, in maintenance, or its GPU service is down): tell the person, the operator can look")
+    return 3
+
+
 def gpu_batch(argv):
     sub = argv[0] if argv else ""
     if sub == "end" and len(argv) == 1:
@@ -1597,6 +1621,8 @@ def cmd_gpu(argv):
     sub = argv[0] if argv else "status"
     if sub == "status" and len(argv) <= 1:
         return gpu_status()
+    if sub == "wake" and len(argv) <= 2:
+        return gpu_wake_now(argv[1] if len(argv) == 2 else None)
     if sub == "off" and len(argv) <= 2:
         return gpu_off(argv[1] if len(argv) == 2 else None)
     if sub == "batch":
@@ -8277,7 +8303,7 @@ def cmd_lugar(argv):
                 code, out = lg_req(h, "POST", "/host/power", {"action": LG_POWER[sub]})
                 if code == 200:
                     print(f"Listo: {host} se {'congela' if sub == 'congelar' else 'apaga'} en unos segundos. "
-                          + ("Para despertarla hay que mandarle el Wake-on-LAN (el administrador o el despertador); hoy no puedo hacerlo desde acá." if sub == "congelar"
+                          + ("Para despertarla pedímelo; si desde acá no llego, la prende el administrador." if sub == "congelar"
                              else "Para volver a prenderla hay que usar el Wake-on-LAN o el botón."))
                     rc = 0
                 else:

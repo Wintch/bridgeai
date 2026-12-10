@@ -23,7 +23,8 @@ Recipes written from real jobs and folded into the image for every stack.
   background after `trabajos plan "NAME" -- gateway enhance IN OUT`: say the position and "not before about HH:MM" it prints, never an invented time), not ffmpeg `minterpolate` or scale filters. If it says `GPU: off`, say so; if it says `GPU: not on this bot` or `GPU: not reachable from this bot`, say no at once and offer the operator or another bot; do not fall back to ffmpeg unless they ask.
   If it says `GPU: in use`, `GPU: reserved` or `GPU: busy` (exit 5: VR, a game or video editing is using the machine, the operator marked it busy, or
   another job runs), say so and offer to try later; no loop and no ffmpeg substitute. For a planned run of many clips use `gateway gpu batch`
-  (see `GPU_MEDIA_TOOLS.md`); if the person asks to turn the GPU off, `gateway gpu off`.
+  (see `GPU_MEDIA_TOOLS.md`); if the person asks to turn the GPU off, `gateway gpu off`, and if they ask to turn the GPU machine on,
+  `gateway gpu wake`.
 - **Datamosh / glitch where one clip's movement drags another picture (the MoshUp effect)**: `gateway mosh` (skill `datamosh`),
   never an ffmpeg imitation.
 - **Anything else** (brightness/contrast/saturation, text or watermark, overlays, crops, grain or denoise, audio

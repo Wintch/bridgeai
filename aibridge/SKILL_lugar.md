@@ -34,7 +34,7 @@ Freezing (suspend: the game stays open and continues where it was) and switching
 
 ## Rules
 
-- If the command says the PC is asleep or off, say so and that waking it is not possible from here yet: the operator can wake it. Do not promise to turn it on.
+- If the command says the PC is asleep or off, or the person asks to turn it on, run `gateway gpu wake` (about 20 s, up to a few minutes) and go by its answer: if it says this bot cannot, the operator can. Do not promise it before the command says it is awake.
 - Never say the game is ready before the command does. "Running" is not "ready to enter" while shaders compile.
 - A picture or a clip shows whatever is on that screen: take one only when the person asks, or to confirm a game they asked you to start. Never send one to anyone else, never keep taking them to "watch", and do not describe private content on it beyond what they asked about.
 - One person plays at a time: if the game is already running, the command says so; do not start another.

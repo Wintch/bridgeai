@@ -106,7 +106,8 @@ def fake_gate():
             if self.path == "/off" and st["on_off"]:
                 st["on_off"](body)
             if self.path == "/release":
-                return self.reply(st["release"], {})
+                r = st["release"]
+                return self.reply(*r) if isinstance(r, tuple) else self.reply(r, {})
             self.reply(200, {"stopped": st["stopped"]} if self.path == "/off" else {})
 
     srv, port = serve(H)
@@ -600,6 +601,18 @@ check("batch end with the gate failing: file kept with the lease, message says r
 gate["release"] = 200
 code, out, _ = run(["gpu", "batch", "end"])
 check("batch end retried: released and the file is gone", (code, os.path.exists(batchp), "released on 1" in out), (0, False, True))
+run(["gpu", "batch", "start", "--until-end"])
+image()
+gate["release"] = (404, {"why": "unknown_lease"})                 # the gate dropped the lease with the batch's last job
+code, out, _ = run(["gpu", "batch", "end"])
+check("batch end when the gate already dropped the lease: ended, no 'did not answer'", (code, os.path.exists(batchp), "did not answer" in out), (0, False, False))
+run(["gpu", "batch", "start", "--until-end"])
+image()
+gate["release"] = (404, {"why": "not_found"})                     # any other 404 is still not a release
+code, out, _ = run(["gpu", "batch", "end"])
+check("batch end with another 404: the lease is kept", (os.path.exists(batchp), "did not answer" in out), (True, True))
+gate["release"] = 200
+run(["gpu", "batch", "end"])
 run(["gpu", "batch", "start", "--jobs", "1"])
 gate["release"] = 500
 image()
