@@ -428,8 +428,12 @@ check("a backup does not replace the way back while the module is not built",
       rc != 0 and "that backup is the way back" in out and open(f"{h.bk}/packages.txt").read() == listed, out)
 check("the refusal names the ways on, so it is not a circle",
       "linux-headers-" in out and "NVIDIA_REPLACE_BACKUP=1" in out, out)
+rc, out = h.run("10-backup.sh", FAKE_NO_NEW_MODULE="1", NVIDIA_REPLACE_BACKUP="0")
+check("only NVIDIA_REPLACE_BACKUP=1 replaces it", rc != 0 and open(f"{h.bk}/packages.txt").read() == listed, out)
 rc, out = h.run("10-backup.sh", FAKE_NO_NEW_MODULE="1", NVIDIA_REPLACE_BACKUP="1")
 check("replacing the backup on purpose works", rc == 0 and "BACKUP OK" in out and open(f"{h.bk}/packages.txt").read() != listed, out)
+check("the replaced backup is kept aside with its packages",
+      open(f"{h.bk}/previous/packages.txt").read() == listed and os.listdir(f"{h.bk}/previous/debs"), out)
 h.close()
 g.close()
 
