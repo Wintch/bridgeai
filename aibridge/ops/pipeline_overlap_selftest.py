@@ -6,6 +6,8 @@
   * the deploy stage refuses to start before the battery passed for this tree (before deploy_ops.sh, before any deploys.log line);
   * the deploy does not recreate guest prueba a second time when the guest stage already booted this build on it;
   * the recreate limits (DEPLOY_MAX_INFLIGHT, DEPLOY_LOAD_PER_CPU) are on the deploy's lines in deploys.log;
+  * a deploy (image and hosts-only) refuses when HEAD does not contain the commit of the build production runs (BUILD_DIR/out/DEPLOYED),
+    unless ALLOW_OLDER_THAN_DEPLOYED=1 says the rollback is on purpose;
   * ops/lib/ssh_mux.sh: one shared ssh connection, private, closed at the end, never required.
 No Docker, no network, no ssh: a fake `ssh` runs the commands on a fake home, a fake `docker` keeps tags and containers in a JSON file, and the
 stages `prepare` runs are a stub (PIPELINE_SELF). Run from anywhere: python3 -I ops/pipeline_overlap_selftest.py
@@ -345,6 +347,40 @@ r, ml = mux('ssh_mux_start u@h; d=$SSH_MUX_DIR; ( SSH_MUX_REAL=; ssh_mux_start u
 chk("still" in r.stdout and sum("ControlMaster=yes" in l for l in ml) == 1, "ssh_mux: a child stage reuses its parent's connection and does not close it", ml)
 src = open(os.path.join(OPS, "pipeline.sh")).read()
 chk("trap ssh_mux_stop EXIT; ssh_mux_start \"$AIBRIDGE_HOST\"" in src, "pipeline: the stages that reach the Docker host share one connection, closed on exit")
+
+# ---- 7: a deploy never goes back to older code than the build production runs (an old checkout is in origin/main too)
+open(os.path.join(sb, "NOTE.txt"), "w").write("newer\n"); g("add", "-A"); g("commit", "-q", "-m", "newer"); g("push", "-q", "origin", "main")
+NEWER = g("rev-parse", "--short", "HEAD"); g("checkout", "-q", "--detach", "HEAD~1"); REV = g("rev-parse", "--short", "HEAD")
+tar = os.path.join(OUT, f"aibridge-hermes-agent-{REV}.tar")
+def deploy_dep(dep, extra=None, *a, args=("deploy",)):
+    """An image deploy of HEAD (a tar of this commit) while production runs `dep` (None: no DEPLOYED yet)."""
+    world(); clear_out(); open(dlog, "w").close()
+    if args == ("deploy",): open(tar, "w").write("fake")
+    if dep: open(os.path.join(OUT, "DEPLOYED"), "w").write(dep + "\n")
+    return run(list(args) + ([tar] if args == ("deploy",) else []) + list(a), {"FAKE_NEW_LATEST": NEW, **(extra or {})})
+r = deploy_dep(NEWER)
+chk(r.returncode == 1 and "deploy refused" in r.stderr and f"does not contain {NEWER}" in r.stderr and "ALLOW_OLDER_THAN_DEPLOYED=1" in r.stderr
+    and lines(STUBLOG) == [] and lines(dlog) == [],
+    "deploy: HEAD older than the build production runs -> refused before deploy_ops.sh and before any deploys.log line", (r.stdout + r.stderr, lines(STUBLOG)))
+r = deploy_dep(NEWER, {"ALLOW_OLDER_THAN_DEPLOYED": "1"})
+chk(r.returncode == 0 and "ALLOW_OLDER_THAN_DEPLOYED is set" in r.stderr and lines(STUBLOG)[:1] == ["deploy_ops.sh --apply"],
+    "deploy: ALLOW_OLDER_THAN_DEPLOYED=1 lets a rollback on purpose through, and says so", (r.stdout + r.stderr, lines(STUBLOG)))
+r = deploy_dep(REV)
+chk(r.returncode == 0 and "deploy refused" not in r.stderr, "deploy: HEAD is the build production runs -> goes on", r.stdout + r.stderr)
+r = deploy_dep("0123abc")
+chk(r.returncode == 1 and "deploy refused" in r.stderr and lines(STUBLOG) == [],
+    "deploy: a DEPLOYED commit this repository does not know cannot be compared -> refused", (r.stdout + r.stderr, lines(STUBLOG)))
+r = deploy_dep(None)
+chk(r.returncode == 0 and "deploy refused" not in r.stderr, "deploy: no DEPLOYED yet (a first deploy) is not blocked", r.stdout + r.stderr)
+world(); clear_out(); open(dlog, "w").close(); open(os.path.join(OUT, "DEPLOYED"), "w").write(NEWER + "\n")
+r = run(["deploy"], {"FAKE_NEW_LATEST": NEW})   # no tar given and nothing of the image changed: the hosts-only path
+chk(r.returncode == 1 and "deploy refused" in r.stderr and lines(STUBLOG) == [],
+    "deploy (hosts only): HEAD older than the build production runs -> refused too", (r.stdout + r.stderr, lines(STUBLOG)))
+src = open(os.path.join(OPS, "pipeline.sh")).read()
+chk(src.count("not_older_than_deployed \"$rev\" || exit 1") == 2
+    and src.index("not_older_than_deployed \"$rev\"") < src.index("battery_gate\n  echo \"deploy: nothing that goes into the image changed"),
+    "pipeline: both deploy paths call the check, before the battery gate")
+g("checkout", "-q", "main"); REV = g("rev-parse", "--short", "HEAD")
 
 # ---- 8: the recreate path's small cuts (source checks; the behaviour runs in ops/canary_selftest.py)
 rh = open(os.path.join(OPS, "recreate_hermes.sh")).read()

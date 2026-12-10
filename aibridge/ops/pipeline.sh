@@ -309,11 +309,28 @@ battery_gate() {
 # deploy's start and end lines in deploys.log, so a trial of other values shows in the log.
 sched_limits() { python3 -B ops/deploy_sched.py --limits 2>/dev/null; return 0; }   # -B: no __pycache__ in the tree
 
+# A deploy never takes production back to older code by accident: HEAD must contain the commit of the build production runs
+# (BUILD_DIR/out/DEPLOYED). Being in origin/main is not enough: a stale checkout is in origin/main too. A rollback on purpose says so with
+# ALLOW_OLDER_THAN_DEPLOYED=1. No DEPLOYED (a first deploy) passes; a DEPLOYED commit this repo does not know (after a fetch) refuses, as it
+# cannot be compared. Called after the fetch of origin.
+not_older_than_deployed() {   # rev
+  local dep; dep=$(cat "$OUT/DEPLOYED" 2>/dev/null) || return 0
+  [ -n "$dep" ] || return 0
+  if [ -n "${ALLOW_OLDER_THAN_DEPLOYED:-}" ]; then
+    echo "deploy: ALLOW_OLDER_THAN_DEPLOYED is set: $1 is not checked against the build production runs ($dep)" >&2; return 0
+  fi
+  if git merge-base --is-ancestor "$dep" HEAD 2>/dev/null; then return 0; fi
+  echo "deploy refused: $1 does not contain $dep, the build production runs (this tree is older, or $dep is not in this repository: fetch and update the checkout)." >&2
+  echo "  a rollback on purpose: ALLOW_OLDER_THAN_DEPLOYED=1 ops/pipeline.sh deploy ..." >&2
+  return 1
+}
+
 stage_deploy_hosts() {
   local rev dep_id phases t_dep=$SECONDS t
   rev=$(git rev-parse --short HEAD)
   [ -z "$(git status --porcelain -- .)" ] || { echo "the working tree differs from HEAD: commit or stash first" >&2; exit 1; }
   git fetch -q origin && git merge-base --is-ancestor HEAD origin/main || { echo "origin/main does not have $rev yet: push first" >&2; exit 1; }
+  not_older_than_deployed "$rev" || exit 1
   battery_gate
   echo "deploy: nothing that goes into the image changed since $(cat "$OUT/DEPLOYED"): hosts only (no image, no stack recreated)"
   dep_id="$(date +%Y%m%d-%H%M%S)-$rev"; phases="$(mktemp)"
@@ -368,6 +385,7 @@ stage_deploy() {
   [ -z "$(git status --porcelain -- .)" ] || { echo "the working tree differs from HEAD (redeploy_router.sh ships working-tree files): commit or stash first" >&2; exit 1; }
   git fetch -q origin && git merge-base --is-ancestor HEAD origin/main \
     || { echo "origin/main does not have $rev yet: push first (git push origin main)" >&2; exit 1; }
+  not_older_than_deployed "$rev" || exit 1
   while read -r c _; do [ -z "$c" ] || valid_stack "$c" || { echo "odd canary marker name '$c': not deploying" >&2; exit 1; }; done <<<"$canaries"
   battery_gate
   # From here it is a deploy: its start, every phase and its end go to deploys.log (ops/deploy_log.py; `ops/deploy_log.py show` reads it).

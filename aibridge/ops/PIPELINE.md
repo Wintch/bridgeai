@@ -155,6 +155,10 @@ flowchart LR
   prune (old `build-*` and `prev-*` tags, unused build cache) runs after the last recreate (it took 6-21 s on the way to the first one;
   the disk guard still prunes before the pull when the host is short of space), and `recreate_hermes.sh` compares the persisted copy with
   the container at once and then every second, still up to 120 s (it slept 5 s first, and nearly every stack agreed at the first look).
+- **Never older than production**: both deploys (image and hosts-only) refuse when HEAD does not contain the commit in `BUILD_DIR/out/DEPLOYED`
+  (`git merge-base --is-ancestor`), right after the check that HEAD is in `origin/main`, before the battery gate and before any `deploys.log` line.
+  Being in `origin/main` is not enough: a stale checkout is in it too. No `DEPLOYED` (a first deploy) passes; a `DEPLOYED` commit the repository
+  does not know cannot be compared and refuses. A rollback on purpose: `ALLOW_OLDER_THAN_DEPLOYED=1 ops/pipeline.sh deploy ...` (it says so on stderr).
 - **One ssh connection**: the stages that reach the Docker host (guest, canary, canary-undo, deploy) open one ssh connection once the host
   answers and share it with every `ssh` and `scp` they run, also inside `deploy_ops.sh`, `redeploy_router.sh` and `deploy_sched.py`'s host reads
   (`ops/lib/ssh_mux.sh`: a private folder under `XDG_RUNTIME_DIR` holds the socket and two wrappers first on `PATH`; the socket is named
@@ -298,7 +302,7 @@ host up). It ends with `CIERRE OK` or what is pending; with NEW failures the blo
   the battery's pass of the tree either way.
 - No redeploy while other work is editing the tree: `redeploy_router.sh` ships the working tree's files.
 - When the main checkout holds someone else's uncommitted work, build, push and deploy from a clean worktree of main
-  (`git worktree add ../bridgeai-wt-deploy main`); `ops/run_selftests.sh` drops git's hook variables, so the pre-push
+  (`git fetch origin && git worktree add --detach ../bridgeai-wt-deploy origin/main`: a local `main` can be hundreds of commits behind); `ops/run_selftests.sh` drops git's hook variables, so the pre-push
   hook is safe there.
 - Staging never holds live keys or a live Telegram token, and its crons stay off.
 - Keep at least 25 GB free on the Docker host (`redeploy_router.sh` checks, and prunes every `build-*` tag that is not
