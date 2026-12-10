@@ -8,6 +8,9 @@ ownership table, the events, and how to move a job from a stack to here.
   worker.py check [--ssh]          validate the config (and try BatchMode ssh to the Docker host)
   worker.py schedule TYPE          the type's systemd OnCalendar line (install.sh uses it)
   worker.py status                 per stack and type: last pull, last run, what waits to be pushed; per agenda: entries, next due
+  worker.py bg-tick [--stack S]    the background tasks (BACKGROUND_TASKS.md): carry each person's queued tasks to the isolated task worker VM,
+                                   bring the results back, tell the person (their notice hours and push decide when); needs the `background`
+                                   block of the config (a timer every background.every_min, default 1)
   worker.py agenda-tick [--stack S]  the person's agenda (AGENDA.md): run the due entries of everyone with local_workdir (a timer
                                    every agenda_every_min, default 1); a long type runs detached (`agenda-run`, internal)
 
@@ -101,6 +104,8 @@ def _load_beside(name):
 revista_job = _load_beside("revista_job")   # the revista type's space reader, model call and Telegram send
 agenda_file = _load_beside("agenda_file")   # the person's agenda: due times, the locked start/end writes (AGENDA.md)
 avisos = _load_beside("avisos")             # notice hours and push per type, the held notices' queue (WORKERS.md section 13)
+background = _load_beside("background")     # the person's queue of background tasks (BACKGROUND_TASKS.md)
+background_bridge = _load_beside("background_bridge")   # carries them to the isolated task worker and back
 BUS_ON = False      # set by main(): the selftests import this module and must never publish
 NOTIFY_ON = False   # set by main(): the selftests never message the operator
 
@@ -159,7 +164,7 @@ def validate(cfg):
     errs = []
     if not isinstance(cfg, dict):
         return ["the config is not a JSON object"]
-    _keys(cfg, ("host", "image", "host_image", "apply", "remote_inbox", "state_dir", "sync_every_min", "agenda_every_min", "types", "people"),
+    _keys(cfg, ("host", "image", "host_image", "apply", "remote_inbox", "state_dir", "sync_every_min", "agenda_every_min", "types", "people", "background"),
           "config", errs)
     people_ = cfg.get("people") if isinstance(cfg.get("people"), dict) else {}
     all_local = bool(people_) and all(isinstance(pc, dict) and "local_workdir" in pc for pc in people_.values())
@@ -218,7 +223,7 @@ def validate(cfg):
             if not isinstance(pc["avisos"], dict):
                 errs.append(f"people.{s}.avisos: an object like {{\"desde\": \"08:00\", \"hasta\": \"22:00\"}}")
             else:
-                _keys(pc["avisos"], ("desde", "hasta", "resumen", "push"), f"people.{s}.avisos", errs)
+                _keys(pc["avisos"], ("desde", "hasta", "resumen", "push", "tareas"), f"people.{s}.avisos", errs)
                 errs.extend(f"people.{s}.avisos.{e}" for e in avisos.clean(pc["avisos"])[1])
             if "local_workdir" not in pc:
                 errs.append(f"people.{s}.avisos: for the agenda runner, local data mode only (local_workdir)")
@@ -279,7 +284,31 @@ def validate(cfg):
                 if not re.match(r"^[A-Za-z0-9._-]{1,64}$", str(jc.get("jobfinder_dir", "jobfinder"))) or jc.get("jobfinder_dir") in (".", ".."):
                     errs.append(f"{where}.jobfinder_dir: one folder name")
     validate_bot_files(people, errs, cfg.get("state_dir") or "~/.local/share/aibridge-workers")
+    if "background" in cfg:
+        validate_background(cfg["background"], people, errs)
     return errs
+
+
+def validate_background(bc, people, errs):
+    """The `background` block: where the isolated task worker VM is and which key reaches it (BACKGROUND_TASKS.md)."""
+    if not isinstance(bc, dict):
+        errs.append("background: an object like {\"host\": \"workers\", \"key\": \"~/.ssh/workers_bridge\", \"known_hosts\": \"~/.ssh/workers_known_hosts\"}")
+        return
+    _keys(bc, ("host", "user", "key", "known_hosts", "port", "every_min"), "background", errs)
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,120}$", str(bc.get("host", ""))):
+        errs.append("background.host: the task worker VM's name or address")
+    if "user" in bc and not re.match(r"^[a-z_][a-z0-9_-]{0,31}$", str(bc["user"])):
+        errs.append("background.user: the account whose key is restricted to the forced command (default bridge)")
+    for k in ("key", "known_hosts"):
+        v = bc.get(k)
+        if v is None or bot_file_path(v) is None:
+            errs.append(f"background.{k}: a path on this machine (absolute or ~/), letters, digits, . _ - /")
+    if "port" in bc and not (isinstance(bc["port"], int) and not isinstance(bc["port"], bool) and 1 <= bc["port"] <= 65535):
+        errs.append("background.port: 1..65535")
+    if "every_min" in bc and not (isinstance(bc["every_min"], int) and not isinstance(bc["every_min"], bool) and 1 <= bc["every_min"] <= 30):
+        errs.append("background.every_min: 1..30")
+    if not any(isinstance(pc, dict) and "local_workdir" in pc for pc in people.values()):
+        errs.append("background: needs at least one person with local_workdir (the queue is read from their workdir on this machine)")
 
 
 def bot_file_path(p):
@@ -391,6 +420,10 @@ def load_config(path=None):
     cfg.setdefault("remote_inbox", "aibridge/worker-inbox")
     cfg.setdefault("sync_every_min", 2)
     cfg.setdefault("agenda_every_min", 1)
+    if "background" in cfg:
+        cfg["background"].setdefault("user", "bridge")
+        cfg["background"].setdefault("port", 22)
+        cfg["background"].setdefault("every_min", 1)
     cfg["state_dir"] = os.path.expanduser(cfg.get("state_dir") or "~/.local/share/aibridge-workers")
     for t, tc in cfg["types"].items():
         for k, v in DEFAULTS[t].items():
@@ -2048,6 +2081,76 @@ def cmd_agenda_tick(cfg, only=None, spawn=True, now=None):
     return rc
 
 
+def background_call(cfg, lwd, op, **args):
+    """background.py's operation `op` on the person's queue (this process when this user may, else a one-shot container as root, like
+    avisos_call). Raises OSError when it could not run: the bridge then skips this person for this tick."""
+    path, lock = background._paths(lwd)[1:3]
+    write = op != "view"
+    reads = [os.path.join(lwd, n) for n in (".avisos.json", ".avisos-base.json")]
+    got = module_call(cfg, lwd, background, op, [json.dumps(args)] if args else [], _in_process(cfg, lwd, path, lock, write, create=True, reads=reads))
+    if got is None:
+        raise OSError("background " + op + " could not run")
+    return got
+
+
+def background_notify(cfg, person, group, now=None):
+    """Tell the person that tasks finished (kind `trabajo`, the group's own push when it has one): their notice hours decide (hold_notice);
+    sent now through their own bot, else held for the window start. A chat without a bot (web only) keeps it for their next message.
+    The queue item's `src` is the group's key, so a retried tick never queues it twice. -> True when it was sent or kept."""
+    stack, now = person["stack"], int(now or time.time())
+    src = "bg:" + group["key"][:70]
+    dec, qid = hold_notice(cfg, stack, "trabajo", group.get("push"), group["text"], now, src=src, lang=group.get("lang"))
+    if qid:
+        return True
+    pc, lwd = cfg["people"][stack], cfg["people"][stack]["local_workdir"].rstrip("/")
+    bot, reason, counts = send_ready(cfg, stack)
+    item_lang = group.get("lang") if group.get("lang") in ("es", "ru", "en") else None
+    if bot is None:                                       # no way to write on its own (web only, no route): kept for their next message
+        item = avisos.make_item("trabajo", "proximo_mensaje", group["text"], push="nunca", checked=now, src=src, lang=item_lang,
+                                tz=person_tz(pc), now=now)
+        got = avisos_call(cfg, lwd, "put", json.dumps(item), now)
+        return bool(isinstance(got, dict) and got.get("id"))
+    n_sent = failed = 0
+    marks = []
+    for chat in bot["chats"]:
+        s_, f_, _ = revista_job.send_telegram(bot["base"], bot["token"], [chat], group["text"])
+        n_sent, failed = n_sent + s_, failed + f_
+        if s_ and not f_:
+            marks.append(chat_mark(chat))
+    agenda_ev(cfg, "background_notice", stack=stack, tasks=len(group["ids"]), sent=n_sent, send_failed=failed)
+    if not failed:
+        return True
+    # some chat did not get it: held for a retry, the chats that did get it are marked (the queue sends only to the others)
+    item = avisos.make_item("trabajo", "esperando_horario", group["text"], at=now + avisos.RETRY_S, push="horario", checked=now, src=src,
+                            lang=item_lang, tz=person_tz(pc), now=now)
+    item["done"] = sorted(marks)[:50]
+    got = avisos_call(cfg, lwd, "put", json.dumps(item), now)
+    return bool(isinstance(got, dict) and got.get("id"))
+
+
+def cmd_bg_tick(cfg, only=None, now=None, transport=None):
+    """One pass of the background bridge (background_bridge.tick) over every person with local_workdir. -> 0, or 1 when the task worker
+    could not be reached or somebody's files were not usable (the ops bot hears about that through the events, not the person)."""
+    bc = cfg.get("background")
+    if not bc:
+        return 0
+    people = [{"stack": s, "workdir": pc["local_workdir"].rstrip("/")} for s, pc in sorted(cfg["people"].items())
+              if "local_workdir" in pc and (not only or s == only) and os.path.isdir(pc["local_workdir"].rstrip("/"))]
+    if transport is None:
+        transport = background_bridge.SshTransport(bc["host"], bc["user"], bot_file_path(bc["key"]), bc["port"],
+                                                   known_hosts=bot_file_path(bc["known_hosts"]))
+    bases = {p["workdir"]: person_base(cfg["people"][p["stack"]]).get("tareas") for p in people}   # the operator's default per person
+
+    def store(wd, op, **a):
+        if op == "notices" and bases.get(wd):
+            a["base"] = bases[wd]
+        return background_call(cfg, wd, op, **a)
+    notify = lambda p, g: background_notify(cfg, p, g, now)         # noqa: E731
+    n = background_bridge.tick(people, store, transport, notify, now)
+    agenda_ev(cfg, "background_tick", **{k: v for k, v in n.items() if isinstance(v, int)})
+    return 1 if n["worker_down"] or n["skipped"] else 0
+
+
 def cmd_agenda_run(cfg):
     """The detached half of spawn_run: the started entry on stdin."""
     try:
@@ -2182,9 +2285,10 @@ def main(argv):
     y = sub.add_parser("sync"); y.add_argument("--type", choices=JOB_TYPES)
     c = sub.add_parser("check"); c.add_argument("--ssh", action="store_true")
     c.add_argument("--send", action="store_true", help="also getMe through each bot_token_file's route")
-    sc = sub.add_parser("schedule"); sc.add_argument("type", choices=JOB_TYPES + ("sync", "agenda"))
+    sc = sub.add_parser("schedule"); sc.add_argument("type", choices=JOB_TYPES + ("sync", "agenda", "bg"))
     sub.add_parser("status")
     g = sub.add_parser("agenda-tick"); g.add_argument("--stack")
+    b = sub.add_parser("bg-tick"); b.add_argument("--stack")
     sub.add_parser("agenda-run")     # internal: the detached run of one started entry (stdin), from agenda-tick
     # `digest` is the English name of the `revista` type; the config key, the cron lines and every person's agenda keep `revista`
     argv = ["revista" if x == "digest" and i > 0 and argv[i - 1] in ("run", "schedule", "--type") else x for i, x in enumerate(argv)]
@@ -2197,6 +2301,11 @@ def main(argv):
     if a.cmd == "schedule":
         if a.type in ("sync", "agenda"):
             print(f"*:0/{cfg[a.type + '_every_min']}")
+            return 0
+        if a.type == "bg":
+            if "background" not in cfg:
+                return 1
+            print(f"*:0/{cfg['background']['every_min']}")
             return 0
         if a.type not in cfg["types"]:
             return 1
@@ -2214,6 +2323,8 @@ def main(argv):
         return cmd_agenda_tick(cfg, a.stack)
     if a.cmd == "agenda-run":
         return cmd_agenda_run(cfg)
+    if a.cmd == "bg-tick":
+        return cmd_bg_tick(cfg, a.stack)
     return cmd_sync(cfg, a.type)
 
 

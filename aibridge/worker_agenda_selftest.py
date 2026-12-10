@@ -491,7 +491,7 @@ def run_all(tmp, bot_api):
     r = subprocess.run([sys.executable, os.path.join(HERE, "workers", "worker.py"), "schedule", "agenda"], capture_output=True, text=True)
     ok(r.stdout.strip() == "*:0/1", "worker.py schedule agenda: every minute by default", r.stdout + r.stderr)
     inst = open(os.path.join(HERE, "workers", "install.sh")).read()
-    ok("sync agenda; do" in inst and "KillMode=process" in inst and "agenda_file.py" in inst and "AccuracySec=1s" in inst
+    ok("sync agenda $BG; do" in inst and "KillMode=process" in inst and "agenda_file.py" in inst and "AccuracySec=1s" in inst
        and "ops/lib/notify.py" in inst, "install.sh writes the agenda timer (KillMode=process, AccuracySec=1s), installs agenda_file.py and notify.py")
     ex = json.load(open(os.path.join(HERE, "workers", "workers.json.example")))
     ok(ex.get("agenda_every_min") == 1, "the example config ticks every minute")

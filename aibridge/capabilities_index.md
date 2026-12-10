@@ -40,6 +40,7 @@ Format: intent -> command | skill (the skill says how). Use the listed command b
 - hand a task to another of the person's bots -> `gateway tasks list|show|new|comment` | tareas
 - queue idle-time work: sketches, tests, variants -> `gateway idle add|list|new` | ocio
 - repeating task -> `gateway agenda add TYPE "CRON"|list|pause|remove` | cron-policy
+- a long task left for later; told when done -> `gateway background add|list|show|cancel [--lote]` | job-notify
 - reminder; promise to write later -> `gateway notice at|in|done|arrival|list|remove` | job-notify
 - notice hours; push per kind (night, digest) -> `gateway notices [show]|hours 8-22|push TYPE VALUE|reset` | job-notify
 - the feed prepared for the person -> `hub status|feed|show|read` | hub

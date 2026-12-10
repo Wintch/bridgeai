@@ -35,6 +35,8 @@ put "$SRC/apply.py" "$DEST/apply.py" 0644
 put "$SRC/revista_job.py" "$DEST/revista_job.py" 0644   # the revista type's pieces (worker.py imports it)
 put "$SRC/agenda_file.py" "$DEST/agenda_file.py" 0644   # the agenda runner's file side: due times, locked writes (AGENDA.md)
 put "$SRC/../avisos.py" "$DEST/avisos.py" 0644          # notice hours, push per type, the held notices' queue (WORKERS.md 13)
+put "$SRC/../background.py" "$DEST/background.py" 0644      # the person's queue of background tasks, for the bridge (BACKGROUND_TASKS.md)
+put "$SRC/../background_bridge.py" "$DEST/background_bridge.py" 0644   # carries the tasks to the isolated task worker and back
 put "$SRC/../trabajos.py" "$DEST/trabajos.py" 0644      # the ledger, for `apply: direct` (with docker the image's own is used)
 put "$SRC/../ops/lib/bus.py" "$DEST/lib/bus.py" 0644
 put "$SRC/../ops/lib/notify.py" "$DEST/lib/notify.py" 0644   # the agenda tells the operator (ops bot) about a reminder it gave up
@@ -72,6 +74,7 @@ $W check --ssh || echo "   (not fatal: an asleep host is normal; a refused key i
 
 say "6. systemd user timers -> $UNITS"
 TYPES=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["types"]))' "$CONF")
+BG=$(python3 -c 'import json,sys; print("bg" if "background" in json.load(open(sys.argv[1])) else "")' "$CONF")   # the background bridge (BACKGROUND_TASKS.md)
 unit() {   # unit <file> <content>: only when different
   if [ -f "$UNITS/$1" ] && [ "$(cat "$UNITS/$1")" = "$2" ]; then echo "   same $1"; return; fi
   echo "   write $1"; [ -n "$DRY" ] && printf '%s\n' "$2" | sed 's/^/     | /'
@@ -79,10 +82,14 @@ unit() {   # unit <file> <content>: only when different
   CHANGED=1
 }
 CHANGED=
-for t in $TYPES sync agenda; do
+for t in $TYPES sync agenda $BG; do
   name="aibridge-worker-$t"
   extra=; acc=; delay=30
   if [ "$t" = sync ]; then cmd="sync"; tmo=30min; pers=false
+  elif [ "$t" = bg ]; then
+    # the background tasks' bridge (BACKGROUND_TASKS.md): once a minute it carries queued tasks to the task worker VM and brings results back;
+    # it never wakes a stack. A late tick only delays a notice; no catching up needed
+    cmd="bg-tick"; tmo=10min; pers=false; delay=5
   elif [ "$t" = agenda ]; then
     # the person's agenda (AGENDA.md): a long entry (subs, jobnight, revista) runs in its own detached process so a reminder due
     # meanwhile is not held up; KillMode=process lets it go on after the tick ends (its own hard timeout still applies).
@@ -116,13 +123,13 @@ RandomizedDelaySec=$delay$acc
 WantedBy=timers.target"
 done
 [ -n "$CHANGED" ] && run systemctl --user daemon-reload
-for t in $TYPES sync agenda; do
+for t in $TYPES sync agenda $BG; do
   systemctl --user is-enabled --quiet "aibridge-worker-$t.timer" 2>/dev/null && systemctl --user is-active --quiet "aibridge-worker-$t.timer" \
     && echo "   on aibridge-worker-$t.timer" || run systemctl --user enable --now "aibridge-worker-$t.timer"
 done
 for u in $(ls "$UNITS" 2>/dev/null | grep -E '^aibridge-worker-.*\.timer$' || true); do
   t=${u#aibridge-worker-}; t=${t%.timer}
-  [[ " $TYPES sync agenda " == *" $t "* ]] || echo "   NOTE $u is no longer in the config: stop it by hand if you mean it (systemctl --user disable --now $u)"
+  [[ " $TYPES sync agenda $BG " == *" $t "* ]] || echo "   NOTE $u is no longer in the config: stop it by hand if you mean it (systemctl --user disable --now $u)"
 done
 
 say "7. timers run without a login session"

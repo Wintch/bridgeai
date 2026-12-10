@@ -291,7 +291,7 @@ def heartbeat(wd, send=None):
     if isinstance(send, dict) and send.get("send") in SEND_STATES:
         _put(os.path.join(wd, SEND_MARK), json.dumps({"ts": int(time.time()), "send": send["send"]}) + "\n")
     if isinstance(send, dict) and isinstance(send.get("avisos_base"), dict):
-        base = {k: v for k, v in send["avisos_base"].items() if k in ("desde", "hasta", "resumen", "push", "tz")}
+        base = {k: v for k, v in send["avisos_base"].items() if k in ("desde", "hasta", "resumen", "push", "tz", "tareas")}
         path = os.path.join(wd, AVISOS_BASE)
         new = json.dumps(base, ensure_ascii=False, sort_keys=True) + "\n"
         try:

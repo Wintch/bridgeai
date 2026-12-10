@@ -1,5 +1,6 @@
 {
   "_comment": "Copy to ~/.config/aibridge-workers/workers.json on the always-on host (private: it names the people's stacks), mode 600. WORKERS.md explains every key. host: the Docker host's aibridge user (ssh key, BatchMode). image: the stacks' image, loaded on this host from the build machine's tar. apply: how outputs enter a workdir on the Docker host ('docker' = a one-shot container of host_image as root, like project_sync; 'direct' = the host's python3 as aibridge). schedule: systemd OnCalendar (a zone at the end is the zone of the time).",
+  "_background_example": {"_comment": "BACKGROUND_TASKS.md: add this as \"background\" to carry the people's long tasks to the isolated task worker VM (needs people with local_workdir); install.sh then makes the aibridge-worker-bg timer", "host": "task-worker", "key": "~/.ssh/bridge_key", "known_hosts": "~/.ssh/bridge_known_hosts"},
   "host": "aibridge@docker-host",
   "image": "aibridge-hermes-agent:latest",
   "host_image": "aibridge-hermes-agent:latest",

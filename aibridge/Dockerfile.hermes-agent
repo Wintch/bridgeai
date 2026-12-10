@@ -580,6 +580,8 @@ COPY public_links.py /usr/local/lib/aibridge/public_links.py
 # notice hours and push per type (avisos.py docstring): gateway avisos/aviso, jobwatch and the aibridge-jobs plugin load it; the
 # always-on runner has its own copy beside worker.py (workers/install.sh)
 COPY avisos.py /usr/local/lib/aibridge/avisos.py
+# gateway background: the person's queue of long tasks left for later (background.py docstring); the always-on bridge has its own copy
+COPY background.py /usr/local/lib/aibridge/background.py
 COPY opinion.py /usr/local/bin/opinion
 COPY sysadmin.py /usr/local/bin/sysadmin
 # gateway tareas: the task board between one person's bots (reads content_guard.py from /app)

@@ -1,7 +1,7 @@
 ---
 name: job-notify
-description: "Promises to write later ('te aviso', 'te escribo', 'te mando cuando', 'avisame cuando llegue / a las 18 / cuando termine', 'напишу', 'сообщу', 'дам знать', 'I'll let you know'): only with a real watcher created in the same turn by `gateway notice` (at a time, when a job ends, on arrival near a place) and its id; else say what the person can do instead. Also how a long job reports its end without polling (/workdir/jobs, jobwatch)."
-version: 2.1.0
+description: "Tasks left for later in the background ('dejalo en segundo plano', 'para un rato largo', 'cuando puedas', 'в фоне', 'later, in the background') and promises to write later ('te aviso', 'te escribo', 'te mando cuando', 'avisame cuando llegue / a las 18 / cuando termine', 'напишу', 'сообщу', 'дам знать', 'I'll let you know'): only with a real watcher created in the same turn by `gateway notice` (at a time, when a job ends, on arrival near a place) and its id; else say what the person can do instead. Also how a long job reports its end without polling (/workdir/jobs, jobwatch)."
+version: 2.2.0
 author: operator
 license: MIT
 platforms: [linux]
@@ -71,6 +71,28 @@ Each person has notice hours (default 08:00-22:00, their time) and a push settin
   "como estaba" -> `gateway notices reset`; `gateway notices` shows them. Values: always, hours, digest, never; kinds: reminder, follow-up, job, news, problem. Say the result in
   plain words; never talk about queues, runners or machines. `gateway pref alerts` is something else (the job-offer check).
 - A repeating schedule ("todos los días a las 9") is the agenda (`cron-policy` skill), not an aviso.
+
+## Tasks for later (`gateway background`)
+
+For work that takes many minutes and needs only THINKING and the open internet (a long research, comparing many offers, a batch of
+summaries, drafting a long text), do not make the person wait: leave it for the task worker and answer at once.
+
+| The person wants | Command |
+|---|---|
+| "dejá esto para después / en segundo plano / cuando puedas" | `gateway background add "SELF-CONTAINED PROMPT"` |
+| several tasks that belong together | the same `--lote NAME` on each: ONE notice when the whole lote is done |
+| to see what is going on / the answer / drop one | `gateway background list`; `show bN` (long answers go on with `--from N`); `cancel bN` |
+| to be told for each task, or once at the end | `gateway notices tasks each` / `gateway notices tasks at_end` (default: once, when all are done) |
+
+- The worker sees ONLY the text you give it: not this chat, not their files, not their memory, not their keys. Write the prompt so it
+  stands alone (what, for whom in general terms, the format of the answer). If the task needs their files or their accounts, do it
+  yourself in this chat instead.
+- It answers at once with the id and the place in line; say that ("quedó en cola, b7") and go on with the conversation. Say "te aviso"
+  ONLY when the command printed it: it says whether they will be told once, each time, or never on their own (web chat, or `--push never`).
+  If it refused (rc 3: the carrying service is down) do not promise anything: offer to do it now here or to try later.
+- The notice (inside their notice hours, like any finished job) says which tasks are done and how to see them: when they ask, run
+  `gateway background show bN` and give them the result in your words; never invent a result of a task that is not `listo`.
+- Limits: 50 tasks waiting or running, 300 a day. A task the person wants urgently can carry `--push always`.
 
 # Long jobs: /workdir/jobs (what `gateway notice done` writes)
 

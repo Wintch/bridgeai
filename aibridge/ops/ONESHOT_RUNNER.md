@@ -18,6 +18,7 @@ ops/oneshot_runner.py status | result ID
 - **Why 4:** measured on the test guest (VM with 6 vCPU): up to 4 at once cost the same as one (~10 s a task, ~6 s of it process start),
   beyond that the CPU is the limit (~25 tasks a minute). Tasks that mostly wait for the model use the CPU only at start, so more fit.
 - **Privacy:** the prompt is one argument (never a shell); the log (stderr) names task ids and counts only; the folders are 0700, files 0600.
+- **Door for the people's background tasks:** `ops/workers_task_cmd.py` is the forced command of one ssh key on the task worker VM (submit, results, forget; no shell); the bridge on the always-on machine uses it (see ../BACKGROUND_TASKS.md).
 - **Not yet:** a broker (NATS work queue) in place of the folder, a service unit, per-task repository or branch access (see the design notes
   on bot identities), and use on anything but the guest.
 

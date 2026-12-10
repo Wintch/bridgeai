@@ -193,11 +193,18 @@
                                               decided (waits for the person's notice hours); --push: the person's own wish for
                                               this one ("aunque sea de noche" = always, "no me avises, lo miro yo" = never)
   gateway notices [show] | hours HH:MM-HH:MM | from HH:MM | to HH:MM | push TYPE always|hours|digest|never
-                | digest HH:MM | reset
+                | digest HH:MM | tasks each|at_end | reset
                                               when the bot may write on its own (avisos.py): notice hours (default 08:00-22:00,
                                               the person's zone) and push per type (reminder, follow-up, job, news,
                                               problem); outside the hours a notice waits for the window start, news go in
                                               one daily digest or with the next message; the person changes it by talking
+  gateway background add "PROMPT" [--lote NAME] [--push always|hours|never] [--timeout S] [--title T] | list | show ID [--from N] | cancel ID
+                                              a long task the person leaves for later (research, a batch, anything that takes minutes): it is
+                                              queued at once ("quedó en cola, te aviso") and run on an isolated task worker, so the chat stays
+                                              free and tasks can pile up; the person is told when it is done, once for all of them (default)
+                                              or per task (`gateway notices tasks each`), inside their notice hours; --lote groups tasks into
+                                              one notice; the answer is `show ID`. Limits: 50 waiting, 300 a day. Refused while the carrying
+                                              service is down: do not promise a notice then (aibridge/background.py)
   gateway channel draft "TEXT" [--photo F|--video F] | list | show N | resend N | discard N | schedule N "YYYY-MM-DD HH:MM" | edit N "TEXT" | delete N
                                               the person's Telegram channel (pack broadcast): draft a post; the OWNER approves in their own
                                               chat with a one-time code the model never receives (there is no publish command here);
@@ -12428,6 +12435,9 @@ AVISOS_SET_MSG = {
            "bad_kind": "No conozco ese tipo: «{got}». Tipos: reminder, follow-up, job, news, problem.",
            "bad_val": "Valor no válido: «{got}». Opciones: always, hours, digest, never.", "outside": "La hora del resumen tiene que caer dentro del horario ({w}).",
            "no_mod": "Los ajustes de avisos no están instalados en este asistente. Hay que avisarle al administrador.",
+           "tareas": "Tareas en segundo plano: {v}",
+           "tareas_vals": {"cada": "te aviso por cada una al terminar", "al_final": "te aviso una sola vez, cuando terminaron todas"},
+           "bad_tareas": "Valor no válido: «{got}». Opciones: each, at_end (cada, al_final).",
            "waiting": "Guardados esperando: {n}."},
     "ru": {"head": "Когда я пишу сам:", "hours": "Часы уведомлений: {w} (время {tz}).", "digest": "Ежедневная сводка новостей: {t}.",
            "kinds": {"recordatorio": "Напоминания, которые вы просили", "seguimiento": "Проверки, которые решаю я", "trabajo": "Завершённые долгие задачи",
@@ -12438,6 +12448,9 @@ AVISOS_SET_MSG = {
            "bad_kind": "Не знаю такой тип: «{got}». Типы: reminder, follow-up, job, news, problem.",
            "bad_val": "Неверное значение: «{got}». Варианты: always, hours, digest, never.", "outside": "Время сводки должно попадать в часы уведомлений ({w}).",
            "no_mod": "Настройки уведомлений у этого ассистента не установлены. Нужно сказать администратору.",
+           "tareas": "Фоновые задачи: {v}",
+           "tareas_vals": {"cada": "сообщаю о каждой, когда готова", "al_final": "сообщаю один раз, когда готовы все"},
+           "bad_tareas": "Неверное значение: «{got}». Варианты: each, at_end (cada, al_final).",
            "waiting": "Ждут отправки: {n}."},
     "en": {"head": "When I write on my own:", "hours": "Notice hours: {w} ({tz} time).", "digest": "Daily news digest: {t}.",
            "kinds": {"recordatorio": "Reminders you ask for", "seguimiento": "Follow-ups I decide", "trabajo": "Long jobs finished",
@@ -12448,6 +12461,9 @@ AVISOS_SET_MSG = {
            "bad_kind": "Unknown type: \"{got}\". Types: reminder, follow-up, job, news, problem.",
            "bad_val": "Not a valid value: \"{got}\". Options: always, hours, digest, never.", "outside": "The digest time has to fall inside the hours ({w}).",
            "no_mod": "The notice settings are not installed on this assistant. The administrator has to be told.",
+           "tareas": "Background tasks: {v}",
+           "tareas_vals": {"cada": "I tell you about each one when it is done", "al_final": "I tell you once, when all of them are done"},
+           "bad_tareas": "Not a valid value: \"{got}\". Options: each, at_end (cada, al_final).",
            "waiting": "Held, waiting: {n}."},
 }
 
@@ -12458,6 +12474,7 @@ def _avisos_show(mod, m, eff):
         lines.append(f"• {m['kinds'][k]}: {m['vals'][eff['push'][k]]}")
     if "resumen" in eff["push"].values():
         lines.append(m["digest"].format(t=eff.get("resumen") or eff["desde"]))
+    lines.append("• " + m["tareas"].format(v=m["tareas_vals"][eff.get("tareas", "al_final")]))
     n = len(mod.read_queue(WORKDIR)["items"])
     if n:
         lines.append(m["waiting"].format(n=n))
@@ -12477,7 +12494,7 @@ def cmd_avisos(argv):
     m = AVISOS_SET_MSG.get(lang, AVISOS_SET_MSG["es"])
     word = argv[0].strip().lower() if argv else "ver"
     sub = {"show": "ver", "list": "ver", "lista": "ver", "показать": "ver", "hours": "horario", "часы": "horario", "from": "desde", "с": "desde",
-           "to": "hasta", "до": "hasta", "digest": "resumen", "сводка": "resumen", "defecto": "reset", "default": "reset", "сброс": "reset"}.get(word, word)
+           "to": "hasta", "до": "hasta", "digest": "resumen", "сводка": "resumen", "tasks": "tareas", "задачи": "tareas", "defecto": "reset", "default": "reset", "сброс": "reset"}.get(word, word)
     rc = 0
     try:
         mod = avisos_mod()
@@ -12536,8 +12553,18 @@ def cmd_avisos(argv):
                 rc = 2
                 return rc
             mine.setdefault("push", {})[kind] = val
+        elif sub == "tareas" and rest:
+            vw = re.sub(r"[\s-]+", "_", " ".join(rest).strip().lower())
+            val = {"cada": "cada", "each": "cada", "cada_una": "cada", "una_por_una": "cada", "каждую": "cada", "каждая": "cada",
+                   "al_final": "al_final", "at_end": "al_final", "end": "al_final", "final": "al_final", "juntas": "al_final", "todas": "al_final",
+                   "в_конце": "al_final", "все": "al_final"}.get(vw)
+            if val is None:
+                print(m["bad_tareas"].format(got=_agenda_text(vw, 30)))
+                rc = 2
+                return rc
+            mine["tareas"] = val
         else:
-            rc = usage_hint("notices", word, ("ver", "horario", "desde", "hasta", "push", "resumen", "reset"))
+            rc = usage_hint("notices", word, ("ver", "horario", "desde", "hasta", "push", "resumen", "tareas", "reset"))
             return rc
         # no zone written here: the stack's own (HERMES_TZ, often unset = the default) would then beat the operator's zone for this
         # person (workers.json people.<stack>.timezone, carried in .avisos-base.json) and move their hours by hours
@@ -12549,7 +12576,7 @@ def cmd_avisos(argv):
         rc = 1
         return rc
     finally:
-        log(cmd="avisos", sub=sub if sub in ("ver", "horario", "desde", "hasta", "push", "resumen", "reset") else "?", rc=rc)
+        log(cmd="avisos", sub=sub if sub in ("ver", "horario", "desde", "hasta", "push", "resumen", "tareas", "reset") else "?", rc=rc)
 
 
 # --------------------------------------------------------------------------------------------------------------- avisos
@@ -13121,6 +13148,217 @@ def cmd_aviso(argv):
         log(cmd="aviso", sub=sub if sub in ("hora", "en", "fin", "llegada", "lista", "borrar") else "?", rc=rc)
 
 
+# --------------------------------------------------------------------------------------------------------------- background
+# `gateway background add "PROMPT"`: a long task the person leaves for later. The task goes to a queue in the person's workdir
+# (background.py); the bridge on the always-on machine (background_bridge.py) carries it to the isolated task worker, brings the result
+# back and puts the "it is done" notice through the person's notice hours and push (avisos.py) without waking this stack. The command
+# answers at once, so the person gets a reply and can keep piling tasks. The bot only says "te aviso" with the id this printed, and only
+# while the bridge is alive (a heartbeat in the workdir): else it says it cannot carry the task.
+_BACKGROUND = []
+
+
+def background_mod():
+    """background.py as a module, or None (not installed). Loaded once."""
+    if _BACKGROUND:
+        return _BACKGROUND[0]
+    mod = None
+    here = os.path.dirname(os.path.abspath(__file__))
+    for path in (os.environ.get("BACKGROUND_MODULE") or "/usr/local/lib/aibridge/background.py", os.path.join(here, "background.py")):
+        if os.path.isfile(path):
+            try:
+                import importlib.machinery, importlib.util
+                loader = importlib.machinery.SourceFileLoader("aibridge_background", path)
+                spec = importlib.util.spec_from_loader("aibridge_background", loader)
+                mod = importlib.util.module_from_spec(spec)
+                loader.exec_module(mod)
+            except Exception:
+                mod = None
+            break
+    _BACKGROUND.append(mod)
+    return mod
+
+
+BG_SHOW_CHARS = 3000
+BG_MSG = {
+    "es": {"no_mod": "Las tareas en segundo plano no están instaladas en este asistente. Hay que avisarle al administrador.",
+           "no_bridge": "Ahora no puedo llevar tareas largas en segundo plano (el servicio que las lleva no responde). No te prometo avisos: si querés, lo hago ahora acá y te hago esperar, o lo intentamos más tarde.",
+           "need_text": "Falta qué hacer: gateway background add \"qué quiero que haga\".", "bad_flag": "Opción no válida: «{got}».",
+           "empty": "La tarea está vacía.", "long": "La tarea es demasiado larga ({n} caracteres, el máximo es {max}). Partila en varias.",
+           "lote": "El nombre del lote tiene que ser una palabra corta (letras, números, - y _).", "push": "El aviso de esta tarea puede ser: always, hours, never.",
+           "timeout": "El tiempo máximo por tarea va de {min} a {max} segundos.",
+           "limit_queue": "Ya hay {n} tareas esperando o corriendo (el máximo es {max}). Esperemos a que termine alguna.",
+           "limit_day": "Hoy ya dejaste {n} tareas (el máximo por día es {max}). Mañana se puede de nuevo.",
+           "added": "✅ Quedó en cola ({id}). {pos}", "dup": "Esa misma tarea ya estaba en cola ({id}). {pos}",
+           "first": "Es la próxima en salir.", "behind": "Hay {n} antes.",
+           "tell_end": "Te aviso una sola vez, cuando terminen todas.", "tell_each": "Te aviso por cada una cuando termine.",
+           "tell_lote": "Te aviso cuando termine el lote «{lote}» completo.", "tell_none": "No tengo cómo escribirte por mi cuenta: la vas a ver cuando me escribas.",
+           "keep": "Mientras tanto seguimos con lo que quieras.",
+           "head": "Tareas en segundo plano ({live} en curso, hoy {today}/{maxd}):", "empty_list": "No hay tareas en segundo plano.",
+           "st": {"queued": "en cola", "sent": "corriendo", "done": "lista", "failed": "con problemas", "cancelled": "cancelada"},
+           "show_none": "No hay una tarea con ese número.", "show_wait": "La tarea {id} todavía está {st}.", "show_gone": "La tarea {id} se canceló: no hay resultado.",
+           "show_more": "(sigue: gateway background show {id} --from {n})", "cancel_ok": "✅ Cancelada {id}.", "cancel_none": "No encontré esa tarea.",
+           "cancel_done": "Esa tarea ya terminó."},
+    "ru": {"no_mod": "Фоновые задачи на этом ассистенте не установлены. Нужно сказать администратору.",
+           "no_bridge": "Сейчас я не могу вести долгие задачи в фоне (служба, которая их везёт, не отвечает). Уведомлений не обещаю: могу сделать это сейчас, и вам придётся подождать, или попробуем позже.",
+           "need_text": "Не указано, что делать: gateway background add \"что сделать\".", "bad_flag": "Неверная опция: «{got}».",
+           "empty": "Задача пустая.", "long": "Задача слишком длинная ({n} символов, максимум {max}). Разделите её.",
+           "lote": "Имя пакета — короткое слово (буквы, цифры, - и _).", "push": "Уведомление для этой задачи: always, hours, never.",
+           "timeout": "Максимальное время на задачу: от {min} до {max} секунд.",
+           "limit_queue": "Уже {n} задач ждут или выполняются (максимум {max}). Подождём, пока какая-то закончится.",
+           "limit_day": "Сегодня вы уже оставили {n} задач (максимум в день {max}). Завтра можно снова.",
+           "added": "✅ Поставил в очередь ({id}). {pos}", "dup": "Такая же задача уже в очереди ({id}). {pos}",
+           "first": "Она следующая.", "behind": "Перед ней {n}.",
+           "tell_end": "Сообщу один раз, когда закончатся все.", "tell_each": "Сообщу о каждой, когда она закончится.",
+           "tell_lote": "Сообщу, когда закончится весь пакет «{lote}».", "tell_none": "Сам написать я не могу: вы увидите это, когда напишете мне.",
+           "keep": "А пока продолжаем, что хотите.",
+           "head": "Фоновые задачи (в работе {live}, сегодня {today}/{maxd}):", "empty_list": "Фоновых задач нет.",
+           "st": {"queued": "в очереди", "sent": "выполняется", "done": "готова", "failed": "с проблемами", "cancelled": "отменена"},
+           "show_none": "Задачи с таким номером нет.", "show_wait": "Задача {id} ещё {st}.", "show_gone": "Задача {id} отменена: результата нет.",
+           "show_more": "(продолжение: gateway background show {id} --from {n})", "cancel_ok": "✅ Отменена {id}.", "cancel_none": "Не нашёл такую задачу.",
+           "cancel_done": "Эта задача уже завершена."},
+    "en": {"no_mod": "Background tasks are not installed on this assistant. The administrator has to be told.",
+           "no_bridge": "I cannot carry long tasks in the background right now (the service that carries them is not answering). I do not promise notices: I can do it now and make you wait, or we try later.",
+           "need_text": "What to do is missing: gateway background add \"what I want done\".", "bad_flag": "Not a valid option: \"{got}\".",
+           "empty": "The task is empty.", "long": "The task is too long ({n} characters, the maximum is {max}). Split it.",
+           "lote": "The batch name has to be one short word (letters, digits, - and _).", "push": "The notice for this task can be: always, hours, never.",
+           "timeout": "The time allowed for a task goes from {min} to {max} seconds.",
+           "limit_queue": "{n} tasks are already waiting or running (the maximum is {max}). Let some finish first.",
+           "limit_day": "You already left {n} tasks today (the daily maximum is {max}). Tomorrow you can again.",
+           "added": "✅ Queued ({id}). {pos}", "dup": "That same task was already queued ({id}). {pos}",
+           "first": "It is the next one out.", "behind": "{n} ahead of it.",
+           "tell_end": "I tell you once, when all of them are done.", "tell_each": "I tell you about each one when it is done.",
+           "tell_lote": "I tell you when the whole batch \"{lote}\" is done.", "tell_none": "I cannot write to you on my own: you will see it when you write to me.",
+           "keep": "Meanwhile we go on with whatever you want.",
+           "head": "Background tasks ({live} in progress, today {today}/{maxd}):", "empty_list": "There are no background tasks.",
+           "st": {"queued": "queued", "sent": "running", "done": "done", "failed": "with problems", "cancelled": "cancelled"},
+           "show_none": "There is no task with that number.", "show_wait": "Task {id} is still {st}.", "show_gone": "Task {id} was cancelled: there is no result.",
+           "show_more": "(continues: gateway background show {id} --from {n})", "cancel_ok": "✅ Cancelled {id}.", "cancel_none": "I did not find that task.",
+           "cancel_done": "That task has already finished."},
+}
+
+
+def cmd_background(argv):
+    """`gateway background add "PROMPT" [--lote NAME] [--push always|hours|never] [--timeout S] [--title T] | list | show ID [--from N] |
+    cancel ID`. The reply is immediate; one metadata line in the gateway log (sub, exit code: never the text)."""
+    lang = ui_lang()
+    m = BG_MSG.get(lang, BG_MSG["es"])
+    word = argv[0].lower() if argv else "list"
+    sub = {"agregar": "add", "dejar": "add", "nueva": "add", "new": "add", "lista": "list", "ls": "list", "ver": "show", "mostrar": "show",
+           "show": "show", "cancelar": "cancel", "quitar": "cancel", "remove": "cancel", "rm": "cancel", "добавить": "add", "список": "list",
+           "показать": "show", "отменить": "cancel"}.get(word, word)
+    rest, rc, now = argv[1:], 0, int(time.time())
+    try:
+        mod = background_mod()
+        if mod is None:
+            print(m["no_mod"])
+            rc = 3
+            return rc
+        if sub == "list":
+            d = mod.listing(WORKDIR)
+            live = sum(1 for t in d["tasks"] if t["state"] in mod.LIVE)
+            if not d["tasks"]:
+                print(m["empty_list"])
+                return rc
+            lines = [m["head"].format(live=live, today=d["today"], maxd=d["max_day"])]
+            for t in d["tasks"][-40:]:
+                lines.append(f"• {t['id']} · {m['st'][t['state']]}" + (f" · {t['lote']}" if t.get("lote") else "") + f" · {t['title']}")
+            print("\n".join(lines))
+            return rc
+        if sub == "show":
+            opts, pos = _aviso_opts(rest, {"--from": "from"})
+            if opts is None or len(pos) != 1:
+                rc = usage_hint("background", pos if opts is None else None, ("show",))
+                return rc
+            tid = pos[0].strip().lower()
+            got = mod.get(WORKDIR, tid) if re.fullmatch(r"b\d{1,7}", tid) else None
+            if got is None:
+                print(m["show_none"])
+                rc = 2
+                return rc
+            t = got["task"]
+            if t["state"] == "cancelled":
+                print(m["show_gone"].format(id=tid))
+                return rc
+            if got["result"] is None:
+                print(m["show_wait"].format(id=tid, st=m["st"][t["state"]]))
+                return rc
+            start = _aviso_int(opts.get("from", 0), 0, 10 ** 7) or 0
+            body = got["result"]
+            print(body[start:start + BG_SHOW_CHARS])
+            if start + BG_SHOW_CHARS < len(body):
+                print(m["show_more"].format(id=tid, n=start + BG_SHOW_CHARS))
+            return rc
+        if sub == "cancel":
+            if len(rest) != 1:
+                rc = usage_hint("background", None, ("cancel",))
+                return rc
+            tid = rest[0].strip().lower()
+            out = mod.cancel(WORKDIR, tid, now) if re.fullmatch(r"b\d{1,7}", tid) else "unknown"
+            print({"cancelled": m["cancel_ok"].format(id=tid), "unknown": m["cancel_none"], "finished": m["cancel_done"]}[out])
+            rc = 0 if out == "cancelled" else 2
+            return rc
+        if sub != "add":
+            rc = usage_hint("background", word, ("add", "list", "show", "cancel"))
+            return rc
+        lote = push = title = None
+        timeout = mod.DEFAULT_TIMEOUT
+        pos, i = [], 0
+        while i < len(rest):
+            a = rest[i]
+            if a in ("--lote", "--batch", "--push", "--timeout", "--title") and i + 1 < len(rest):
+                v = rest[i + 1]
+                if a in ("--lote", "--batch"):
+                    lote = v
+                elif a == "--push":
+                    push = avisos_task_push(v)
+                    if push is None:
+                        print(m["push"])
+                        rc = 2
+                        return rc
+                elif a == "--timeout":
+                    timeout = _aviso_int(v, 0, 10 ** 6)
+                    if timeout is None:
+                        timeout = -1
+                else:
+                    title = v
+                i += 2
+            elif a in ("--lote", "--batch", "--push", "--timeout", "--title"):       # a flag with no value
+                print(m["bad_flag"].format(got=_agenda_text(a, 20)))
+                rc = 2
+                return rc
+            else:
+                pos.append(a)
+                i += 1
+        prompt = " ".join(pos).strip()
+        if not prompt:
+            print(m["need_text"])
+            rc = 2
+            return rc
+        if not mod.alive(WORKDIR, now):
+            print(m["no_bridge"])
+            rc = 3
+            return rc
+        r = mod.add(WORKDIR, prompt, now, lang=lang, lote=lote, push=push, title=title, tz=aviso_tz()[0], timeout=timeout)
+        if not r["ok"]:
+            print(m[r["why"]].format(**{k: v for k, v in r.items() if k not in ("ok", "why")}))
+            rc = 2
+            return rc
+        pos_txt = m["first"] if r["ahead"] == 0 else m["behind"].format(n=r["ahead"])
+        av = avisos_mod()
+        each = av is not None and av.load(WORKDIR, None, aviso_tz()[0]).get("tareas") == "cada"
+        tell = m["tell_lote"].format(lote=lote) if lote else (m["tell_each"] if each else m["tell_end"])
+        if push == "nunca" or not aviso_can_push():
+            tell = m["tell_none"]
+        print(m["dup" if r["dup"] else "added"].format(id=r["id"], pos=pos_txt) + " " + tell + " " + m["keep"])
+        return rc
+    except (OSError, ValueError):
+        print(m["no_mod"])
+        rc = 1
+        return rc
+    finally:
+        log(cmd="background", sub=sub if sub in ("add", "list", "show", "cancel") else "?", rc=rc)
+
+
 def cmd_canal(argv):
     """`gateway channel ...` (older name `gateway canal`): the person's Telegram channel (pack broadcast; the logic is in /usr/local/bin/canal, aibridge/canal.py, which logs its own
     metadata line: sub and exit code, never text). Without a "canal" block this answers at once and starts nothing."""
@@ -13452,10 +13690,10 @@ def cmd_modelos(argv):
 # of feature_status.json) stays the older name, so nothing stored changes: VERB_EN maps each English name to it.
 VERB_EN = {"desktop": "escritorio", "place": "lugar", "machine": "maquina", "notice": "aviso", "notices": "avisos", "tasks": "tareas",
            "map": "mapa", "data": "dato", "services": "servicios", "download": "bajar", "links": "enlaces", "ссылки": "enlaces",
-           "idle": "ocio", "channel": "canal", "electricity": "electricidad", "vehicles": "vehiculos", "models": "modelos"}
+           "idle": "ocio", "channel": "canal", "electricity": "electricidad", "vehicles": "vehiculos", "models": "modelos", "background": "fondo"}
 HELP_AREA = {"escritorio": "desktop", "lugar": "place", "maquina": "machine", "aviso": "notice", "avisos": "notices", "tareas": "tasks",
              "mapa": "map", "dato": "data", "servicios": "services", "bajar": "download", "enlaces": "links", "ссылки": "links",
-             "ocio": "idle", "canal": "channel", "electricidad": "electricity", "vehiculos": "vehicles", "modelos": "models"}
+             "ocio": "idle", "canal": "channel", "electricidad": "electricity", "vehiculos": "vehicles", "modelos": "models", "fondo": "background"}
 
 
 def main():
@@ -13463,7 +13701,7 @@ def main():
         return cmd_help(sys.argv[2:])
     cmds = {"status": cmd_status, "vehiculos": cmd_vehiculos, "estado": cmd_estado, "ayuda": cmd_ayuda, "transcode": cmd_transcode, "upscale": cmd_upscale, "image": cmd_image, "prompt-of": cmd_prompt_of, "maquina": cmd_maquina, "lugar": cmd_lugar, "escritorio": cmd_escritorio, "makevideo": cmd_makevideo, "enhance": cmd_enhance, "mosh": cmd_mosh, "claude": cmd_claude,
             "transcribe": cmd_transcribe, "bench": cmd_bench, "speak": cmd_speak, "pref": cmd_pref,
-            "video": cmd_video, "zabbix": cmd_zabbix, "bajar": cmd_bajar, "mapa": cmd_mapa, "dato": cmd_dato, "servicios": cmd_servicios, "proxmox": cmd_proxmox, "lan": cmd_lan, "qr": cmd_qr, "web": cmd_web, "virus": cmd_virus, "enlaces": cmd_enlaces, "song": cmd_song, "sysadmin": cmd_sysadmin, "electricidad": cmd_electricidad, "tareas": cmd_tareas, "ocio": cmd_ocio, "agenda": cmd_agenda, "aviso": cmd_aviso, "avisos": cmd_avisos, "canal": cmd_canal, "gpu": cmd_gpu, "modelos": cmd_modelos, "models": cmd_modelos,
+            "video": cmd_video, "zabbix": cmd_zabbix, "bajar": cmd_bajar, "mapa": cmd_mapa, "dato": cmd_dato, "servicios": cmd_servicios, "proxmox": cmd_proxmox, "lan": cmd_lan, "qr": cmd_qr, "web": cmd_web, "virus": cmd_virus, "enlaces": cmd_enlaces, "song": cmd_song, "sysadmin": cmd_sysadmin, "electricidad": cmd_electricidad, "tareas": cmd_tareas, "ocio": cmd_ocio, "agenda": cmd_agenda, "aviso": cmd_aviso, "avisos": cmd_avisos, "fondo": cmd_background, "canal": cmd_canal, "gpu": cmd_gpu, "modelos": cmd_modelos, "models": cmd_modelos,
             "tasks": cmd_tareas}
     cmds.update({en: cmds[key] for en, key in VERB_EN.items() if key in cmds and en not in cmds})
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:

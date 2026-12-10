@@ -25,7 +25,8 @@ it wins over the type's value.
 
 Files, all in the person's workdir (/workdir in the stack; the same folder on the always-on machine):
   .avisos.json       the person's settings, written by `gateway avisos` only: {"v": 1, "desde": "HH:MM", "hasta": "HH:MM",
-                     "resumen": "HH:MM" (optional), "push": {type: value}, "tz": zone, "updated": ts}. Validated on every read;
+                     "resumen": "HH:MM" (optional), "push": {type: value}, "tz": zone, "tareas": cada | al_final (background tasks,
+                     background.py: one notice per task, or one when all are done; default al_final), "updated": ts}. Validated on every read;
                      a bad key falls back to the default, a bad file is ignored as a whole.
   .avisos-base.json  the operator's default for this stack (workers.json people.<stack>.avisos and its zone), written by the runner
                      with its heartbeat; read by the stack side so both sides decide the same. Person > base > built-in defaults.
@@ -51,6 +52,8 @@ import time
 
 KINDS = ("recordatorio", "seguimiento", "trabajo", "novedades", "problema")
 PUSH = ("siempre", "horario", "resumen", "nunca")
+TAREAS = ("cada", "al_final")                             # background tasks (background.py): one notice per task, or one when all are done
+DEFAULT_TAREAS = "al_final"                               # operator decision 2026-12-10
 TASK_PUSH = ("siempre", "horario", "nunca")              # what a single task may carry (gateway aviso --push)
 DEFAULT_PUSH = {"recordatorio": "siempre", "seguimiento": "horario", "trabajo": "horario", "novedades": "resumen", "problema": "siempre"}
 DEFAULT_WINDOW = ("08:00", "22:00")                       # operator decision 2026-12-01
@@ -151,6 +154,11 @@ def clean(d):
             out["tz"] = d["tz"]
         else:
             errs.append("tz: not a zone")
+    if "tareas" in d:
+        if d["tareas"] in TAREAS:
+            out["tareas"] = d["tareas"]
+        else:
+            errs.append(f"tareas: want one of {', '.join(TAREAS)}")
     return out, errs
 
 
@@ -170,7 +178,7 @@ def effective(person=None, base=None, fallback_tz=None):
     """The settings in force: built-in defaults, then the operator's base, then the person's own (each cleaned). Always complete:
     {"desde", "hasta", "resumen", "push": {every type}, "tz", "from": {"window": default|base|person, ...}}."""
     eff = {"desde": DEFAULT_WINDOW[0], "hasta": DEFAULT_WINDOW[1], "resumen": None, "push": dict(DEFAULT_PUSH),
-           "tz": fallback_tz if zone_ok(fallback_tz) else DEFAULT_TZ, "from": {"window": "default", "tz": "default"}}
+           "tz": fallback_tz if zone_ok(fallback_tz) else DEFAULT_TZ, "tareas": DEFAULT_TAREAS, "from": {"window": "default", "tz": "default"}}
     for name, src in (("base", base), ("person", person)):
         c, _ = clean(src)
         for k in ("desde", "hasta", "resumen"):
@@ -180,6 +188,9 @@ def effective(person=None, base=None, fallback_tz=None):
         if "tz" in c:
             eff["tz"] = c["tz"]
             eff["from"]["tz"] = name
+        if "tareas" in c:
+            eff["tareas"] = c["tareas"]
+            eff["from"]["tareas"] = name
         for k, v in (c.get("push") or {}).items():
             eff["push"][k] = v
             eff["from"][k] = name
