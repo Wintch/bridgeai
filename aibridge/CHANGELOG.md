@@ -3,6 +3,25 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 8591f7d — 2026-12-10
+
+Image 9c63ff08987f. Replaces de150ed. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Background tasks: fixes from an independent review (one person's broken files no longer stop the bridge; the bridge keeps its own daily cap; outage grace; fair slots; cancel of a running task; notice keys per group) (`8591f7d`)
+- Background tasks: a person leaves a long task, gets an answer at once and a notice when it is done (`658f78b`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- One-shot task workers: a folder queue and a runner that gives each task to a fresh `hermes -z` in a guest container (`3b8f352`)
+- Deploy never goes back to older code by accident; short rules for any agent (AGENTS.md) (`a43349d`)
+
+**Docs and tests**
+
+- MOVE_STACK_HOST: a pre-flight before powering on, swapping or moving any machine (do not step on anything) (`5a8ddc7`)
+- Changelog: the deploy of de150ed (Token Harbor free routes only with "allow_training") (`64ea691`)
+
 ## de150ed — 2026-12-09
 
 Image 2503ab9cf0ef. Replaces 9205ce2. Some stacks were awake and update when idle.
