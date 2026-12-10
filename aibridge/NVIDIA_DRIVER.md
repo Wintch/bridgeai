@@ -60,7 +60,7 @@ is removed, which is what the way back is for.
   550.163.01 installed, backed up, replaced by 580.196.11 (DKMS build; the module is not loaded there), an
   `apt autoremove`, then the way back twice with the network disconnected. Everything passed except the verify script's
   DKMS line: reading `dkms status` through `| grep -q` under `pipefail` could report a failure that was not there, in the
-  rollback too. Fixed, with a test that fails without the fix.
+  rollback too. Fixed, with a test that fails without the fix. Run again after the fix: every check passed.
 
 ## Not tried
 
