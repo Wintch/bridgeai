@@ -8,6 +8,8 @@ Short rules. The long ones live in `aibridge/ops/PIPELINE.md` (build, test, depl
   `git worktree add -b <branch> ../bridgeai-wt-<name> origin/main`.
 - Build, push and deploy from a clean tree. Commit before running the selftests (a pass is remembered per clean tree).
 
+NVIDIA driver work goes to the `nvidia-driver` subagent (`.claude/agents/nvidia-driver.md`; `aibridge/NVIDIA_DRIVER.md`).
+
 ## What is never committed
 - Keys, tokens, passwords, cookies, `.env` files.
 - Personal data of any person who uses the system: names, chats, files, per-person settings, per-person incident details.

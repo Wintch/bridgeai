@@ -101,8 +101,8 @@
     },
     "sysadmin": {
       "title": "Sysadmin: your own servers",
-      "about": "check the security of your servers and sites with citable rules (and, later, fix with your confirmation), network diagnosis, a read-only view of Proxmox where the operator configured it and of your Zabbix monitoring (with your own read-only token)",
-      "skills": ["sysadmin", "network-diagnostics", "proxmox"],
+      "about": "check the security of your servers and sites with citable rules (and, later, fix with your confirmation), network diagnosis, the NVIDIA driver of your Linux machine (versions, install, way back), a read-only view of Proxmox where the operator configured it and of your Zabbix monitoring (with your own read-only token)",
+      "skills": ["sysadmin", "network-diagnostics", "proxmox", "nvidia-driver"],
       "needs": [{"service": "zabbix", "env": "ZABBIX_TOKEN", "optional": true}]
     },
     "team": {

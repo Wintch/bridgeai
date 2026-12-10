@@ -55,6 +55,7 @@ agent uses for tools; a **GPU host** is a machine that runs the media services.
 | remote machines with credit (`gateway machine`), a person's own game PC (`gateway place`, [`aibridge/LUGAR.md`](aibridge/LUGAR.md)), a person's Telegram channel (`gateway channel`), a blob store design | [`aibridge/MACHINES.md`](aibridge/MACHINES.md), [`aibridge/CANAL.md`](aibridge/CANAL.md), [`aibridge/BLOB_STORAGE.md`](aibridge/BLOB_STORAGE.md) |
 | Telegram feature map and other chat fronts | [`aibridge/TELEGRAM_FEATURES.md`](aibridge/TELEGRAM_FEATURES.md), [`aibridge/MESSAGING_FRONTS.md`](aibridge/MESSAGING_FRONTS.md) |
 | image hardening and audits | [`aibridge/ops/IMAGE_SECURITY.md`](aibridge/ops/IMAGE_SECURITY.md) |
+| changing the NVIDIA driver of a Debian machine with a way back: scripts, the bot's skill, the subagent, what was tested | [`aibridge/NVIDIA_DRIVER.md`](aibridge/NVIDIA_DRIVER.md) |
 | upstream Hermes releases against our pin | [`aibridge/HERMES_UPSTREAM_SCAN.md`](aibridge/HERMES_UPSTREAM_SCAN.md) |
 | a public intake bot linked from a website (planned, not built) | [`aibridge/PUBLIC_INTAKE_PLAN.md`](aibridge/PUBLIC_INTAKE_PLAN.md) |
 | "Person of the day": one community member's service, once a day on wake | [`aibridge/ops/DAILY_AD.md`](aibridge/ops/DAILY_AD.md) |

@@ -546,6 +546,8 @@ COPY SKILL_website.md /root/.hermes/skills/productivity/website/SKILL.md
 COPY skill_refs/website/ /root/.hermes/skills/productivity/website/references/
 COPY SKILL_proxmox.md /root/.hermes/skills/devops/proxmox/SKILL.md
 COPY SKILL_sysadmin.md /root/.hermes/skills/devops/sysadmin/SKILL.md
+COPY SKILL_nvidia_driver.md /root/.hermes/skills/devops/nvidia-driver/SKILL.md
+COPY skill_scripts/nvidia-driver/ /root/.hermes/skills/devops/nvidia-driver/scripts/
 COPY SKILL_tareas.md /root/.hermes/skills/devops/tareas/SKILL.md
 COPY SKILL_ocio.md /root/.hermes/skills/productivity/ocio/SKILL.md
 COPY SKILL_canal.md /root/.hermes/skills/productivity/canal/SKILL.md
