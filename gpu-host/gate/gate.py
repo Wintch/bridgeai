@@ -86,7 +86,9 @@ gets a slot only when the line is empty.
 EXTERNAL services (resolve: pseudo-port 8695, nothing listens there) are not containers: the client starts and closes them. The
 gate grants the start (202 with go: true, power profile already applied) and tells the truth from /proc: a process
 ^/opt/resolve/bin/resolve$ whose environ has DISPLAY=:99 (the private Xvfb of the MCP session) is "running"; a Resolve on any
-other display is a person's session and blocks with "vr". The gate never kills: idle, evict, off and release only set a close
+other display is a person's session and blocks with "vr". When the MCP session runs as its own user (GATE_RESOLVE_UID, the uid of the
+resolve-mcp account) the gate cannot read that process's environ; then a Resolve whose real uid (/proc/<pid>/status) is GATE_RESOLVE_UID
+is the MCP session's (that account has no desktop), and with the key unset an unreadable environ keeps blocking. The gate never kills: idle, evict, off and release only set a close
 request (GET /state services.resolve.close, and the answer of /beat) and the client closes. An eviction waits up to
 GATE_EXT_CLOSE_WAIT_S for the process to leave and refuses the waker when it does not.
 
@@ -98,7 +100,7 @@ Config: gpu-host/host.env (KEY=VALUE lines, never sourced here) and the environm
 GATE_VIEW_TOKEN (read-only overview; unset = off), GATE_INVENTORY_S 60 (the overview's container read, 0 = off; skipped while a power bench runs; it runs only with a
 host or view token), GATE_MODELS_SCAN_S 600 (the model folders' listing), GATE_READY_POLL_S 1 (how often a fresh start's /healthz is asked to time ready_s),
 GATE_PORT 8700, GATE_BIND (default GPU_BIND_ADDR or 0.0.0.0), GATE_IDLE_S 600, GATE_IDLE_<SERVICE> (e.g. GATE_IDLE_VIDGEN),
-GATE_BATCH_TTL_S 7200, GATE_EXT_CLOSE_WAIT_S 60, GATE_BENCH_TTL_S 3600, GATE_IDLE_RESOLVE 300, GATE_BLOCK_PROCS (comma-separated regexes; each is matched against the program path, argv[0], and
+GATE_BATCH_TTL_S 7200, GATE_EXT_CLOSE_WAIT_S 60, GATE_BENCH_TTL_S 3600, GATE_IDLE_RESOLVE 300, GATE_RESOLVE_UID (unset; see EXTERNAL above), GATE_BLOCK_PROCS (comma-separated regexes; each is matched against the program path, argv[0], and
 a "cmd:" prefix matches the whole command line instead), GATE_SOCKET_TIMEOUT_S 10, GATE_MAX_CONNS 64, GATE_STOP_WAIT_S 3, GATE_STATE_DIR
 (~/.local/state/bridgeai-gate), GATE_POWER_PROFILES (default gpu-host/power_profiles.conf). The shared line: GATE_QUEUE_MAX 32 (tickets per gate),
 GATE_QUEUE_PER_STACK 8, GATE_TICKET_TTL_S 45, GATE_TICKET_MAX_S 10800, GATE_HOLD_GRACE_S 90, GATE_HEAD_EVAL_S 5, GATE_SLOTS_<SERVICE> 1. Tests also use GATE_TICK_S,
@@ -247,6 +249,8 @@ SERVICES = {
 }
 # Services that are not docker containers: the client starts and closes them, the gate only grants, watches /proc and asks.
 # proc matches argv[0]; display is the DISPLAY of /proc/<pid>/environ that makes the process ours (the MCP session's private Xvfb).
+# GATE_<SERVICE>_UID (GATE_RESOLVE_UID): the account the client runs as. Its environ is unreadable to the gate, so a process of that real uid
+# whose environ cannot be read counts as ours (Config.ext_uid).
 EXTERNAL = {"resolve": {"proc": re.compile(r"^/opt/resolve/bin/resolve$"), "display": ":99"}}
 DEFAULT_IDLE = {"resolve": 300}                              # idle seconds when GATE_IDLE_<SERVICE> is not set
 # Matched against argv[0] (the program path); "cmd:" patterns against the whole command line. A file or an argument that
@@ -364,6 +368,13 @@ class Config:
         self.state_dir = self.get("GATE_STATE_DIR", "") or os.path.join(os.path.expanduser("~"), ".local", "state", "bridgeai-gate")
         self.profiles = self.get("GATE_POWER_PROFILES", "") or os.path.join(REPO_GPU, "power_profiles.conf")
         self.proc_dir = self.get("GATE_PROC_DIR", "") or "/proc"
+        self.ext_uid = {}                                    # {external service: uid of the account its client runs as} (GATE_RESOLVE_UID)
+        for n in EXTERNAL:
+            raw_uid = self.get("GATE_" + n.upper().replace("-", "_") + "_UID", "").strip()
+            if raw_uid.isdigit() and int(raw_uid) > 0:       # never root: a root process proves nothing about who started it
+                self.ext_uid[n] = int(raw_uid)
+            elif raw_uid:
+                log(f"GATE_{n.upper()}_UID={raw_uid!r} is not a uid above 0: ignored (an unreadable environ keeps blocking)")
         self.gpu_index = int(self.get("GATE_GPU_INDEX", "0"))
         pub = self.get("GPU_BIND_ADDR", "")                  # a container published on one address is not on loopback
         self.service_host = self.get("GATE_SERVICE_HOST", "") or (pub if pub and pub != "0.0.0.0" else "127.0.0.1")
@@ -642,19 +653,37 @@ class Gate:
         return raw, raw.split(b"\0", 1)[0].decode("utf-8", "replace")
 
     def _proc_display(self, pid):
+        """The DISPLAY of the process's environ, None when it has none, False when the environ cannot be read (another user's)."""
         try:
             raw = open(os.path.join(self.cfg.proc_dir, pid, "environ"), "rb").read(1 << 20)
         except OSError:
-            return None                                      # unreadable: not ours, so it keeps blocking
+            return False                                     # unreadable: not ours unless its uid says so (_ext_match)
         for kv in raw.split(b"\0"):
             if kv.startswith(b"DISPLAY="):
                 return kv[8:].decode("utf-8", "replace")
         return None
 
+    def _proc_uid(self, pid):
+        """The real uid of /proc/<pid>/status (first field of "Uid:"), None when unreadable."""
+        try:
+            for line in open(os.path.join(self.cfg.proc_dir, pid, "status"), "rb").read(1 << 16).splitlines():
+                if line.startswith(b"Uid:"):
+                    return int(line.split()[1])
+        except (OSError, ValueError, IndexError):
+            pass
+        return None
+
     def _ext_match(self, pid, argv0):
-        """The external service this process is (right program on the gate-managed display), else None."""
+        """The external service this process is (right program on the gate-managed display, or, when its environ cannot be read, run by the
+        client's own account GATE_<SERVICE>_UID), else None."""
         for n, spec in EXTERNAL.items():
-            if spec["proc"].search(argv0) and self._proc_display(pid) == spec["display"]:
+            if not spec["proc"].search(argv0):
+                continue
+            disp = self._proc_display(pid)
+            if disp == spec["display"]:
+                return n
+            uid = self.cfg.ext_uid.get(n)
+            if disp is False and uid is not None and self._proc_uid(pid) == uid:
                 return n
         return None
 

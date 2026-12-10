@@ -181,7 +181,8 @@ The same module covers the card as a whole. Four things change a GPU host's beha
 | NVIDIA driver | packages, pin, DKMS | `plan driver` (above) | `rollback` |
 | kernel | image, headers, DKMS builds | `plan kernel` (print-only) + `unlock --kernel` | boot the old kernel; `rollback` for packages |
 | power caps and VRAM needs | `power_profiles.conf` section of the card, `gate/gate.py` SERVICES | `plan profile` | `undo ID` |
-| gate code | the deployed `gpu-host/` tree, `~/bin/mcp_dispatch.sh` | `plan deploy` | `undo ID` |
+| gate code | the deployed `gpu-host/` tree (and a `~/bin/mcp_dispatch.sh` copy on older installs) | `plan deploy` | `undo ID` |
+| MCP code | the service account's copy `/srv/bridgeai/resolve-mcp/gpu-host` (dispatcher + `resolve_mcp/`) | `resolve_mcp/deploy_resolve_mcp.sh code` | `code --from-dir <backup> --apply` |
 
 They are tied together by one rule: **a driver, an unlock or a kernel change makes the numbers of the last bench stale.** After any of them the unlock is checked
 (`unlock`), the real jobs are benched again (`bench_gate.py --recheck`), and `plan profile` turns the new measurement into caps and VRAM needs, shown as a diff first.
@@ -271,9 +272,13 @@ copied atomically (mode kept, execute bits taken from the source), every md5 rea
 after lines logged (md5 of `gate.py`, a digest of the tree, the source). **A gate that does not answer after the restart is rolled back at once** (files restored, the restart
 tried again, logged `rolled-back`): a GPU host with no gate is out of rotation. Services that were running are listed as running again, else the result is `degraded`.
 
-`~/bin/mcp_dispatch.sh` is a separate copy of the tree's `mcp_dispatch.sh` (the forced command of the MCP-only SSH key): when it exists (or `--mcp-dispatch PATH` names it) it is
-replaced by a plain copy with its own backup, mode kept; `--no-mcp-dispatch` leaves it alone. The path must be named `mcp_dispatch.sh`, be a regular file (not a symlink: many installs link it, then give
-the real file with `--mcp-dispatch` or skip it) or absent, in an existing directory; anything else is a NOT OK before a byte is written. `resolve_mcp/` travels with the tree.
+**The MCP dispatcher is not deployed by this tool any more.** The forced command of the MCP-only SSH key is `/srv/bridgeai/resolve-mcp/gpu-host/mcp_dispatch.sh`, in the
+read-only copy of the `resolve-mcp` service account, with its own `resolve_mcp/` next to it: `gpu-host/resolve_mcp/deploy_resolve_mcp.sh code` deploys both (dry run by default,
+`--apply`, a backup per run; `resolve_mcp/README.md`). Deploy the gate and that copy from the same commit. Older installs kept a plain copy in `~/bin/mcp_dispatch.sh`: when it exists
+(or `--mcp-dispatch PATH` names it) it is still replaced by a plain copy with its own backup, mode kept; `--no-mcp-dispatch` leaves it alone, and with neither the plan notes where the
+dispatcher is deployed now. The path must be named `mcp_dispatch.sh`, be a regular file (not a symlink: many installs link it, then give the real file with `--mcp-dispatch` or skip it)
+or absent, in an existing directory, and its folder must not hold its own `resolve_mcp/` (that is the service account's copy: this tool would update the dispatcher without it);
+anything else is a NOT OK before a byte is written. The tree's own `resolve_mcp/` travels with the tree.
 
 ### Undo: `undo [CHANGE_ID] [--apply] [--force] [--no-restart] [--restart-while-running]`
 

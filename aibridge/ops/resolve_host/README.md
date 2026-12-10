@@ -1,6 +1,6 @@
 # DaVinci Resolve behind an MCP, on a GPU host
 
-> **Deployed chain:** the launcher, the wrapper and the filter that run on the GPU host now live in `gpu-host/resolve_mcp/` (`resolve_session.py`, `resolve_mcp_wrapper.sh` with the `nogui` and `native-nogui` backends only, `mcp_filter.py`), reached through `gpu-host/mcp_dispatch.sh`. Resolve is a GPU gate task there: it starts on the first Resolve tool call under a gate lease and closes when the gate asks and nothing is running, instead of at connect. `RESOLVE_MCP_WRAPPER` in the dispatcher restores the old wrapper. The files in this folder are the previous eager launcher (kept as the reference for the old wrapper) and the regression scripts; `mcp_filter.py` here stays identical to the deployed copy. Offline test: `gpu-host/resolve_mcp/resolve_session_selftest.py`.
+> **Deployed chain:** the launcher, the wrapper and the filter that run on the GPU host now live in `gpu-host/resolve_mcp/` (`resolve_session.py`, `resolve_mcp_wrapper.sh` with the `nogui` and `native-nogui` backends only, `mcp_filter.py`), reached through `gpu-host/mcp_dispatch.sh`, all run by the GPU host's `resolve-mcp` service account from a read-only copy (`gpu-host/resolve_mcp/README.md`: setup, deploy and the end-to-end test order). Resolve is a GPU gate task there: it starts on the first Resolve tool call under a gate lease and closes when the gate asks and nothing is running, instead of at connect. `RESOLVE_MCP_WRAPPER` in the dispatcher restores the old wrapper. The files in this folder are the previous eager launcher (kept as the reference for the old wrapper) and the regression scripts; `mcp_filter.py` here stays identical to the deployed copy. Offline test: `gpu-host/resolve_mcp/resolve_session_selftest.py`.
 
 `resolve_xvfb_stdio.py` runs DaVinci Resolve bound to a private Xvfb (`:99`), in one of two modes that share the same counted session:
 
@@ -24,6 +24,9 @@ python3 -I mcp_probe.py ./resolve_mcp_wrapper.sh nogui          # starts, answer
 mkdir -p ~/Videos/zz_mcp                                        # render target: must exist under -nogui
 RENDER_TEST_VIDEO=<a short mp4> python3 -I mcp_render_flow.py ./resolve_mcp_wrapper.sh nogui   # real render
 ```
+
+From a stack container through the MCP key, with the clip and the render folder on the host (`RENDER_TEST_OUT` is the host's folder; it must exist there):
+`RENDER_TEST_VIDEO=<host path of a short mp4> RENDER_TEST_OUT=<host home>/Videos/zz_mcp python3 - ssh -o BatchMode=yes resolve-host-mcp davinci < mcp_render_flow.py`.
 
 `mcp_both_test.py` (both servers at once, one leaves, the other still answers, nothing left) and `mcp_filter_test.py` (the filter hides one vendor tool: `run_script_unsafe` unlisted and refused, `run_script` refuses `os`) run from a stack container, the path Hermes uses. Also from a stack container, one at a time: `ssh <resolve-host-mcp-alias> davinci` (Resolve) and `ssh <resolve-host-mcp-alias> effectcraft`, each answering `initialize` and `tools/list`. After each, `pgrep -f '^/opt/resolve/bin/resolve( |$)'` and `pgrep -f '^Xvfb :99 '` must print nothing.
 

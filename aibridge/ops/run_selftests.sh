@@ -76,6 +76,7 @@ done
 [ -f ../gpu-host/gate/shader_stats_selftest.py ] && tests+=("python3 -I ../gpu-host/gate/shader_stats_selftest.py")
 [ -f ../gpu-host/gate/stream_stats_selftest.py ] && tests+=("python3 -I ../gpu-host/gate/stream_stats_selftest.py")
 [ -f ../gpu-host/gate/night_prep_selftest.py ] && tests+=("python3 -I ../gpu-host/gate/night_prep_selftest.py")   # the places' night prep (Steam updates and shaders)
+[ -f ../gpu-host/resolve_mcp/resolve_mcp_setup_selftest.py ] && tests+=("python3 -I ../gpu-host/resolve_mcp/resolve_mcp_setup_selftest.py")   # the MCP service account's setup and deploy scripts
 # the GPU host sleep observer (fake commands, no hardware)
 [ -f ../gpu-host/sleep/gpu_host_sleep_selftest.py ] && tests+=("python3 -I ../gpu-host/sleep/gpu_host_sleep_selftest.py")
 # the waker's overview route and the operator's LAN page that reads it (fake services on 127.0.0.1)

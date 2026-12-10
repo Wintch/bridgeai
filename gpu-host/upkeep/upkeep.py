@@ -2439,6 +2439,10 @@ def _plan_deploy(S, env, a, sd):
             mcp_path = os.path.abspath(cand)
     mcp_act = None
     mp = mcp_problem(mcp_path) if mcp_path else None
+    if not mp and mcp_path and os.path.isdir(os.path.join(os.path.dirname(mcp_path), "resolve_mcp")) \
+            and os.path.realpath(os.path.dirname(mcp_path)) != os.path.realpath(dest):
+        mp = ("a copy with its own resolve_mcp/ (the MCP service account's): this tool would update the dispatcher without it. Deploy that copy "
+              "with resolve_mcp/deploy_resolve_mcp.sh code, and this one with --no-mcp-dispatch")
     if mp:
         pre.append(("NOT OK", "mcp_dispatch", f"{mcp_path}: {mp}"))
     elif mcp_path and src:
@@ -2450,6 +2454,9 @@ def _plan_deploy(S, env, a, sd):
             pre.append(("ok", "mcp_dispatch", f"{mcp_path}: {mcp_act} (a plain copy with its own backup; resolve_mcp/ travels with the tree)"))
     elif a.no_mcp_dispatch:
         pre.append(("note", "mcp_dispatch", "skipped (--no-mcp-dispatch)"))
+    else:
+        pre.append(("note", "mcp_dispatch", "no ~/bin/mcp_dispatch.sh: the MCP service account's copy (/srv/bridgeai/resolve-mcp/gpu-host) is deployed "
+                    "with resolve_mcp/deploy_resolve_mcp.sh code"))
     gv = GateView(env)
     needed = any(r.startswith("gate/") or r == "power_profiles.conf" for r in changed + added)
     action, why = restart_decision(env, gv, needed, a.no_restart, a.restart_while_running)

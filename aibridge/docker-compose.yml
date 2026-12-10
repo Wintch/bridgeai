@@ -158,21 +158,22 @@ services:
       # section (this is that separate, explicit grant, for this host
       # only). Mounted read-only; start_hermes.sh wires it into ~/.ssh at
       # boot. The authorized_keys entry on resolve-host's side carries
-      # no-port-forwarding,no-X11-forwarding,no-agent-forwarding.
+      # `restrict` (no pty, no forwarding); RESOLVE_HOST_USER names the account.
       - ./hermes-ssh-keys/id_ed25519:/root/.ssh-hermes/id_ed25519_resolve:ro
       - ./hermes-ssh-keys/known_hosts:/root/.ssh-hermes/known_hosts:ro
       # Second, MORE restricted key for the SAME host: the key above grants a
       # full shell as its user, and a key used only for MCP should not be able
       # to run arbitrary commands (e.g. `kill`) on that host. This key's
-      # authorized_keys entry on resolve-host carries a forced `command=` pinned
-      # to `~/bin/mcp_dispatch.sh` (gpu-host/mcp_dispatch.sh) plus
-      # no-pty,no-user-rc on top of the usual no-port/X11/agent-forwarding
+      # authorized_keys entry on resolve-host (account resolve-mcp: no sudo,
+      # no docker, keys file root-owned; gpu-host/resolve_mcp/README.md)
+      # carries `restrict` and a forced `command=` pinned to
+      # /srv/bridgeai/resolve-mcp/gpu-host/mcp_dispatch.sh (gpu-host/mcp_dispatch.sh)
       # -- the command Hermes's SSH client sends only picks one of the
       # dispatcher's fixed MCP servers; nothing else ever runs. Safe to split
       # this way: the real MCP traffic never issues a raw `terminal`/ssh
       # command against resolve-host at all, only `mcp__davinci_resolve__*` tool calls over the
       # one already-open stdio channel -- so locking this key down costs
-      # nothing functionally. The OTHER key above stays as-is (full shell)
+      # nothing functionally. The OTHER key above stays a shell (as resolve-mcp, `restrict`: no pty)
       # because SKILL_network_diagnostics.md's ping/traceroute/etc. exception
       # genuinely needs arbitrary (read-only-ish) commands and uses the
       # `resolve-host` SSH alias; this one uses the separate `resolve-host-mcp`

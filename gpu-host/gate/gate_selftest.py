@@ -215,6 +215,13 @@ class Env:
         if display is not None:
             open(os.path.join(d, "environ"), "wb").write(b"HOME=/x\0DISPLAY=" + display.encode() + b"\0LANG=C\0")
 
+    def fake_proc_other_user(self, pid, argv0, uid):
+        """A fake /proc/<pid> of another account: cmdline and status (real uid first) readable, environ NOT readable (a directory:
+        open() fails like a real EACCES, also when the test runs as root)."""
+        d = os.path.join(self.proc, str(pid)); os.makedirs(os.path.join(d, "environ"), exist_ok=True)
+        open(os.path.join(d, "cmdline"), "wb").write(argv0.encode() + b"\0-nogui\0")
+        open(os.path.join(d, "status"), "w").write(f"Name:\tresolve\nUmask:\t0022\nState:\tS (sleeping)\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\nGid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+
     def drop_proc(self, pid):
         shutil.rmtree(os.path.join(self.proc, str(pid)), ignore_errors=True)
 
@@ -1221,6 +1228,45 @@ def ext_scenario():
     check("ext: ledger reason off", [r["stop_reason"] for r in env.ledger() if r["service"] == "resolve"][-1], "off")
     check("ext: no unexpected calls, nothing stopped by docker", (env.calls("UNEXPECTED"), env.calls("docker")), ([], []))
     g.stop()
+
+
+def ext_uid_scenario():
+    """GATE_RESOLVE_UID: the MCP session runs Resolve as its own account (resolve-mcp), whose environ the gate cannot read. A Resolve of that real
+    uid is the session's (running, never "vr"); another account's unreadable Resolve still blocks; unset keeps the old rule (unreadable blocks)."""
+    env = Env()
+    g = Gate(env, extra={"GATE_RESOLVE_UID": "2901"})
+    code, w = g.wake("resolve")
+    check("ext-uid: grant", (code, w.get("go")), (202, True))
+    env.fake_proc_other_user(6001, RESOLVE, 2901)
+    check("ext-uid: the service account's Resolve (environ unreadable) is the running session", wait_until(lambda: g.state()["services"]["resolve"]["running"]), True)
+    check("ext-uid: and it does not block", g.state()["blocked"], None)
+    env.fake_proc_other_user(6002, RESOLVE, 1000)
+    check("ext-uid: another account's unreadable Resolve blocks", g.state()["blocked"], "vr")
+    check("ext-uid: and refuses a wake with vr", g.wake("stt"), (409, {"why": "vr"}))
+    env.drop_proc(6002)
+    env.fake_proc(6003, RESOLVE, ":0")
+    check("ext-uid: a readable Resolve on a person's display still blocks", g.state()["blocked"], "vr")
+    env.drop_proc(6003)
+    d = os.path.join(env.proc, "6004"); os.makedirs(os.path.join(d, "environ"))
+    open(os.path.join(d, "cmdline"), "wb").write(RESOLVE.encode() + b"\0")
+    check("ext-uid: unreadable environ AND no status (uid unknown) blocks", g.state()["blocked"], "vr")
+    env.drop_proc(6004)
+    env.fake_proc_other_user(6005, "/usr/bin/vrserver", 2901)
+    check("ext-uid: the uid rule is only for Resolve: VR of that account still blocks", g.state()["blocked"], "vr")
+    env.drop_proc(6005)
+    check("ext-uid: clear again", g.state()["blocked"], None)
+    g.j("/done", {"lease": w["lease"]})
+    env.drop_proc(6001)
+    check("ext-uid: run ends when the session's Resolve is gone", wait_until(lambda: [r for r in env.ledger() if r["service"] == "resolve"]), True)
+    g.stop()
+    for val, label in (("", "unset"), ("0", "0 (root never counts)"), ("resolve-mcp", "not a number")):
+        env = Env()
+        g = Gate(env, extra={"GATE_RESOLVE_UID": val} if val else {})
+        env.fake_proc_other_user(6101, RESOLVE, int(val) if val.isdigit() else 2901)
+        check(f"ext-uid: GATE_RESOLVE_UID {label}: an unreadable Resolve blocks as before", (g.state()["blocked"], g.state()["services"]["resolve"]["running"]), ("vr", False))
+        if val == "resolve-mcp":
+            check("ext-uid: a bad value is logged as ignored", "is not a uid above 0: ignored" in g.logtext(), True)
+        g.stop()
 
 
 def beat_idle_scenario():
@@ -2909,7 +2955,7 @@ def queue_scenario():
 
 
 if __name__ == "__main__":
-    for fn in (port_hold_unit, unlock_drift_unit, view_token_unit, view_token_scenario, inventory_unit, inventory_states_unit, inventory_scenario, ready_s_scenario, queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, sentinel_unit, sentinel_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
+    for fn in (port_hold_unit, unlock_drift_unit, view_token_unit, view_token_scenario, inventory_unit, inventory_states_unit, inventory_scenario, ready_s_scenario, queue_unit, queue_scenario, power_profile_unit, host_scenario, need_override_scenario, llm_slots_unit, bench_token_scenario, inflight_chain_unit, bench_restore_read_unit, main_scenario, ext_scenario, ext_uid_scenario, ext_evict_scenario, ext_down_scenario, ext_timeout_unit, beat_idle_scenario, bench_guard_scenario, bench_race_unit, task_unit, bench_scenario, orphan_scenario, sentinel_unit, sentinel_scenario, watch_state_scenario, ttl_scenario, startup_scenarios, ready_scenario, slow_docker_scenario, inflight_scenario,
                busy_stop_scenario, evict_scenario, power_retry_scenario, block_match_scenario, socket_scenario, install_scenario,
                run_services_scenario):
         try:

@@ -832,6 +832,42 @@ def scenario_dispatch():
         check("backend override still passed", run("davinci", RESOLVE_MCP_BACKEND="xvfb", RESOLVE_MCP_WRAPPER=other), "old xvfb")
         check("GPU_HOST_DIR finds the wrapper for a copy elsewhere",
               run("davinci", GPU_HOST_DIR=root), "vendored nogui")
+        # the service account's layout: gate.env exported only when readable, EffectCraft from the package path
+        base = os.path.join(root, "srv")
+        os.makedirs(base)
+        open(stub, "w").write('#!/bin/sh\necho "env=${GATE_HOST_ENV:-unset} base=$RESOLVE_MCP_BASE"\n')
+        check("no readable gate.env: GATE_HOST_ENV stays unset (the session falls back to the checkout's host.env)",
+              run("davinci", RESOLVE_MCP_BASE=base), f"env=unset base={base}")
+        open(os.path.join(base, "gate.env"), "w").write("GATE_TOKEN=x\n")
+        check("a readable gate.env under the base is what the session reads", run("davinci", RESOLVE_MCP_BASE=base), f"env={base}/gate.env base={base}")
+        check("an explicit GATE_HOST_ENV wins", run("davinci", RESOLVE_MCP_BASE=base, GATE_HOST_ENV="/x/host.env"), f"env=/x/host.env base={base}")
+        ec = os.path.join(root, "effectcraft-cli")
+        open(ec, "w").write('#!/bin/sh\necho "ec $*"\n')
+        os.chmod(ec, 0o755)
+        home = os.path.join(root, "home")
+        check("effectcraft: confined to the account's ~/input and ~/output",
+              run("effectcraft", EFFECTCRAFT_CLI=ec, HOME=home), f"ec mcp --automation-read-root {home}/input --automation-write-root {home}/output")
+        src = open(os.path.join(HERE, "..", "mcp_dispatch.sh")).read()
+        check("no default path under /mnt or an old home in the dispatcher and the wrapper",
+              [x for x in ("/mnt/resolve_test", "resolve-install", "~/bin") if x in src + open(os.path.join(HERE, "resolve_mcp_wrapper.sh")).read()], [])
+        check("dispatcher defaults: the service layout and the packaged EffectCraft",
+              all(x in src for x in ('RESOLVE_MCP_BASE:-/srv/bridgeai/resolve-mcp', 'EFFECTCRAFT_CLI:-/usr/bin/effectcraft-cli')), True)
+        # the wrapper's community repo default and the update check
+        fake_repo = os.path.join(base, "davinci-resolve-mcp")
+        os.makedirs(os.path.join(fake_repo, "venv", "bin"))
+        py = os.path.join(fake_repo, "venv", "bin", "python")
+        open(py, "w").write('#!/bin/sh\necho "py=$0 cwd=$(pwd) upd=$DAVINCI_RESOLVE_MCP_UPDATE_MODE stack=$RESOLVE_GATE_STACK out=$DAVINCI_RESOLVE_MCP_OUTPUT_DIR"\n')
+        os.chmod(py, 0o755)
+        e = {k: v for k, v in os.environ.items() if not k.startswith(("RESOLVE_MCP", "DAVINCI_RESOLVE_MCP"))}
+        out = subprocess.run(["bash", os.path.join(HERE, "resolve_mcp_wrapper.sh"), "nogui"], env=dict(e, RESOLVE_MCP_BASE=base, HOME="/home/example"),
+                             capture_output=True, text=True).stdout.strip()
+        check("wrapper: community repo under RESOLVE_MCP_BASE, update check off, lease stack resolve-mcp",
+              out, f"py={py} cwd={fake_repo} upd=never stack=resolve-mcp out=/home/example/output:/home/example/Videos:/tmp")
+        code = ("import importlib.util, sys\n"
+                "spec=importlib.util.spec_from_file_location('rs', %r)\nm=importlib.util.module_from_spec(spec)\nspec.loader.exec_module(m)\n"
+                "sys.__stdout__.write(m.SERVICE_GATE_ENV + ' ' + str(m.host_env_default() in (m.SERVICE_GATE_ENV, __import__('os').path.join(m.HERE, '..', 'host.env'))))") % SESSION
+        check("session: the service account's gate.env is the fallback of the checkout's host.env",
+              subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True).stdout, "/srv/bridgeai/resolve-mcp/gate.env True")
         wrapper = os.path.join(HERE, "resolve_mcp_wrapper.sh")
         check("wrapper refuses a GUI backend", subprocess.run(["bash", wrapper, "xvfb"], capture_output=True, text=True,
                                                               env=dict(os.environ, RESOLVE_MCP_COMMUNITY_REPO=root)).returncode, 2)

@@ -12,9 +12,11 @@
 # attach-to-a-person's-Resolve ones are not vendored here: point RESOLVE_MCP_WRAPPER (mcp_dispatch.sh) at the resolve-linux
 # wrapper to get them, or the old eager behaviour, back.
 #
-# Environment (defaults are today's paths):
+# Environment (defaults are the layout of resolve_mcp/README.md, under RESOLVE_MCP_BASE, default /srv/bridgeai/resolve-mcp):
 #   RESOLVE_MCP_COMMUNITY_REPO  the community server's checkout, which also holds the helper modules and the venv
-#                               (default ~/resolve-install/davinci-resolve-mcp)
+#                               (default $RESOLVE_MCP_BASE/davinci-resolve-mcp; deploy_resolve_mcp.sh community). Read-only for the
+#                               account: its logs/ is a link to the account's ~/.local/state/davinci-resolve-mcp
+#   DAVINCI_RESOLVE_MCP_UPDATE_MODE  default never: the checkout is a pinned tag, the server must not look for updates
 #   RESOLVE_MCP_NATIVE_BINARY   (default /opt/resolve/bin/ResolveMCP)    RESOLVE_MCP_NATIVE_BLOCK (default run_script_unsafe)
 #   RESOLVE_GATE_STACK          the stack name of the gate lease (default resolve-mcp); native-nogui appends -native, so the
 #                               two backends never share (and release) one lease
@@ -34,7 +36,10 @@ export DISPLAY="${RESOLVE_XVFB_DISPLAY:-:99}"   # an SSH-invoked process has non
 unset XAUTHORITY
 export RESOLVE_XVFB_NOGUI=1
 
-repo="${RESOLVE_MCP_COMMUNITY_REPO:-${HOME}/resolve-install/davinci-resolve-mcp}"
+repo="${RESOLVE_MCP_COMMUNITY_REPO:-${RESOLVE_MCP_BASE:-/srv/bridgeai/resolve-mcp}/davinci-resolve-mcp}"
+export DAVINCI_RESOLVE_MCP_UPDATE_MODE="${DAVINCI_RESOLVE_MCP_UPDATE_MODE:-never}"
+# where a tool call may write a file the caller names (5.14 refuses everywhere else): the account's own output folders
+export DAVINCI_RESOLVE_MCP_OUTPUT_DIR="${DAVINCI_RESOLVE_MCP_OUTPUT_DIR:-${HOME}/output:${HOME}/Videos:/tmp}"
 cd "${repo}"
 
 case "${backend}" in

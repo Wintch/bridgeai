@@ -42,9 +42,10 @@ the gate (gpu-host/gate) with a lease, so Resolve is one more gate task ("resolv
     (has a lease and uses Resolve). Only "using" decides who is the last one out. resolve_xvfb_99.owned (see
     Ownership) says whether what is running is ours to quit.
   * stdout is the MCP channel; status chatter goes to stderr. The gate token comes from GATE_TOKEN or from host.env
-    (GATE_HOST_ENV, default gpu-host/host.env), parsed like gate.py does, never sourced and never printed.
+    (GATE_HOST_ENV; default the first readable of gpu-host/host.env next to this tree and /srv/bridgeai/resolve-mcp/gate.env, the
+    service account's copy), parsed like gate.py does, never sourced and never printed.
 
-Gate: GATE_URL or http://127.0.0.1:GATE_PORT (8700); GATE_PORT_RESOLVE (8695). Test seam: RESOLVE_SESSION_HOOKS names a
+Gate: GATE_URL (environment or that file: a gate bound to one LAN address only) or http://127.0.0.1:GATE_PORT (8700); GATE_PORT_RESOLVE (8695). Test seam: RESOLVE_SESSION_HOOKS names a
 python file with ensure_session() -> (code, started), shutdown(), is_rendering() and resolve_running() and, optionally,
 procs() -> [(kind "resolve"|"xvfb", token, started_s)] (identities for the ownership record; default: one "hook" Resolve
 while resolve_running()), used instead of the real Resolve helpers (resolve_session_selftest.py). Never set it in production.
@@ -442,14 +443,23 @@ def parse_env_file(path):
     return out
 
 
+SERVICE_GATE_ENV = "/srv/bridgeai/resolve-mcp/gate.env"   # written by setup_resolve_mcp_user.sh: 0640 root:resolve-mcp
+
+
+def host_env_default():
+    """gpu-host/host.env of the tree this file sits in when it is readable (an admin's checkout, the bench), else the service account's gate.env."""
+    own = os.path.join(HERE, "..", "host.env")
+    return own if os.access(own, os.R_OK) else SERVICE_GATE_ENV
+
+
 class Gate:
     def __init__(self):
-        vals = parse_env_file(os.environ.get("GATE_HOST_ENV") or os.path.join(HERE, "..", "host.env"))
+        vals = parse_env_file(os.environ.get("GATE_HOST_ENV") or host_env_default())
 
         def get(key, default=None):
             return os.environ.get(key) or vals.get(key) or default
         self.token = get("GATE_TOKEN")
-        self.url = os.environ.get("GATE_URL") or "http://127.0.0.1:%s" % get("GATE_PORT", "8700")
+        self.url = get("GATE_URL") or "http://127.0.0.1:%s" % get("GATE_PORT", "8700")
         self.port = int(get("GATE_PORT_RESOLVE", "8695"))
         self.stack = os.environ.get("RESOLVE_GATE_STACK") or "resolve-mcp"
         self.bench = os.environ.get("RESOLVE_GATE_BENCH") or None

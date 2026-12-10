@@ -145,6 +145,7 @@ A clock thread (every `PLACE_TICK_S`, 60) closes a place after `PLACE_IDLE_S` (1
 | `GATE_STOP_WAIT_S` | 3 | how long a wake waits for a stop of the same service that is already running |
 | `GATE_EXT_CLOSE_WAIT_S` | 60 | an eviction waits this long for an external service (resolve) to leave after its close request; then the waker is refused and the request withdrawn |
 | `GATE_IDLE_RESOLVE` | 300 | idle seconds before resolve gets a close request |
+| `GATE_RESOLVE_UID` | unset | uid of the MCP service account (`resolve-mcp`, 2901: `resolve_mcp/README.md`). The gate cannot read another account's environ, so a Resolve of that real uid (`/proc/<pid>/status`) with an unreadable environ is the MCP session's. Unset (or 0, or not a number: logged and ignored): an unreadable environ blocks with `vr` |
 | `GATE_BENCH_TOKEN` | unset | Bearer token for `/bench/*` only (a value different from `GATE_TOKEN`). Unset, or equal to `GATE_TOKEN`: `/bench/*` answers 403 `bench_disabled`; the stacks' token is never accepted there |
 | `GATE_BENCH_TTL_S` | 3600 | a bench that is not ended restores the old limit after this long |
 | `GATE_VIEW_TOKEN` | unset: off | Bearer token for the overview page's reads only (`/state`, `/host/overview`, `/host/thermal`, `/host/maintenance`, `/host/inventory`), see "View token". Equal to any other token counts as unset |
@@ -255,7 +256,8 @@ conversation in model form: folder 700, deleted after `GATE_LLM_SLOT_TTL_S`.
 |---|---|
 | table | `resolve`: pseudo-port 8695 (`GATE_PORT_RESOLVE` overrides), VRAM need 2500 MB provisional (replace with the bench's measured peak), ready budget 120 s |
 | running | a process with argv0 `/opt/resolve/bin/resolve` and `DISPLAY=:99` in its `/proc/<pid>/environ` (the private Xvfb of the MCP session) |
-| person's Resolve | any other display (or an unreadable environ) is a person's session and blocks with `vr`; the one on `:99` does not |
+| service account | when the session runs as its own account (`GATE_RESOLVE_UID`), its environ is unreadable to the gate: a Resolve whose real uid is that uid counts as running instead (the account has no desktop) |
+| person's Resolve | any other display (or an unreadable environ of any other uid) is a person's session and blocks with `vr`; the one on `:99` does not |
 | grant | `POST /wake` on a free machine answers `202 {lease, running: false, eta_s, go: true}`: the client starts it now. The power profile is applied before the answer. A second wake while it starts joins (202, no `go`) |
 | up | the gate sees the process in `/proc` and moves the run from starting to running; a grant whose process never shows up is dropped after 2x the ready budget |
 | in flight | a lease with more wakes than `done`s is in flight (a job that wakes the gate several times, like a chained video with one wake per segment, sends one `/done {lease, wakes: N}` that covers them all; a count whose last wake is older than 30 minutes is expired and reset, and never added to the next job). `POST /beat {lease}` every few seconds during a long call keeps it in flight past 30 minutes. Every beat also resets the idle clock of the run and the lease (the client beats only while a call or a render runs), so a client that beats is never idle-closed; it must stop beating when it is idle to let the idle rule fire |

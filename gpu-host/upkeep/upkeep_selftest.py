@@ -1296,6 +1296,10 @@ check(CK + "--mcp-dispatch in a missing subdirectory is NOT OK, but an absent fi
 os.makedirs(os.path.join(LINKT, "mcpe"))
 rc, out, _ = runc("plan", "deploy", "--from-dir", NEWSRC, "--mcp-dispatch", os.path.join(LINKT, "mcpe", "mcp_dispatch.sh"))
 check(CK + "an absent mcp_dispatch.sh in an existing directory is accepted (added)", rc == 0 and "ok     mcp_dispatch" in out and "added" in out, out[:600])
+os.makedirs(os.path.join(LINKT, "svc", "resolve_mcp"))
+rc, out, _ = runc("plan", "deploy", "--from-dir", NEWSRC, "--mcp-dispatch", os.path.join(LINKT, "svc", "mcp_dispatch.sh"))
+check(CK + "a dispatcher copy with its own resolve_mcp/ (the service account's) is NOT OK: deploy_resolve_mcp.sh is named",
+      rc == 1 and "NOT OK mcp_dispatch" in out and "deploy_resolve_mcp.sh code" in out and not os.path.exists(os.path.join(LINKT, "svc", "mcp_dispatch.sh")), out[:600])
 os.rename(MCP, MCP + ".keep")
 os.symlink(other, MCP)
 rc, out, _ = runc("plan", "deploy", "--from-dir", NEWSRC)

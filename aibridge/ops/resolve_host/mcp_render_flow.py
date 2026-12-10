@@ -1,5 +1,5 @@
 import json, subprocess, sys, time, re
-GUI = "nogui" not in " ".join(sys.argv[1:])  # a screenshot of :99 only shows something with the GUI backends
+GUI = "nogui" not in " ".join(sys.argv[1:]) and not __import__("os").environ.get("RENDER_TEST_OUT")  # a screenshot of :99: GUI backends, on the host only
 p = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 i = [0]
 def rpc(method, params=None, notify=False):
@@ -23,9 +23,12 @@ def tool(name, action, params=None, show=True):
     return data
 rpc("initialize", {"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}})
 rpc("notifications/initialized", notify=True)
-NAME, OUT = "zz_mcp_render_test", __import__("os").path.expanduser("~/Videos/zz_mcp")
+# RENDER_TEST_OUT: the render folder ON THE HOST when this runs elsewhere (e.g. `ssh resolve-host-mcp davinci` from a stack container);
+# it must exist there already (ssh resolve-host 'mkdir -p ~/Videos/zz_mcp'). Unset: ~/Videos/zz_mcp here, created.
+NAME, OUT = "zz_mcp_render_test", __import__("os").environ.get("RENDER_TEST_OUT") or __import__("os").path.expanduser("~/Videos/zz_mcp")
 src = __import__("os").environ["RENDER_TEST_VIDEO"]
-__import__("os").makedirs(OUT, exist_ok=True)  # a missing TargetDir blocks the call under -nogui
+if not __import__("os").environ.get("RENDER_TEST_OUT"):
+    __import__("os").makedirs(OUT, exist_ok=True)  # a missing TargetDir blocks the call under -nogui
 tool("project_manager", "delete", {"name": NAME, "close_current": True}, show=False)
 tool("project_manager", "create", {"name": NAME})
 print("page before:", json.dumps(tool("resolve_control", "get_page", show=False))[:90])

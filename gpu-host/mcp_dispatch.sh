@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Forced command for resolve-host's MCP-only SSH key (authorized_keys `command="~/bin/mcp_dispatch.sh",...`). Picks
-# which stdio MCP server to run from the command the client sent ($SSH_ORIGINAL_COMMAND), and runs nothing else.
+# Forced command for resolve-host's MCP-only SSH key. On the GPU host it is the `command=` of that key in the authorized_keys of the
+# dedicated account resolve-mcp (no sudo, no docker, written by resolve_mcp/setup_resolve_mcp_user.sh):
+#   restrict,command="/srv/bridgeai/resolve-mcp/gpu-host/mcp_dispatch.sh" <key>
+# Picks which stdio MCP server to run from the command the client sent ($SSH_ORIGINAL_COMMAND), and runs nothing else.
 #   effectcraft     EffectCraft's headless MCP server, confined to ~/input (read) and ~/output (read and write): it
 #                   refuses any path outside them and refuses scripts.
 #   davinci-native  the vendor DaVinci Resolve MCP server (ResolveMCP: run_script, get_image, describe_grade, ...). This
@@ -17,17 +19,29 @@
 #   RESOLVE_MCP_WRAPPER=$HOME/Documents/resolve-linux/pipelines/mcp-benchmark/resolve_mcp_wrapper.sh
 # The old wrapper takes RESOLVE_MCP_BACKEND / RESOLVE_MCP_NATIVE_BACKEND (xvfb / native-xvfb: Resolve with its GUI);
 # the vendored one only knows nogui / native-nogui. Why -nogui: aibridge/VIDEO_TOOLS.md.
-# The default wrapper is found next to this file when it runs in place, else under GPU_HOST_DIR (default
-# /mnt/resolve_test/bridgeai/gpu-host): the live copy in ~/bin is a plain copy of this script.
+#
+# Layout (resolve_mcp/README.md), every path overridable from the environment:
+#   /srv/bridgeai/resolve-mcp/gpu-host/            this script + resolve_mcp/ (resolve_mcp/deploy_resolve_mcp.sh code)
+#   /srv/bridgeai/resolve-mcp/davinci-resolve-mcp/ the community server and its venv (RESOLVE_MCP_COMMUNITY_REPO)
+#   /srv/bridgeai/resolve-mcp/gate.env             GATE_TOKEN/GATE_PORT/GATE_PORT_RESOLVE[/GATE_URL] for the lease (GATE_HOST_ENV)
+#   /usr/bin/effectcraft-cli                       EffectCraft (EFFECTCRAFT_CLI)
+# All of it is readable, not writable, by the account: it writes only under its own $HOME (input/, output/, Resolve's per-user
+# files, the community server's logs). The default wrapper is found next to this file when it runs in place, else under
+# GPU_HOST_DIR (default /srv/bridgeai/resolve-mcp/gpu-host).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-gpu_host="${GPU_HOST_DIR:-/mnt/resolve_test/bridgeai/gpu-host}"
+base="${RESOLVE_MCP_BASE:-/srv/bridgeai/resolve-mcp}"
+gpu_host="${GPU_HOST_DIR:-$base/gpu-host}"
 [[ -z "${GPU_HOST_DIR:-}" && -x "$here/resolve_mcp/resolve_mcp_wrapper.sh" ]] && gpu_host="$here"
 wrapper="${RESOLVE_MCP_WRAPPER:-$gpu_host/resolve_mcp/resolve_mcp_wrapper.sh}"
+# the gate settings of the service account; when it is not readable (an admin running this from a checkout, the bench) the
+# session falls back to the checkout's host.env (resolve_session.py)
+[[ -z "${GATE_HOST_ENV:-}" && -r "$base/gate.env" ]] && export GATE_HOST_ENV="$base/gate.env"
+export RESOLVE_MCP_BASE="$base"
 case "${SSH_ORIGINAL_COMMAND:-}" in
   effectcraft)
     mkdir -p "$HOME/input" "$HOME/output"
-    exec "${EFFECTCRAFT_CLI:-/mnt/resolve_test/tools/artcraft/effectcraft/current/bin/effectcraft-cli}" mcp \
+    exec "${EFFECTCRAFT_CLI:-/usr/bin/effectcraft-cli}" mcp \
       --automation-read-root "$HOME/input" --automation-write-root "$HOME/output" ;;
   davinci-native)
     exec "$wrapper" "${RESOLVE_MCP_NATIVE_BACKEND:-native-nogui}" ;;
