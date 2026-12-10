@@ -3,6 +3,25 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 9bfb4d9 — 2026-12-10
+
+Image 0bc4231b4ed3. Replaces 8591f7d. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- nvidia-driver: verify that the GL/EGL libraries survived the install (`81b2021`)
+- NVIDIA driver scripts: fixes from an independent review and the container run (`eef970a`)
+- NVIDIA driver on a Debian machine: scripts with a way back, a skill for Hermes, a subagent, tests (`d49a382`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- nvidia-driver container test: check the GL/EGL libraries after install and autoremove (`9bfb4d9`)
+
+**Docs and tests**
+
+- NVIDIA_DRIVER.md: the container run passes after the fix (`228827c`)
+- Changelog: the deploy of 8591f7d (background tasks and the fixes from their review) (`8fe401b`)
+
 ## 8591f7d — 2026-12-10
 
 Image 9c63ff08987f. Replaces de150ed. Some stacks were awake and update when idle.
