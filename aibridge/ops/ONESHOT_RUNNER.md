@@ -1,0 +1,24 @@
+# Ephemeral task workers (`ops/oneshot_runner.py`)
+
+One prompt in, one answer out, no person and no chat in between. The runner gives each task to a fresh `hermes -z` process inside a
+**guest** container (name starting with `guest-`; any other container is refused), so what a task does dies with it and a task never sees
+another one or a person's memory.
+
+```
+ops/oneshot_runner.py submit --prompt "..." [--timeout 300] [--id NAME]
+ops/oneshot_runner.py run [--max 4] [--once]       # --once: stop when the queue is empty
+ops/oneshot_runner.py status | result ID
+```
+
+- **Queue:** a private folder (`~/aibridge/tasks`, or `ONESHOT_SPOOL`): `inbox/` waiting, `running/` claimed, `done/` results (JSON: status
+  `ok|failed|timeout`, rc, seconds, output capped at 20000 characters). A claim is an atomic rename; one runner per spool (a lock file);
+  a task a dead runner left running goes back to the queue.
+- **Limits:** 4 at a time by default, 8 at most, 8000 characters per prompt, 300 s per task by default (1800 at most). The timeout runs
+  inside the container (`timeout --kill-after=10`), so a hung task is really killed.
+- **Why 4:** measured on the test guest (VM with 6 vCPU): up to 4 at once cost the same as one (~10 s a task, ~6 s of it process start),
+  beyond that the CPU is the limit (~25 tasks a minute). Tasks that mostly wait for the model use the CPU only at start, so more fit.
+- **Privacy:** the prompt is one argument (never a shell); the log (stderr) names task ids and counts only; the folders are 0700, files 0600.
+- **Not yet:** a broker (NATS work queue) in place of the folder, a service unit, per-task repository or branch access (see the design notes
+  on bot identities), and use on anything but the guest.
+
+Selftest: `ops/oneshot_runner_selftest.py` (a fake `docker`; no Docker needed).
