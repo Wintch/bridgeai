@@ -7,6 +7,29 @@ several stacks; every pitfall listed at the end happened at least once.
 Replace `NAME`, `SOURCE`, `TARGET` and `EDGE` (the reverse proxy in front of the web UIs). Run the commands from the
 operator's desktop: nothing below needs keys between the two Docker hosts (data flows SOURCE → desktop → TARGET).
 
+## Before you power on, swap or move any machine: do not step on anything
+Swapping disks and boards between machines to try things is normal here, and it is fast. What goes wrong is not the swap but
+the machine that comes up with an address, a name or a disk identity that something else already owns. Check these every time,
+even for a five-minute test.
+
+1. **Write down what each machine is before touching it:** its MAC, how it gets its address (a DHCP reservation by MAC, or a
+   static address inside the installed system), and what depends on that address (wake service, monitoring, firewall rules,
+   the edge proxy, other hosts' known_hosts).
+2. **A disk carries one identity, a board another.** The address and the SSH host keys travel with the disk; the MAC and the
+   reservation belong to the board. A machine with a system of its own (another disk, an old install, an encrypted one) may
+   come up with a static address that is already taken.
+3. **Pre-flight from a third machine:** before the new or changed machine joins the LAN, confirm nothing answers on the
+   address it will use, and after the first boot confirm that the MAC answering on it is the one you expect. If you are not
+   sure what is on the disk, boot it with the cable out or on an isolated switch first, and change its address before it joins.
+4. **Never two machines on one address.** Power off (not suspend) the machine you replace before the replacement joins the LAN.
+5. **Do not trust a ping to say who is there.** Anything that decides "is that host up?" by a ping on an address (a wake
+   service, a monitor) takes a different machine on that address for the host it knows, and then does not wake the real one.
+   After any swap, check the identity by MAC or by SSH host key.
+6. **A changed SSH host key is a stop sign, not a nuisance.** Do not clear it and do not turn strict checking off: first find
+   out who holds the address.
+7. **Afterwards, re-verify every dependent:** the wake service's view of the host, monitoring, the DHCP reservation, the
+   hardware registry. Keep the way back (the previous board with its disk) intact until all of it checks out.
+
 ## 0. Before anything: the target can run what the source runs
 - **Same Docker version and image store on both hosts.** Hermes images have well over 125 layers: the classic
   `overlay2` store refuses them ("max depth exceeded"); the containerd image store (`"features":
@@ -104,6 +127,8 @@ Bot API server on a small always-on host instead:
   that name is a bridge (no data folder inside); run it on the always-on host with `TGAPI_EXTRA_DIRS` to prune there.
 
 ## Pitfalls we hit
+- A second machine powered on for a test came up on the Docker host's address and answered for it: the wake service saw
+  "the host is up" and would not wake the real one, and ssh refused the changed host key. See the first section.
 - `set -e` + a remote loop whose last command is a false test (`[ -e path ] && …`) ends the script silently.
 - `cmd | tail` hides the failure of `cmd`; so does `nginx -t | tail -1 && nginx -s reload`.
 - Stopping a `.timer` does not stop its `.service` if it is running at that moment.
