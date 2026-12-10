@@ -46,6 +46,7 @@ check "Debian's installer hook is there (so the flag that skips it matters)" 'x 
 check "verify script agrees on DKMS" 'grep -q "ok   DKMS" <<<"$(x "./30-verify.sh")"'
 
 step "a routine autoremove before going back" 'DEBIAN_FRONTEND=noninteractive apt-get -y autoremove' autoremove; check "autoremove runs" '[ $rc = 0 ]'
+check "verify finds the GL and EGL libraries, also after the autoremove" 'grep -q "ok   GL and EGL" <<<"$(x "./30-verify.sh")"'
 docker network disconnect bridge "$name" || exit 1
 for n in 1 2; do
   step "rollback $n, no network" './90-rollback.sh' rollback$n; check "rollback $n succeeds" '[ $rc = 0 ]'
