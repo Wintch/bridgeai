@@ -3,6 +3,31 @@
 One entry per deployed build, newest first, written by `ops/pipeline.sh deploy` (`ops/changelog.py`). An entry lists the commits the
 build brought since the previous deployed one. A build is named by its commit; `git show <hash>` has the detail.
 
+## 5e74a20 — 2026-12-10
+
+Image bc29520f1a76. Replaces 9bfb4d9. Some stacks were awake and update when idle.
+
+**For the bots (in the image: what people may notice)**
+
+- Resolve MCP: Resolve 21.2.1 hides its environment, and the account needs a sound device (`7dee520`)
+- Resolve MCP: a service account of its own, and the community server at v5.14.38 (`88f6e1d`)
+- nvidia-driver: only NVIDIA_REPLACE_BACKUP=1 replaces a saved version, which is kept in previous/ (`2e54609`)
+- nvidia-driver: a refused backup names the ways on, and replacing it is possible on purpose (`7d92ad0`)
+- nvidia-driver: the package update checks as much as the .run before it changes anything (`2cdca3c`)
+- nvidia-driver: a script for the distribution-package update, with the same way back (`18747f7`)
+- Freeze message: say the bot can try the wake (`e955b10`)
+- GPU: 'gateway gpu wake', a dropped batch lease is not a failure, and files are sent with 'hermes send' (`ebd00f2`)
+
+**Hosts (waker, deploys, timers, GPU host)**
+
+- Resolve MCP setup: root reads authorized_keys once, bounded and without blocking, and the backup is tested for real (`5e74a20`)
+- Resolve MCP setup: the backup of authorized_keys gets a new unguessable file, and anything that is not a regular file is refused (`3c1641f`)
+
+**Docs and tests**
+
+- NVIDIA_DRIVER.md: the package update and its way back ran in the container (`bd71c9c`)
+- Changelog: the deploy of 9bfb4d9 (nvidia-driver skill) (`2537828`)
+
 ## 9bfb4d9 — 2026-12-10
 
 Image 0bc4231b4ed3. Replaces 8591f7d. Some stacks were awake and update when idle.
