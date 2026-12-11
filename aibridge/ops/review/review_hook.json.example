@@ -1,0 +1,14 @@
+{
+  "_comment": "Copy to ops/review/review_hook.json (untracked) and chmod 600. secret: the secret of the Gitea webhook (openssl rand -hex 32, 32+ characters). token_file: a file (mode 600) with the token of the review account; it needs to comment and set commit statuses on the listed repositories and nothing else. account: that account's login (its own pushes, comments and statuses never start a review). repos / branches: names or patterns (fnmatch). quiet_seconds: wait this long without a newer push before reviewing the latest commit. store: where the results are appended (JSON lines). hold_file: exists while a review is queued or running (the host's sleep script reads it). bind: the address:port Gitea posts to. ignore_own: true drops every event sent by the review account (turn on once that account also pushes).",
+  "bind": "<vm-lan-ip>:8671",
+  "secret": "<long random string, also pasted in the Gitea webhook form>",
+  "gitea": "http://<gitea-host>:3000",
+  "account": "<review account login>",
+  "token_file": "<path to a mode 600 file with the token>",
+  "repos": ["<owner>/<repo>"],
+  "branches": ["dev", "dev/*"],
+  "quiet_seconds": 90,
+  "store": "<path>/reviews.jsonl",
+  "hold_file": "<path>/review.hold",
+  "ignore_own": false
+}

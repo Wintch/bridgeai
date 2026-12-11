@@ -80,6 +80,7 @@ aibridge/ops/daily_ad.log
 
 # task receiver (aibridge/ops/wake/TAREAS_HOOK.md): the webhook secret, its state, and the wake requests it writes for the waker
 aibridge/ops/wake/tareas_hook.json
+aibridge/ops/review/review_hook.json
 aibridge/ops/wake/*.task.json
 # test wake of a test bot (ops/wake/test_wake.py): the request and the waker's answer
 aibridge/ops/wake/*.test_wake

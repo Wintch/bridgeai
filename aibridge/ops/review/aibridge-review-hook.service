@@ -1,0 +1,15 @@
+[Unit]
+OnFailure=ops-alert@%n.service
+Description=aibridge code review: Gitea webhook -> review of the pushed branch (ops/review/README.md)
+# Crash loop => "failed" (so OnFailure fires) after 5 starts in 5 minutes. A missing or too-open config exits at once, which is also a
+# failure on purpose: the receiver never listens without a secret and a token.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/aibridge/ops/review/review_hook.py serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
