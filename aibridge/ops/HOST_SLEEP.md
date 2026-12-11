@@ -53,4 +53,6 @@ Seen in a live test with the host suspended: the open-tab request and the send d
 A stack marked `warm` keeps its brain and web tier up for `warm_hours` (24) after its person's last use, and a web visit counts as use.
 While those containers are up, an idle check that treats any web or voice container as activity never lets the host sleep. So one visit
 can keep the whole machine on for a day. Also a test visit counts: after testing, stop the containers the test started.
-Not solved yet: either the sleep decision ignores containers that are only warm, or warm does not apply on a host that should sleep.
+The sleep decision therefore ignores the containers of a warm stack when its person has not used it for 30 minutes (the same
+`human_ts` and `.last_human` the waker reads) and they started longer ago than that, so a freshly woken cron or task still counts. If a
+value cannot be read, the container counts. After the host sleeps, an open tab needs a reload.
