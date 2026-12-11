@@ -89,13 +89,20 @@ TEXTS = {
 }
 
 # matched against folded text (lower case, no accents; the Cyrillic short i folds to the plain one)
-HUMAN = re.compile(r"\b(persona|humano|alguien|asesor|vendedor|hablar|llamada|llamar|llamen|llamenme|human|person|someone|call me"
+HUMAN = re.compile(r"\b(persona|humano|alguien|asesor|vendedor|hablar|llamada|llamar|llaman|llamen|llamame|llamenme|llamanos|human|person|someone|call me"
                    r"|phone call|человек|человеком|позвонить|позвоните|менеджер|менеджером|оператор|оператором)\b")
-ASKS_ZONE = re.compile(r"\b(zona|llegan|cubren|area|раион|раионе)\b")
-ASKS_PRICE = re.compile(r"\b(presupuesto|precio|cuanto (sale|cuesta|vale|cobran)|cotizacion|cotizar|quote|price|how much"
+ASKS_ZONE = re.compile(r"\b(zona|cubren|area|раион|раионе)\b|\bllegan (a|hasta)\b(?! las?\b)")
+ASKS_PRICE = re.compile(r"\b(presupuestos?|precios?|cuanto (salen?|cuestan?|valen?|cobran)|cotizacion|cotizar|quote|price|how much"
                         r"|цена|стоимость|сколько стоит)\b")
-QUANTITY = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(m2|metros|metro|unidades|unidad)\b")
-NUMERIC_DATE = re.compile(r"\b(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})/(\d{1,2})(?:/(\d{4}))?)\b")
+QUANTITY = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3}){1,2}(?:,\d{1,2})?|\d{1,7}(?:[.,]\d{1,2})?)\s*"
+                      r"(m2|metros? cuadrados?|metros?|unidades|unidad)\b")
+DIMENSIONS = re.compile(r"\d\s*(?:m|mts?|metros?)?\s*(?:x|por)\s*\d")      # "4 x 2,5": a size, not a quantity
+NUMERIC_DATE = re.compile(r"\b(?!24/7\b)(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})/(\d{1,2})(?:/(\d{4}))?)\b"
+                          r"(?!\s*(?:m2|metros?|kg|litros?)\b)")
+MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+          "diciembre"]
+WORDED_DATE = re.compile(r"\b(\d{1,2}) de (" + "|".join(MONTHS) + r")\b")
+STREET = r"(?<!av )(?<!av\. )(?<!avenida )(?<!calle )"
 WEEKDAYS = {"lunes": 0, "martes": 1, "miercoles": 2, "jueves": 3, "viernes": 4, "sabado": 5, "domingo": 6, "monday": 0,
             "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
 
@@ -106,7 +113,14 @@ def fold(text):
 
 
 def mentions(text, name):
-    return re.search(r"(?<!\w)" + re.escape(fold(name)) + r"(?!\w)", text) is not None
+    """A word or phrase, singular or plural."""
+    return re.search(r"(?<!\w)" + re.escape(fold(name)) + r"(?:e?s)?(?!\w)", text) is not None
+
+
+def names_place(text, zone):
+    """The zone as a place: not as a street ("av. Córdoba", "Córdoba 1500")."""
+    number = r"(?!\s+\d{3,5}\b(?!\s*(?:m2|metros?|unidades)))"
+    return re.search(STREET + r"(?<!\w)" + re.escape(fold(zone)) + r"(?!\w)" + number, text) is not None
 
 
 def money(value):
@@ -126,6 +140,12 @@ class Desk:
         self.items = cfg.get("items") or []
         self.fallbacks = cfg.get("fallbacks") or {}
         self.reasons = cfg.get("reasons") or {}
+        for z, v in self.zones.items():
+            if not (isinstance(v, bool) or isinstance(v, dict) and v.get("refer")):
+                raise ValueError(f"zone {z}: true, false or {{\"refer\": ...}}")
+        for i in self.items:
+            if "price_from" in i and not (isinstance(i["price_from"], (int, float)) and i.get("unit") and i.get("currency")):
+                raise ValueError("a price needs a number, a unit and a currency")
         refs = [v["refer"] for v in self.zones.values() if isinstance(v, dict)]
         refs += [i["refer"] for i in self.items if i.get("refer")] + [r for r in self.reasons.values() if r]
         missing = sorted(set(refs) - set(self.fallbacks))
@@ -154,6 +174,8 @@ class Desk:
             start, end = (dt.time.fromisoformat(t) for t in span.split("-"))
             if start >= end:
                 raise ValueError(f"hours {days}: the opening must come before the closing")
+            if DAYS.index(first) > DAYS.index(last or first):
+                raise ValueError(f"hours {days}: days go from mon to sun")
             for day in range(DAYS.index(first), DAYS.index(last or first) + 1):
                 out[day] = (start, end)
         return out
@@ -163,7 +185,8 @@ class Desk:
 
     def dates_in(self, text, now):
         today, found = self.local(now).date(), []
-        for y, m, d, d2, m2, y2 in NUMERIC_DATE.findall(text):
+        worded = [("", "", "", d, str(MONTHS.index(m) + 1), "") for d, m in WORDED_DATE.findall(text)]
+        for y, m, d, d2, m2, y2 in NUMERIC_DATE.findall(text) + worded:
             try:
                 if y:
                     day = dt.date(int(y), int(m), int(d))
@@ -176,11 +199,14 @@ class Desk:
                 pass                                    # 31/02 and the like are not dates
         if re.search(r"\b(hoy|today|сегодня)\b", text):
             found.append(today)
-        if re.search(r"\b(tomorrow|завтра)\b|(?<!la )\bmanana\b", text):
+        if re.search(r"\bpasado manana\b", text):
+            found.append(today + dt.timedelta(days=2))
+        elif re.search(r"\b(tomorrow|завтра)\b|(?<!la )(?<!esta )\bmanana\b", text):
             found.append(today + dt.timedelta(days=1))
-        for word, weekday in WEEKDAYS.items():
-            if mentions(text, word):
-                found.append(today + dt.timedelta(days=(weekday - today.weekday()) % 7 or 7))
+        if not (worded or NUMERIC_DATE.search(text)):       # "viernes 25/12" is one date, the written one
+            for word, weekday in WEEKDAYS.items():
+                if mentions(text, word):
+                    found.append(today + dt.timedelta(days=(weekday - today.weekday()) % 7 or 7))
         return list(dict.fromkeys(found))[:3]
 
     def refer(self, lang, key):
@@ -191,9 +217,9 @@ class Desk:
         """-> (wants a person, lines that answer, topics for whoever takes the call)."""
         text, say = fold(raw), TEXTS[lang]
         lines, topics, elsewhere = [], [], False
-        zones = [z for z in self.zones if mentions(text, z)]
+        zones = [z for z in self.zones if names_place(text, z)]
         for z in zones:
-            value, shown = self.zones[z], z.title()
+            value, shown = self.zones[z], z if z != z.lower() else z.title()
             topics.append(shown)
             if value is True:
                 lines.append(say["zone_yes"].format(zone=shown))
@@ -217,16 +243,22 @@ class Desk:
             else:
                 lines.append(say["date_yes"].format(date=shown))
         items = [i for i in self.items if any(mentions(text, k) for k in i["keywords"])]
-        quantity = QUANTITY.search(NUMERIC_DATE.sub(" ", text))
+        plain = NUMERIC_DATE.sub(" ", text)
+        found = None if DIMENSIONS.search(plain) else QUANTITY.search(plain)
         for i in items:
             name = i["name"]
-            topics.append(name + (f" {quantity.group(1)} {i.get('unit', '')}".rstrip() if quantity else ""))
+            counted = "unidad" if found and found.group(2).startswith("unidad") else "m2"
+            quantity = found if found and fold(i.get("unit", "")) == counted else None       # 3 units are not 3 m2
+            topics.append((name + (f" {quantity.group(1)} {i['unit']}" if quantity else ""))[:60])
             if i.get("in_stock") is False:
                 lines += [say["no_stock"].format(item=name)] + self.refer(lang, i.get("refer") or self.reasons.get("stock"))
             elif "price_from" not in i:
                 lines.append(say["no_price"].format(item=name))
             elif quantity:
-                total = float(quantity.group(1).replace(",", ".")) * i["price_from"]
+                number = quantity.group(1)
+                if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?", number):     # 1.500 is fifteen hundred
+                    number = number.replace(".", "")
+                total = float(number.replace(",", ".")) * i["price_from"]
                 lines.append(say["estimate"].format(qty=quantity.group(1), unit=i["unit"], item=name, currency=i["currency"],
                                                     total=money(total)))
             else:

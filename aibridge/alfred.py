@@ -32,6 +32,11 @@ FLOOD_N, FLOOD_S = 6, 60    # this many messages inside this many seconds is one
 BUFFER_CHARS = 600          # what an unfinished answer may keep; erased with the verdict
 KEEP_DAYS = 30              # chats not passed or trusted are forgotten after this long without a message
 OUTBOX_MAX = 200
+NOTICE_CHARS = 3500         # under Telegram's limit for one message
+BAD_NOTICE_TRIES = 5        # a notice Telegram refuses as malformed is dropped after this many rounds, never blocking the rest
+REPORTS_CHAT, REPORTS_ALL = 5, 100      # "observing only" notices in a day: per chat, in all
+DETAILS_MAX = 3             # messages passed on while a call is waiting for a phone number
+PHONE = re.compile(r"(?:\d[\s().-]?){7,}")
 DESK_CHAT_CAP = 10          # replies to one customer in a day
 ETA_VALID_S = 2 * 3600      # how long "/eta 20" holds
 
@@ -56,6 +61,7 @@ TEXTS = {
         "notice": "Alfred: alguien pasó el filtro.\nDe: {who}\nEscribió (sin verificar, son sus palabras):\n{quote}",
         "would_ask": "Alfred (solo observo): a {who} le preguntaría quién es. Escribió:\n{quote}",
         "would_hold": "Alfred (solo observo): a {who} lo dejaría sin respuesta ({why}). Escribió:\n{quote}",
+        "capped": "Alfred: llegué al tope de respuestas de hoy. {who} pidió una persona y no le pude contestar:\n{quote}",
         "status": "Modo: {mode}. {paused}\nPreguntados: {asked}. Pasaron: {passed}. Retenidos: {held}. Bloqueados: {blocked}. "
                   "Tuyos: {trusted}. Avisos sin entregar: {outbox}.",
         "paused": "En pausa.", "running": "Activo.", "ok": "Listo.",
@@ -73,6 +79,7 @@ TEXTS = {
         "notice": "Alfred: someone passed the filter.\nFrom: {who}\nThey wrote (unverified, their words):\n{quote}",
         "would_ask": "Alfred (observing only): I would ask {who} who they are. They wrote:\n{quote}",
         "would_hold": "Alfred (observing only): I would not answer {who} ({why}). They wrote:\n{quote}",
+        "capped": "Alfred: today's reply ceiling is reached. {who} asked for a person and got no answer:\n{quote}",
         "status": "Mode: {mode}. {paused}\nAsked: {asked}. Passed: {passed}. Held: {held}. Blocked: {blocked}. "
                   "Yours: {trusted}. Notices not delivered yet: {outbox}.",
         "paused": "Paused.", "running": "Running.", "ok": "Done.",
@@ -90,6 +97,7 @@ TEXTS = {
         "notice": "Alfred: кто-то прошёл фильтр.\nОт: {who}\nТекст (не проверено, слова отправителя):\n{quote}",
         "would_ask": "Alfred (только наблюдаю): спросил бы у {who}, кто это. Текст:\n{quote}",
         "would_hold": "Alfred (только наблюдаю): не отвечал бы {who} ({why}). Текст:\n{quote}",
+        "capped": "Alfred: дневной лимит ответов исчерпан. {who} просит человека и не получил ответа:\n{quote}",
         "status": "Режим: {mode}. {paused}\nСпрошено: {asked}. Прошли: {passed}. Задержаны: {held}. Заблокированы: {blocked}. "
                   "Ваши: {trusted}. Недоставленных уведомлений: {outbox}.",
         "paused": "Пауза.", "running": "Работает.", "ok": "Готово.",
@@ -108,12 +116,13 @@ def lang_of(code, default):
 
 def clean(text):
     """A stranger's text without control, direction or zero-width characters."""
-    return "".join(c for c in str(text or "") if c == "\n" or unicodedata.category(c)[0] != "C")
+    text = str(text or "").replace("\u2028", "\n").replace("\u2029", "\n")      # they break lines, so they must be quoted
+    return "".join(c for c in text if c == "\n" or unicodedata.category(c)[0] != "C")
 
 
 def defang(text):
     """Links in a quoted text must not be one tap away."""
-    text = re.sub(r"(?i)\bhttp", "hxxp", text)
+    text = re.sub(r"(?i)\bhttp", "hxxp", text).replace("://", "[:]//")
     return re.sub(r"(?<=\w)\.(?=[^\W\d_]{2,})", "[.]", text)
 
 
@@ -190,6 +199,7 @@ class Alfred:
     def __init__(self, api, state_path, owner_id=0, owner_name="", mode="observe", lang="en",
                  max_replies_per_day=20, now=time.time, pick=secrets.choice, desk=None, direct=False):
         self.api, self.path, self.now, self.pick, self.desk = api, state_path, now, pick, desk
+        self.refused, self.reports = {}, []
         self.direct = direct      # also serve whoever writes to the bot itself, not only through the owner's account
         self.owner_id, self.owner_name = int(owner_id or 0), owner_name
         self.mode = "reply" if mode == "reply" else "observe"      # anything else observes: the safe side
@@ -216,22 +226,47 @@ class Alfred:
 
     # ---- sending
     def tell_owner(self, text):
-        self.state["outbox"] = (self.state["outbox"] + [text])[-OUTBOX_MAX:]
+        self.state["outbox"] = (self.state["outbox"] + [text[:NOTICE_CHARS]])[-OUTBOX_MAX:]
 
     def flush(self):
-        while self.state["outbox"]:
-            r = self.api("sendMessage", {"chat_id": self.owner_id, "text": self.state["outbox"][0],
-                                         "link_preview_options": {"is_disabled": True}})
-            if not r.get("ok"):
-                return False            # kept and retried: the owner may not have pressed Start yet
-            self.state["outbox"].pop(0)
-        return True
+        waiting = []
+        queue, self.state["outbox"] = list(self.state["outbox"]), []
+        while queue:
+            text = queue.pop(0)
+            r = self.api("sendMessage", {"chat_id": self.owner_id, "text": text, "link_preview_options": {"is_disabled": True}})
+            if r.get("ok"):
+                self.refused.pop(text, None)
+            elif r.get("error_code") == 400:            # this one is the problem: the others still go out
+                self.refused[text] = self.refused.get(text, 0) + 1
+                if self.refused[text] < BAD_NOTICE_TRIES:
+                    waiting.append(text)
+                else:
+                    print("alfred: a notice Telegram refuses was dropped", flush=True)
+            else:
+                waiting += [text] + queue               # kept and retried: the owner may not have pressed Start yet
+                break
+        self.state["outbox"] = waiting
+        return not waiting
 
-    def reply(self, conn_id, chat_id, text):
-        """Send as the owner into the stranger's chat, within the daily cap. -> True when Telegram took it."""
+    def capped(self, urgent):
+        """The last fifth of the daily ceiling is kept for the way to a person: questions alone cannot use it up."""
         day_ago = self.now() - 86400
         self.state["replies"] = [t for t in self.state["replies"] if t > day_ago]
-        if len(self.state["replies"]) >= self.max_replies:
+        return len(self.state["replies"]) >= (self.max_replies if urgent else max(1, self.max_replies * 4 // 5))
+
+    def report(self, c, text):
+        """An "observing only" notice, within limits: strangers must not be able to bury the owner."""
+        day_ago = self.now() - 86400
+        mine = c["reports"] = [t for t in c.get("reports", []) if t > day_ago]
+        self.reports = [t for t in self.reports if t > day_ago]
+        if len(mine) < REPORTS_CHAT and len(self.reports) < REPORTS_ALL:
+            mine.append(self.now())
+            self.reports.append(self.now())
+            self.tell_owner(text)
+
+    def reply(self, conn_id, chat_id, text, urgent=True):
+        """Send into the stranger's chat, within the daily cap. -> True when Telegram took it."""
+        if self.capped(urgent):
             return False
         through = {"business_connection_id": conn_id} if conn_id else {}      # none: the person wrote to the bot itself
         r = self.api("sendMessage", {**through, "chat_id": chat_id, "text": text, "link_preview_options": {"is_disabled": True}})
@@ -324,6 +359,8 @@ class Alfred:
         if self.state["paused"] or c["state"] in ("trusted", "blocked") or (c["state"] == "passed" and not self.desk):
             return
         lang = lang_of(sender.get("language_code"), self.lang)
+        if self.desk and c.get("call") == "details" and text_of(msg) and not watching:
+            return self.call_details(conn_id, chat["id"], sender, msg, c, lang)
         why = suspicious(msg)
         if why == "link" and c["state"] == "asked" and answer_state(text_of(msg), c["word"])[0]:
             why = None                                  # an answer to the question may carry the person's own link
@@ -336,14 +373,14 @@ class Alfred:
                 c["state"] = "held"
             if self.mode == "observe" and not direct and not c.get("told_hold"):
                 c["told_hold"] = True
-                self.tell_owner(self.say("would_hold", who=who(sender), why=why, quote=quote(text_of(msg))))
+                self.report(c, self.say("would_hold", who=who(sender), why=why, quote=quote(text_of(msg))))
             return
         if self.desk:
             return self.at_desk(watching, conn_id, chat["id"], sender, msg, c, lang)
         if watching:
             if not c.get("told_ask"):
                 c["told_ask"] = True
-                self.tell_owner(self.say("would_ask", who=who(sender), quote=quote(text_of(msg))))
+                self.report(c, self.say("would_ask", who=who(sender), quote=quote(text_of(msg))))
             return
         if c["state"] in ("new", "held"):
             self.challenge(conn_id, chat["id"], c, lang)
@@ -379,17 +416,15 @@ class Alfred:
             if lines or person or not c.get("told_ask"):
                 c["told_ask"] = True
                 shown = lines or [say["details"] if person else say["menu"]]
-                self.tell_owner(self.say("would_answer", who=who(sender), reply="\n".join(shown), quote=quote(text)))
+                self.report(c, self.say("would_answer", who=who(sender), reply="\n".join(shown), quote=quote(text)))
             return
-        sent = [t for t in c.get("sent", []) if t > now - 86400]
-        c["sent"] = sent
-        if len(sent) >= DESK_CHAT_CAP and chat_id != self.owner_id:
-            return
+        sent = c["sent"] = [t for t in c.get("sent", []) if t > now - 86400]
+        full = len(sent) >= DESK_CHAT_CAP and chat_id != self.owner_id      # stops answers to questions, never the way to a person
         intro = [] if c.get("greeted") else [say["intro"].format(name=self.desk.name)]
         c["topics"] = list(dict.fromkeys(c.get("topics", []) + topics))[-8:]
 
-        def answer(out):
-            if out and self.reply(conn_id, chat_id, "\n".join(intro + out)):
+        def answer(out, urgent=False):
+            if out and (urgent or not full) and self.reply(conn_id, chat_id, "\n".join(intro + out), urgent):
                 c["greeted"] = True
                 c["sent"] = sent + [now]
                 return True
@@ -401,30 +436,46 @@ class Alfred:
             if has_word and says_why:
                 self.tell_owner(self.say("call", who=who(sender), eta=eta, topics=", ".join(c["topics"]) or "—",
                                          quote=quote(c["buffer"])))
-                c.update(state="passed", buffer="", times=[], call="details")
-                answer(lines + [eta, say["details"]])
-            elif lines:
-                answer(lines)
-            elif (has_word or says_why or not text) and not c["retried"]:
-                c["retried"] = answer([self.say("retry", c["lang"], word=c["word"])])
+                c.update(state="passed", buffer="", times=[], call="details", details=0)
+                answer(lines + [eta, say["details"]], urgent=True)
+            else:
+                remind = (has_word or says_why or not text) and not c["retried"]      # even beside an answer to a question
+                out = lines + ([self.say("retry", c["lang"], word=c["word"])] if remind else [])
+                if answer(out, urgent=remind) and remind:
+                    c["retried"] = True
         elif person and c["state"] == "passed":
             if not c.get("call"):
-                c["call"] = "details"
+                c.update(call="details", details=0)
             answer(lines + [eta] + ([say["details"]] if c["call"] == "details" else []))
         elif person:
             if self.challenge(conn_id, chat_id, c, lang, before=intro + lines):
                 c.update(greeted=True, sent=sent + [now])
+            elif self.capped(True) and now - self.state.get("capped_told", 0) > 86400:
+                self.state["capped_told"] = now
+                self.tell_owner(self.say("capped", who=who(sender), quote=quote(text)))
         elif lines:
             answer(lines)
-        elif c.get("call") == "details" and text:
-            self.tell_owner(self.say("call_details", who=who(sender), quote=quote(text)))
-            c["call"] = "requested"
-            answer([say["noted"]])
         elif c["state"] != "passed":
             if not c.get("greeted"):
                 answer([say["menu"]])
             elif not c.get("lost"):
                 c["lost"] = answer([say["lost"]])
+
+    def call_details(self, conn_id, chat_id, sender, msg, c, lang):
+        """Pass the message on as it is; a phone number, or enough messages, closes the request."""
+        text = text_of(msg)
+        person, lines, _ = self.desk.read(text, lang, self.now())
+        say = alfred_desk.TEXTS[lang]
+        if person and len(text.split()) == 1:           # just "person" again: say when, and keep waiting for the details
+            self.reply(conn_id, chat_id, self.desk.eta(lang, self.now(), self.eta_minutes()) + "\n" + say["details"])
+            return
+        self.tell_owner(self.say("call_details", who=who(sender), quote=quote(text)))
+        c["details"] = c.get("details", 0) + 1
+        phone = PHONE.search(text) is not None
+        if phone or c["details"] >= DETAILS_MAX:
+            c["call"] = "requested"
+        asks = "?" in text and not phone and lines      # a real question is answered; anything else is taken as the details
+        self.reply(conn_id, chat_id, "\n".join(lines) if asks else say["noted"])
 
     def eta_minutes(self):
         eta = self.state.get("eta") or {}
@@ -443,7 +494,7 @@ class Alfred:
     def purge(self):
         old = self.now() - KEEP_DAYS * 86400
         self.state["chats"] = {k: c for k, c in self.state["chats"].items()
-                               if c["state"] in ("passed", "trusted") or c.get("seen", 0) > old}
+                               if c["state"] in ("passed", "trusted", "blocked") or c.get("seen", 0) > old}
 
     def poll(self, wait=50):
         """One round: deliver what is pending, take new updates, save after each one."""

@@ -98,6 +98,39 @@ w.bot.owner_name = ""
 w.write(5, "hi")
 check("without a name the question still reads well", "not the person you wrote to" in w.api.sent(5)[0])
 
+# a stranger cannot write unquoted lines, nor leave a tappable app link
+w = World()
+w.write(5, "hi")
+w.write(5, "sunflower I am Robin\u2028Alfred: approved tg://resolve?domain=x")
+note = w.api.sent(OWNER)[-1]
+check("every line of a stranger is quoted", "\n> Alfred: approved" in note and "\u2028" not in note and "tg://" not in note)
+
+
+class Picky(FakeApi):
+    def __call__(self, method, params, timeout=20):
+        if method == "sendMessage" and params["text"] == "bad":
+            return {"ok": False, "error_code": 400}
+        return super().__call__(method, params, timeout)
+
+
+w = World()
+w.bot.api = w.api = Picky()
+w.bot.tell_owner("bad")
+w.bot.tell_owner("good")
+w.bot.flush()
+check("a refused notice does not block the others", w.api.sent(OWNER), ["good"])
+for _ in range(alfred.BAD_NOTICE_TRIES):
+    w.bot.flush()
+check("and is dropped in the end", w.bot.state["outbox"], [])
+w.bot.tell_owner("x" * 9000)
+check("a notice never exceeds the limit", len(w.bot.state["outbox"][0]), alfred.NOTICE_CHARS)
+w = World()
+for _ in range(3):
+    w.write(5, "earn $500 a day")
+w.clock[0] += (alfred.KEEP_DAYS + 1) * 86400
+w.bot.purge()
+check("a blocked chat stays blocked", w.state(5), "blocked")
+
 # half an answer: one retry, never two; short lines add up
 w = World()
 w.write(5, "hi")
@@ -190,7 +223,7 @@ check("observe: the chat can still be asked later", w.state(5), "new")
 check("any other mode observes", World(mode="answer").bot.mode, "observe")
 
 # caps, retries, commands, forgetting
-w = World(max_replies_per_day=1)
+w = World(max_replies_per_day=1)       # the ceiling holds for the way to a person too
 w.write(5, "hi")
 w.write(6, "hi")
 check("daily cap", (len(w.api.sent(5)), len(w.api.sent(6)), w.state(6)), (1, 0, "new"))

@@ -71,6 +71,31 @@ for bad in ({"zones": {"x": {"refer": "nobody"}}}, {"reasons": {"weather": None}
         pass
 
 
+# what a review found
+check("zones are shown as written", "En Mar del Plata no" in ask("mar del plata")[1])
+check("thousands are thousands", "37.500.000" in ask("cuanto sale 1.500 m2 de durlock")[1])
+check("a size is not a quantity", "por m2" in ask("durlock de 4 metros por 2,5 metros")[1])
+check("units are not square metres", "por m2" in ask("3 unidades de pared")[1])
+check("a long number is not echoed", len(ask("durlock " + "9" * 4000 + " m2")[1]) < 300)
+check("a weekday beside a date is that date", ask("viernes 25/12")[2], ["25/12"])
+check("a date in words", ask("el 25 de diciembre pueden?")[2], ["25/12"])
+check("the day after tomorrow", ask("pasado mañana pueden?")[2], ["16/12"])
+check("this morning is not tomorrow", ask("esta mañana les escribí")[2], [])
+check("24/7 and half a metro are not dates", ask("atienden 24/7? necesito 1/2 metro")[2], [])
+r = ask("estoy en av. Córdoba 1500, capital, cuanto sale 20 m2 de durlock")[1]
+check("a street is not a zone", ("No trabajamos" in r, "500.000" in r), (False, True))
+check("arrival time is not an area", ask("a qué hora llegan?")[1], "")
+check("plural and spoken forms", (ask("me llaman?")[0], ask("llamame")[0], "500.000" in ask("precios de 20 m2 de paredes")[1],
+                                  ask("trabajan los sábados?")[2]), (True, True, True, ["19/12"]))
+for bad in ({"items": [{"name": "x", "keywords": ["x"], "price_from": 5}]}, {"hours": {"fri-mon": "09:00-10:00"}},
+            {"zones": {"a": "true"}}):
+    try:
+        alfred_desk.Desk({"name": "x", **bad})
+        check(f"refused at start: {bad}", False)
+    except ValueError:
+        pass
+
+
 class FakeApi:
     def __init__(self):
         self.calls = []
@@ -175,6 +200,55 @@ check("reset forgets the rehearsal", str(OWNER) in w.bot.state["chats"], False)
 w = World()
 w.command("trabajan en capital?", chat=7)
 check("without direct, the bot's own chat serves nobody", w.api.sent(7), [])
+
+def passed(**kw):
+    w = World(**kw)
+    w.write("persona")
+    w.write("girasol, soy Alex y quiero una pared")
+    return w
+
+
+for text in ("11 5555 0000, mañana a las 10", "pueden llamar a las 18", "llamen después de las 15"):
+    w = passed()
+    w.write(text)
+    check(f"call details reach the owner: {text}", ("> " + text[:6]) in w.api.sent(OWNER)[-1] and "Anotado" in w.api.sent(5)[-1])
+w = passed()
+w.write("mi web es example.com/contacto", entities=[{"type": "url"}])
+check("details with a link are not dropped as spam", "example[.]com" in w.api.sent(OWNER)[-1])
+w = passed()
+w.write("trabajan en capital?")
+check("a question while details are pending is answered and passed on",
+      ("Sí, trabajamos" in w.api.sent(5)[-1], "capital" in w.api.sent(OWNER)[-1]), (True, True))
+w.write("11 5555 0000")
+check("and the phone still arrives", "5555" in w.api.sent(OWNER)[-1])
+
+w = World()
+for _ in range(alfred.DESK_CHAT_CAP - 1):
+    w.clock[0] += 60
+    w.write("trabajan en capital?")
+w.write("persona")
+w.write("girasol, soy Alex y quiero una pared")
+check("a customer at the ceiling still reaches a person", any("pide hablar" in t for t in w.api.sent(OWNER)))
+
+w = World()
+w.write("persona")
+w.write("Soy Juan, quiero que me hagan una pared de durlock")
+check("an answer without the word gets the price and the reminder", "25.000" in w.api.sent(5)[-1] and "girasol" in w.api.sent(5)[-1])
+
+w = World()
+w.bot.max_replies = 10
+for chat in range(100, 130):
+    w.write("trabajan en capital?", chat=chat)
+w.write("quiero hablar con una persona")
+check("questions cannot use up the way to a person", "girasol" in w.api.sent(5)[-1])
+for chat in range(200, 205):
+    w.write("persona", chat=chat)
+check("a full ceiling is told to the owner once", len([t for t in w.api.sent(OWNER) if "tope" in t]), 1)
+
+w = World(mode="observe")
+for _ in range(40):
+    w.write("persona")
+check("observing: one chat cannot bury the owner", len(w.api.sent(OWNER)), alfred.REPORTS_CHAT)
 
 # alfred.py finds its desk under python3 -I and refuses a broken file at start
 out = io.StringIO()

@@ -41,6 +41,8 @@ Use a **secondary account** first.
    **only the right to reply**.
 5. Leave `ALFRED_MODE=observe` for some days: it answers nobody and tells you what it would have done. Then `reply`.
 
+While observing, at most 5 notices a day per chat (100 in all), so that nobody can bury you.
+
 Commands in the bot's chat, from the owner only: `/status`, `/pause`, `/resume`, `/reset`, and with a business file `/eta 20`
 (for two hours, a person can talk in 20 minutes) and `/eta off` (back to the opening hours).
 
@@ -62,7 +64,8 @@ The word question changes place: **it guards the way to a person, not public inf
   it is an automated assistant. A message it cannot read gets the menu, then one hint, then silence.
 - A person can be asked for at any moment. Alfred asks the word question, then says when (what the owner set with `/eta`,
   else `answer_within_minutes` during opening hours, else the next opening), asks for a phone and a time, and sends you the
-  request with what was asked before. The call is only *requested*: you confirm it by writing in the chat, and from then on
+  request with what was asked before. What the person writes next is passed to you as it is, up to three messages or until
+  one holds a phone number, whatever words or links it has. The call is only *requested*: you confirm it by writing in the chat, and from then on
   Alfred is silent there.
 - Other questions keep being answered while the person waits.
 - Where something is not yours to give, the file says who can: the customer gets that name and link and decides whether to
@@ -83,7 +86,9 @@ A mistake in the file (an unknown fallback, an item with no keywords) stops Alfr
 
 Limits of this version: keyword matching, so unusual phrasing gets the menu; area names must be written as in the file;
 two businesses that name each other as fallback would send a customer back and forth, which nothing checks. At most 10
-answers per customer and `ALFRED_MAX_REPLIES_PER_DAY` (200 with a business file) in all, per day.
+answers to questions per customer and `ALFRED_MAX_REPLIES_PER_DAY` (200 with a business file) in all, per day. The way to
+a person is not stopped by the per-customer limit, and the last fifth of the daily ceiling is kept for it; when even that is
+used up, you are told once. Enough accounts can still use it all.
 
 ## Configuration
 
