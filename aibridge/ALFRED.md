@@ -41,8 +41,15 @@ Use a **secondary account** first.
    **only the right to reply**.
 5. Leave `ALFRED_MODE=observe` for some days: it answers nobody and tells you what it would have done. Then `reply`.
 
-Commands in the bot's chat, from the owner only: `/status`, `/pause`, `/resume`, and with a business file `/eta 20`
+Commands in the bot's chat, from the owner only: `/status`, `/pause`, `/resume`, `/reset`, and with a business file `/eta 20`
 (for two hours, a person can talk in 20 minutes) and `/eta off` (back to the opening hours).
+
+## Without a second account: the bot's own chat
+
+With `ALFRED_DIRECT=1` Alfred also serves whoever writes **to the bot itself**: no Secretary Mode, no connected account,
+nothing sent in your name. The same ladder and desk apply, and it always answers there, whatever `ALFRED_MODE` says. Your
+own plain messages are treated as a stranger's, which is how to rehearse; commands stay commands, `/reset` forgets your
+rehearsal, and the notices arrive in the same chat. Needs `ALFRED_OWNER_ID`. Anyone who finds the bot can write to it.
 
 ## Business desk
 
@@ -89,6 +96,7 @@ answers per customer and `ALFRED_MAX_REPLIES_PER_DAY` (200 with a business file)
 | `ALFRED_LANG` | `en` | `en`, `es` or `ru`: your notices, and strangers whose Telegram language is none of the three. |
 | `ALFRED_STATE` | `~/.local/state/alfred/state.json` | Written with mode 0600. |
 | `ALFRED_MAX_REPLIES_PER_DAY` | `20`, or `200` with a business file | A ceiling on what is sent in your name. |
+| `ALFRED_DIRECT` | off | `1` also serves the bot's own chats (see above). |
 | `ALFRED_BUSINESS` | none | Path to the business file: turns the desk on. |
 
 ## Running it isolated

@@ -58,7 +58,7 @@ TEXTS = {
         "status": "Modo: {mode}. {paused}\nPreguntados: {asked}. Pasaron: {passed}. Retenidos: {held}. Bloqueados: {blocked}. "
                   "Tuyos: {trusted}. Avisos sin entregar: {outbox}.",
         "paused": "En pausa.", "running": "Activo.", "ok": "Listo.",
-        "help": "/status, /pause, /resume, /eta 20, /eta off",
+        "help": "/status, /pause, /resume, /reset, /eta 20, /eta off",
         "call": "Alfred: {who} pide hablar con una persona.\nSe le dijo: {eta}\nConsultó: {topics}\nEscribió (sin verificar):\n{quote}",
         "call_details": "Alfred: {who} dejó datos para la llamada (sin verificar):\n{quote}",
         "would_answer": "Alfred (solo observo): a {who} le contestaría:\n{reply}\nEscribió:\n{quote}",
@@ -74,7 +74,7 @@ TEXTS = {
         "status": "Mode: {mode}. {paused}\nAsked: {asked}. Passed: {passed}. Held: {held}. Blocked: {blocked}. "
                   "Yours: {trusted}. Notices not delivered yet: {outbox}.",
         "paused": "Paused.", "running": "Running.", "ok": "Done.",
-        "help": "/status, /pause, /resume, /eta 20, /eta off",
+        "help": "/status, /pause, /resume, /reset, /eta 20, /eta off",
         "call": "Alfred: {who} asks to talk to a person.\nThey were told: {eta}\nThey asked about: {topics}\nThey wrote (unverified):\n{quote}",
         "call_details": "Alfred: {who} left details for the call (unverified):\n{quote}",
         "would_answer": "Alfred (observing only): I would answer {who}:\n{reply}\nThey wrote:\n{quote}",
@@ -90,7 +90,7 @@ TEXTS = {
         "status": "Режим: {mode}. {paused}\nСпрошено: {asked}. Прошли: {passed}. Задержаны: {held}. Заблокированы: {blocked}. "
                   "Ваши: {trusted}. Недоставленных уведомлений: {outbox}.",
         "paused": "Пауза.", "running": "Работает.", "ok": "Готово.",
-        "help": "/status, /pause, /resume, /eta 20, /eta off",
+        "help": "/status, /pause, /resume, /reset, /eta 20, /eta off",
         "call": "Alfred: {who} просит поговорить с человеком.\nОтвет: {eta}\nСпрашивали: {topics}\nТекст (не проверено):\n{quote}",
         "call_details": "Alfred: {who} оставил данные для звонка (не проверено):\n{quote}",
         "would_answer": "Alfred (только наблюдаю): ответил бы {who}:\n{reply}\nТекст:\n{quote}",
@@ -185,8 +185,9 @@ class Api:
 
 class Alfred:
     def __init__(self, api, state_path, owner_id=0, owner_name="the owner", mode="observe", lang="en",
-                 max_replies_per_day=20, now=time.time, pick=secrets.choice, desk=None):
+                 max_replies_per_day=20, now=time.time, pick=secrets.choice, desk=None, direct=False):
         self.api, self.path, self.now, self.pick, self.desk = api, state_path, now, pick, desk
+        self.direct = direct      # also serve whoever writes to the bot itself, not only through the owner's account
         self.owner_id, self.owner_name = int(owner_id or 0), owner_name
         self.mode = "reply" if mode == "reply" else "observe"      # anything else observes: the safe side
         self.lang = lang if lang in TEXTS else "en"
@@ -228,8 +229,8 @@ class Alfred:
         self.state["replies"] = [t for t in self.state["replies"] if t > day_ago]
         if len(self.state["replies"]) >= self.max_replies:
             return False
-        r = self.api("sendMessage", {"business_connection_id": conn_id, "chat_id": chat_id, "text": text,
-                                     "link_preview_options": {"is_disabled": True}})
+        through = {"business_connection_id": conn_id} if conn_id else {}      # none: the person wrote to the bot itself
+        r = self.api("sendMessage", {**through, "chat_id": chat_id, "text": text, "link_preview_options": {"is_disabled": True}})
         if r.get("ok"):
             self.state["replies"].append(self.now())
         return bool(r.get("ok"))
@@ -259,7 +260,12 @@ class Alfred:
         elif "business_message" in update:
             self.stranger(update["business_message"])
         elif "message" in update:
-            self.command(update["message"])
+            msg = update["message"]
+            mine = (msg.get("from") or {}).get("id") == self.owner_id
+            if self.direct and not (mine and str(msg.get("text") or "").startswith("/")):
+                self.stranger(msg, direct=True)         # the owner's own plain messages too: that is how to rehearse
+            else:
+                self.command(msg)
 
     def setup(self, msg):
         """No owner configured yet: only tell a person their own id, so that they can configure it."""
@@ -270,7 +276,10 @@ class Alfred:
         if (msg.get("from") or {}).get("id") != self.owner_id or (msg.get("chat") or {}).get("type") != "private":
             return
         cmd = (str(msg.get("text") or "").split() or [""])[0]
-        if cmd in ("/pause", "/resume"):
+        if cmd == "/reset":                             # forget the owner's own rehearsal as a stranger
+            self.state["chats"].pop(str(self.owner_id), None)
+            self.tell_owner(self.say("ok"))
+        elif cmd in ("/pause", "/resume"):
             self.state["paused"] = cmd == "/pause"
             self.tell_owner(self.say("ok"))
         elif cmd == "/eta" and self.desk:
@@ -289,18 +298,22 @@ class Alfred:
         else:
             self.tell_owner(self.say("help"))
 
-    def stranger(self, msg):
+    def stranger(self, msg, direct=False):
         chat, sender = msg.get("chat") or {}, msg.get("from") or {}
         if chat.get("type") != "private" or msg.get("sender_business_bot"):
             return                                      # our own replies come back marked like this
-        conn_id = str(msg.get("business_connection_id") or "")
-        conn = self.connection(conn_id)
-        if conn is None:
-            return
+        if direct:
+            conn_id, conn = None, {"can_reply": True}
+        else:
+            conn_id = str(msg.get("business_connection_id") or "")
+            conn = self.connection(conn_id)
+            if conn is None:
+                return
+        watching = not direct and (self.mode == "observe" or not conn["can_reply"])    # whoever writes to the bot gets answers
         key = str(chat.get("id"))
         c = self.state["chats"].setdefault(key, {"state": "new", "strikes": 0, "times": [], "buffer": ""})
         c["seen"] = self.now()
-        if sender.get("id") == self.owner_id:
+        if sender.get("id") == self.owner_id and not direct:
             if not msg.get("is_from_offline"):          # an away or greeting message is not the owner choosing this chat
                 c.update(state="trusted", buffer="", times=[])
             return
@@ -317,13 +330,13 @@ class Alfred:
                 c.update(state="blocked", buffer="", times=[])
             elif c["state"] == "new":
                 c["state"] = "held"
-            if self.mode == "observe" and not c.get("told_hold"):
+            if self.mode == "observe" and not direct and not c.get("told_hold"):
                 c["told_hold"] = True
                 self.tell_owner(self.say("would_hold", who=who(sender), why=why, quote=quote(text_of(msg))))
             return
         if self.desk:
-            return self.at_desk(conn, conn_id, chat["id"], sender, msg, c, lang)
-        if self.mode == "observe" or not conn["can_reply"]:
+            return self.at_desk(watching, conn_id, chat["id"], sender, msg, c, lang)
+        if watching:
             if not c.get("told_ask"):
                 c["told_ask"] = True
                 self.tell_owner(self.say("would_ask", who=who(sender), quote=quote(text_of(msg))))
@@ -351,12 +364,12 @@ class Alfred:
         return answer_state(c["buffer"], c["word"])
 
     # ---- the business desk
-    def at_desk(self, conn, conn_id, chat_id, sender, msg, c, lang):
+    def at_desk(self, watching, conn_id, chat_id, sender, msg, c, lang):
         """Answer what the business file can answer; put the word question only in front of a person."""
         text, now = text_of(msg), self.now()
         person, lines, topics = self.desk.read(text, lang, now)
         say = alfred_desk.TEXTS[lang]
-        if self.mode == "observe" or not conn["can_reply"]:
+        if watching:
             if lines or person or not c.get("told_ask"):
                 c["told_ask"] = True
                 shown = lines or [say["details"] if person else say["menu"]]
@@ -364,7 +377,7 @@ class Alfred:
             return
         sent = [t for t in c.get("sent", []) if t > now - 86400]
         c["sent"] = sent
-        if len(sent) >= DESK_CHAT_CAP:
+        if len(sent) >= DESK_CHAT_CAP and chat_id != self.owner_id:
             return
         intro = [] if c.get("greeted") else [say["intro"].format(name=self.desk.name)]
         c["topics"] = list(dict.fromkeys(c.get("topics", []) + topics))[-8:]
@@ -454,11 +467,12 @@ def main():
         sys.exit("alfred: ALFRED_TOKEN is not set (see ALFRED.md)")
     path = env.get("ALFRED_BUSINESS")
     desk = alfred_desk.Desk.load(path) if path else None
+    direct = env.get("ALFRED_DIRECT") == "1"
     bot = Alfred(Api(token), env.get("ALFRED_STATE") or os.path.expanduser("~/.local/state/alfred/state.json"),
                  owner_id=env.get("ALFRED_OWNER_ID") or 0, owner_name=env.get("ALFRED_OWNER_NAME") or "the owner",
                  mode=env.get("ALFRED_MODE", "observe"), lang=env.get("ALFRED_LANG", "en"),
-                 max_replies_per_day=int(env.get("ALFRED_MAX_REPLIES_PER_DAY") or (200 if desk else 20)), desk=desk)
-    print(f"alfred: mode {bot.mode}" + (f", desk of {desk.name}" if desk else "") + ("" if bot.owner_id else ", no owner yet: send /start to the bot to get your id"), flush=True)
+                 max_replies_per_day=int(env.get("ALFRED_MAX_REPLIES_PER_DAY") or (200 if desk else 20)), desk=desk, direct=direct)
+    print(f"alfred: mode {bot.mode}" + (f", desk of {desk.name}" if desk else "") + (", answering the bot's own chats" if direct else "") + ("" if bot.owner_id else ", no owner yet: send /start to the bot to get your id"), flush=True)
     while True:
         bot.poll()
 

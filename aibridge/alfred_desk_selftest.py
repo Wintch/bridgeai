@@ -86,11 +86,11 @@ class FakeApi:
 
 
 class World:
-    def __init__(self, mode="reply", now=NOW):
+    def __init__(self, mode="reply", now=NOW, direct=False):
         self.clock, self.api, self.ids = [now], FakeApi(), itertools.count(1)
         self.bot = alfred.Alfred(self.api, os.path.join(tempfile.mkdtemp(), "state.json"), owner_id=OWNER, owner_name="Sam",
                                  mode=mode, lang="es", now=lambda: self.clock[0], pick=lambda words: words[0], desk=desk,
-                                 max_replies_per_day=200)
+                                 max_replies_per_day=200, direct=direct)
 
     def write(self, text, chat=5, sender=None, **extra):
         self.clock[0] += 30
@@ -99,8 +99,9 @@ class World:
                                               "from": sender or {"id": chat, "first_name": "Alex"}, **extra}})
         self.bot.flush()
 
-    def command(self, text):
-        self.bot.handle({"message": {"chat": {"id": OWNER, "type": "private"}, "from": {"id": OWNER}, "text": text}})
+    def command(self, text, chat=OWNER):
+        self.clock[0] += 30
+        self.bot.handle({"message": {"chat": {"id": chat, "type": "private"}, "from": {"id": chat}, "text": text}})
         self.bot.flush()
 
 
@@ -154,6 +155,25 @@ w = World(mode="observe")
 w.write("trabajan en capital?")
 check("observe: nothing to the customer, the answer to the owner",
       (w.api.sent(5), "Sí, trabajamos en Capital" in w.api.sent(OWNER)[-1]), ([], True))
+
+# direct: people write to the bot itself; the owner rehearses with plain messages
+w = World(mode="observe", direct=True)
+w.command("trabajan en capital?", chat=7)
+check("direct: whoever writes to the bot is answered, whatever the mode", "Sí, trabajamos" in w.api.sent(7)[-1])
+check("direct: sent as the bot, not through an account", "business_connection_id" in w.api.calls[-1][1], False)
+w.command("/status", chat=7)
+check("direct: a stranger commands nothing", any("Modo:" in t for t in w.api.sent(7)), False)
+for _ in range(alfred.DESK_CHAT_CAP + 3):
+    w.command("trabajan en capital?")
+check("direct: the owner rehearses without the ceiling", len(w.api.sent(OWNER)), alfred.DESK_CHAT_CAP + 3)
+w.command("persona")
+w.command("girasol, soy yo y quiero una pared")
+check("direct: the whole call flow in one chat", any("pide hablar" in t for t in w.api.sent(OWNER)))
+w.command("/reset")
+check("reset forgets the rehearsal", str(OWNER) in w.bot.state["chats"], False)
+w = World()
+w.command("trabajan en capital?", chat=7)
+check("without direct, the bot's own chat serves nobody", w.api.sent(7), [])
 
 # alfred.py finds its desk under python3 -I and refuses a broken file at start
 out = io.StringIO()
