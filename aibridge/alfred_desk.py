@@ -15,6 +15,7 @@ REASONS = ("zone", "date", "availability", "stock")
 
 TEXTS = {
     "es": {
+        "ask": "Para pasarte con una persona, contame en una respuesta quién sos y qué necesitás, e incluí la palabra «{word}».",
         "intro": "Soy Alfred, el asistente automático de {name}.",
         "menu": "Podés preguntarme por una zona, una fecha o un presupuesto, o escribir «persona» para hablar con alguien.",
         "lost": "Eso no lo sé contestar. Escribí «persona» y te paso con alguien.",
@@ -38,6 +39,7 @@ TEXTS = {
         "noted": "Anotado. La llamada queda pedida; la confirma una persona.",
     },
     "en": {
+        "ask": "To put you through to a person, tell me in one reply who you are and what you need, and include the word “{word}”.",
         "intro": "This is Alfred, the automated assistant of {name}.",
         "menu": "You can ask me about an area, a date or a quote, or write “person” to talk to someone.",
         "lost": "I cannot answer that. Write “person” and I will put you through.",
@@ -61,6 +63,7 @@ TEXTS = {
         "noted": "Noted. The call is requested; a person confirms it.",
     },
     "ru": {
+        "ask": "Чтобы передать вас сотруднику, напишите в одном ответе, кто вы и что вам нужно, и добавьте слово «{word}».",
         "intro": "Это Alfred, автоматический помощник: {name}.",
         "menu": "Спросите про район, дату или расчёт, или напишите «человек», чтобы поговорить с сотрудником.",
         "lost": "На это я ответить не могу. Напишите «человек», и я передам.",

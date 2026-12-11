@@ -48,6 +48,7 @@ WORDS = {
 
 TEXTS = {
     "es": {
+        "owner": "la persona a la que le escribís",
         "ask": "Hola. Soy Alfred, un asistente automático: no soy {owner}. Para avisarle de tu mensaje, contame en una respuesta quién "
                "sos y qué necesitás, e incluí la palabra «{word}». Lo que contestes se lo paso a {owner}.",
         "retry": "Me falta una parte: contame en pocas palabras quién sos y qué necesitás, e incluí la palabra «{word}».",
@@ -64,6 +65,7 @@ TEXTS = {
         "would_answer": "Alfred (solo observo): a {who} le contestaría:\n{reply}\nEscribió:\n{quote}",
     },
     "en": {
+        "owner": "the person you wrote to",
         "ask": "Hello. This is Alfred, an automated assistant: I am not {owner}. So that {owner} hears about your message, tell me in "
                "one reply who you are and what you need, and include the word “{word}”. What you answer is passed on to {owner}.",
         "retry": "One part is missing: say in a few words who you are and what you need, and include the word “{word}”.",
@@ -80,6 +82,7 @@ TEXTS = {
         "would_answer": "Alfred (observing only): I would answer {who}:\n{reply}\nThey wrote:\n{quote}",
     },
     "ru": {
+        "owner": "тот, кому вы пишете",
         "ask": "Здравствуйте. Это Alfred, автоматический помощник: я не {owner}. Чтобы {owner} узнал о вашем сообщении, напишите в одном "
                "ответе, кто вы и что вам нужно, и добавьте слово «{word}». Ваш ответ будет передан: {owner}.",
         "retry": "Не хватает части: напишите коротко, кто вы и что вам нужно, и добавьте слово «{word}».",
@@ -184,7 +187,7 @@ class Api:
 
 
 class Alfred:
-    def __init__(self, api, state_path, owner_id=0, owner_name="the owner", mode="observe", lang="en",
+    def __init__(self, api, state_path, owner_id=0, owner_name="", mode="observe", lang="en",
                  max_replies_per_day=20, now=time.time, pick=secrets.choice, desk=None, direct=False):
         self.api, self.path, self.now, self.pick, self.desk = api, state_path, now, pick, desk
         self.direct = direct      # also serve whoever writes to the bot itself, not only through the owner's account
@@ -208,7 +211,8 @@ class Alfred:
         os.replace(tmp, self.path)
 
     def say(self, key, lang=None, **kw):
-        return TEXTS[lang or self.lang][key].format(owner=self.owner_name, **kw)
+        texts = TEXTS[lang or self.lang]
+        return texts[key].format(owner=self.owner_name or texts["owner"], **kw)
 
     # ---- sending
     def tell_owner(self, text):
@@ -354,7 +358,9 @@ class Alfred:
 
     def challenge(self, conn_id, chat_id, c, lang, before=()):
         word = self.pick(WORDS[lang])
-        if not self.reply(conn_id, chat_id, "\n".join([*before, self.say("ask", lang, word=word)])):
+        # at a desk the person already knows who is speaking: only say what is needed to reach someone
+        ask = alfred_desk.TEXTS[lang]["ask"].format(word=word) if self.desk else self.say("ask", lang, word=word)
+        if not self.reply(conn_id, chat_id, "\n".join([*before, ask])):
             return False
         c.update(state="asked", word=word, lang=lang, retried=False, buffer="")
         return True
@@ -469,7 +475,7 @@ def main():
     desk = alfred_desk.Desk.load(path) if path else None
     direct = env.get("ALFRED_DIRECT") == "1"
     bot = Alfred(Api(token), env.get("ALFRED_STATE") or os.path.expanduser("~/.local/state/alfred/state.json"),
-                 owner_id=env.get("ALFRED_OWNER_ID") or 0, owner_name=env.get("ALFRED_OWNER_NAME") or "the owner",
+                 owner_id=env.get("ALFRED_OWNER_ID") or 0, owner_name=env.get("ALFRED_OWNER_NAME") or "",
                  mode=env.get("ALFRED_MODE", "observe"), lang=env.get("ALFRED_LANG", "en"),
                  max_replies_per_day=int(env.get("ALFRED_MAX_REPLIES_PER_DAY") or (200 if desk else 20)), desk=desk, direct=direct)
     print(f"alfred: mode {bot.mode}" + (f", desk of {desk.name}" if desk else "") + (", answering the bot's own chats" if direct else "") + ("" if bot.owner_id else ", no owner yet: send /start to the bot to get your id"), flush=True)

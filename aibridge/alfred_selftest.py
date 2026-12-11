@@ -93,6 +93,11 @@ with open(w.bot.path) as f:
     check("no text kept after the verdict", "rent the room" in f.read(), False)
 check("state file is private", stat.S_IMODE(os.stat(w.bot.path).st_mode), 0o600)
 
+w = World()
+w.bot.owner_name = ""
+w.write(5, "hi")
+check("without a name the question still reads well", "not the person you wrote to" in w.api.sent(5)[0])
+
 # half an answer: one retry, never two; short lines add up
 w = World()
 w.write(5, "hi")

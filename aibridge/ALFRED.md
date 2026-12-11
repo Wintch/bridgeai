@@ -91,7 +91,7 @@ answers per customer and `ALFRED_MAX_REPLIES_PER_DAY` (200 with a business file)
 |---|---|---|
 | `ALFRED_TOKEN` | required | The bot token. Keep it in a file readable by the service only, never in a command line. |
 | `ALFRED_OWNER_ID` | none | Without it Alfred screens nobody and only answers `/start` with the sender's id. |
-| `ALFRED_OWNER_NAME` | `the owner` | The name strangers read in Alfred's question. |
+| `ALFRED_OWNER_NAME` | "the person you wrote to", in the stranger's language | The name strangers read in Alfred's question. |
 | `ALFRED_MODE` | `observe` | `reply` to answer strangers; anything else observes. |
 | `ALFRED_LANG` | `en` | `en`, `es` or `ru`: your notices, and strangers whose Telegram language is none of the three. |
 | `ALFRED_STATE` | `~/.local/state/alfred/state.json` | Written with mode 0600. |
