@@ -1,0 +1,111 @@
+# Alfred: a screener for strangers' private messages
+
+Status: **first version, offline tests only.** It has not been run against a real Telegram account yet.
+
+Alfred sits on the private messages that people outside your contacts send to your Telegram account. It climbs a short
+ladder with each one and tells you only about those who pass. It is a script (`alfred.py`, Python standard library): no
+model, no tools, nothing executed, one outbound connection to `api.telegram.org`.
+
+## The ladder
+
+| Step | What happens |
+|---|---|
+| 0 | A chat where you have written is yours: Alfred never speaks there again. |
+| 1 | A bot, a forward, a "via bot" message, a link, known spam phrases or a flood get no answer (a strike). Three strikes: the chat is left alone for good. A later clean message still gets the question. |
+| 2 | One fixed question: who are you and what do you need, with a given word in the reply. Half an answer gets one retry, never two. Lines sent one after another are added up. |
+| 3 | A local model judging the answer. **Not built.** |
+| 4 | The word plus a reason (four more words): you get the person and their text, quoted as unverified, and they hear it was passed on. |
+
+The test is "a person with a concrete reason", not "a human": a person can run a scam, and a program with a language model
+can answer the question. Alfred only removes what does not bother to read.
+
+## What it never does
+
+- **Delete, mark as read, archive, mute or block.** Every message stays in your Telegram whatever Alfred decides, so a wrong
+  verdict loses nothing: you just are not told about that chat by Alfred.
+- Hide the notification. Telegram gives a connected bot no way to do that. To have quiet, turn on Telegram's own setting
+  that archives and mutes new chats from non-contacts (not tested with Alfred, see below).
+- Answer anyone for another account. Anyone can connect a public bot to their own account; connections that are not the
+  configured owner's are ignored.
+
+## Set up
+
+Use a **secondary account** first.
+
+1. In @BotFather: `/newbot`; in the bot's settings turn **Secretary Mode** on (formerly Business Mode); `/setjoingroups` off.
+2. Run Alfred with only `ALFRED_TOKEN` set, send `/start` to the bot from your account: it answers `ALFRED_OWNER_ID=...`.
+3. Put that id in the configuration and restart. Press Start in the bot's chat: that is where notices arrive.
+4. Connect the bot to your account (Telegram settings, chatbots). Choose **only new chats from non-contacts**, and give it
+   **only the right to reply**.
+5. Leave `ALFRED_MODE=observe` for some days: it answers nobody and tells you what it would have done. Then `reply`.
+
+Commands in the bot's chat, from the owner only: `/status`, `/pause`, `/resume`.
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `ALFRED_TOKEN` | required | The bot token. Keep it in a file readable by the service only, never in a command line. |
+| `ALFRED_OWNER_ID` | none | Without it Alfred screens nobody and only answers `/start` with the sender's id. |
+| `ALFRED_OWNER_NAME` | `the owner` | The name strangers read in Alfred's question. |
+| `ALFRED_MODE` | `observe` | `reply` to answer strangers; anything else observes. |
+| `ALFRED_LANG` | `en` | `en`, `es` or `ru`: your notices, and strangers whose Telegram language is none of the three. |
+| `ALFRED_STATE` | `~/.local/state/alfred/state.json` | Written with mode 0600. |
+| `ALFRED_MAX_REPLIES_PER_DAY` | `20` | A ceiling on what is sent in your name. |
+
+## Running it isolated
+
+It needs no access to anything of yours: give it its own small VM or container with outbound HTTPS to `api.telegram.org`
+and nothing else (the network rules in [`PUBLIC_INTAKE_PLAN.md`](PUBLIC_INTAKE_PLAN.md) apply as written). A systemd
+unit for it:
+
+```ini
+[Unit]
+Description=Alfred, a private message screener
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=alfred
+Environment=ALFRED_STATE=%S/alfred/state.json
+EnvironmentFile=/etc/alfred.env
+ExecStart=/usr/bin/python3 -I /opt/alfred/alfred.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target
+```
+
+If the process is down, Telegram keeps updates for 24 hours; older ones are gone from the bot's queue, not from your chats.
+
+## What is stored, and the terms
+
+- Per chat: the Telegram chat id, the verdict, the strike count, message times of the last minute and, while an answer is
+  incomplete, up to 600 characters of it, erased with the verdict. A passed person's text waits in the outbox until you
+  have received it. Chats that are neither yours nor passed are forgotten after 30 days.
+- The state file is not encrypted by the script: put it on an encrypted disk.
+- Telegram's [bot developer terms](https://telegram.org/tos/bot-developers) (5.4 for connected accounts) require saying
+  what the bot does and keeping data to the minimum, with no third parties without permission. Write a privacy note for the
+  bot, or Telegram's standard one applies.
+- Adding a model (step 3) is a separate decision: Telegram's
+  [AI scraping terms](https://telegram.org/tos/content-licensing) forbid deploying AI on data from the platform without the
+  users' explicit consent, and they do not say whether a local model answering its own bot counts. If you serve people in
+  the EU, an AI also has to say it is one at the start.
+
+## To verify on a real account
+
+Telegram's documentation does not settle these:
+
+- how "new chats" and "non-contacts" combine, and whether any existing chat reaches the bot;
+- that your own messages reach the bot, which is how a chat becomes yours (step 0);
+- whether chats that Telegram archives and mutes still reach the bot;
+- whether an away or greeting message arrives marked as automatic (it must not make a chat yours).

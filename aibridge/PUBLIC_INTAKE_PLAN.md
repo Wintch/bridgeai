@@ -2,6 +2,8 @@
 
 Status: **designed, deferred.** Nothing here is built. This records the design so it can be picked up later.
 
+A narrower relative exists: [`ALFRED.md`](ALFRED.md) screens the private messages strangers send to your own account.
+
 ## Goal
 
 The reverse of the per-person bots. A website links to a Telegram bot that **anyone** can write to. It is not a direct
