@@ -172,6 +172,20 @@ The other host has the person's data as of the last sync. The door offers it wit
 en la otra máquina"), and when the dead host comes back, rule 4 keeps its newer files apart instead of losing them. Games that were only on
 the dead host show as not installed until it returns or they are installed on the other one.
 
+## A host without btrfs, and games copied from a neighbour (from a first sizing; not built)
+
+- **No btrfs, no `send|receive`.** The same rules (one active copy, the copy used last is the source, a split brain is kept) apply with `rsync`
+  over the stopped place: `-aHAX --numeric-ids`, with the previous copy kept on the receiving side until the transfer ends. A place's uid comes
+  from its port pair, so it is created with the same pair on both hosts, or the copy is re-owned.
+- **If the source host cannot be reached**, the person is told and chooses; an older copy is never opened silently.
+- **Games are not part of the home sync, wherever they are.** A library can sit beside the home or inside it: exclude every
+  `steamapps/common` and launcher game folder, and always include every `steamapps/compatdata` (saves and Proton prefixes).
+- **Copy a game from the neighbour on demand**, as an alternative to installing it again: no download and no store login. When space is short,
+  remove the game played least recently (its files and manifest only, never `compatdata`). On 1 Gb Ethernet count about 10 GB per 1.5 minutes.
+- **Not everything fits on every host:** a games library is easily larger than what is free on a second host, and a place's memory limit may
+  need to be lower there.
+- **A new host needs the games setup once** (`install-games-profile.sh`, root) besides the image, before a `--games` place can be made.
+
 ## Order to build
 
 1. `hostcache` and its mounts in `place.py` (useful on one host already: smaller snapshots, fewer writes). Built.
