@@ -90,7 +90,7 @@ TEXTS = {
 
 # matched against folded text (lower case, no accents; the Cyrillic short i folds to the plain one)
 HUMAN = re.compile(r"\b(persona|humano|alguien|asesor|vendedor|hablar|llamada|llamar|llaman|llamen|llamame|llamenme|llamanos|human|person|someone|call me"
-                   r"|phone call|человек|человеком|позвонить|позвоните|менеджер|менеджером|оператор|оператором)\b")
+                   r"|phone call|человек(?:а|у|ом|е)?|поговорить|позвонить|позвоните|менеджер(?:а|у|ом|е)?|оператор(?:а|у|ом|е)?)\b")
 ASKS_ZONE = re.compile(r"\b(zona|cubren|area|раион|раионе)\b|\bllegan (a|hasta)\b(?! las?\b)")
 ASKS_PRICE = re.compile(r"\b(presupuestos?|precios?|cuanto (salen?|cuestan?|valen?|cobran)|cotizacion|cotizar|quote|price|how much"
                         r"|цена|стоимость|сколько стоит)\b")
@@ -140,6 +140,7 @@ class Desk:
         self.items = cfg.get("items") or []
         self.fallbacks = cfg.get("fallbacks") or {}
         self.reasons = cfg.get("reasons") or {}
+        self.words = [str(w) for w in cfg.get("vocabulary", [])]      # trade words a speech recogniser would not guess
         for z, v in self.zones.items():
             if not (isinstance(v, bool) or isinstance(v, dict) and v.get("refer")):
                 raise ValueError(f"zone {z}: true, false or {{\"refer\": ...}}")
@@ -159,6 +160,11 @@ class Desk:
         for i in self.items:
             if not (i.get("name") and i.get("keywords")):
                 raise ValueError("every item needs a name and keywords")
+
+    def vocabulary(self):
+        """The business's own words, as a spelling hint for voice notes."""
+        words = self.words + [i["name"] for i in self.items] + [k for i in self.items for k in i["keywords"]] + list(self.zones)
+        return ", ".join(dict.fromkeys(words))
 
     @classmethod
     def load(cls, path):

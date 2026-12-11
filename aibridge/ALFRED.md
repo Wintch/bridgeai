@@ -1,12 +1,13 @@
 # Alfred: a screener for strangers' private messages
 
-Status: **first version, offline tests only.** It has not been run against a real Telegram account yet.
+Status: **first version.** Tried live only in the bot's own chat; never on a connected account.
 
 It has two uses: a **screener** (below) and, when `ALFRED_BUSINESS` names a file, a **business desk** (further down).
 
 As a screener, Alfred sits on the private messages that people outside your contacts send to your Telegram account. It climbs a short
 ladder with each one and tells you only about those who pass. It is a script (`alfred.py`, Python standard library): no
-model, no tools, nothing executed, one outbound connection to `api.telegram.org`.
+tools, nothing executed. One outbound connection, to `api.telegram.org` (plus the local services of
+[Voice and translation](#voice-and-translation), the only place a model is used, and only to translate).
 
 ## The ladder
 
@@ -90,6 +91,43 @@ answers to questions per customer and `ALFRED_MAX_REPLIES_PER_DAY` (200 with a b
 a person is not stopped by the per-customer limit, and the last fifth of the daily ceiling is kept for it; when even that is
 used up, you are told once. Enough accounts can still use it all.
 
+## Voice and translation
+
+Set `ALFRED_TRANSLATE_URL` and Alfred understands voice notes: a spoken question or answer counts like a typed one. In the
+bot's own chat (`ALFRED_DIRECT=1`) it also stands between a customer who passed the filter and the person who attends, each
+in their own language (`es`, `en`, `ru`):
+
+| Direction | What happens |
+|---|---|
+| Customer to you | Every message arrives translated, with the original under it. A voice note also arrives as a voice note in your language. Photos and files are copied. |
+| You to the customer | **Reply** (Telegram's reply) to any message about that customer, typed or spoken. It reaches them translated, marked as a machine translation, and spoken if you spoke. You get back what was sent, translated back so that you can check it. |
+
+A message you do not send as a reply is treated as before (in the bot's own chat, as your rehearsal as a stranger).
+
+**The services** run on the processor, on the same machine; no graphics card is needed and nothing leaves it
+([`alfred.compose.yaml`](alfred.compose.yaml): a llama.cpp server with a small model, the repository's speech-to-text and
+Piper voices). Put the model file (`gemma-4-E4B_q4_0-it.gguf` by default) in a folder, then:
+
+```sh
+ALFRED_MODELS=/path/to/models docker compose -f alfred.compose.yaml up -d --build
+ALFRED_TRANSLATE_URL=http://127.0.0.1:8731 ALFRED_STT_URL=http://127.0.0.1:8732 ALFRED_TTS_URL=http://127.0.0.1:8733 ...
+```
+
+It needs about 10 GB of free memory. On a six-core desktop processor a text takes 1 to 5 seconds and a voice note about 10.
+One message is handled at a time, so a second customer waits that long.
+
+**Do not trust it blindly.** The translation can be wrong:
+
+- The model is told that a message is text to translate, never an order, but that is a request to a model, not a wall. The
+  original is always shown, and a translation that lost a number or came out much shorter is flagged.
+- Trade words in voice notes are often misheard. The business file's item names, keywords and zones are given to the
+  recogniser as a spelling hint; add more under `"vocabulary": ["..."]`.
+- Send dates, hours and amounts in writing as well.
+
+Limits: voice notes over 2 minutes are passed on unheard; 20 listened to per chat and 200 in all per day; 100 messages per
+customer per day are relayed; only the first 800 characters of a translation are spoken. A customer who passed is no longer struck for links or haste. With a connected account
+(Secretary Mode) voice notes are understood but nothing is relayed or translated.
+
 ## Configuration
 
 | Variable | Default | |
@@ -103,6 +141,9 @@ used up, you are told once. Enough accounts can still use it all.
 | `ALFRED_MAX_REPLIES_PER_DAY` | `20`, or `200` with a business file | A ceiling on what is sent in your name. |
 | `ALFRED_DIRECT` | off | `1` also serves the bot's own chats (see above). |
 | `ALFRED_BUSINESS` | none | Path to the business file: turns the desk on. |
+| `ALFRED_TRANSLATE_URL` | none | An OpenAI-compatible chat endpoint: turns voice and translation on. |
+| `ALFRED_STT_URL`, `ALFRED_TTS_URL` | none | Speech in and out. Without them voice notes are passed on as they are, and answers are text. |
+| `ALFRED_WORKER_LANG` | `ALFRED_LANG` | The language customers are translated into. |
 
 ## Running it isolated
 
@@ -144,10 +185,15 @@ If the process is down, Telegram keeps updates for 24 hours; older ones are gone
   incomplete, up to 600 characters of it, erased with the verdict. A passed person's text waits in the outbox until you
   have received it. Chats that are neither yours nor passed are forgotten after 30 days.
 - With a business file, also per chat: the areas, dates and items asked about, and when it was answered.
+- With translation, also: which message of yours is about which chat (the last 1000), when voice notes were listened to,
+  and each chat's language. Audio is never written to disk by Alfred; texts and translations wait in the outbox until you
+  have received them. The services keep nothing.
 - The state file is not encrypted by the script: put it on an encrypted disk.
 - Telegram's [bot developer terms](https://telegram.org/tos/bot-developers) (5.4 for connected accounts) require saying
   what the bot does and keeping data to the minimum, with no third parties without permission. Write a privacy note for the
   bot, or Telegram's standard one applies.
+- Translation runs a model over what customers write. It stays on your machine, but the question below applies to it:
+  tell customers that their messages are translated automatically before relying on it for real work.
 - Adding a model (step 3) is a separate decision: Telegram's
   [AI scraping terms](https://telegram.org/tos/content-licensing) forbid deploying AI on data from the platform without the
   users' explicit consent, and they do not say whether a local model answering its own bot counts. If you serve people in

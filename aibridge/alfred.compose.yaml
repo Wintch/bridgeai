@@ -1,0 +1,34 @@
+# The three services Alfred's voice and translation need, all on the processor (ALFRED.md, "Voice and translation").
+# Listening on this machine only. Needs about 10 GB of free memory and the model file in ALFRED_MODELS.
+#   ALFRED_MODELS=/path/to/models docker compose -f alfred.compose.yaml up -d --build
+# Server image: https://github.com/ggml-org/llama.cpp/blob/master/docs/docker.md (read 2026-12-11, MIT).
+name: alfred
+
+x-small: &small
+  restart: "no"
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  llm:
+    <<: *small
+    image: ${ALFRED_LLM_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    command: ["-m", "/m/${ALFRED_LLM_FILE:-gemma-4-E4B_q4_0-it.gguf}", "--host", "0.0.0.0", "--port", "8080",
+              "-c", "8192", "-np", "1", "-t", "${ALFRED_THREADS:-6}", "--jinja"]
+    volumes: ["${ALFRED_MODELS:?set ALFRED_MODELS to the folder with the model file}:/m:ro"]
+    ports: ["127.0.0.1:${ALFRED_LLM_PORT:-8731}:8080"]
+
+  stt:
+    <<: *small
+    build: {context: ../stt, args: {BASE: "python:3.12-slim"}}
+    environment: {DEVICE: cpu, CPU_THREADS: "${ALFRED_THREADS:-6}"}
+    volumes: ["stt-models:/models"]          # the speech model downloads here on first start (about 1.6 GB)
+    ports: ["127.0.0.1:${ALFRED_STT_PORT:-8732}:8620"]
+
+  tts:
+    <<: *small
+    build: {context: ../tts, dockerfile: Dockerfile.piper}
+    environment: {VOICE_ES: es_AR-daniela-high, VOICE_RU: ru_RU-ruslan-medium}
+    ports: ["127.0.0.1:${ALFRED_TTS_PORT:-8733}:5002"]
+
+volumes:
+  stt-models:

@@ -263,5 +263,9 @@ try:
 except ValueError:
     pass
 
+# Russian asks for a person in more than one grammatical case
+for phrase in ("позовите человека", "соедините с менеджером", "дайте оператора", "хочу поговорить"):
+    check("asks for a person: " + phrase, bool(alfred_desk.HUMAN.search(alfred_desk.fold(phrase))))
+
 print("alfred desk selftest: " + (f"{len(FAILS)} FAILED" if FAILS else "all checks passed"))
 sys.exit(1 if FAILS else 0)

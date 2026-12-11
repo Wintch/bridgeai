@@ -58,7 +58,7 @@ agent uses for tools; a **GPU host** is a machine that runs the media services.
 | changing the NVIDIA driver of a Debian machine with a way back: scripts, the bot's skill, the subagent, what was tested | [`aibridge/NVIDIA_DRIVER.md`](aibridge/NVIDIA_DRIVER.md) |
 | upstream Hermes releases against our pin | [`aibridge/HERMES_UPSTREAM_SCAN.md`](aibridge/HERMES_UPSTREAM_SCAN.md) |
 | a public intake bot linked from a website (planned, not built) | [`aibridge/PUBLIC_INTAKE_PLAN.md`](aibridge/PUBLIC_INTAKE_PLAN.md) |
-| Alfred, a screener for strangers' private messages on your own Telegram account (first version, not run live) | [`aibridge/ALFRED.md`](aibridge/ALFRED.md) |
+| Alfred, a screener and front desk for strangers' messages, with voice notes and translation on the processor (first version) | [`aibridge/ALFRED.md`](aibridge/ALFRED.md) |
 | "Person of the day": one community member's service, once a day on wake | [`aibridge/ops/DAILY_AD.md`](aibridge/ops/DAILY_AD.md) |
 | personal-data law (Argentina, Ley 25.326) and key hygiene with KeePassXC | [`aibridge/DATA_LAW_AND_KEYS.md`](aibridge/DATA_LAW_AND_KEYS.md) |
 | generative safety: model licences and built-in safety, legal duties when running them for others, guard plan | [`aibridge/GENERATIVE_SAFETY.md`](aibridge/GENERATIVE_SAFETY.md) |

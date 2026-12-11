@@ -2,9 +2,12 @@
 """Alfred: a screener for the private messages strangers send to one person's Telegram account.
 
 The person (the owner) connects this bot to their own account (Telegram "Secretary Mode") for new chats from non-contacts.
-Alfred climbs a short ladder with each stranger and tells the owner only about those who pass. No model, no tools, nothing
-executed: fixed texts and fixed rules. It never deletes, never marks as read, and never hides anything: every message stays in
-the owner's Telegram whatever Alfred decides. Setup, limits and what is stored: ALFRED.md.
+Alfred climbs a short ladder with each stranger and tells the owner only about those who pass. No tools, nothing executed,
+and no model decides anything: fixed texts and fixed rules. It never deletes, never marks as read, and never hides anything:
+every message stays in the owner's Telegram whatever Alfred decides. Setup, limits and what is stored: ALFRED.md.
+
+With ALFRED_TRANSLATE_URL it also understands voice notes and stands between a customer and the person who attends, each in
+their own language, with services that run on this machine (alfred_voice.py).
 
 With ALFRED_BUSINESS naming a business file it is also a front desk (alfred_desk.py): questions about areas, dates and
 prices are answered at once, and the question with a word guards only the way to a person.
@@ -20,10 +23,12 @@ import sys
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))      # also under python3 -I
 import alfred_desk  # noqa: E402
+import alfred_voice  # noqa: E402
 
 UPDATES = ["message", "business_connection", "business_message"]
 MIN_REASON_WORDS = 4        # words besides the challenge word for an answer to say something
@@ -39,6 +44,12 @@ DETAILS_MAX = 3             # messages passed on while a call is waiting for a p
 PHONE = re.compile(r"(?:\d[\s().-]?){7,}")
 DESK_CHAT_CAP = 10          # replies to one customer in a day
 ETA_VALID_S = 2 * 3600      # how long "/eta 20" holds
+VOICE_MAX_S = 120           # a longer voice note is passed on as it is, not listened to
+VOICE_CHAT_CAP, VOICE_ALL_CAP = 20, 200     # voice notes of strangers listened to in a day: per chat, in all
+AUDIO_BYTES = 20 * 1048576  # Telegram's own limit for a bot's download
+RELAY_CAP = 100             # messages of one customer passed to the person in a day
+PIECE_CHARS = 3200          # one relayed message; longer is split
+THREADS_MAX = 1000          # messages the person can still reply to
 
 SPAM = re.compile(
     r"\b(airdrop|crypto ?signals?|forex|binary options|guaranteed (profit|income)|earn \$?\d+|passive income"
@@ -69,6 +80,14 @@ TEXTS = {
         "call": "Alfred: {who} pide hablar con una persona.\nSe le dijo: {eta}\nConsultó: {topics}\nEscribió (sin verificar):\n{quote}",
         "call_details": "Alfred: {who} dejó datos para la llamada (sin verificar):\n{quote}",
         "would_answer": "Alfred (solo observo): a {who} le contestaría:\n{reply}\nEscribió:\n{quote}",
+        "relay": "💬 {who}:", "original": "Original:", "not_translated": "(no pude traducirlo; va como llegó)",
+        "not_heard": "(un audio que no pude escuchar; va como llegó)", "attachment": "(mandó un archivo)",
+        "doubt_numbers": "⚠ Revisá números y fechas contra el original.", "doubt_short": "⚠ La traducción quedó mucho más corta que el original.",
+        "sent": "Enviado:", "sent_asis": "Enviado como está.", "back": "Vuelto a tu idioma:",
+        "not_sent": "No se envió: no pude traducirlo. Probá de nuevo en un rato.", "not_delivered": "No se envió: Telegram no lo aceptó.",
+        "no_voice": "(no pude generar el audio)", "unknown_thread": "No sé a quién va esa respuesta. Respondé a un mensaje más nuevo de esa persona.",
+        "machine": "(traducción automática)",
+        "relay_full": "Alfred: {who} mandó demasiados mensajes hoy; los que siguen no te los paso.",
     },
     "en": {
         "owner": "the person you wrote to",
@@ -87,6 +106,14 @@ TEXTS = {
         "call": "Alfred: {who} asks to talk to a person.\nThey were told: {eta}\nThey asked about: {topics}\nThey wrote (unverified):\n{quote}",
         "call_details": "Alfred: {who} left details for the call (unverified):\n{quote}",
         "would_answer": "Alfred (observing only): I would answer {who}:\n{reply}\nThey wrote:\n{quote}",
+        "relay": "💬 {who}:", "original": "Original:", "not_translated": "(I could not translate it; here it is as it came)",
+        "not_heard": "(a voice note I could not listen to; here it is as it came)", "attachment": "(sent a file)",
+        "doubt_numbers": "⚠ Check numbers and dates against the original.", "doubt_short": "⚠ The translation is much shorter than the original.",
+        "sent": "Sent:", "sent_asis": "Sent as it is.", "back": "Back in your language:",
+        "not_sent": "Not sent: I could not translate it. Try again in a while.", "not_delivered": "Not sent: Telegram did not take it.",
+        "no_voice": "(I could not make the audio)", "unknown_thread": "I do not know who that reply is for. Reply to a newer message of that person.",
+        "machine": "(machine translation)",
+        "relay_full": "Alfred: {who} sent too many messages today; I will not pass on the next ones.",
     },
     "ru": {
         "owner": "тот, кому вы пишете",
@@ -105,6 +132,14 @@ TEXTS = {
         "call": "Alfred: {who} просит поговорить с человеком.\nОтвет: {eta}\nСпрашивали: {topics}\nТекст (не проверено):\n{quote}",
         "call_details": "Alfred: {who} оставил данные для звонка (не проверено):\n{quote}",
         "would_answer": "Alfred (только наблюдаю): ответил бы {who}:\n{reply}\nТекст:\n{quote}",
+        "relay": "💬 {who}:", "original": "Оригинал:", "not_translated": "(не удалось перевести; как пришло)",
+        "not_heard": "(голосовое, которое не удалось прослушать; как пришло)", "attachment": "(прислал файл)",
+        "doubt_numbers": "⚠ Сверьте цифры и даты с оригиналом.", "doubt_short": "⚠ Перевод намного короче оригинала.",
+        "sent": "Отправлено:", "sent_asis": "Отправлено как есть.", "back": "Обратно на ваш язык:",
+        "not_sent": "Не отправлено: не удалось перевести. Попробуйте чуть позже.", "not_delivered": "Не отправлено: Telegram не принял.",
+        "no_voice": "(не удалось сделать голосовое)", "unknown_thread": "Не знаю, кому этот ответ. Ответьте на более новое сообщение этого человека.",
+        "machine": "(автоматический перевод)",
+        "relay_full": "Alfred: {who} прислал слишком много сообщений сегодня; следующие не передаю.",
     },
 }
 
@@ -166,8 +201,8 @@ def who(sender):
     return f"{defang(name)}{user} (id {int(sender.get('id') or 0)})"
 
 
-def quote(text):
-    text = defang(clean(text)).strip()[:BUFFER_CHARS] or "—"
+def quote(text, cap=BUFFER_CHARS):
+    text = defang(clean(text)).strip()[:cap] or "—"
     return "\n".join("> " + line for line in text.split("\n"))
 
 
@@ -194,18 +229,50 @@ class Api:
             print(f"alfred: {method} failed ({body.get('error_code', '?')})", flush=True)
         return body
 
+    def download(self, file_id):
+        """The bytes of a file somebody sent, or None."""
+        path = ((self("getFile", {"file_id": file_id}).get("result")) or {}).get("file_path")
+        if not path:
+            return None
+        try:
+            with urllib.request.urlopen(self._url.replace("/bot", "/file/bot", 1) + urllib.parse.quote(path), timeout=60) as r:
+                data = r.read(AUDIO_BYTES + 1)
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+            print(f"alfred: download failed ({type(e).__name__})", flush=True)
+            return None
+        return data if len(data) <= AUDIO_BYTES else None
+
+    def send_voice(self, chat_id, audio):
+        """sendVoice with the audio itself (multipart)."""
+        edge = secrets.token_hex(16)
+        body = (f'--{edge}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n{int(chat_id)}\r\n'
+                f'--{edge}\r\nContent-Disposition: form-data; name="voice"; filename="voice.ogg"\r\n'
+                f'Content-Type: audio/ogg\r\n\r\n').encode() + audio + f"\r\n--{edge}--\r\n".encode()
+        req = urllib.request.Request(self._url + "sendVoice", data=body,
+                                     headers={"Content-Type": f"multipart/form-data; boundary={edge}"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.loads(r.read().decode())
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+            print(f"alfred: sendVoice failed ({type(e).__name__})", flush=True)
+            return {"ok": False}
+
 
 class Alfred:
     def __init__(self, api, state_path, owner_id=0, owner_name="", mode="observe", lang="en",
-                 max_replies_per_day=20, now=time.time, pick=secrets.choice, desk=None, direct=False):
+                 max_replies_per_day=20, now=time.time, pick=secrets.choice, desk=None, direct=False, interp=None,
+                 worker_lang=None):
         self.api, self.path, self.now, self.pick, self.desk = api, state_path, now, pick, desk
+        self.interp = interp      # voice and translation (alfred_voice.Interpreter), or None
         self.refused, self.reports = {}, []
         self.direct = direct      # also serve whoever writes to the bot itself, not only through the owner's account
         self.owner_id, self.owner_name = int(owner_id or 0), owner_name
         self.mode = "reply" if mode == "reply" else "observe"      # anything else observes: the safe side
         self.lang = lang if lang in TEXTS else "en"
+        self.worker_lang = worker_lang if worker_lang in alfred_voice.LANGUAGES else self.lang     # what customers are translated into
         self.max_replies = max_replies_per_day
-        self.state = {"offset": 0, "connections": {}, "chats": {}, "outbox": [], "replies": [], "paused": False}
+        self.state = {"offset": 0, "connections": {}, "chats": {}, "outbox": [], "replies": [], "paused": False,
+                      "threads": {}, "voices": []}
         try:
             with open(state_path, encoding="utf-8") as f:
                 self.state.update(json.load(f))
@@ -225,27 +292,57 @@ class Alfred:
         return texts[key].format(owner=self.owner_name or texts["owner"], **kw)
 
     # ---- sending
-    def tell_owner(self, text):
-        self.state["outbox"] = (self.state["outbox"] + [text[:NOTICE_CHARS]])[-OUTBOX_MAX:]
+    def tell_owner(self, text, to=None, **audio):
+        """Queue a message for the owner. TO: the customer's chat a reply to it goes to. AUDIO: speak=text, voice=file id, or
+        copy=message id of the customer's chat, sent right after the text."""
+        item = {"text": text[:NOTICE_CHARS], "to": to, **audio} if to is not None else text[:NOTICE_CHARS]
+        self.state["outbox"] = (self.state["outbox"] + [item])[-OUTBOX_MAX:]
+
+    def thread(self, response, chat_id):
+        """Remember which customer a message in the owner's chat is about, so that a reply to it finds them."""
+        mid = (response.get("result") or {}).get("message_id")
+        if mid:
+            self.state["threads"][str(mid)] = chat_id
+            for old in list(self.state["threads"])[:-THREADS_MAX]:
+                del self.state["threads"][old]
+
+    def attach(self, item):
+        if item.get("speak"):
+            audio = self.interp.speak(item["speak"]) if self.interp else None
+            r = self.api.send_voice(self.owner_id, audio) if audio else {"ok": False}
+        elif item.get("voice"):
+            r = self.api("sendVoice", {"chat_id": self.owner_id, "voice": item["voice"]})
+        elif item.get("copy"):
+            r = self.api("copyMessage", {"chat_id": self.owner_id, "from_chat_id": item["to"], "message_id": item["copy"]})
+        else:
+            return
+        if r.get("ok"):
+            self.thread(r, item["to"])
+        else:
+            self.tell_owner(self.say("no_voice"), to=item["to"])
 
     def flush(self):
         waiting = []
         queue, self.state["outbox"] = list(self.state["outbox"]), []
         while queue:
-            text = queue.pop(0)
+            item = queue.pop(0)
+            text = item if isinstance(item, str) else item["text"]
             r = self.api("sendMessage", {"chat_id": self.owner_id, "text": text, "link_preview_options": {"is_disabled": True}})
             if r.get("ok"):
                 self.refused.pop(text, None)
+                if not isinstance(item, str):
+                    self.thread(r, item["to"])
+                    self.attach(item)
             elif r.get("error_code") == 400:            # this one is the problem: the others still go out
                 self.refused[text] = self.refused.get(text, 0) + 1
                 if self.refused[text] < BAD_NOTICE_TRIES:
-                    waiting.append(text)
+                    waiting.append(item)
                 else:
                     print("alfred: a notice Telegram refuses was dropped", flush=True)
             else:
-                waiting += [text] + queue               # kept and retried: the owner may not have pressed Start yet
+                waiting += [item] + queue               # kept and retried: the owner may not have pressed Start yet
                 break
-        self.state["outbox"] = waiting
+        self.state["outbox"] = waiting + self.state["outbox"]      # what attach() queued goes in the next round
         return not waiting
 
     def capped(self, urgent):
@@ -301,6 +398,14 @@ class Alfred:
         elif "message" in update:
             msg = update["message"]
             mine = (msg.get("from") or {}).get("id") == self.owner_id
+            replied = msg.get("reply_to_message")
+            if (mine and replied and self.relaying and (msg.get("chat") or {}).get("type") == "private"
+                    and not str(msg.get("text") or "").startswith("/")):
+                to = self.state["threads"].get(str(replied.get("message_id")))
+                if to is not None:
+                    return self.answer(msg, to)
+                if (replied.get("from") or {}).get("is_bot"):
+                    return self.tell_owner(self.say("unknown_thread"))
             if self.direct and not (mine and str(msg.get("text") or "").startswith("/")):
                 self.stranger(msg, direct=True)         # the owner's own plain messages too: that is how to rehearse
             else:
@@ -356,15 +461,28 @@ class Alfred:
             if not msg.get("is_from_offline"):          # an away or greeting message is not the owner choosing this chat
                 c.update(state="trusted", buffer="", times=[])
             return
+        lang = lang_of(sender.get("language_code"), self.lang)
+        if self.interp:
+            if alfred_voice.spoken_language(text_of(msg), None):
+                c["spoken"] = "ru"                      # a later "ok" must not turn their answers back into the app's language
+            lang = c.get("spoken") or lang
+        if direct and self.interp and c["state"] == "passed":
+            return self.after_pass(chat["id"], sender, msg, c, lang)     # also when paused: nothing else would show it to the owner
         if self.state["paused"] or c["state"] in ("trusted", "blocked") or (c["state"] == "passed" and not self.desk):
             return
-        lang = lang_of(sender.get("language_code"), self.lang)
         if self.desk and c.get("call") == "details" and text_of(msg) and not watching:
             return self.call_details(conn_id, chat["id"], sender, msg, c, lang)
         why = suspicious(msg)
         if why == "link" and c["state"] == "asked" and answer_state(text_of(msg), c["word"])[0]:
             why = None                                  # an answer to the question may carry the person's own link
         why = why or self.flood(c, msg)
+        if not why and self.interp and msg.get("voice") and not watching:
+            heard = self.hear(c, msg["voice"])
+            if heard:
+                msg = dict(msg, text=heard[0])
+                if heard[1]:
+                    lang = c["spoken"] = heard[1]
+                why = suspicious(msg)
         if why:
             c["strikes"] += 1
             if c["strikes"] >= BLOCK_STRIKES:
@@ -387,7 +505,8 @@ class Alfred:
             return                                      # not sent: the next message tries again
         has_word, says_why = self.collect(c, msg)
         if has_word and says_why:
-            self.tell_owner(self.say("notice", who=who(sender), quote=quote(c["buffer"])))
+            self.tell_owner(self.say("notice", who=who(sender), quote=quote(c["buffer"])), to=self.thread_of(conn_id, chat["id"]))
+            self.first_relay(conn_id, chat["id"], sender, msg, c, lang)
             self.reply(conn_id, chat["id"], self.say("passed", c["lang"]))
             c.update(state="passed", buffer="", times=[])
         elif (has_word or says_why or not text_of(msg)) and not c["retried"]:    # no text: a voice note, a photo
@@ -435,7 +554,8 @@ class Alfred:
             has_word, says_why = self.collect(c, msg)
             if has_word and says_why:
                 self.tell_owner(self.say("call", who=who(sender), eta=eta, topics=", ".join(c["topics"]) or "—",
-                                         quote=quote(c["buffer"])))
+                                         quote=quote(c["buffer"])), to=self.thread_of(conn_id, chat_id))
+                self.first_relay(conn_id, chat_id, sender, msg, c, lang)
                 c.update(state="passed", buffer="", times=[], call="details", details=0)
                 answer(lines + [eta, say["details"]], urgent=True)
             else:
@@ -461,7 +581,7 @@ class Alfred:
             elif not c.get("lost"):
                 c["lost"] = answer([say["lost"]])
 
-    def call_details(self, conn_id, chat_id, sender, msg, c, lang):
+    def call_details(self, conn_id, chat_id, sender, msg, c, lang, relayed=False):
         """Pass the message on as it is; a phone number, or enough messages, closes the request."""
         text = text_of(msg)
         person, lines, _ = self.desk.read(text, lang, self.now())
@@ -469,13 +589,128 @@ class Alfred:
         if person and len(text.split()) == 1:           # just "person" again: say when, and keep waiting for the details
             self.reply(conn_id, chat_id, self.desk.eta(lang, self.now(), self.eta_minutes()) + "\n" + say["details"])
             return
-        self.tell_owner(self.say("call_details", who=who(sender), quote=quote(text)))
+        if not relayed:                                 # relayed: the owner has the message already
+            self.tell_owner(self.say("call_details", who=who(sender), quote=quote(text)))
         c["details"] = c.get("details", 0) + 1
         phone = PHONE.search(text) is not None
         if phone or c["details"] >= DETAILS_MAX:
             c["call"] = "requested"
         asks = "?" in text and not phone and lines      # a real question is answered; anything else is taken as the details
         self.reply(conn_id, chat_id, "\n".join(lines) if asks else say["noted"])
+
+    # ---- between a customer and the person who attends (the bot's own chat only)
+    @property
+    def relaying(self):
+        return self.direct and self.interp is not None
+
+    def thread_of(self, conn_id, chat_id):
+        return chat_id if self.relaying and not conn_id else None
+
+    def hear(self, c, voice):
+        """-> (text, language or None) of a voice note, or None. C: the stranger's chat, whose daily allowance it uses."""
+        if int(voice.get("duration") or 0) > VOICE_MAX_S:
+            return None
+        if c is not None:
+            day_ago = self.now() - 86400
+            mine = c["voices"] = [t for t in c.get("voices", []) if t > day_ago]
+            all_ = self.state["voices"] = [t for t in self.state["voices"] if t > day_ago]
+            if len(mine) >= VOICE_CHAT_CAP or len(all_) >= VOICE_ALL_CAP:
+                return None
+            mine.append(self.now())
+            all_.append(self.now())
+        audio = self.api.download(str(voice.get("file_id")))
+        return self.interp.transcribe(audio) if audio else None
+
+    def first_relay(self, conn_id, chat_id, sender, msg, c, lang):
+        """The message that passed the filter, in the person's language (the notice just sent holds it as written)."""
+        c["lang"] = lang
+        if self.thread_of(conn_id, chat_id) is not None and (msg.get("voice") or lang != self.worker_lang):
+            self.relay(chat_id, sender, c["buffer"], lang, msg.get("voice"))
+
+    def after_pass(self, chat_id, sender, msg, c, lang):
+        """A customer who passed: every message goes to the person; the desk still answers what it can."""
+        voice = msg.get("voice")
+        if voice:
+            heard = self.hear(c, voice)
+            if heard:
+                msg = dict(msg, text=heard[0])
+                if heard[1]:
+                    lang = c["spoken"] = heard[1]
+        c["lang"] = lang
+        day_ago = self.now() - 86400
+        sent = c["relayed"] = [t for t in c.get("relayed", []) if t > day_ago]
+        if len(sent) >= RELAY_CAP and chat_id != self.owner_id:
+            if len(sent) == RELAY_CAP:
+                sent.append(self.now())
+                self.tell_owner(self.say("relay_full", who=who(sender)))
+            return
+        sent.append(self.now())
+        text = text_of(msg)
+        other = None if voice or msg.get("text") else msg.get("message_id")       # a photo, a document: copied as it is
+        self.relay(chat_id, sender, text, lang, voice, copy=other)
+        if self.desk and text and not self.state["paused"]:
+            if c.get("call") == "details":
+                self.call_details(None, chat_id, sender, msg, c, lang, relayed=True)
+            else:
+                self.at_desk(False, None, chat_id, sender, msg, c, lang)
+
+    def relay(self, chat_id, sender, text, lang, voice=None, copy=None):
+        """One customer message to the owner: translated, with the original beside it, and as audio when it came as audio."""
+        lines, spoken = [self.say("relay", who=who(sender))], None
+        out = self.interp.translate(text, self.worker_lang) if text and lang != self.worker_lang else None
+        if out:
+            lines += [quote(out, alfred_voice.TEXT_CHARS), self.say("original"), quote(text, alfred_voice.TEXT_CHARS)]
+            lines += [self.say("doubt_" + d) for d in alfred_voice.doubts(text, out)]
+            spoken = out
+        elif text:
+            if lang != self.worker_lang:
+                lines.append(self.say("not_translated"))
+            lines.append(quote(text, alfred_voice.TEXT_CHARS))
+        else:
+            lines.append(self.say("not_heard" if voice else "attachment"))
+        audio = {}
+        if voice:                                       # translated: spoken again; otherwise the note itself
+            audio = {"speak": spoken} if spoken else {"voice": str(voice.get("file_id"))}
+        elif copy:
+            audio = {"copy": copy}
+        body = "\n".join(lines)
+        pieces = [body[i:i + PIECE_CHARS] for i in range(0, len(body), PIECE_CHARS)]
+        for piece in pieces[:-1]:
+            self.tell_owner(piece, to=chat_id)
+        self.tell_owner(pieces[-1], to=chat_id, **audio)
+
+    def answer(self, msg, chat_id):
+        """The owner replied to a message about a customer: send it to them, in their language."""
+        c = self.state["chats"].get(str(chat_id))
+        if c is None:
+            return self.tell_owner(self.say("unknown_thread"))
+        voice, text, heard_lang = msg.get("voice"), text_of(msg), None
+        if voice:
+            heard = self.hear(None, voice)
+            text, heard_lang = heard if heard else ("", None)
+        if not text or (not voice and not msg.get("text")):      # nothing to translate: the message goes as it is
+            r = self.api("copyMessage", {"chat_id": chat_id, "from_chat_id": self.owner_id, "message_id": msg.get("message_id")})
+            return self.tell_owner(self.say("sent_asis" if r.get("ok") else "not_delivered"), to=chat_id)
+        target = c.get("lang") or self.worker_lang
+        source = heard_lang or alfred_voice.spoken_language(text, self.worker_lang)
+        out = text if source == target else self.interp.translate(text, target)
+        if out is None:
+            return self.tell_owner(self.say("not_sent"), to=chat_id)
+        said = out if source == target else out + "\n" + self.say("machine", target)
+        for i in range(0, len(said), PIECE_CHARS):
+            if not self.api("sendMessage", {"chat_id": chat_id, "text": said[i:i + PIECE_CHARS]}).get("ok"):
+                return self.tell_owner(self.say("not_delivered"), to=chat_id)
+        lines = [self.say("sent"), quote(out, PIECE_CHARS)]
+        if voice:
+            audio = self.interp.speak(out)
+            if not (audio and self.api.send_voice(chat_id, audio).get("ok")):
+                lines.append(self.say("no_voice"))
+        if source != target:                            # the only way to check a language one cannot read
+            back = self.interp.translate(out, self.worker_lang)
+            if back:
+                lines += [self.say("back"), quote(back, PIECE_CHARS)]
+            lines += [self.say("doubt_" + d) for d in alfred_voice.doubts(text, out)]
+        self.tell_owner("\n".join(lines), to=chat_id)
 
     def eta_minutes(self):
         eta = self.state.get("eta") or {}
@@ -525,11 +760,17 @@ def main():
     path = env.get("ALFRED_BUSINESS")
     desk = alfred_desk.Desk.load(path) if path else None
     direct = env.get("ALFRED_DIRECT") == "1"
+    interp = None
+    if env.get("ALFRED_TRANSLATE_URL"):
+        interp = alfred_voice.Interpreter(env["ALFRED_TRANSLATE_URL"], env.get("ALFRED_STT_URL", ""), env.get("ALFRED_TTS_URL", ""),
+                                          vocabulary=desk.vocabulary() if desk else "")
     bot = Alfred(Api(token), env.get("ALFRED_STATE") or os.path.expanduser("~/.local/state/alfred/state.json"),
                  owner_id=env.get("ALFRED_OWNER_ID") or 0, owner_name=env.get("ALFRED_OWNER_NAME") or "",
                  mode=env.get("ALFRED_MODE", "observe"), lang=env.get("ALFRED_LANG", "en"),
-                 max_replies_per_day=int(env.get("ALFRED_MAX_REPLIES_PER_DAY") or (200 if desk else 20)), desk=desk, direct=direct)
-    print(f"alfred: mode {bot.mode}" + (f", desk of {desk.name}" if desk else "") + (", answering the bot's own chats" if direct else "") + ("" if bot.owner_id else ", no owner yet: send /start to the bot to get your id"), flush=True)
+                 max_replies_per_day=int(env.get("ALFRED_MAX_REPLIES_PER_DAY") or (200 if desk else 20)), desk=desk, direct=direct, interp=interp,
+                 worker_lang=env.get("ALFRED_WORKER_LANG"))
+    print(f"alfred: mode {bot.mode}" + (f", desk of {desk.name}" if desk else "") + (", answering the bot's own chats" if direct else "")
+          + (f", translating into {bot.worker_lang}" if bot.relaying else ", listening to voice notes" if interp else "") + ("" if bot.owner_id else ", no owner yet: send /start to the bot to get your id"), flush=True)
     while True:
         bot.poll()
 
