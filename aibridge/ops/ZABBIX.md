@@ -27,9 +27,10 @@ its host, templates, item and trigger. The receiver reads only these four and dr
 Rules: `project` and `unit` live on the host, never on a trigger (a trigger tag must not be able to move an alert to another unit;
 the receiver also keeps the first value it sees, and host tags come first). One physical machine is one `unit`, named after the
 machine, even if it runs several services under several gateway names (a GPU box is `gpu-a`, whatever `gateways.json` calls its
-TTS entry). **A problem with no `unit` tag is never delivered**, whatever its severity: a host missing its tags is silent, not
-visible. (The receiver can print `SIN UNIDAD` for an event that reaches it without the tag, but the actions do not send such a
-problem.) Check for hosts without tags and for problems at Average or above that nothing delivers with a read-only routing audit
+TTS entry). **The two bridgeai actions never deliver a problem with no `unit` tag**, whatever its severity: a host missing its
+tags is silent, not visible. An installation can add actions of its own to the same media type (for instance by host group, for
+infrastructure that belongs to no unit); what they send arrives marked `SIN UNIDAD`, no `unit:` mute matches it, and an active
+`scope only` drops it unless it carries one of the listed tags. Check for hosts without tags and for problems at Average or above that nothing delivers with a read-only routing audit
 (planned as `provision.py audit-routing`).
 
 ## Host groups and user groups (the hard boundary)
@@ -69,7 +70,7 @@ Two actions, both on problem and recovery operations only (no update operations)
 | Average | after about 5 minutes (a problem that clears first never sends) |
 | Warning, Information | nothing: dashboard only |
 
-So a trigger written at Warning will never page, and any problem without a `unit` tag is dropped. New triggers should set severity
+So a trigger written at Warning will never page, and these actions drop any problem without a `unit` tag. New triggers should set severity
 for the route they want, put the service in the `service` tag and not depend on `tier`. Each condition must have one route only:
 if a Python checker already pages it, the Zabbix trigger stays at Warning until the Zabbix side has been replayed over history and
 has agreed with the checker for a while. The metrics and trigger design is in `aibridge/OBSERVABILITY.md`.
