@@ -37,3 +37,11 @@ Two things that look like activity and are not, or the other way round (seen on 
   rule counts it;
 - `unattended-upgrade-shutdown --wait-for-signal` runs permanently and has the process name `unattended-upgr`, so a
   "package update running" rule that matches the name alone never lets the machine sleep.
+
+## What a web visit wakes
+When a web front is published through an edge proxy on another machine, the proxy hands a request it cannot deliver to the wake service.
+- **Opening or reloading the page** wakes the host: the wake service acts only on a page navigation (`Sec-Fetch-Mode: navigate`).
+- **A tab already open does not.** Its background requests are ignored on purpose, so a forgotten tab does not keep the host up.
+- **Sending something from that open tab does not either:** the wake service answers GET only, so a POST gets `501`. After the host has
+  slept, the person has to reload the page first. This is a known limitation, not yet changed.
+- A browser that does not send `Sec-Fetch-*` headers never wakes the host this way.
