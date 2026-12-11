@@ -45,3 +45,12 @@ When a web front is published through an edge proxy on another machine, the prox
 - **Sending something from that open tab does not either:** the wake service answers GET only, so a POST gets `501`. After the host has
   slept, the person has to reload the page first. This is a known limitation, not yet changed.
 - A browser that does not send `Sec-Fetch-*` headers never wakes the host this way.
+
+Seen in a live test with the host suspended: the open-tab request and the send did not wake it; a new visit did, and the page was ready
+27 seconds later (host resume, then the stack's web tier).
+
+## Warm stacks keep the host up
+A stack marked `warm` keeps its brain and web tier up for `warm_hours` (24) after its person's last use, and a web visit counts as use.
+While those containers are up, an idle check that treats any web or voice container as activity never lets the host sleep. So one visit
+can keep the whole machine on for a day. Also a test visit counts: after testing, stop the containers the test started.
+Not solved yet: either the sleep decision ignores containers that are only warm, or warm does not apply on a host that should sleep.
