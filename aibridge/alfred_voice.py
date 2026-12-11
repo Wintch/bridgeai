@@ -80,11 +80,12 @@ class Interpreter:
             return None
         return None if not out or choice.get("finish_reason") == "length" else out     # a cut translation is none
 
-    def transcribe(self, audio):
-        """-> (what was said, its language or None), or None."""
+    def transcribe(self, audio, hint=""):
+        """-> (what was said, its language or None), or None. HINT: words expected in it, ahead of the vocabulary."""
         if not self.stt_url:
             return None
-        query = urllib.parse.urlencode({"lang": "auto", **({"prompt": self.vocabulary} if self.vocabulary else {})})
+        prompt = " ".join(p for p in (hint, self.vocabulary) if p)[:1000]
+        query = urllib.parse.urlencode({"lang": "auto", **({"prompt": prompt} if prompt else {})})
         raw = self._post(f"{self.stt_url}/transcribe?{query}", audio, "application/octet-stream")
         try:
             d = json.loads(raw)

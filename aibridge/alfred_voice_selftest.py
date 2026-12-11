@@ -52,12 +52,13 @@ class FakeInterp:
     stt_url = "x"
 
     def __init__(self):
-        self.down = set()
+        self.down, self.hints = set(), []
 
     def translate(self, text, target):
         return None if "llm" in self.down else f"[{target}] {text}"
 
-    def transcribe(self, audio):
+    def transcribe(self, audio, hint=""):
+        self.hints.append(hint)
         lang, _, text = audio.decode().partition("|")
         return None if "stt" in self.down else (text, lang)
 
@@ -162,6 +163,12 @@ w = World(worker="ru")
 w.write(5, "quiero hablar con una persona")
 w.write(5, voice="es|girasol, soy Robin y necesito una pared nueva")
 check("the word can be said", w.bot.state["chats"]["5"]["state"], "passed")
+check("the recogniser was told which word", w.interp.hints[-1], "La palabra es girasol.")
+w2 = World()
+w2.write(6, "quiero hablar con una persona")
+w2.write(6, voice="es|kirazol, soy Robin y necesito una pared nueva")
+w2.write(6, "girasol")
+check("a misheard word can be typed", w2.bot.state["chats"]["6"]["state"], "passed")
 check("the first message is translated and spoken", any("[ru] girasol" in t for t in w.api.sent(OWNER)) and w.api.voices[-1][1].startswith(b"OGG [ru]"))
 
 # same language: no translation, the note itself
@@ -262,6 +269,8 @@ check("a cut translation is no translation", real.translate("hola", "ru"), None)
 ANSWERS["/transcribe"] = json.dumps({"text": " hola ", "language": "es"}).encode()
 check("speech in", real.transcribe(b"x"), ("hola", "es"))
 check("with the vocabulary", "prompt=durlock" in SEEN[-1][0])
+real.transcribe(b"x", "La palabra es girasol.")
+check("the hint goes ahead of it", "prompt=La+palabra+es+girasol.+durlock" in SEEN[-1][0])
 ANSWERS["/v1/audio/speech"] = b"OggS"
 check("speech out", real.speak("hola"), b"OggS")
 check("a service that is not there", alfred_voice.Interpreter("http://127.0.0.1:9").translate("hola", "ru"), None)

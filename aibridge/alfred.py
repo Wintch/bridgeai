@@ -62,6 +62,8 @@ WORDS = {
     "ru": ["подсолнух", "фонарь", "мандарин", "компас", "черепаха", "окно"],
 }
 
+WORD_HINT = {"es": "La palabra es {}.", "en": "The word is {}.", "ru": "Слово: {}."}      # told to the speech recogniser
+
 TEXTS = {
     "es": {
         "owner": "la persona a la que le escribís",
@@ -619,7 +621,8 @@ class Alfred:
             mine.append(self.now())
             all_.append(self.now())
         audio = self.api.download(str(voice.get("file_id")))
-        return self.interp.transcribe(audio) if audio else None
+        hint = WORD_HINT[c["lang"]].format(c["word"]) if c and c["state"] == "asked" else ""
+        return self.interp.transcribe(audio, hint) if audio else None
 
     def first_relay(self, conn_id, chat_id, sender, msg, c, lang):
         """The message that passed the filter, in the person's language (the notice just sent holds it as written)."""

@@ -113,7 +113,8 @@ ALFRED_MODELS=/path/to/models docker compose -f alfred.compose.yaml up -d --buil
 ALFRED_TRANSLATE_URL=http://127.0.0.1:8731 ALFRED_STT_URL=http://127.0.0.1:8732 ALFRED_TTS_URL=http://127.0.0.1:8733 ...
 ```
 
-It needs about 10 GB of free memory. On a six-core desktop processor a text takes 1 to 5 seconds and a voice note about 10.
+It needs about 10 GB of free memory. On a six-core desktop processor a text takes 1 to 5 seconds and a voice note 15 to 20,
+most of it listening (the language is detected first, which doubles that step).
 One message is handled at a time, so a second customer waits that long.
 
 **Do not trust it blindly.** The translation can be wrong:
@@ -122,6 +123,7 @@ One message is handled at a time, so a second customer waits that long.
   original is always shown, and a translation that lost a number or came out much shorter is flagged.
 - Trade words in voice notes are often misheard. The business file's item names, keywords and zones are given to the
   recogniser as a spelling hint; add more under `"vocabulary": ["..."]`.
+- A spoken challenge word is sometimes misheard; the customer can type it in a following message.
 - Send dates, hours and amounts in writing as well.
 
 Limits: voice notes over 2 minutes are passed on unheard; 20 listened to per chat and 200 in all per day; 100 messages per
