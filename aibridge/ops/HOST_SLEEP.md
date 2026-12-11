@@ -1,0 +1,39 @@
+# Sleeping a Docker host that runs the stacks
+
+When nobody uses anything, the machine that holds the stacks can be put to sleep. This page records what has been tried
+with the stacks inside a Proxmox virtual machine. It covers suspend by hand and waking; an unattended "sleep when idle"
+loop for this layout is not documented here yet. Moving the Bot API servers to an always-on host, so that a message can
+still be noticed, is in [MOVE_STACK_HOST.md](MOVE_STACK_HOST.md).
+
+## Three layers
+| Layer | What stops | What it saves | Who wakes it |
+|---|---|---|---|
+| Stack containers | one person's stack | RAM and CPU inside the VM, hardly any power | the waker, on a message or a visit |
+| The virtual machine | the whole guest | the host's CPU time | the hypervisor (`qm resume <id>`) |
+| The hardware (suspend to RAM) | the whole machine | the power: this is the real saving | a Wake-on-LAN packet |
+
+With a single VM on the host, suspending only the VM saves little: suspend the hardware.
+
+## Suspend and wake the host
+- Suspend on the **hypervisor**: `sync; echo mem > /sys/power/state`. The same command run inside the guest suspends only
+  the guest: the host stays on, a magic packet does not bring the guest back, and `qm resume <id>` on the host does.
+- Enable Wake-on-LAN on the host's physical card (`ethtool -s <interface> wol g`) and check it before relying on it. Have
+  physical access to the power button for the first tries.
+- The guest's virtual card cannot be woken. A wake service therefore needs **two addresses** for this entry: the guest's
+  MAC, to check that the right machine answers, and the physical card's MAC, as the target of the magic packet.
+- The guest kept running across the suspend (same boot, containers healthy) and its clock was right within a second.
+- Give the VM `onboot: 1`, so a host that restarts instead of resuming still brings the stacks back.
+
+## When the suspend aborts
+`PM: Some devices failed to suspend, or early wake event detected`, with the machine back after a fraction of a second,
+means a wake source fired. `/sys/class/wakeup/*/event_count` shows which one counted events. On one board the aborts
+went away only when no RTC alarm was armed (`rtcwake -m disable`, and `disabled` in
+`/sys/class/rtc/rtc0/device/power/wakeup`); the cause is likely but not proven. A host like that cannot wake itself for
+scheduled work: the wake service has to send the packet ahead of the announced time.
+
+## Deciding that a host is idle
+Two things that look like activity and are not, or the other way round (seen on Debian 13):
+- an SSH connection without a terminal (a script, a monitoring check) is listed by `who`, so a "someone is logged in"
+  rule counts it;
+- `unattended-upgrade-shutdown --wait-for-signal` runs permanently and has the process name `unattended-upgr`, so a
+  "package update running" rule that matches the name alone never lets the machine sleep.

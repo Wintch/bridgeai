@@ -109,7 +109,8 @@ back by itself.
 
 ## Optional: the Bot API server on an always-on host
 When the Docker host sleeps (suspend to RAM, woken by Wake-on-LAN), nobody reads a Telegram bot. Run the stack's Local
-Bot API server on a small always-on host instead:
+Bot API server on a small always-on host instead (suspending and waking a Docker host that is a virtual machine:
+[HOST_SLEEP.md](HOST_SLEEP.md)):
 - its `telegram-bot-api-data` and `telegram-outbox` live there and are exported over NFS to the Docker host only (data
   read-only, outbox read-write); publish the server's port to the Docker host only;
 - on the Docker host, a bridge container with the **same name** (`stack-NAME-telegram-bot-api`, an nginx `stream` proxy
