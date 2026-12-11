@@ -24,6 +24,20 @@ With a single VM on the host, suspending only the VM saves little: suspend the h
 - The guest kept running across the suspend (same boot, containers healthy) and its clock was right within a second.
 - Give the VM `onboot: 1`, so a host that restarts instead of resuming still brings the stacks back.
 
+## After a restart, a power-off or a power cut
+Waking from suspend (S3) working says nothing about waking from a full power-off (S5): they are separate firmware settings,
+so try each one.
+- **Restart**: with `onboot: 1` the VM starts by itself once the host is up; nothing else is needed. Check that the system
+  reaches `running` with no failed units.
+- **Power-off, then a magic packet**: it may not wake the machine even though the same packet wakes it from suspend. On one
+  board the cause was the firmware option that lets PCI/PCIe devices wake from S5 ("S5 by PME" in that firmware; "by Ring" is
+  the modem/serial ring and does not help). Also look for an "ErP/EuP" mode, which must be off: it cuts the standby power to
+  the network card. "Onboard LAN Boot ROM" is network boot (PXE), unrelated to waking; leave it off.
+- **Power cut**: choose "Restore on AC power loss". With "Last State" the host comes back only if it was on at the time; a cut
+  while it was suspended or off leaves it off, and the wake service has to start it with a packet. "Power On" starts it always,
+  at the cost of starting a machine nobody needs.
+- Test the whole chain with the packet sent from another machine, and time it (host answering, then guest answering).
+
 ## When the suspend aborts
 `PM: Some devices failed to suspend, or early wake event detected`, with the machine back after a fraction of a second,
 means a wake source fired. `/sys/class/wakeup/*/event_count` shows which one counted events. On one board the aborts
