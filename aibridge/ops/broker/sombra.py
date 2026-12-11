@@ -8,12 +8,15 @@ gap while this process restarts loses nothing that a later comparison cannot rea
 keeping 3 old files (20 MB at most). Reconnects with a growing pause (1 s ... 30 s); answers the server's PING.
 
 Credentials: JSON {"url", "user", "pass"} at $BUS_CONFIG (systemd LoadCredential). Standard library only.
+TLS (optional, same switch as ops/lib/bus.py): add "ca": "/path/to/ca.crt" and the connection is upgraded right after INFO and verified
+against that CA; without the key it stays plain, as before.
 Run: python3 -I sombra.py   (systemd unit broker-shadow.service on the always-on host; StateDirectory stays broker-sombra)
 """
 import json
 import os
 import re
 import socket
+import ssl
 import time
 
 STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/broker-sombra").split(":")[0]
@@ -30,7 +33,7 @@ def log(msg):
 def config():
     c = json.load(open(os.environ["BUS_CONFIG"]))
     m = re.match(r"^nats://([^:/]+):(\d+)$", c["url"])
-    return m.group(1), int(m.group(2)), c["user"], c["pass"]
+    return m.group(1), int(m.group(2)), c["user"], c["pass"], c.get("ca")
 
 
 def rotate():
@@ -72,7 +75,7 @@ def _record(subject, headers, payload):
         f.write(json.dumps(line) + "\n")
 
 
-def session(host, port, user, pw):
+def session(host, port, user, pw, ca=None):
     with socket.create_connection((host, port), timeout=10) as s:
         s.settimeout(150)   # the server PINGs every 2 min by default: a silent socket longer than that is dead
         buf = b""
@@ -99,7 +102,11 @@ def session(host, port, user, pw):
 
         if not readline().startswith("INFO "):
             raise ConnectionError("no INFO")
+        if ca:   # TLS verified against the own CA, right after INFO and before CONNECT
+            s = ssl.create_default_context(cafile=ca).wrap_socket(s, server_hostname=host)
         connect = {"verbose": False, "pedantic": False, "headers": True, "lang": "python-stdlib", "version": "1", "user": user, "pass": pw}
+        if ca:
+            connect["tls_required"] = True
         s.sendall(f"CONNECT {json.dumps(connect)}\r\n".encode() + b"".join(f"SUB {sub} {i + 1}\r\n".encode() for i, sub in enumerate(SUBJECTS)) + b"PING\r\n")
         log(f"connected to {host}:{port}, subscribed to {', '.join(SUBJECTS)}")
         while True:
@@ -124,8 +131,8 @@ def main():
     while True:
         started = time.monotonic()    # every try, before config(): a config that keeps failing must still back off
         try:
-            host, port, user, pw = config()
-            session(host, port, user, pw)
+            host, port, user, pw, ca = config()
+            session(host, port, user, pw, ca)
         except Exception as exc:
             log(f"disconnected ({type(exc).__name__}: {str(exc)[:80]}); retry in {pause} s")
             if time.monotonic() - started > 60:   # the session had lasted: start the pauses again from 1 s
