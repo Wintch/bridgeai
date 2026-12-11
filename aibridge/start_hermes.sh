@@ -30,6 +30,14 @@ done
 
 mkdir -p "$HOME/.hermes"
 
+# BEGIN home-owner
+# The upstream installer leaves ~/.hermes owned by its own service user (uid 10001), but everything here runs as root, and the Hermes CLI refuses a
+# home that is not owned by the user who runs it ("unsafe_control_path ... expected uid 0 (gateway user)"). A `docker exec <guest> hermes -z ...`
+# (the one-shot task runner, ops/oneshot_runner.py) is such a call and failed at once. Give the directory itself to root on every start; the
+# files inside are already root's. Idempotent; a failure never stops the start.
+if [ "$(id -u)" = 0 ]; then chown root:root "$HOME/.hermes" 2>/dev/null || true; fi
+# END home-owner
+
 # Login/config/memory persistence WITHOUT clobbering the installed binary
 # (see the note above: the binary also lives inside ~/.hermes, which is why
 # a volume can't just be mounted over all of ~/.hermes at once). Instead,
