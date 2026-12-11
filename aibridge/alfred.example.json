@@ -1,0 +1,24 @@
+{
+  "name": "Constructora Ejemplo",
+  "timezone": "America/Argentina/Buenos_Aires",
+  "hours": {"mon-fri": "09:00-18:00", "sat": "09:00-13:00"},
+  "answer_within_minutes": 30,
+  "closed_dates": ["2026-12-25", "2027-01-01"],
+  "full_dates": ["2026-12-21"],
+  "zones": {
+    "capital": true,
+    "la plata": true,
+    "mar del plata": {"refer": "mdp"},
+    "córdoba": false
+  },
+  "items": [
+    {"name": "pared de yeso", "keywords": ["durlock", "pared", "yeso"], "unit": "m2", "price_from": 25000, "currency": "ARS"},
+    {"name": "techo de chapa", "keywords": ["techo", "chapa"]},
+    {"name": "piso flotante", "keywords": ["flotante"], "in_stock": false, "refer": "pisos"}
+  ],
+  "fallbacks": {
+    "mdp": {"name": "la sede Mar del Plata", "contact": "https://t.me/example_mdp_bot"},
+    "pisos": {"name": "Pisos Ejemplo", "contact": "https://t.me/example_pisos_bot"}
+  },
+  "reasons": {"availability": "mdp"}
+}

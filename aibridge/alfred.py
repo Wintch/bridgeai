@@ -6,6 +6,9 @@ Alfred climbs a short ladder with each stranger and tells the owner only about t
 executed: fixed texts and fixed rules. It never deletes, never marks as read, and never hides anything: every message stays in
 the owner's Telegram whatever Alfred decides. Setup, limits and what is stored: ALFRED.md.
 
+With ALFRED_BUSINESS naming a business file it is also a front desk (alfred_desk.py): questions about areas, dates and
+prices are answered at once, and the question with a word guards only the way to a person.
+
 Run: ALFRED_TOKEN=... ALFRED_OWNER_ID=... python3 alfred.py
 """
 import http.client
@@ -19,6 +22,9 @@ import unicodedata
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))      # also under python3 -I
+import alfred_desk  # noqa: E402
+
 UPDATES = ["message", "business_connection", "business_message"]
 MIN_REASON_WORDS = 4        # words besides the challenge word for an answer to say something
 BLOCK_STRIKES = 3           # spam-looking messages before a chat is left alone for good
@@ -26,6 +32,8 @@ FLOOD_N, FLOOD_S = 6, 60    # this many messages inside this many seconds is one
 BUFFER_CHARS = 600          # what an unfinished answer may keep; erased with the verdict
 KEEP_DAYS = 30              # chats not passed or trusted are forgotten after this long without a message
 OUTBOX_MAX = 200
+DESK_CHAT_CAP = 10          # replies to one customer in a day
+ETA_VALID_S = 2 * 3600      # how long "/eta 20" holds
 
 SPAM = re.compile(
     r"\b(airdrop|crypto ?signals?|forex|binary options|guaranteed (profit|income)|earn \$?\d+|passive income"
@@ -50,7 +58,10 @@ TEXTS = {
         "status": "Modo: {mode}. {paused}\nPreguntados: {asked}. Pasaron: {passed}. Retenidos: {held}. Bloqueados: {blocked}. "
                   "Tuyos: {trusted}. Avisos sin entregar: {outbox}.",
         "paused": "En pausa.", "running": "Activo.", "ok": "Listo.",
-        "help": "/status, /pause, /resume",
+        "help": "/status, /pause, /resume, /eta 20, /eta off",
+        "call": "Alfred: {who} pide hablar con una persona.\nSe le dijo: {eta}\nConsultó: {topics}\nEscribió (sin verificar):\n{quote}",
+        "call_details": "Alfred: {who} dejó datos para la llamada (sin verificar):\n{quote}",
+        "would_answer": "Alfred (solo observo): a {who} le contestaría:\n{reply}\nEscribió:\n{quote}",
     },
     "en": {
         "ask": "Hello. This is Alfred, an automated assistant: I am not {owner}. So that {owner} hears about your message, tell me in "
@@ -63,7 +74,10 @@ TEXTS = {
         "status": "Mode: {mode}. {paused}\nAsked: {asked}. Passed: {passed}. Held: {held}. Blocked: {blocked}. "
                   "Yours: {trusted}. Notices not delivered yet: {outbox}.",
         "paused": "Paused.", "running": "Running.", "ok": "Done.",
-        "help": "/status, /pause, /resume",
+        "help": "/status, /pause, /resume, /eta 20, /eta off",
+        "call": "Alfred: {who} asks to talk to a person.\nThey were told: {eta}\nThey asked about: {topics}\nThey wrote (unverified):\n{quote}",
+        "call_details": "Alfred: {who} left details for the call (unverified):\n{quote}",
+        "would_answer": "Alfred (observing only): I would answer {who}:\n{reply}\nThey wrote:\n{quote}",
     },
     "ru": {
         "ask": "Здравствуйте. Это Alfred, автоматический помощник: я не {owner}. Чтобы {owner} узнал о вашем сообщении, напишите в одном "
@@ -76,7 +90,10 @@ TEXTS = {
         "status": "Режим: {mode}. {paused}\nСпрошено: {asked}. Прошли: {passed}. Задержаны: {held}. Заблокированы: {blocked}. "
                   "Ваши: {trusted}. Недоставленных уведомлений: {outbox}.",
         "paused": "Пауза.", "running": "Работает.", "ok": "Готово.",
-        "help": "/status, /pause, /resume",
+        "help": "/status, /pause, /resume, /eta 20, /eta off",
+        "call": "Alfred: {who} просит поговорить с человеком.\nОтвет: {eta}\nСпрашивали: {topics}\nТекст (не проверено):\n{quote}",
+        "call_details": "Alfred: {who} оставил данные для звонка (не проверено):\n{quote}",
+        "would_answer": "Alfred (только наблюдаю): ответил бы {who}:\n{reply}\nТекст:\n{quote}",
     },
 }
 
@@ -168,8 +185,8 @@ class Api:
 
 class Alfred:
     def __init__(self, api, state_path, owner_id=0, owner_name="the owner", mode="observe", lang="en",
-                 max_replies_per_day=20, now=time.time, pick=secrets.choice):
-        self.api, self.path, self.now, self.pick = api, state_path, now, pick
+                 max_replies_per_day=20, now=time.time, pick=secrets.choice, desk=None):
+        self.api, self.path, self.now, self.pick, self.desk = api, state_path, now, pick, desk
         self.owner_id, self.owner_name = int(owner_id or 0), owner_name
         self.mode = "reply" if mode == "reply" else "observe"      # anything else observes: the safe side
         self.lang = lang if lang in TEXTS else "en"
@@ -256,6 +273,13 @@ class Alfred:
         if cmd in ("/pause", "/resume"):
             self.state["paused"] = cmd == "/pause"
             self.tell_owner(self.say("ok"))
+        elif cmd == "/eta" and self.desk:
+            arg = (str(msg.get("text")).split() + [""])[1]
+            if arg.isdigit() and 0 < int(arg) <= 1440:
+                self.state["eta"] = {"minutes": int(arg), "until": self.now() + ETA_VALID_S}
+            else:
+                self.state.pop("eta", None)
+            self.tell_owner(self.say("ok"))
         elif cmd == "/status":
             count = {k: 0 for k in ("asked", "passed", "held", "blocked", "trusted", "new")}
             for c in self.state["chats"].values():
@@ -280,7 +304,7 @@ class Alfred:
             if not msg.get("is_from_offline"):          # an away or greeting message is not the owner choosing this chat
                 c.update(state="trusted", buffer="", times=[])
             return
-        if self.state["paused"] or c["state"] in ("passed", "trusted", "blocked"):
+        if self.state["paused"] or c["state"] in ("trusted", "blocked") or (c["state"] == "passed" and not self.desk):
             return
         lang = lang_of(sender.get("language_code"), self.lang)
         why = suspicious(msg)
@@ -297,24 +321,95 @@ class Alfred:
                 c["told_hold"] = True
                 self.tell_owner(self.say("would_hold", who=who(sender), why=why, quote=quote(text_of(msg))))
             return
+        if self.desk:
+            return self.at_desk(conn, conn_id, chat["id"], sender, msg, c, lang)
         if self.mode == "observe" or not conn["can_reply"]:
             if not c.get("told_ask"):
                 c["told_ask"] = True
                 self.tell_owner(self.say("would_ask", who=who(sender), quote=quote(text_of(msg))))
             return
         if c["state"] in ("new", "held"):
-            word = self.pick(WORDS[lang])
-            if self.reply(conn_id, chat["id"], self.say("ask", lang, word=word)):
-                c.update(state="asked", word=word, lang=lang, retried=False, buffer="")
+            self.challenge(conn_id, chat["id"], c, lang)
             return                                      # not sent: the next message tries again
-        c["buffer"] = (c["buffer"] + "\n" + clean(text_of(msg))).strip()[-BUFFER_CHARS:]
-        has_word, says_why = answer_state(c["buffer"], c["word"])
+        has_word, says_why = self.collect(c, msg)
         if has_word and says_why:
             self.tell_owner(self.say("notice", who=who(sender), quote=quote(c["buffer"])))
             self.reply(conn_id, chat["id"], self.say("passed", c["lang"]))
             c.update(state="passed", buffer="", times=[])
         elif (has_word or says_why or not text_of(msg)) and not c["retried"]:    # no text: a voice note, a photo
             c["retried"] = self.reply(conn_id, chat["id"], self.say("retry", c["lang"], word=c["word"]))
+
+    def challenge(self, conn_id, chat_id, c, lang, before=()):
+        word = self.pick(WORDS[lang])
+        if not self.reply(conn_id, chat_id, "\n".join([*before, self.say("ask", lang, word=word)])):
+            return False
+        c.update(state="asked", word=word, lang=lang, retried=False, buffer="")
+        return True
+
+    def collect(self, c, msg):
+        c["buffer"] = (c["buffer"] + "\n" + clean(text_of(msg))).strip()[-BUFFER_CHARS:]
+        return answer_state(c["buffer"], c["word"])
+
+    # ---- the business desk
+    def at_desk(self, conn, conn_id, chat_id, sender, msg, c, lang):
+        """Answer what the business file can answer; put the word question only in front of a person."""
+        text, now = text_of(msg), self.now()
+        person, lines, topics = self.desk.read(text, lang, now)
+        say = alfred_desk.TEXTS[lang]
+        if self.mode == "observe" or not conn["can_reply"]:
+            if lines or person or not c.get("told_ask"):
+                c["told_ask"] = True
+                shown = lines or [say["details"] if person else say["menu"]]
+                self.tell_owner(self.say("would_answer", who=who(sender), reply="\n".join(shown), quote=quote(text)))
+            return
+        sent = [t for t in c.get("sent", []) if t > now - 86400]
+        c["sent"] = sent
+        if len(sent) >= DESK_CHAT_CAP:
+            return
+        intro = [] if c.get("greeted") else [say["intro"].format(name=self.desk.name)]
+        c["topics"] = list(dict.fromkeys(c.get("topics", []) + topics))[-8:]
+
+        def answer(out):
+            if out and self.reply(conn_id, chat_id, "\n".join(intro + out)):
+                c["greeted"] = True
+                c["sent"] = sent + [now]
+                return True
+            return False
+
+        eta = self.desk.eta(lang, now, self.eta_minutes())
+        if c["state"] == "asked":
+            has_word, says_why = self.collect(c, msg)
+            if has_word and says_why:
+                self.tell_owner(self.say("call", who=who(sender), eta=eta, topics=", ".join(c["topics"]) or "—",
+                                         quote=quote(c["buffer"])))
+                c.update(state="passed", buffer="", times=[], call="details")
+                answer(lines + [eta, say["details"]])
+            elif lines:
+                answer(lines)
+            elif (has_word or says_why or not text) and not c["retried"]:
+                c["retried"] = answer([self.say("retry", c["lang"], word=c["word"])])
+        elif person and c["state"] == "passed":
+            if not c.get("call"):
+                c["call"] = "details"
+            answer(lines + [eta] + ([say["details"]] if c["call"] == "details" else []))
+        elif person:
+            if self.challenge(conn_id, chat_id, c, lang, before=intro + lines):
+                c.update(greeted=True, sent=sent + [now])
+        elif lines:
+            answer(lines)
+        elif c.get("call") == "details" and text:
+            self.tell_owner(self.say("call_details", who=who(sender), quote=quote(text)))
+            c["call"] = "requested"
+            answer([say["noted"]])
+        elif c["state"] != "passed":
+            if not c.get("greeted"):
+                answer([say["menu"]])
+            elif not c.get("lost"):
+                c["lost"] = answer([say["lost"]])
+
+    def eta_minutes(self):
+        eta = self.state.get("eta") or {}
+        return eta.get("minutes") if eta.get("until", 0) > self.now() else None
 
     def flood(self, c, msg):
         if msg.get("media_group_id") and msg["media_group_id"] == c.get("album"):
@@ -357,11 +452,13 @@ def main():
     token = env.get("ALFRED_TOKEN", "")
     if not token:
         sys.exit("alfred: ALFRED_TOKEN is not set (see ALFRED.md)")
+    path = env.get("ALFRED_BUSINESS")
+    desk = alfred_desk.Desk.load(path) if path else None
     bot = Alfred(Api(token), env.get("ALFRED_STATE") or os.path.expanduser("~/.local/state/alfred/state.json"),
                  owner_id=env.get("ALFRED_OWNER_ID") or 0, owner_name=env.get("ALFRED_OWNER_NAME") or "the owner",
                  mode=env.get("ALFRED_MODE", "observe"), lang=env.get("ALFRED_LANG", "en"),
-                 max_replies_per_day=int(env.get("ALFRED_MAX_REPLIES_PER_DAY") or 20))
-    print(f"alfred: mode {bot.mode}" + ("" if bot.owner_id else ", no owner yet: send /start to the bot to get your id"), flush=True)
+                 max_replies_per_day=int(env.get("ALFRED_MAX_REPLIES_PER_DAY") or (200 if desk else 20)), desk=desk)
+    print(f"alfred: mode {bot.mode}" + (f", desk of {desk.name}" if desk else "") + ("" if bot.owner_id else ", no owner yet: send /start to the bot to get your id"), flush=True)
     while True:
         bot.poll()
 

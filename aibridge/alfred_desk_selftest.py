@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Offline selftest of alfred_desk.py and of alfred.py with a business file. Synthetic business, fake clock."""
+import contextlib
+import datetime as dt
+import io
+import itertools
+import os
+import sys
+import tempfile
+import zoneinfo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import alfred  # noqa: E402
+import alfred_desk  # noqa: E402
+
+OWNER, CONN = 1000, "c1"
+TZ = zoneinfo.ZoneInfo("America/Argentina/Buenos_Aires")
+FAILS = []
+
+
+def check(name, got, want=True):
+    if got != want:
+        FAILS.append(name)
+        print(f"FAIL {name}: got {got!r}, want {want!r}")
+
+
+def at(day, hour):
+    return dt.datetime(2026, 12, day, hour, 0, tzinfo=TZ).timestamp()
+
+
+desk = alfred_desk.Desk.load(os.path.join(HERE, "alfred.example.json"))
+NOW = at(14, 10)        # Monday, open
+
+
+def ask(text, lang="es", now=NOW):
+    person, lines, topics = desk.read(text, lang, now)
+    return person, " | ".join(lines), topics
+
+
+check("a served area", "Sí, trabajamos en Capital" in ask("¿Trabajan en capital?")[1])
+r = ask("trabajan en Mar del Plata el 20/12? necesito durlock")[1]
+check("another branch's area is referred", "example_mdp_bot" in r)
+check("and nothing else is said for it", "20/12" not in r and "ARS" not in r)
+check("an area not served", "No trabajamos en Córdoba" in ask("llegan a cordoba?")[1])
+check("an unknown area is not invented", "te la confirma una persona" in ask("llegan a mi zona?")[1])
+check("a working day is not promised", "La disponibilidad la confirma una persona" in ask("el 15/12 pueden?")[1])
+check("a holiday", "no trabajamos" in ask("y el 25/12?")[1])
+check("a Sunday", "no trabajamos" in ask("el domingo pueden?")[1])
+r = ask("el 21/12 tienen lugar?")[1]
+check("a full day goes to the fallback", "completo" in r and "example_mdp_bot" in r)
+check("tomorrow, but not 'in the morning'", ("15/12" in ask("mañana pueden?")[1], ask("a la mañana pueden?")[1]), (True, ""))
+check("a rough price with quantity", "desde ARS 500.000" in ask("cuanto sale 20 m2 de durlock")[1])
+check("a unit price", "ARS 25.000 por m2" in ask("precio de una pared de yeso")[1])
+check("no price in the file, none said", "te lo pasa una persona" in ask("arreglan un techo?")[1])
+r = ask("tienen piso flotante?")[1]
+check("out of stock goes elsewhere", "stock" in r and "example_pisos_bot" in r)
+check("a price question with no known job", "qué trabajo es" in ask("me pasan un presupuesto?")[1])
+check("asking for a person", [ask(t)[0] for t in ("quiero hablar con alguien", "me llaman? persona", "hola")], [True, True, False])
+check("in russian", ("человек" and ask("позвоните мне", "ru")[0], "ARS" in ask("сколько стоит durlock", "ru")[1]), (True, True))
+check("when open, in minutes", "en unos 30 minutos" in desk.eta("es", NOW))
+check("after closing, the next opening", "15/12 09:00" in desk.eta("es", at(14, 20)))
+check("on a Sunday, Monday", "14/12 09:00" in desk.eta("es", at(13, 11)))
+check("what the owner set wins", "20 minutos" in desk.eta("es", at(14, 20), 20))
+for bad in ({"zones": {"x": {"refer": "nobody"}}}, {"reasons": {"weather": None}}, {"hours": {"mon": "18:00-09:00"}},
+            {"fallbacks": {"a": {"name": "A"}}}, {"items": [{"name": "x"}]}):
+    try:
+        alfred_desk.Desk({"name": "x", **bad})
+        check(f"a mistake in the file stops the start: {bad}", False)
+    except ValueError:
+        pass
+
+
+class FakeApi:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, method, params, timeout=20):
+        self.calls.append((method, params))
+        if method == "getBusinessConnection":
+            return {"ok": True, "result": {"id": CONN, "user": {"id": OWNER}, "is_enabled": True, "rights": {"can_reply": True}}}
+        return {"ok": True, "result": {}}
+
+    def sent(self, chat):
+        return [p["text"] for m, p in self.calls if m == "sendMessage" and p["chat_id"] == chat]
+
+
+class World:
+    def __init__(self, mode="reply", now=NOW):
+        self.clock, self.api, self.ids = [now], FakeApi(), itertools.count(1)
+        self.bot = alfred.Alfred(self.api, os.path.join(tempfile.mkdtemp(), "state.json"), owner_id=OWNER, owner_name="Sam",
+                                 mode=mode, lang="es", now=lambda: self.clock[0], pick=lambda words: words[0], desk=desk,
+                                 max_replies_per_day=200)
+
+    def write(self, text, chat=5, sender=None, **extra):
+        self.clock[0] += 30
+        self.bot.handle({"business_message": {"message_id": next(self.ids), "business_connection_id": CONN, "text": text,
+                                              "chat": {"id": chat, "type": "private"},
+                                              "from": sender or {"id": chat, "first_name": "Alex"}, **extra}})
+        self.bot.flush()
+
+    def command(self, text):
+        self.bot.handle({"message": {"chat": {"id": OWNER, "type": "private"}, "from": {"id": OWNER}, "text": text}})
+        self.bot.flush()
+
+
+w = World()
+w.write("hola")
+check("greeting says it is automated and what it can do", "asistente automático" in w.api.sent(5)[-1] and "persona" in w.api.sent(5)[-1])
+w.write("trabajan en capital?")
+check("answered at once, no word asked", "Sí, trabajamos" in w.api.sent(5)[-1] and "girasol" not in w.api.sent(5)[-1])
+check("introduces itself only once", "Soy Alfred" in w.api.sent(5)[-1], False)
+check("the owner is not bothered by questions", w.api.sent(OWNER), [])
+w.write("quiero hablar con una persona")
+check("a person is behind the word", "girasol" in w.api.sent(5)[-1])
+w.write("y el 15/12 pueden?")
+check("questions are still answered while it waits", "15/12" in w.api.sent(5)[-1])
+w.write("girasol, soy Alex y quiero hacer una pared")
+check("the customer hears when", "30 minutos" in w.api.sent(5)[-1] and "teléfono" in w.api.sent(5)[-1])
+note = w.api.sent(OWNER)[-1]
+check("the owner gets who, what was asked and what was said",
+      all(x in note for x in ("Alex", "Capital", "15/12", "30 minutos", "> girasol")))
+w.write("11 5555 0000, a la tarde")
+check("the details reach the owner", "5555" in w.api.sent(OWNER)[-1] and "pedida" in w.api.sent(5)[-1])
+w.write("trabajan en la plata?")
+check("and questions keep working", "Sí, trabajamos en La Plata" in w.api.sent(5)[-1])
+w.write("hola, estoy aca", sender={"id": OWNER})
+before = len(w.api.sent(5))
+w.write("trabajan en capital?")
+check("once the person writes, Alfred is silent", len(w.api.sent(5)), before)
+
+w = World(now=at(14, 20))
+w.command("/eta 15")
+w.write("persona")
+w.write("girasol, soy Alex y quiero un presupuesto")
+check("the owner's own time is what is said", "15 minutos" in w.api.sent(5)[-1])
+w.command("/eta off")
+w.write("persona")
+check("without it, the opening hours", "15/12 09:00" in w.api.sent(5)[-1])
+
+w = World()
+for _ in range(4):
+    w.write("asdf qwer")
+check("what it cannot read: menu, one hint, then silence", len(w.api.sent(5)), 2)
+w = World()
+for i in range(alfred.DESK_CHAT_CAP + 5):
+    w.clock[0] += 60
+    w.write("trabajan en capital?")
+check("a ceiling per customer", len(w.api.sent(5)), alfred.DESK_CHAT_CAP)
+w = World()
+w.write("trabajan en capital?", entities=[{"type": "url"}])
+check("spam rules still come first", w.api.sent(5), [])
+w = World(mode="observe")
+w.write("trabajan en capital?")
+check("observe: nothing to the customer, the answer to the owner",
+      (w.api.sent(5), "Sí, trabajamos en Capital" in w.api.sent(OWNER)[-1]), ([], True))
+
+# alfred.py finds its desk under python3 -I and refuses a broken file at start
+out = io.StringIO()
+bad = os.path.join(tempfile.mkdtemp(), "b.json")
+with open(bad, "w") as f:
+    f.write('{"name": "x", "zones": {"a": {"refer": "nobody"}}}')
+os.environ.update(ALFRED_TOKEN="1:x", ALFRED_BUSINESS=bad)
+try:
+    with contextlib.redirect_stdout(out):
+        alfred.main()
+    check("a broken business file stops main", False)
+except ValueError:
+    pass
+
+print("alfred desk selftest: " + (f"{len(FAILS)} FAILED" if FAILS else "all checks passed"))
+sys.exit(1 if FAILS else 0)

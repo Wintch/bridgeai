@@ -2,7 +2,9 @@
 
 Status: **first version, offline tests only.** It has not been run against a real Telegram account yet.
 
-Alfred sits on the private messages that people outside your contacts send to your Telegram account. It climbs a short
+It has two uses: a **screener** (below) and, when `ALFRED_BUSINESS` names a file, a **business desk** (further down).
+
+As a screener, Alfred sits on the private messages that people outside your contacts send to your Telegram account. It climbs a short
 ladder with each one and tells you only about those who pass. It is a script (`alfred.py`, Python standard library): no
 model, no tools, nothing executed, one outbound connection to `api.telegram.org`.
 
@@ -39,7 +41,42 @@ Use a **secondary account** first.
    **only the right to reply**.
 5. Leave `ALFRED_MODE=observe` for some days: it answers nobody and tells you what it would have done. Then `reply`.
 
-Commands in the bot's chat, from the owner only: `/status`, `/pause`, `/resume`.
+Commands in the bot's chat, from the owner only: `/status`, `/pause`, `/resume`, and with a business file `/eta 20`
+(for two hours, a person can talk in 20 minutes) and `/eta off` (back to the opening hours).
+
+## Business desk
+
+Set `ALFRED_BUSINESS` to a JSON file and Alfred becomes the front desk of a business. Start from
+[`alfred.example.json`](alfred.example.json) and keep your own file outside the repository.
+
+The word question changes place: **it guards the way to a person, not public information.**
+
+- A question about an area, a date or a price is answered at once, from the file and nothing else. The first answer says
+  it is an automated assistant. A message it cannot read gets the menu, then one hint, then silence.
+- A person can be asked for at any moment. Alfred asks the word question, then says when (what the owner set with `/eta`,
+  else `answer_within_minutes` during opening hours, else the next opening), asks for a phone and a time, and sends you the
+  request with what was asked before. The call is only *requested*: you confirm it by writing in the chat, and from then on
+  Alfred is silent there.
+- Other questions keep being answered while the person waits.
+- Where something is not yours to give, the file says who can: the customer gets that name and link and decides whether to
+  go. Nothing about the customer is sent anywhere else.
+
+| Key | Meaning |
+|---|---|
+| `name`, `timezone` | The business, and the zone for every date and hour. |
+| `hours` | `{"mon-fri": "09:00-18:00", "sat": "09:00-13:00"}`. A day not listed is not a working day. |
+| `answer_within_minutes` | What is promised during opening hours. |
+| `closed_dates`, `full_dates` | Holidays, and days with no room left (`YYYY-MM-DD`). |
+| `zones` | `true` (served), `false` (not served) or `{"refer": "<fallback>"}`. |
+| `items` | `name`, `keywords`, and optionally `unit` + `price_from` + `currency`, `in_stock: false`, `refer`. |
+| `fallbacks` | `{"<id>": {"name": ..., "contact": ...}}`: another bot, a branch, a phone number. |
+| `reasons` | Default fallback for `zone`, `date`, `availability`, `stock`. |
+
+A mistake in the file (an unknown fallback, an item with no keywords) stops Alfred at start.
+
+Limits of this version: keyword matching, so unusual phrasing gets the menu; area names must be written as in the file;
+two businesses that name each other as fallback would send a customer back and forth, which nothing checks. At most 10
+answers per customer and `ALFRED_MAX_REPLIES_PER_DAY` (200 with a business file) in all, per day.
 
 ## Configuration
 
@@ -51,7 +88,8 @@ Commands in the bot's chat, from the owner only: `/status`, `/pause`, `/resume`.
 | `ALFRED_MODE` | `observe` | `reply` to answer strangers; anything else observes. |
 | `ALFRED_LANG` | `en` | `en`, `es` or `ru`: your notices, and strangers whose Telegram language is none of the three. |
 | `ALFRED_STATE` | `~/.local/state/alfred/state.json` | Written with mode 0600. |
-| `ALFRED_MAX_REPLIES_PER_DAY` | `20` | A ceiling on what is sent in your name. |
+| `ALFRED_MAX_REPLIES_PER_DAY` | `20`, or `200` with a business file | A ceiling on what is sent in your name. |
+| `ALFRED_BUSINESS` | none | Path to the business file: turns the desk on. |
 
 ## Running it isolated
 
@@ -70,7 +108,7 @@ DynamicUser=yes
 StateDirectory=alfred
 Environment=ALFRED_STATE=%S/alfred/state.json
 EnvironmentFile=/etc/alfred.env
-ExecStart=/usr/bin/python3 -I /opt/alfred/alfred.py
+ExecStart=/usr/bin/python3 -I /opt/alfred/alfred.py   # alfred_desk.py goes beside it
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=yes
@@ -92,6 +130,7 @@ If the process is down, Telegram keeps updates for 24 hours; older ones are gone
 - Per chat: the Telegram chat id, the verdict, the strike count, message times of the last minute and, while an answer is
   incomplete, up to 600 characters of it, erased with the verdict. A passed person's text waits in the outbox until you
   have received it. Chats that are neither yours nor passed are forgotten after 30 days.
+- With a business file, also per chat: the areas, dates and items asked about, and when it was answered.
 - The state file is not encrypted by the script: put it on an encrypted disk.
 - Telegram's [bot developer terms](https://telegram.org/tos/bot-developers) (5.4 for connected accounts) require saying
   what the bot does and keeping data to the minimum, with no third parties without permission. Write a privacy note for the
