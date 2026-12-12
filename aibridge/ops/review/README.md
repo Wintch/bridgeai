@@ -2,7 +2,8 @@
 
 Status: **step 1.** The receiver, the queue, the sticky comment, the commit status and the results store work and are tested against a fake
 Gitea. No check or model is enabled yet: the comment says "received". The checks (best-practice rules, then model reviews) come next and plug into
-`default_reviewer` in `review_hook.py`. Nothing here is deployed by default.
+`default_reviewer` in `review_hook.py`. Nothing here is deployed by default. How the results could become a score and thresholds (an idea to try in
+shadow mode, not built): `SCORING.md`.
 
 ## What it does
 
