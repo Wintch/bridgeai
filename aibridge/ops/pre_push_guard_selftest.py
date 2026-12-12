@@ -28,10 +28,12 @@ def stub(path, log, tag, code=0):
     os.chmod(path, 0o755)
 
 
-def run(guard, url, refs, allowed=None, scan_code=0, tests_code=0):
+def run(guard, url, refs, allowed=None, scan_code=0, tests_code=0, internal=("gitea.example.test",), full=False):
     """Run the guard in a fresh git repo; return (exit code, log lines, stderr)."""
     with tempfile.TemporaryDirectory() as d:
         subprocess.run(["git", "init", "-q", d], check=True)
+        for h in internal:
+            subprocess.run(["git", "-C", d, "config", "--add", "bridgeai.internalHosts", h], check=True)
         for a in (allowed or []):
             subprocess.run(["git", "-C", d, "config", "--add", "bridgeai.githubBranches", a], check=True)
         log = os.path.join(d, "calls.log")
@@ -42,6 +44,8 @@ def run(guard, url, refs, allowed=None, scan_code=0, tests_code=0):
         stdin = "".join(f"{lref} {lsha} {rref} {ZERO}\n" for lref, lsha, rref in refs)
         p = subprocess.run(["sh", guard, "origin", url], input=stdin, text=True, cwd=d, env=env, capture_output=True)
         lines = open(log).read().split("\n") if os.path.exists(log) else []
+        if full:
+            return p.returncode, [x for x in lines if x], p.stderr
         return p.returncode, [x.split()[0] for x in lines if x], p.stderr
 
 
@@ -84,6 +88,16 @@ def body(guard):
     check("internal remote: a failing privacy scan still blocks", rc == 1 and calls == ["scan"], f"{rc} {calls}")
     rc, calls, err = run(guard, GITEA, [("refs/tags/v1", SHA, "refs/tags/v1")])
     check("internal remote: tags go through", rc == 0, f"{rc} {calls}")
+    rc, calls, err = run(guard, GITEA, feat_ref(), internal=())
+    check("fails closed: an internal remote that is not configured is treated as public", rc == 1 and calls == [], f"{rc} {calls}")
+    rc, calls, err = run(guard, "git@gh-alias:example-org/example-repo.git", feat_ref(), internal=())
+    check("fails closed: an ssh alias for GitHub is public", rc == 1 and calls == [], f"{rc} {calls}")
+    rc, calls, err = run(guard, "git@gh-alias:example-org/example-repo.git", feat_ref())
+    check("fails closed: an alias that does not match a configured internal host is public", rc == 1 and calls == [], f"{rc} {calls}")
+    rc, calls, err = run(guard, GITHUB, main_ref(), full=True)
+    check("the scan is told which remote is being pushed to", rc == 0 and calls[0] == "scan --push origin", f"{rc} {calls}")
+    rc, calls, err = run(guard, GITHUB, feat_ref())
+    check("the refusal says how to fix it", "internalHosts" in err and "githubBranches" in err, err)
 
 
 body(GUARD)
@@ -93,7 +107,9 @@ src = open(GUARD).read()
 MUTATIONS = {
     "allow-list ignored": src.replace('[ "$ok" != 1 ]', 'false'),
     "internal remote runs the battery too": src.replace('[ "$public" = 1 ] && exec "$TESTS"', 'exec "$TESTS"'),
-    "scan failure ignored": src.replace('"$SCAN" --push || exit $?', '"$SCAN" --push'),
+    "scan failure ignored": src.replace('"$SCAN" --push "${1:-}" || exit $?', '"$SCAN" --push "${1:-}"'),
+    "scan not told the remote": src.replace('"$SCAN" --push "${1:-}"', '"$SCAN" --push'),
+    "unconfigured internal host is trusted": src.replace('public=1\nfor h', 'public=0\nfor h'),
     "prefix match instead of exact": src.replace('[ "refs/heads/$a" = "$rref" ]', 'case "$rref" in "refs/heads/$a"*) true;; *) false;; esac'),
     "deletes refused": src.replace('[ "$lsha" = "$zero" ] && continue', ':'),
     "default is open when nothing is configured": src.replace('|| allowed=main', '|| allowed="main feat/x"'),

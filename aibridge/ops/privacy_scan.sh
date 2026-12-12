@@ -1,7 +1,8 @@
 #!/bin/bash
 # Block personal data and secrets from ever reaching the public repo.
 #   privacy_scan.sh             staged changes (pre-commit hook)
-#   privacy_scan.sh --push      commits not on the remote yet (pre-push hook)
+#   privacy_scan.sh --push [REMOTE]  commits that REMOTE does not have yet (pre-push hook; REMOTE = the remote name git gives the
+#                               hook; without it: after the branch's upstream, or the whole history if it has none)
 #   privacy_scan.sh --tree      every tracked file as it is now
 #   privacy_scan.sh --history   every commit ever (content + author emails)
 #   privacy_scan.sh --msg FILE commit message file (commit-msg hook)
@@ -96,11 +97,13 @@ case "${1:-}" in
     done < <(git ls-files -z)
     names "tracked files" < <(git -c core.quotepath=off ls-files) ;;
   --push)
-    range="@{upstream}..HEAD"; git rev-parse -q --verify '@{upstream}' >/dev/null || range=HEAD
-    scan "commits to push" < <(git log -p --text --no-color --format= "$range")
-    scan "commit messages to push" < <(git log --format=%B "$range")
-    names "commits to push" < <(git -c core.quotepath=off log --name-only --format= "$range" | sort -u)
-    out=$(git log --format='%ae%n%ce' "$range" | others) && [ -n "$out" ] && \
+    if [ -n "${2:-}" ]; then range=(HEAD --not "--remotes=$2")        # what THIS remote lacks, whatever other remotes hold
+    elif git rev-parse -q --verify '@{upstream}' >/dev/null; then range=("@{upstream}..HEAD")
+    else range=(HEAD); fi
+    scan "commits to push" < <(git log -p --text --no-color --format= "${range[@]}")
+    scan "commit messages to push" < <(git log --format=%B "${range[@]}")
+    names "commits to push" < <(git -c core.quotepath=off log --name-only --format= "${range[@]}" | sort -u)
+    out=$(git log --format='%ae%n%ce' "${range[@]}" | others) && [ -n "$out" ] && \
       report "author/committer email of somebody else" "$out" ;;
   --history)
     scan "history" < <(git log --all -p --text --no-color --format=)

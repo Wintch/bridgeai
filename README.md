@@ -73,7 +73,7 @@ agent uses for tools; a **GPU host** is a machine that runs the media services.
 ## Test and deploy
 
 - **Test:** `aibridge/ops/run_selftests.sh` runs every offline selftest (fake hosts, fake ComfyUI, no GPU, about a
-  minute). The pre-push hook runs it too, with `aibridge/ops/privacy_scan.sh`.
+  minute). The pre-push hook runs `aibridge/ops/privacy_scan.sh` on every push and this battery only on a push to GitHub (see `AGENTS.md`, "Remotes").
 - **Deploy is by hand, by the operator** (the VM holds a copy, not a clone):
   - `AIBRIDGE_HOST=user@host aibridge/ops/redeploy_router.sh [stack ...]`: selftests, copies every file the image needs,
     tags the old image `prev-<date>`, builds, then recreates each sleeping stack and checks it runs the new image.

@@ -22,7 +22,7 @@ parallel containers) runs on the operator's machine; the Docker host only loads 
 `ops/pipeline.sh all` runs build and smoke and prints the guest and deploy commands: those two touch the Docker host and
 run only when the operator says so.
 
-The fast order for a commit is `ops/pipeline.sh prepare`, then `git push origin main` (the pre-push hook finds the battery's pass
+The fast order for a commit is `ops/pipeline.sh prepare`, then `git push origin main` (`origin` is GitHub; work branches go to the internal remote, see AGENTS.md "Remotes"; the pre-push hook finds the battery's pass
 remembered), then `ops/pipeline.sh deploy` (see "Prepare: the battery beside the build").
 
 ## Prepare: the battery beside the build
@@ -65,7 +65,7 @@ deploy). Arrows carry the protocol.
 ```mermaid
 flowchart LR
   subgraph SRC["Source"]
-    wt["working tree"] -->|"git push over SSH<br/>pre-push hook: privacy scan + every selftest"| gh[("public git origin, main")]
+    wt["working tree"] -->|"git push over SSH<br/>GitHub (main only): privacy scan + every selftest<br/>internal remote: privacy scan"| gh[("git remotes: GitHub main, internal all branches")]
     gh --> cw["clean worktree of main<br/>(one per deploy)"]
   end
   subgraph BM["Build machine"]
@@ -92,7 +92,7 @@ flowchart LR
 
 | Hop | Protocol | Auth | What moves |
 |---|---|---|---|
-| working tree → git origin | git over SSH | the operator's key; the pre-push hook blocks a privacy hit or a failing selftest | commits |
+| working tree → git origin | git over SSH | the operator's key; the pre-push hook blocks a privacy hit (every remote) or a failing selftest (GitHub) | commits |
 | BuildKit → registry | HTTPS (TLS with our CA) | basic auth, push account (password file, a throwaway client config) | only the layers the registry lacks |
 | registry → staging, registry → Docker host | HTTPS, pull **by digest** | basic auth, pull account | the new layers; the digest is the integrity check |
 | build machine → Docker host | SSH (`tar` stream, `scp`, remote commands) | the operator's key | ops scripts, units, files the Dockerfile copies |

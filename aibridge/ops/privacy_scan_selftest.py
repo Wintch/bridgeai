@@ -100,6 +100,37 @@ r = subprocess.run(["bash", f"{repo}/aibridge/ops/privacy_scan.sh", "--push"], c
                    env={**env, "PRIVATE_REPLACEMENTS": f"{repo}/missing.txt"}, cwd=repo)
 check("--push refuses to report clean without the private list", r.returncode == 2, r.stderr)
 
+# Two remotes: --push REMOTE scans what THAT remote lacks, even if another remote already holds it.
+repo2 = tempfile.mkdtemp()
+os.makedirs(f"{repo2}/aibridge/ops/lib")
+shutil.copy(f"{HERE}/privacy_scan.sh", f"{repo2}/aibridge/ops/privacy_scan.sh")
+shutil.copy(f"{HERE}/lib/private_pattern.sh", f"{repo2}/aibridge/ops/lib/private_pattern.sh")
+
+
+def git2(*a):
+    return subprocess.run(["git", "-C", repo2, *a], capture_output=True, text=True, env=env)
+
+
+def push_scan(*args):
+    return subprocess.run(["bash", f"{repo2}/aibridge/ops/privacy_scan.sh", "--push", *args], capture_output=True, text=True, env=env, cwd=repo2)
+
+
+git2("init", "-q", "-b", "main")
+open(f"{repo2}/a.txt", "w").write("clean\n")
+git2("add", "a.txt")
+git2("commit", "-q", "-m", "clean start")
+git2("update-ref", "refs/remotes/pub/main", "HEAD")
+git2("update-ref", "refs/remotes/inner/main", "HEAD")
+open(f"{repo2}/b.txt", "w").write("this has Zorblaxian in it\n")
+git2("add", "b.txt")
+git2("commit", "-q", "-m", "internal detail")
+check("--push REMOTE: a commit the remote lacks is scanned", push_scan("pub").returncode == 1)
+git2("update-ref", "refs/remotes/inner/main", "HEAD")
+check("--push REMOTE: a commit only the OTHER remote holds is still scanned for the public one", push_scan("pub").returncode == 1)
+check("--push REMOTE: nothing new for that remote, nothing to report", push_scan("inner").returncode == 0)
+check("--push REMOTE: a remote name nobody knows scans the whole history", push_scan("nobody").returncode == 1)
+shutil.rmtree(repo2)
+
 shutil.rmtree(repo)
 print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
 sys.exit(1 if fails else 0)
