@@ -41,7 +41,7 @@ os.environ.update(DAILY_AD_DIR=base, DAILY_AD_API_BASE=f"http://127.0.0.1:{srv.s
 spec = importlib.util.spec_from_file_location("da", os.path.join(HERE, "daily_ad.py"))
 da = importlib.util.module_from_spec(spec); spec.loader.exec_module(da)
 CONF = os.path.join(base, "ops", "ads.json")
-AD1 = {"id": "fate", "url": "https://michaelfate.example.com/", "title": {"es": "Arte oscuro hecho a mano", "en": "Handmade dark art", "ru": "Тёмное искусство"},
+AD1 = {"id": "site-a", "url": "https://site-a.example.com/", "title": {"es": "Arte oscuro hecho a mano", "en": "Handmade dark art", "ru": "Тёмное искусство"},
        "owner_stacks": ["mike"], "consent": "2026-11-08"}
 AD2 = {"id": "fletes", "url": "https://fletes.example.com/", "title": "Fletes y mudanzas", "consent": "2026-11-01"}
 
@@ -101,11 +101,11 @@ conf(ads=[dict(AD2, url="http://plain.example.com/")])
 rc, out = run("check")
 check("check refuses a non-https URL", ("plain https" in out, rc), (True, 1))
 conf()
-rc, out = run("test", "--stack", "ana", "--id", "fate")
+rc, out = run("test", "--stack", "ana", "--id", "site-a")
 st = json.load(open(os.path.join(base, "ops", "ads_state.json")))
 check("test sends now and does not use up the day", (rc, AD1["url"] in SENT[-1]["text"], "ana" in st), (0, True, False))
 rc, out = run("status")
-check("status lists the stacks and the next ad", ("ana:" in out and "next fate" in out), True)
+check("status lists the stacks and the next ad", ("ana:" in out and "next site-a" in out), True)
 
 srv.shutdown()
 print("daily_ad_selftest: " + ("FAILED: " + "; ".join(FAIL) if FAIL else "all ok"))
