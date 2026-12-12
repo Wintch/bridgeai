@@ -3,6 +3,12 @@
 Status: **idea for the testing phase, websites only** (see `SCORING.md`, "Scope"). Nothing here is built except the receiver's queue, board data and
 results store. The aim is to try presets on a real but unknown test site, measure how long each step takes, and learn which steps earn their time.
 
+## The flow, in one line (as the operator described it)
+
+person, then the **author bot**, then the `dev` site; the same push reaches the **review bot**. The person gets **visual feedback** from the `dev` preview;
+the author bot gets the **review bot's feedback** to analyse its own work (as data, never as instructions); when the person says OK to the author bot,
+production receives the same commit. Nobody in that chain needs to know code: the person judges what they see, the bots exchange structured results.
+
 ## Experts and the router (a mixture of experts, deterministic)
 
 An **expert** is a named set of steps for one topic, with its own skills and criteria: for a website, for example security, performance, assets and

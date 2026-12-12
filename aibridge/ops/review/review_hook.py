@@ -24,6 +24,7 @@ Config (never in git): JSON, mode 600:
   {"bind": "127.0.0.1:8671", "secret": "<same as the Gitea webhook, 32+ chars>", "gitea": "http://host:3000", "account": "<login of the review account>",
    "token_file": "/path/to/token (mode 600)", "repos": ["owner/repo", "owner/*"], "branches": ["dev", "dev/*"], "quiet_seconds": 90,
    "store": "/path/reviews.jsonl", "hold_file": "/path/review.hold", "ignore_own": false}
+"open_pr": {"dev": "main"}: when a push to dev finds no open pull request, open one into main (never merged by this code).
 "ignore_own": true drops every event whose sender is the review account (use it once that account also pushes branches, so its own pushes cannot
 loop); off by default because the account that pushes may be the same one that reviews.
 The token can also come from $REVIEW_GITEA_TOKEN. Logs: one JSON line per event; never a body, a comment, a signature, the token or a secret.
@@ -57,6 +58,7 @@ ATTEMPTS = 2
 ZERO_SHA = "0" * 40
 PR_ACTIONS = {"opened", "reopened", "synchronized", "synchronize"}
 MARKER = "code-review:v1:checks"
+PR_BODY = "Opened by the review bot so that its notes have a place. It reviews what is pushed to this branch and never merges."
 CONTEXT = "code-review"
 
 
@@ -104,6 +106,10 @@ def load_config(path=CONFIG):
     if not isinstance(q, int) or isinstance(q, bool) or not 0 <= q <= 3600:
         sys.exit(f"{path}: \"quiet_seconds\" must be an integer from 0 to 3600")
     cfg["quiet_seconds"] = q
+    op = cfg.get("open_pr", {})
+    if not isinstance(op, dict) or not all(isinstance(k, str) and isinstance(v, str) and G.BRANCH_RE.match(k) and G.BRANCH_RE.match(v) and k != v for k, v in op.items()):
+        sys.exit(f"{path}: \"open_pr\" must map a branch name to a different base branch name, e.g. {{\"dev\": \"main\"}}")
+    cfg["open_pr"] = op
     if not isinstance(cfg.get("ignore_own", False), bool):
         sys.exit(f"{path}: \"ignore_own\" must be true or false")
     cfg.setdefault("bind", "127.0.0.1:8671")
@@ -280,6 +286,15 @@ class Receiver:
             return
         try:
             pr = job["pr"] or self.gitea.find_pr(repo, branch)
+            base = self.cfg.get("open_pr", {}).get(branch)
+            if pr is None and base:
+                try:
+                    pr = self.gitea.open_pr(repo, branch, base, f"Review: {branch} to {base} (automatic)", PR_BODY)
+                    row["pr_opened"] = pr is not None
+                except G.GiteaError as exc:
+                    if not 400 <= exc.status < 500:     # a refusal (no difference between the branches, one already open) is not an error
+                        raise
+                    pr = self.gitea.find_pr(repo, branch)       # a race with a person who opened it first
             row["pr"] = pr
             if pr:
                 how, cid = self.gitea.upsert_comment(repo, pr, MARKER, G.render(MARKER, branch, sha, sections, took_s=took))

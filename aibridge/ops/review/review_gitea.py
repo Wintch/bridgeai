@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Gitea side of the code reviewer: a small API client and the text of the review comment. Standard library only.
 
-The client can do exactly five things on one Gitea (the address from the config, nothing else): list open pull requests, list the comments of
-one, create or edit a comment, and set a commit status. It never follows a redirect (the token would go with it), never reads more than
+The client can do exactly six things on one Gitea (the address from the config, nothing else): list open pull requests, open one (so that the
+comments have a place), list the comments of one, create or edit a comment, and set a commit status. It never follows a redirect (the token would go with it), never reads more than
 1 MB of answer, and has no method that merges, approves, pushes or deletes. Paths and methods are checked against an allow list before
 anything is sent. The token is sent only in the Authorization header and is never part of an error message or a log line.
 
@@ -30,6 +30,7 @@ ALLOWED = [
     ("GET", re.compile(r"^/repos/[^/]+/[^/]+/pulls$")),
     ("GET", re.compile(r"^/repos/[^/]+/[^/]+/issues/[0-9]{1,9}/comments$")),
     ("POST", re.compile(r"^/repos/[^/]+/[^/]+/issues/[0-9]{1,9}/comments$")),
+    ("POST", re.compile(r"^/repos/[^/]+/[^/]+/pulls$")),               # opens a pull request (never merges one: no /merge path is allowed)
     ("PATCH", re.compile(r"^/repos/[^/]+/[^/]+/issues/comments/[0-9]{1,12}$")),
     ("POST", re.compile(r"^/repos/[^/]+/[^/]+/statuses/[0-9a-f]{40}$")),
 ]
@@ -112,6 +113,19 @@ class Gitea:
             if head.get("ref") == branch and head_repo.lower() == repo.lower() and isinstance(pr.get("number"), int):
                 return pr["number"]
         return None
+
+    def open_pr(self, repo, head, base, title, body):
+        """Open a pull request from branch `head` into `base` of the SAME repository and return its number (None when Gitea does not say). Gitea refuses
+        with 4xx when the branches do not differ or one is already open: that is a GiteaError for the caller to treat as "no pull request"."""
+        _check_repo(repo)
+        for name in (head, base):
+            if not BRANCH_RE.match(name or ""):
+                raise ValueError("bad branch name")
+        if head == base:
+            raise ValueError("head and base are the same branch")
+        made = self._call("POST", f"/repos/{repo}/pulls", {"head": head, "base": base, "title": _clean(title, 200), "body": _clean(body, 1000)})
+        number = (made or {}).get("number")
+        return number if isinstance(number, int) and number > 0 else None
 
     def upsert_comment(self, repo, number, marker, body):
         """Create the comment carrying `marker`, or edit the one of this account that already has it. Returns ("created"|"updated", id)."""

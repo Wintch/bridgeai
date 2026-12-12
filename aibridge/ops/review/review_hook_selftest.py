@@ -47,7 +47,7 @@ class Fake:
 
     def __init__(self):
         self.calls, self.pulls, self.comments, self.statuses = [], [], {}, []
-        self.next_id, self.mode = 100, "ok"
+        self.next_id, self.mode, self.pr_mode = 100, "ok", "ok"
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -73,6 +73,12 @@ class Fake:
                     return self._send(200, fake.pulls[lo:lo + int(q.get("limit", 50))])
                 if self.command == "GET" and path.endswith("/comments"):
                     return self._send(200, fake.comments.get(int(parts[-2]), [])[lo:lo + int(q.get("limit", 50))])
+                if self.command == "POST" and path.endswith("/pulls"):
+                    if fake.pr_mode == "no-diff":
+                        return self._send(422, {"message": "no changes between the two branches"})
+                    fake.next_id += 1
+                    fake.pulls.append({"number": fake.next_id, "head": {"ref": body["head"], "repo": {"full_name": "org/site"}}, "title": body["title"], "body": body["body"]})
+                    return self._send(201, {"number": fake.next_id})
                 if self.command == "POST" and path.endswith("/comments"):
                     fake.next_id += 1
                     c = {"id": fake.next_id, "body": body["body"], "user": {"login": ACCOUNT}}
@@ -359,6 +365,46 @@ with contextlib.redirect_stdout(out):
         pass
     check("a stale hold file is removed when the receiver starts", (H.Receiver(dict(cfg), now=clock), not os.path.exists(hold))[1])
 
+    # ---- the reviewer opens the pull request its notes need (only where the config says so) ---------------------------------------
+    fake.pulls = []
+    fake.comments.clear()
+    opener = H.Receiver(dict(cfg, hold_file=None, open_pr={"dev": "main"}, quiet_seconds=0), now=clock)
+    n_pr = lambda: len([c for c in fake.calls if c["method"] == "POST" and c["path"].endswith("/pulls")])
+    before_pr = n_pr()
+    deliver(opener, push(after=SHA1))
+    opener.tick()
+    opened = [p for p in fake.pulls if p["head"]["ref"] == "dev"]
+    check("no open pull request on a mapped branch: the reviewer opens one (head dev, base main) and comments on it",
+          n_pr() == before_pr + 1 and len(opened) == 1 and fake.calls[[i for i, c in enumerate(fake.calls) if c["path"].endswith("/pulls") and c["method"] == "POST"][-1]]["body"]["base"] == "main"
+          and len(fake.comments.get(opened[0]["number"], [])) == 1, str(fake.pulls))
+    check("the pull request says it is automatic and does not merge", "automatic" in opened[0]["title"] and "never merges" in opened[0]["body"])
+    row = json.loads(open(store).read().splitlines()[-1])
+    check("the store says the pull request was opened by the review", row.get("pr_opened") is True and row["pr"] == opened[0]["number"], str(row))
+    n_before = n_pr()
+    deliver(opener, push(after=SHA2))
+    opener.tick()
+    check("the next push finds that pull request: no second one", n_pr() == n_before and len([p for p in fake.pulls if p["head"]["ref"] == "dev"]) == 1)
+    fake.pulls = []
+    fake.comments.clear()
+    fake.pr_mode = "no-diff"
+    n_st0, n_before = len(fake.statuses), n_pr()
+    deliver(opener, push(after=SHA3))
+    opener.tick()
+    check("Gitea refuses (no difference between the branches): no pull request, no comment, the status is still set, no retry loop",
+          n_pr() == n_before + 1 and not fake.comments and len(fake.statuses) == n_st0 + 1 and not opener.jobs
+          and json.loads(open(store).read().splitlines()[-1])["posted"] == "ok")
+    fake.pr_mode = "ok"
+    other = H.Receiver(dict(cfg, hold_file=None, open_pr={"dev": "main"}, branches=["dev", "dev/*"], quiet_seconds=0), now=clock)
+    n_before = n_pr()
+    deliver(other, push(ref="refs/heads/dev/x", after=SHA1))
+    other.tick()
+    check("a branch that is not in open_pr never gets a pull request", n_pr() == n_before)
+    plain = H.Receiver(dict(cfg, hold_file=None, quiet_seconds=0), now=clock)
+    deliver(plain, push(after=SHA2))
+    plain.tick()
+    check("without the open_pr setting the reviewer opens nothing", n_pr() == n_before)
+    rec.jobs.clear()
+
     # ---- a reviewer that breaks is a result -----------------------------------------------------------------------------------------
     def broken(job):
         raise RuntimeError("secret " + TOKEN)
@@ -388,6 +434,14 @@ for method, path in [("DELETE", "/repos/org/site/pulls"), ("POST", "/repos/org/s
     except G.GiteaError:
         refused = True
     check(f"the client refuses {method} {path} before sending anything", refused and len(fake.calls) == n0)
+for head, base in (("dev", "dev"), ("../x", "main"), ("dev", "a b"), ("", "main")):
+    n0 = len(fake.calls)
+    try:
+        gc.open_pr("org/site", head, base, "t", "b")
+        refused_pr = False
+    except ValueError:
+        refused_pr = True
+    check(f"open_pr refuses head={head!r} base={base!r} before sending anything", refused_pr and len(fake.calls) == n0)
 fake.mode = "redirect"
 n = len(fake.calls)
 try:
@@ -512,6 +566,8 @@ for k in ("gitea", "account", "store", "repos", "branches"):
     check(f"a config without \"{k}\" is refused", refused(write_cfg(f"no-{k}.json", {a: b for a, b in good.items() if a != k})))
 check("an empty list of repositories or a bad quiet time is refused", refused(write_cfg("e1.json", dict(good, repos=[]))) and refused(write_cfg("e2.json", dict(good, quiet_seconds=-1)))
       and refused(write_cfg("e3.json", dict(good, quiet_seconds=True))))
+check("open_pr must map a branch to a different base branch", refused(write_cfg("op1.json", dict(good, open_pr={"dev": "dev"}))) and refused(write_cfg("op2.json", dict(good, open_pr=["dev"])))
+      and refused(write_cfg("op3.json", dict(good, open_pr={"dev": "a b"}))) and not refused(write_cfg("op4.json", dict(good, open_pr={"dev": "main"}))))
 check("ignore_own must be a boolean", refused(write_cfg("io.json", dict(good, ignore_own="yes"))) and not refused(write_cfg("io2.json", dict(good, ignore_own=True))))
 check("a config that is not JSON is refused", refused(write_cfg("junk.json", "{nope")))
 if env is not None:

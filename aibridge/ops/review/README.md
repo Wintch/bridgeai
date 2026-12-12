@@ -19,7 +19,10 @@ review of the latest commit. The result goes to three places:
 3. one **line in the results store** (JSON lines: repository, branch, commit, reviewer, status, seconds, findings per check, whether it was posted).
    This is the table for comparing reviewers and models later; it holds no review text.
 
-With no open pull request there is no comment (Gitea has no comments on a bare commit): the status and the store line are still written.
+With no open pull request there is no comment (Gitea has no comments on a bare commit): the status and the store line are still written. The
+setting `"open_pr": {"dev": "main"}` lets the review open that pull request itself (branch `dev` into `main`, titled as automatic, saying it never
+merges) when a push to `dev` finds none; it is looked for first, so there is never a second one, and when Gitea refuses (no difference between the
+branches, for example right after production was advanced to `dev`) nothing is opened and the status is still set.
 
 ## Safety
 
@@ -30,8 +33,8 @@ With no open pull request there is no comment (Gitea has no comments on a bare c
   was already reviewed, or is being reviewed, is not queued again: Gitea sends a `push` and a `pull_request` event for one push.
 - `"ignore_own": true` drops every event whose sender is the review account. It is off by default because the account that pushes may be the
   same one that reviews (a comment or a status does not start a webhook by itself); turn it on once the review account also pushes branches.
-- The Gitea client has five calls (list pull requests, list and write comments, edit a comment, set a status) and checks method and path before
-  sending. No merge, no approval, no push, no delete. It does not follow redirects and never prints the token.
+- The Gitea client has six calls (list pull requests, open a pull request, list and write comments, edit a comment, set a status) and checks
+  method and path before sending. No merge, no approval, no push, no delete. It does not follow redirects and never prints the token.
 - Whatever a check or a model writes is cleaned to one line and cut before it becomes part of the comment: links, images, HTML, @mentions,
   #references, bare addresses, quotes and headings are defused, so repository text cannot become a clickable link or a notification.
 - A reviewer that raises or returns nothing usable becomes an `error` result; one broken review does not stop the service or the queue.
@@ -43,9 +46,12 @@ With no open pull request there is no comment (Gitea has no comments on a bare c
 
 ## Set up (operator steps)
 
-1. A Gitea account for the reviews and a token for it. Scopes: the one that allows commenting on issues and pull requests and the one that
-   allows setting commit statuses (in Gitea 1.21 the status needs write access to the repository, which is why it is a separate decision from the
-   comment). Give the account the least access that works; do not put it in any approval or merge list of a protected branch.
+1. A Gitea account for the reviews and a token for it. Scopes: the one that allows commenting on issues and pull requests, the one that allows
+   setting commit statuses and, for `open_pr`, the one that allows opening pull requests. In Gitea 1.21 these need write access to the repository
+   (the token scopes `write:issue` and `write:repository`), and a token with `write:repository` can also change code through the API, although this
+   client never calls it. So give the account the least access that works (a team with code on read and issues and pull requests on write rather
+   than a collaborator with write), keep its token only in the file of the config (mode 600), and do not put the account in any approval, merge or
+   push list of a protected branch. When the account is separated from the one that writes the change, the review account never needs to push.
 2. `ops/review/review_hook.json` from the example (mode 600), the token in its own file (mode 600), both outside git.
 3. A webhook on the repository or the organisation: URL `http://<this host>:<port>/gitea`, content type JSON, the same secret, events **Push** and
    **Pull request**. Gitea only posts to the hosts of `[webhook] ALLOWED_HOST_LIST` in its `app.ini`: add this host, and open the port to Gitea's
