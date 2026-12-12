@@ -14,7 +14,7 @@ Short rules. The long ones live in `aibridge/ops/PIPELINE.md` (build, test, depl
 ## Remotes: what goes where
 - **Internal remote** (the Gitea on the LAN, named `gitea`): takes every branch and tag. Push work there as often as you like: it is the backup of work in
   progress and where review happens. Only the privacy scan runs on that push.
-- **`origin` (GitHub, public)**: takes only `main` and the branches listed in `git config bridgeai.githubBranches` (default: `main`). The hook refuses any other
+- **`origin` (GitHub, public)**: takes only `main` and the branches listed in `git config bridgeai.githubBranches` (default: `main`; the usual setting is `main` and `release`). The hook refuses any other
   branch, then runs the privacy scan and every selftest. Deleting a remote branch is always allowed. `origin` stays the name of GitHub: the deploy gate checks `origin/main`.
 - Nothing reaches GitHub that was not first on the internal remote and passed the scan. Branches that hold internal documents stay on the internal remote.
 - Set up once per clone: `git remote add gitea <url>`, `git config --add bridgeai.internalHosts <a part of that url>` (a remote that does not match is
