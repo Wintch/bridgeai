@@ -4,6 +4,14 @@ Status: **idea, to be tried in shadow mode.** Nothing here decides anything toda
 writes a row per review; this page says how those rows could turn into a score, what a score may and may not do, and how to find out whether
 the whole concept is useful before it is allowed to block anything. Priority for now: advance in testing mode and collect evidence.
 
+## Scope: websites only, for now
+
+This reviewer is built **only for web code** (static sites, HTML, CSS, JavaScript, images, site configuration): its checks, its skills and its
+criteria are those of a website. Other kinds of code need other criteria and other tools (a reviewer of C code, with decompilers and binary
+analysis, is a different bot with a different skill set), so each kind gets its own set of steps, weights and thresholds, chosen by the
+repository, never shared by default. The step interface stays the same, so a second kind of reviewer is a new set of steps, not a new receiver.
+Nothing here should be read as a general-purpose code score.
+
 ## The idea
 
 Every check adds points: the scripted checks add some, each independent model review adds more. A change that reaches a threshold may go to

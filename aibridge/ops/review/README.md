@@ -1,5 +1,8 @@
 # Code review of pushed branches (Gitea webhook)
 
+Scope: built for **website** repositories first (the checks and criteria are those of web code). Other kinds of code would get their own steps and
+criteria later; see `SCORING.md`.
+
 Status: **step 1.** The receiver, the queue, the sticky comment, the commit status and the results store work and are tested against a fake
 Gitea. No check or model is enabled yet: the comment says "received". The checks (best-practice rules, then model reviews) come next and plug into
 `default_reviewer` in `review_hook.py`. Nothing here is deployed by default. How the results could become a score and thresholds (an idea to try in
