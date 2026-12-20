@@ -1,0 +1,8 @@
+{
+  "prompt": "Run in the terminal: hub revista . If the output says NOTHING NEW and has no section COULD NOT BE FETCHED, answer one short line saying that your sources had nothing new. Otherwise, write the morning magazine. ",
+  "run_words": "Run in the terminal",
+  "kept_words": "If the output says NOTHING NEW",
+  "digest_prompt": "Run in the terminal: hub digest --peek . Then write the magazine.",
+  "then_write": "Then write the magazine.",
+  "mark": "🕖 Scheduled · "
+}

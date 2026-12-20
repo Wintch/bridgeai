@@ -1,0 +1,20 @@
+{
+  "cannot_write": "no puede escribirle por este bot",
+  "tomorrow": "mañana",
+  "passed": "ya pasó",
+  "not_valid": "no válida",
+  "already_ended": "ya terminó",
+  "bad_path": "Ruta no válida",
+  "live_location": "ubicación en vivo",
+  "already_at": "Ya está a",
+  "finished": "terminó",
+  "failed": "falló",
+  "none_active": "No hay avisos activos",
+  "notice_a1": "✅ Aviso a1",
+  "notice_v1": "✅ Aviso v1",
+  "exists": "ya existe",
+  "block_word": "Avisos set",
+  "will_not_write": "no te voy a escribir",
+  "tell_admin": "Hay que avisarle al administrador",
+  "write_when_close": "Escribime cuando estés cerca"
+}

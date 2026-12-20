@@ -1,0 +1,346 @@
+{
+  "yes": [
+    "si",
+    "sí",
+    "dale",
+    "ok",
+    "acepto",
+    "mandalo",
+    "mandá",
+    "manda",
+    "enviá",
+    "envialo",
+    "claro",
+    "bueno",
+    "por",
+    "favor",
+    "gracias",
+    "siempre",
+    "y",
+    "lo",
+    "envíalo",
+    "mándalo",
+    "de",
+    "una"
+  ],
+  "strong_yes": [
+    "si",
+    "sí",
+    "dale",
+    "ok",
+    "claro"
+  ],
+  "but_no": [
+    "pero",
+    "no",
+    "nunca",
+    "mejor",
+    "aunque"
+  ],
+  "no_words": [
+    "no",
+    "nunca",
+    "gracias",
+    "por",
+    "favor",
+    "ahora",
+    "todavía",
+    "mejor",
+    "dejá",
+    "deja",
+    "ok",
+    "che"
+  ],
+  "refusal": [
+    "no",
+    "nunca"
+  ],
+  "continue": [
+    "seguir",
+    "seguimos",
+    "sigamos",
+    "sigue",
+    "continuar",
+    "continuá",
+    "continuemos",
+    "retomar",
+    "retomamos"
+  ],
+  "always": [
+    "siempre"
+  ],
+  "ask_cloud_filler": [
+    "por favor",
+    "che",
+    "hola",
+    "dale",
+    "bueno",
+    "ahora",
+    "ya",
+    "entonces",
+    "mejor"
+  ],
+  "ask_cloud_end": [
+    "para",
+    "por favor",
+    "ahora",
+    "ya",
+    "esta",
+    "este",
+    "esto",
+    "eso",
+    "y"
+  ],
+  "ask_cloud": [
+    "(?:us[aá]r?|utiliz[aá]r?|pas[aá](?:lo|me)?|mand[aá]lo|envi[aá]lo|respond[eé]|contest[aá])\\s+(?:(?:esto|eso|lo)\\s+)?(?:(?:con|en|por|a|desde)\\s+)?(?:la\\s+)?(?:nube|cloud)\\b"
+  ],
+  "negation": [
+    "no",
+    "nunca",
+    "jam[aá]s",
+    "sin",
+    "ni"
+  ],
+  "common_words": [
+    "el",
+    "la",
+    "los",
+    "las",
+    "que",
+    "qué",
+    "por",
+    "para",
+    "con",
+    "una",
+    "un",
+    "es",
+    "hola",
+    "gracias",
+    "cómo",
+    "como",
+    "puedo",
+    "podés",
+    "quiero",
+    "y"
+  ],
+  "letters": "[áéíóúñ¿¡]",
+  "share_commands": [
+    "compartir",
+    "feedback datos"
+  ],
+  "complaint_check": [
+    "\\b(chequeaste|revisaste|verificaste|probaste)\\b"
+  ],
+  "complaint_agreed": [
+    "\\bhabiamos quedado\\b",
+    "\\bquedamos en\\b",
+    "\\bya te (dije|pedi)\\b"
+  ],
+  "complaint_broken": [
+    "\\bno (abre|carga|funciona|anda)\\b",
+    "\\bsigue sin\\b",
+    "\\b(enlace|link) roto\\b"
+  ],
+  "complaint_didnt": [
+    "\\bno (lo )?hiciste\\b",
+    "\\bte olvidaste\\b"
+  ],
+  "complaint_again": [
+    "\\b(otra vez|de nuevo)\\b.*\\b(no|mal|error)\\b|\\b(no|mal|error)\\b.*\\b(otra vez|de nuevo)\\b"
+  ],
+  "dead_page": [
+    "no se puede acceder a este sitio",
+    "\\bp.gina no encontrada\\b"
+  ],
+  "media": "\\b(?:imagen(?:es)?|fotos?|videos?|clips?|archivos?|audios?|cancion(?:es)?|renders?|dibujos?|ilustracion(?:es)?|graficos?|subtitulos|retratos?|logos?|portadas?|animacion(?:es)?|gifs?|memes?)\\b",
+  "gap_negations": [
+    "no",
+    "nunca"
+  ],
+  "claims": [
+    [
+      "now",
+      "\\bse (?:esta|estan) (?:generando|creando|renderizando)\\b"
+    ],
+    [
+      "now",
+      "<media><gap>\\s+se (?:esta|estan) (?:preparando|procesando|descargando|enviando|mandando|haciendo)\\b"
+    ],
+    [
+      "now",
+      "\\bse (?:esta|estan) (?:preparando|procesando|descargando|enviando|mandando|haciendo)\\s+(?:\\S+\\s+){0,2}?<media>"
+    ],
+    [
+      "now",
+      "\\b(?:esta|estan) (?:generandose|creandose|renderizandose)\\b"
+    ],
+    [
+      "now",
+      "<media><gap>\\s+(?:esta|estan) (?:haciendose|preparandose|procesandose)\\b"
+    ],
+    [
+      "now",
+      "\\b(?:estoy|sigo) (?:generando|haciendo|creando|preparando|renderizando|armando|procesando|descargando|enviando|mandando)\\b"
+    ],
+    [
+      "now",
+      "<media><gap>\\s+(?:ya )?(?:esta|estan) en (?:marcha|proceso|cola)\\b"
+    ],
+    [
+      "now",
+      "\\b(?:lo|la|los|las) (?:tengo|puse) en (?:marcha|proceso|cola)\\b"
+    ],
+    [
+      "now",
+      "\\bya (?:lo|la|los|las) (?:estoy|empece|lance|arranque)\\b"
+    ],
+    [
+      "now",
+      "\\b(?:empece|comence|arranque) a (?:generar|hacer|crear|renderizar|preparar|procesar)\\b"
+    ],
+    [
+      "now",
+      "^\\W*(?:generando|renderizando|creando)\\b"
+    ],
+    [
+      "promise",
+      "\\bte (?:lo|la|los|las) (?:mando|envio|paso|mandare|enviare|pasare|hago llegar)\\b[^.!?\\n]{0,40}(?:\\bcuando\\b|\\ben cuanto\\b|\\bapenas\\b|\\bni bien\\b|\\ben un (?:rato|ratito|momento|minuto)\\b|\\benseguida\\b|\\bpronto\\b|\\ben breve\\b|\\ben (?:unos|pocos) minutos\\b)"
+    ],
+    [
+      "promise",
+      "\\b(?:en cuanto|apenas|cuando|ni bien) (?:este|esten) (?:list[oa]s?|terminad[oa]s?|hech[oa]s?)\\b[^.!?\\n]{0,30}\\bte (?:lo|la|los|las) (?:mando|envio|paso|mandare|enviare)\\b"
+    ],
+    [
+      "promise",
+      "\\b(?:te van a llegar|te va a llegar|te llegaran?|vas a recibir|recibiras)\\b[^.!?\\n]{0,40}(?:\\ben cuanto\\b|\\bapenas\\b|\\ben un (?:rato|momento|minuto)\\b|\\benseguida\\b|\\ben breve\\b|\\ben (?:unos|pocos) minutos\\b|\\bpronto\\b)"
+    ],
+    [
+      "promise",
+      "\\bya te (?:lo|la|los|las) (?:mando|envio|paso)\\b"
+    ],
+    [
+      "promise",
+      "\\bvoy a (?:generar|renderizar)\\w*"
+    ],
+    [
+      "promise",
+      "\\bvoy a (?:hacer|crear|preparar|mandar|enviar|pasar)\\w*\\s+(?:\\S+\\s+){0,3}?(?:\\d+\\b|<media>)"
+    ],
+    [
+      "promise",
+      "\\bte (?:lo|la|los|las) voy a (?:mandar|enviar|pasar|generar)\\b"
+    ],
+    [
+      "promise",
+      "\\bahora (?:te (?:lo|la|los|las) )?(?:genero|renderizo)\\b"
+    ],
+    [
+      "promise",
+      "\\bahora (?:te )?(?:hago|creo|preparo)\\b[^.!?\\n]{0,30}(?:\\d|<media>)"
+    ],
+    [
+      "promise",
+      "\\bahora te (?:lo|la|los|las) (?:mando|paso|envio)\\b"
+    ],
+    [
+      "past",
+      "\\bya te (?:lo|la|los|las) (?:mande|envie|pase)\\b"
+    ],
+    [
+      "past",
+      "\\bte (?:lo|la|los|las) (?:acabo de (?:mandar|enviar|pasar)|mande|envie)\\b"
+    ],
+    [
+      "past",
+      "\\bya te (?:llego|llegaron)\\b"
+    ],
+    [
+      "past",
+      "(?:^\\W*|[,:;]\\s*|<media><gap>\\s+)ya (?:esta|estan|fue|fueron) (?:enviad|mandad)[oa]s?\\b(?!\\s+por\\b)"
+    ]
+  ],
+  "claim_offers": [
+    "\\bsi (?:quer[ei]s|quieres|quiere|te parece|me confirm|me dec|lo aprob|dec[ei]s que)",
+    "\\bcuando (?:me )?(?:confirm|dig|apruebe|quieras|quer[ai]s|me avis|me pas)",
+    "\\b(?:quer[ei]s|quieres) que\\b",
+    "\\b(?:puedo|podria|podemos)\\b",
+    "\\b(?:avisame|decime|dime)\\b"
+  ],
+  "claim_negations": [
+    "\\bno",
+    "\\bnunca",
+    "\\btodavia no",
+    "\\baun no"
+  ],
+  "asked_before": [
+    "🔒 Para esto haría falta la nube: ",
+    "🔒 Sin nube: "
+  ],
+  "notice_heads": [
+    "Respondió la nube ("
+  ],
+  "home_notices": [
+    "⚓ Modo casa: la nube no responde ahora y contesta el modelo de casa, más limitado. Puedo charlar y responder preguntas cortas; lo que necesite herramientas queda para cuando vuelva la nube."
+  ],
+  "said_words": [
+    "de",
+    "del",
+    "al",
+    "lo",
+    "mi",
+    "mis",
+    "tu",
+    "tus",
+    "te",
+    "se",
+    "su",
+    "dame",
+    "haceme",
+    "hace",
+    "hacé",
+    "mandame",
+    "decime",
+    "necesito",
+    "quiero",
+    "dale",
+    "ahora",
+    "hoy",
+    "mañana",
+    "fotos",
+    "porfa",
+    "otra",
+    "otro",
+    "pero",
+    "esto",
+    "eso",
+    "ya",
+    "charla",
+    "sí",
+    "buenas",
+    "buenos",
+    "urgente",
+    "ayuda",
+    "sin",
+    "hay",
+    "muy",
+    "algo",
+    "nada",
+    "antes",
+    "contame",
+    "escribime",
+    "trabajo",
+    "este",
+    "esta",
+    "estos",
+    "estas",
+    "resumime",
+    "armame",
+    "buscame",
+    "pasame",
+    "mostrame",
+    "ayudame",
+    "generá",
+    "revisá",
+    "mirá"
+  ]
+}

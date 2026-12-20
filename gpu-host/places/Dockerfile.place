@@ -1,0 +1,44 @@
+# A person's own desktop "place": the webtop (XFCE in the browser, Selkies streaming) the operator already runs for himself, plus the things a person
+# who edits video and plays on the host asks for: Brave, the Telegram desktop client, and the whole environment in English.
+# DaVinci Resolve is NOT in this image: its installer needs a registration download (and Studio a USB key tied to one host), so it is a second
+# layer that the operator adds by hand (see PLACES.md, "Resolve").
+# Build: python3 -I ../lib/image_tag.py build bridgeai-place:latest --src . -- -f Dockerfile.place .  (dated tag + :prev; build-places.sh does it)   (the base tag is pinned in BASE; change it only on purpose)
+ARG BASE=lscr.io/linuxserver/webtop:debian-xfce
+FROM ${BASE}
+
+ENV LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_ALL=en_US.UTF-8
+
+USER root
+RUN set -eux; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends locales ca-certificates curl gnupg fonts-noto-core fonts-noto-color-emoji telegram-desktop; \
+    sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen; locale-gen en_US.UTF-8; update-locale LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8; \
+    curl -fsSLo /usr/share/keyrings/brave-browser-archive-keyring.gpg https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg; \
+    echo "deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main" > /etc/apt/sources.list.d/brave-browser-release.list; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends brave-browser; \
+    # the container runs with no-new-privileges, where Chromium's own sandbox cannot start: every launcher gets --no-sandbox (the container is the sandbox)
+    for f in /usr/share/applications/brave-browser.desktop /usr/share/applications/com.brave.Browser.desktop; do \
+      [ -f "$f" ] && sed -i 's#^\(Exec=[^ ]*brave-browser[^ ]*\)#\1 --no-sandbox#' "$f" || true; \
+    done; \
+    printf '#!/bin/sh\nexec /usr/bin/brave-browser --no-sandbox "$@"\n' > /usr/local/bin/brave; chmod 755 /usr/local/bin/brave; \
+    apt-get clean; rm -rf /var/lib/apt/lists/*
+
+# Resolve on Linux does not decode AAC audio, and the free edition may not decode H.264/H.265 either (check on the installed version): `to-resolve` makes a copy
+# it can read from whatever the person brought (a Telegram upload, a recording from the host), and `from-resolve` turns an export into an mp4 Telegram plays.
+RUN set -eux; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg vlc htop; apt-get clean; rm -rf /var/lib/apt/lists/*
+COPY bin/to-resolve bin/from-resolve /usr/local/bin/
+RUN chmod 755 /usr/local/bin/to-resolve /usr/local/bin/from-resolve
+
+# "Switch off desktop" inside the place (menu, and a desktop icon where the image has place-desktop-links): asks, then leaves a request file
+# that the gate reads from the host side (place_control.py apagar_requested). zenity asks (the games image had it through Steam; the base needs it).
+RUN set -eux; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends zenity; apt-get clean; rm -rf /var/lib/apt/lists/*
+# The words of place-apagar (and of place-load, in the games images) in the installation's languages: ../stage-lang.sh fills lang/ before the build.
+COPY lang/ /usr/local/share/aibridge/
+RUN chmod -R a+rX /usr/local/share/aibridge
+COPY place-apagar /usr/local/bin/place-apagar
+COPY place-apagar.desktop /usr/share/applications/place-apagar.desktop
+RUN chmod 755 /usr/local/bin/place-apagar && /usr/local/bin/place-apagar localize /usr/share/applications/place-apagar.desktop && command -v zenity
+
+# What this image needs from its host (../REQUIREMENTS.md; checked by ../host_caps.py). Last line on purpose: it changes no cached layer.
+LABEL org.bridgeai.requires='{"arch": "amd64", "cpu": "x86-64-v2", "gpu": "any"}'

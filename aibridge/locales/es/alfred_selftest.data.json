@@ -1,0 +1,15 @@
+{
+  "accented_answer": "La BRUJULA, soy Alex y quiero el cuarto",
+  "accented_word": "brújula",
+  "ask": "Hola. Soy Alfred, un asistente automático: no soy Sam. Para avisarle de tu mensaje, contame en una respuesta quién sos y qué necesitás, e incluí la palabra «girasol». Lo que contestes se lo paso a Sam.",
+  "no_name": "no soy la persona a la que le escribís",
+  "answer": "girasol, soy Alex y quiero alquilar el cuarto",
+  "passed": "Listo, se lo paso. Cuándo contesta depende de Sam; no puedo prometer plazos.",
+  "notice_start": "Alfred: alguien pasó el filtro.\nDe: Robin (id 5)\nEscribió (sin verificar, son sus palabras):\n> girasol",
+  "status": "Modo: reply. Activo.\nPreguntados: 0. Pasaron: 1. Retenidos: 0. Bloqueados: 0. Tuyos: 0. Avisos sin entregar: 0.",
+  "spam": [
+    "ganancia garantizada para vos",
+    "ingresos pasivos ya",
+    "ganá dinero hoy"
+  ]
+}

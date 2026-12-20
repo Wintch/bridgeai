@@ -1,0 +1,6 @@
+{
+  "system": "",
+  "escalate": "",
+  "rules": "latest|today|now|script|code|weather|news|20(2[4-9]|3\\d)",
+  "cases": []
+}

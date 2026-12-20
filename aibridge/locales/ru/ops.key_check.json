@@ -1,0 +1,17 @@
+{
+  "⚠️ Some keys stopped working": "⚠️ Часть ключей перестала работать",
+  "Paste a new key on the keys page (/keys/) or tell the operator.": "Вставьте новый ключ на странице ключей (/keys/) или сообщите оператору.",
+  "⚠️ Keys that stopped working:": "⚠️ Ключи перестали работать:",
+  "Until they are renewed, that does not work. You can paste a new one on the keys page (/keys/).": "Пока ключ не заменят, это не работает. Новый ключ можно вставить на странице ключей (/keys/).",
+  "saved keys: ": "сохранённые ключи: ",
+  "container environment": "окружение контейнера",
+  "web voice (Open WebUI)": "голос в веб-интерфейсе (Open WebUI)",
+  "{label} …{last4} ({places}): {detail}. Effect: {effect}.": "{label} …{last4} ({places}): {detail}. Последствие: {effect}.",
+  "the main model does not answer": "основная модель не отвечает",
+  "the Gemini backup fails": "не работает резервная модель Gemini",
+  "the Hugging Face backup fails": "не работает резервная модель Hugging Face",
+  "the OpenRouter backup fails": "не работает резервная модель OpenRouter",
+  "the Token Harbor backup fails": "не работает резервная модель Token Harbor",
+  "voice notes are not understood": "не распознаются голосовые сообщения",
+  "Groq (speech to text)": "Groq (распознавание речи)"
+}

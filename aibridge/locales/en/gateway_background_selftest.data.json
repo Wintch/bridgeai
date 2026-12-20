@@ -1,0 +1,50 @@
+{
+  "queued_first": "✅ Queued (b1). It is the next one out.",
+  "once_when_all": "once, when all of them are done",
+  "we_go_on": "we go on",
+  "one_ahead": "1 ahead of it.",
+  "cannot_write": "I cannot write to you on my own",
+  "tasks_each_line": "Background tasks: I tell you about each one when it is done",
+  "each_promise": "I tell you about each one when it is done.",
+  "tasks_words": [
+    [
+      [
+        "at",
+        "end"
+      ],
+      "al_final"
+    ],
+    [
+      [
+        "each"
+      ],
+      "cada"
+    ]
+  ],
+  "bad_value": "Not a valid value",
+  "tasks_once_line": "Background tasks: I tell you once, when all of them are done",
+  "list_head": "Background tasks (6 in progress, today 6/300):",
+  "queued_line": "• b1 · queued · find cheap flights",
+  "b1_still_queued": "Task b1 is still queued.",
+  "b1_more": "(continues: gateway background show b1 --from 3000)",
+  "b2_cancelled": "Task b2 was cancelled: there is no result.",
+  "not_found": "I did not find that task.",
+  "already_done": "That task has already finished.",
+  "fifty_waiting": "50 tasks are already",
+  "max_fifty": "maximum is 50",
+  "will_tell": "I tell you",
+  "still_queued": "is still queued",
+  "no_notices": "there are no notices",
+  "old_fixed_phrase": "queued, I will tell you",
+  "duplicate": "That same task was already queued (b1).",
+  "task": "a task in Russian",
+  "queued_head": "✅ Queued (b",
+  "setting_line": "Background tasks:",
+  "no_promise": "I do not promise you notices",
+  "b3_line": "• b3 · queued · trip · with alias",
+  "whole_batch": "the whole batch \"trip\"",
+  "continues_word": "continues:",
+  "daily_summary": "daily summary",
+  "will_tell_lower": "I tell you",
+  "no_answer": "does not answer"
+}

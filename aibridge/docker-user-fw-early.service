@@ -1,0 +1,17 @@
+# The DOCKER-USER and INPUT rules before Docker starts, so containers that restart at boot are never published without them.
+# docker-user-fw.service (next to this file) runs after Docker and adds what needs Docker's networks. System unit (needs root):
+#   sudo install -m 755 ~/aibridge/docker-user-fw.sh /usr/local/sbin/docker-user-fw.sh
+#   sudo install -m 644 ~/aibridge/docker-user-fw-early.service /etc/systemd/system/docker-user-fw-early.service
+#   sudo systemctl daemon-reload && sudo systemctl enable docker-user-fw-early.service
+# RequiredBy: if these rules cannot be loaded (a broken /etc/default/aibridge-fw), Docker does not start: closed, not open.
+[Unit]
+Description=Firewall rules that are there before Docker starts any container
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/docker-user-fw.sh --early
+
+[Install]
+RequiredBy=docker.service

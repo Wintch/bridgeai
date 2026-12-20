@@ -1,0 +1,7 @@
+{
+  "effect": "Consecuencia",
+  "pool": "teclas guardadas: ",
+  "env": "entorno del contenedor",
+  "title": "⚠️ Hay claves que dejaron de funcionar",
+  "line": "Groq (voz a texto) …1234 (entorno del contenedor): HTTP 401. Consecuencia: no se entienden las notas de voz."
+}

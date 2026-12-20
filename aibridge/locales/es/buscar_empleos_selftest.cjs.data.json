@@ -1,0 +1,22 @@
+{
+  "required_term": "capacitación",
+  "required_unaccented": "Ofrecemos capacitacion",
+  "short_term": "pub",
+  "long_term": "atencion al publico",
+  "long_title": "Encargado de Atención al Público",
+  "acronym_title": "Anfitrión VIP/Eventos",
+  "digits_title": "Chofer 4x4 con experiencia",
+  "inside_words": "Barista, embarque y portuario, Barcelona",
+  "closed_ad": "Oferta finalizada.",
+  "closed_stem": "finalizad",
+  "posting_sentence": "Preparás entradas y platos principales.",
+  "similar_heading": "Ofertas de empleo similares",
+  "ago_two_weeks": "Publicado hace 2 semanas",
+  "ago_one_month": "Publicado hace un mes",
+  "yesterday": "Publicado ayer",
+  "today": "Publicado hoy",
+  "ai_banned": [
+    "Ilustrador 2D. Trabajo sin IA generativa.",
+    "No aceptamos el uso de inteligencia artificial."
+  ]
+}

@@ -1,0 +1,711 @@
+# syntax=docker/dockerfile:1
+# App layer only -- the system package set and pinned tools live in
+# Dockerfile.hermes-agent-base (split out; see that file's header).
+# This keeps the common case (editing a SKILL_*.md, start_hermes.sh, or
+# bumping the commit pin below) from re-running the ~2min apt step every
+# time. Build the base at least once before this:
+#   docker build -f Dockerfile.hermes-agent-base -t aibridge-hermes-base:latest .
+FROM aibridge-hermes-base:latest
+# Pinned to an exact commit (release v0.23.5, the commit the tag points to), not
+# "whatever Nous currently serves as latest" -- supply-chain hardening:
+# a hijacked maintainer account publishing a malicious update can't reach
+# the Hermes CODE of this build until the pin is deliberately bumped by hand.
+# The installer is vendored as hermes-install.sh (the copy from the pinned commit, scripts/install.sh) instead of being fetched
+# live: the live script changes silently on Nous's server, and the commit pin does not cover it. HERMES_INSTALL_SHA256 is mandatory and defaults to the vendored file's sha256; the build
+# fails if the file differs. To bump: `git show <commit>:scripts/install.sh > hermes-install.sh`, review the diff, update
+# this sha and the --commit below together. install.sh only requires the commit to be an ancestor of origin/main and does no
+# signature check, so the trust is TLS plus the 40-hex commit SHA (use the commit, not the tag object).
+# Browser and computer use are NOT skipped (--skip-browser/--skip-computer-use would save ~364 MB): browser_exec is in use
+# (SOUL_bridgeai.md, SKILL_browser_exec.md, patches/browser_exec_hint.py) and its launcher runs Hermes's own packaged Chromium
+# from /root/.hermes/tools/chromium-* (hermes_cli/browser_runtime.py: pm's Chromium first; the "baked path" file is written
+# only by upstream's own Dockerfile, and browser.executable_path is not set here). Revisit if browser_exec is pointed at /opt/ms-playwright.
+# Cache mounts for the installer's own Python (uv) and Node package
+# downloads -- speeds up future commit-pin bumps, since most dependency
+# versions stay the same between two nearby commits and won't need
+# re-fetching from PyPI/npm each time. Harmless if a path guess is wrong
+# (just an unused empty cache dir, no effect on the install itself).
+ARG HERMES_INSTALL_SHA256=c73dad4dcf7c9ecadb98578e28cc763d23d7be3fa1b513545319038795493214
+COPY hermes-install.sh /tmp/hermes-install.sh
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    --mount=type=cache,target=/root/.npm,sharing=locked \
+    set -e; \
+    echo "$HERMES_INSTALL_SHA256  /tmp/hermes-install.sh" | sha256sum -c -; \
+    bash /tmp/hermes-install.sh --commit a428f5344f777ccafe389c79d5b09384abef1437; \
+    rm -f /tmp/hermes-install.sh; \
+    rm -rf /root/.hermes/cache/uv /root/.hermes/cache/pnpm /root/.local/share/uv
+# ^ dead weight removed in the same layer that creates it, so the image really shrinks: the installer's uv cache
+# (/root/.hermes/cache/uv, ~300 MB) is a second copy of every Python wheel (the venv holds real copies, no symlink into it, and
+# vulnerability scanners report the cached copies too), cache/pnpm (~400 MB) and the bootstrap Python in
+# /root/.local/share/uv (~100 MB). `hermes --version`, `pm doctor`, venv imports and the patch targets work without them.
+ENV PATH="/root/.local/bin:${PATH}"
+# Since v0.21.6 Telegram is not in the `all` extra (still true at v0.23.4); it is installed "on first use", which silently fails at
+# gateway start: "Platform 'Telegram' requirements not met". Bake python-telegram-bot into the venv at build time.
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    hermes pm install --extra telegram \
+    && rm -rf /root/.hermes/cache/uv
+# Security overrides (security-overrides.txt): certifi (newer than the version Hermes pins) is replaced in every Hermes
+# environment with a hashed wheel, --no-deps; Hermes itself pins PyJWT 2.15.1, so only a floor is asserted for it. The build fails if
+# a venv does not end up on these versions or `hermes` no longer starts. uv comes from Hermes's own tools folder (the newest one); the
+# venvs have no pip. The telegram install leaves two venv generations under installs/*/environments and the old one has no
+# python-telegram-bot, so telegram is asserted only in the venv the launcher selects (installs/*/facts.json, packages.venv.environment).
+COPY security-overrides.txt /tmp/security-overrides.txt
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    set -e; \
+    UV=$(ls -d /root/.hermes/tools/uv-*/uv | sort -V | tail -1); n=0; \
+    for v in /root/.hermes/installs/*/environments/*/venv; do \
+      [ -x "$v/bin/python" ] || continue; \
+      "$UV" pip install -q --python "$v/bin/python" --require-hashes --no-deps -r /tmp/security-overrides.txt; \
+      "$v/bin/python" -c "import jwt, certifi; assert tuple(int(x) for x in jwt.__version__.split('.')[:3]) >= (2, 15, 1) and certifi.__version__ == '2026.10.23', (jwt.__version__, certifi.__version__)"; \
+      n=$((n + 1)); \
+    done; \
+    [ "$n" -ge 1 ]; \
+    for f in /root/.hermes/installs/*/facts.json; do \
+      sel=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['packages']['venv']['environment'])" "$f"); \
+      "$sel/bin/python" -c "import telegram; assert telegram.__version__ == '22.8', telegram.__version__"; \
+    done; \
+    hermes --version > /dev/null; \
+    rm -rf /root/.hermes/cache/uv /tmp/security-overrides.txt
+# Code reading and making for `gateway qr`: zxing-cpp, OpenCV contrib (WeChat QR, alignment), segno and
+# reedsolo (the grid reader's soft decoding),
+# pinned by hash, --no-deps, into /opt/qrlibs with a copy of the image's numpy (2.2 on trixie; opencv 4.10 accepts it, the build's QR round trip checks): gateway
+# qr puts that directory first, so a `pip install` the agent runs into the system Python cannot replace them (plain OpenCV
+# installed over OpenCV contrib makes gateway qr crash). The WeChat QR models are the ones
+# opencv_contrib 4.10 pins (commit and md5 in modules/wechat_qrcode/CMakeLists.txt), checked here by sha256. The last
+# step makes a QR, reads it back with both readers and fails the build if either cannot. About 160 MB in this layer.
+COPY qr-requirements.txt /tmp/qr-requirements.txt
+RUN set -e; \
+    pip install --no-cache-dir --break-system-packages --no-deps --require-hashes --target /opt/qrlibs -r /tmp/qr-requirements.txt; \
+    cp -a "$(python3 -c 'import numpy, os; print(os.path.dirname(numpy.__file__))')" /opt/qrlibs/; \
+    mkdir -p /opt/wechat_qrcode; cd /opt/wechat_qrcode; \
+    B=https://raw.githubusercontent.com/WeChatCV/opencv_3rdparty/a8b69ccc738421293254aec5ddb38bd523503252; \
+    for f in detect.prototxt detect.caffemodel sr.prototxt sr.caffemodel; do curl -fsSL -o "$f" "$B/$f"; done; \
+    printf '%s\n' \
+      "e8acfc395caf443a47f15686a9b9207b36cb8f7e6ceb8fbaf6466665e68a9466  detect.prototxt" \
+      "cc49b8c9babaf45f3037610fe499df38c8819ebda29e90ca9f2e33270f6ef809  detect.caffemodel" \
+      "8ae41acba97e8b4a8e741ee350481e49b8e01d787193f470a4c95ee1c02d5b61  sr.prototxt" \
+      "e5d36889d8e6ef2f1c1f515f807cec03979320ac81792cd8fb927c31fd658ae3  sr.caffemodel" | sha256sum -c -; \
+    python3 -c "import sys; sys.path.insert(0, '/opt/qrlibs'); import cv2, numpy, reedsolo, segno, zxingcpp; \
+assert all(m.__file__.startswith('/opt/qrlibs/') for m in (cv2, numpy, reedsolo, segno, zxingcpp)), 'qrlibs'; segno.make('https://example.org/qr-build', error='m').save('/tmp/q.png', scale=4); \
+img = cv2.imread('/tmp/q.png', 0); m = ['/opt/wechat_qrcode/' + f for f in ('detect.prototxt', 'detect.caffemodel', 'sr.prototxt', 'sr.caffemodel')]; \
+assert [r.text for r in zxingcpp.read_barcodes(img)] == ['https://example.org/qr-build'], 'zxing'; \
+assert list(cv2.wechat_qrcode_WeChatQRCode(*m).detectAndDecode(img)[0]) == ['https://example.org/qr-build'], 'wechat'; print('qr readers ok')"; \
+    rm -f /tmp/q.png /tmp/qr-requirements.txt
+# Word, Excel and PowerPoint for Hermes's bundled office skill (productivity/microsoft-office from v0.23; office pack, the stacks that
+# have it decide by pack): openpyxl, python-docx, python-pptx and their pure-Python dependencies pinned by hash into the system Python
+# its scripts run with, so the skill never builds a venv from the network (lazy installs are off too). No LibreOffice: recalculated
+# formula results and old-format conversion stay unavailable. The build writes a workbook, a document and a deck and reads them back.
+COPY office-requirements.txt /tmp/office-requirements.txt
+RUN set -e; \
+    pip install --no-cache-dir --break-system-packages --no-deps --require-hashes -r /tmp/office-requirements.txt; \
+    python3 -c "import openpyxl; wb = openpyxl.Workbook(); wb.active['A1'] = 'ok'; wb.save('/tmp/x.xlsx'); \
+assert openpyxl.load_workbook('/tmp/x.xlsx').active['A1'].value == 'ok', 'openpyxl'; print('openpyxl', openpyxl.__version__)"; \
+    python3 -c "import docx, pptx; d = docx.Document(); d.add_paragraph('ok'); d.save('/tmp/x.docx'); \
+assert docx.Document('/tmp/x.docx').paragraphs[0].text == 'ok', 'docx'; p = pptx.Presentation(); p.slides.add_slide(p.slide_layouts[5]).shapes.title.text = 'ok'; p.save('/tmp/x.pptx'); \
+assert pptx.Presentation('/tmp/x.pptx').slides[0].shapes.title.text == 'ok', 'pptx'; print('docx and pptx ok')"; \
+    rm -f /tmp/x.docx /tmp/x.pptx; \
+    rm -f /tmp/x.xlsx /tmp/office-requirements.txt
+# languages (locales/README.md): one folder per language, English is the source text in the code; aibridge_lang.py is loaded by path
+COPY aibridge_lang.py /usr/local/lib/aibridge/aibridge_lang.py
+COPY locales/ /usr/local/share/aibridge/locales/
+# Local patch to Hermes's Telegram adapter: big files go through
+# disk instead of RAM, and the media-send timeouts become env-configurable.
+# The script aborts the build if the pinned Hermes code no longer matches, so
+# bumping the commit pin above forces a conscious re-check of the patch.
+COPY patches/telegram_large_files.py /tmp/telegram_large_files.py
+RUN python3 /tmp/telegram_large_files.py /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py /root/.hermes/hermes-agent/plugins/platforms/telegram/telegram_media_flood.py \
+    && rm /tmp/telegram_large_files.py
+# Second patch: the adapter ignored round videos (video notes).
+COPY patches/telegram_video_note.py /tmp/telegram_video_note.py
+RUN python3 /tmp/telegram_video_note.py /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && rm /tmp/telegram_video_note.py
+# Patch: a voice note the person replies to / forwards is transcribed (it only arrived as a path).
+COPY patches/telegram_replied_audio.py /tmp/telegram_replied_audio.py
+RUN python3 /tmp/telegram_replied_audio.py /root/.hermes/hermes-agent/plugins/platforms/telegram/telegram_media_fetch.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/telegram_media_fetch.py \
+    && rm /tmp/telegram_replied_audio.py
+# Third patch: a model that can see gets images natively; auxiliary.vision only for the others.
+COPY patches/vision_native_first.py /tmp/vision_native_first.py
+RUN python3 /tmp/vision_native_first.py /root/.hermes/hermes-agent/agent/image_routing.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/image_routing.py \
+    && rm /tmp/vision_native_first.py
+# A picture sent with no words carries a note that is plainly automatic, not "What do you see in this image?" in the person's
+# name: that English question decided the reply language (router note, then the model). After vision_native_first (same file).
+COPY patches/image_default_caption.py /tmp/image_default_caption.py
+RUN python3 /tmp/image_default_caption.py /root/.hermes/hermes-agent/agent/image_routing.py /root/.hermes/hermes-agent/gateway/session_api_media.py \
+        /root/.hermes/hermes-agent/tui_gateway/session_history.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/image_routing.py /root/.hermes/hermes-agent/gateway/session_api_media.py \
+        /root/.hermes/hermes-agent/tui_gateway/session_history.py \
+    && rm /tmp/image_default_caption.py
+# Fourth patch: the /model menu's home row ("Custom endpoint", local-first) routed to the first custom_providers row.
+COPY patches/home_row_custom.py /tmp/home_row_custom.py
+RUN python3 /tmp/home_row_custom.py /root/.hermes/hermes-agent/hermes_cli/model_switch.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/hermes_cli/model_switch.py \
+    && rm /tmp/home_row_custom.py
+# Fifth patch: a MEDIA directive that cannot be delivered (a model invented the path) is told to the person.
+COPY patches/media_missing_notice.py /tmp/media_missing_notice.py
+RUN python3 /tmp/media_missing_notice.py /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && rm /tmp/media_missing_notice.py
+# A MEDIA directive for a file already delivered earlier in the conversation is not sent again (a model summing up can repeat a
+# whole batch of pictures), unless the person asks for it again.
+COPY patches/media_resend_dedupe.py /tmp/media_resend_dedupe.py
+RUN python3 /tmp/media_resend_dedupe.py /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && rm /tmp/media_resend_dedupe.py
+# A voice message that could not be transcribed: the model is told it has not heard it and to say so to the person.
+COPY patches/voice_untranscribed_notice.py /tmp/voice_untranscribed_notice.py
+RUN python3 /tmp/voice_untranscribed_notice.py /root/.hermes/hermes-agent/gateway/run_inbound_transcription.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_inbound_transcription.py \
+    && rm /tmp/voice_untranscribed_notice.py
+# Seventh patch: the inbound video note names `gateway video` (a model used vision_analyze on an mp4 and gave up).
+COPY patches/video_hint.py /tmp/video_hint.py
+RUN python3 /tmp/video_hint.py /root/.hermes/hermes-agent/gateway/run_inbound.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_inbound.py \
+    && rm /tmp/video_hint.py
+# Eighth patch: a `type: exec` quick command gets the words typed after it (/lang ru, /voz auto).
+COPY patches/quick_command_args.py /tmp/quick_command_args.py
+RUN python3 /tmp/quick_command_args.py /root/.hermes/hermes-agent/gateway/run_inbound_hooks.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_inbound_hooks.py \
+    && rm /tmp/quick_command_args.py
+# our quick and plugin commands (/jobs, /sleep, /health, /manual...) run while the agent is answering; Hermes's busy path only knew its own
+# built-ins and handed ours to the model as text (two gates: the adapter's busy guard in platforms/base.py and the busy fast-path in run_inbound.py).
+COPY patches/busy_own_commands.py /tmp/busy_own_commands.py
+RUN python3 /tmp/busy_own_commands.py /root/.hermes/hermes-agent/gateway/run_inbound.py /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_inbound.py /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && rm /tmp/busy_own_commands.py
+# Operator rule: no scheduled job may run more often than every 5 minutes (AIBRIDGE_CRON_MIN_MINUTES overrides, 0 = off).
+COPY patches/cron_min_interval.py /tmp/cron_min_interval.py
+RUN python3 /tmp/cron_min_interval.py /root/.hermes/hermes-agent/cron/jobs.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/cron/jobs.py \
+    && rm /tmp/cron_min_interval.py
+# The API server's request cap comes from AIBRIDGE_API_MAX_REQUEST_MB (default 32) instead of a fixed 10 MB: a photo attached in the web chat travels as base64 inside the request.
+COPY patches/api_max_request.py /tmp/api_max_request.py
+RUN python3 /tmp/api_max_request.py /root/.hermes/hermes-agent/gateway/platforms/api_server.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/api_server.py \
+    && rm /tmp/api_max_request.py
+# A web chat's earlier photos never travel again: only the last user message keeps its inline images, the earlier ones become a line naming
+# their file under /openwebui-uploads, BEFORE the request cap applies (Open WebUI resends every photo of a chat in every request, so
+# a dozen photos push every later message over the cap: HTTP 413). After api_max_request.py: it anchors on that patch's line.
+COPY patches/api_old_images.py /tmp/api_old_images.py
+RUN python3 /tmp/api_old_images.py /root/.hermes/hermes-agent/gateway/platforms/api_server.py /root/.hermes/hermes-agent/gateway/platforms/api_server_openai_routes.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/api_server.py /root/.hermes/hermes-agent/gateway/platforms/api_server_openai_routes.py \
+    && rm /tmp/api_old_images.py
+# A parked MCP server (first connection failed) is probed again every 5 min at most, as on v0.21.6: v0.23 backs off up to an hour, and our
+# media MCP servers sit on a GPU host that sleeps when idle, so after it wakes the tools could stay missing that long.
+COPY patches/mcp_parked_probe_cap.py /tmp/mcp_parked_probe_cap.py
+RUN python3 /tmp/mcp_parked_probe_cap.py /root/.hermes/hermes-agent/tools/mcp_tool.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/mcp_tool.py \
+    && rm /tmp/mcp_parked_probe_cap.py
+# execute_code runs the image's system Python, where every library the skills need is baked in by hash (office, PDF, images), instead
+# of Hermes's own interpreter, which has none of them (writing a workbook there fails and the model falls back to pip and venvs).
+ENV AIBRIDGE_CODE_PYTHON=/usr/bin/python3
+COPY patches/code_python.py /tmp/code_python.py
+RUN python3 /tmp/code_python.py /root/.hermes/hermes-agent/tools/code_execution_env.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/code_execution_env.py \
+    && rm /tmp/code_python.py
+# execute_code runs with no approval on every platform (a deliberate choice: the people using it do not read Python, and a web
+# turn cannot show the prompt at all, so it would be refused every time). A flagged terminal command from inside the script still meets
+# its own guard. AIBRIDGE_CODE_APPROVAL=ask in a stack's compose environment brings the whole-script prompt back for that stack.
+ENV AIBRIDGE_CODE_APPROVAL=auto
+COPY patches/code_auto_approve.py /tmp/code_auto_approve.py
+RUN python3 /tmp/code_auto_approve.py /root/.hermes/hermes-agent/tools/approval.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/approval.py \
+    && rm /tmp/code_auto_approve.py
+# Ninth patch: messages carry `[reply in Russian]` when the person chose a reply language with /settings language.
+COPY patches/reply_language.py /tmp/reply_language.py
+RUN python3 /tmp/reply_language.py /root/.hermes/hermes-agent/gateway/message_timestamps.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/message_timestamps.py \
+    && rm /tmp/reply_language.py
+# Tenth patch: one model call's visible text is cut at 40k chars (a model stuck in a loop writes hundreds of thousands, for hours).
+COPY patches/runaway_text_cap.py /tmp/runaway_text_cap.py
+RUN python3 /tmp/runaway_text_cap.py /root/.hermes/hermes-agent/agent/repetition_guard.py \
+        /root/.hermes/hermes-agent/agent/chat_completion_helpers.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/repetition_guard.py \
+        /root/.hermes/hermes-agent/agent/chat_completion_helpers.py \
+    && rm /tmp/runaway_text_cap.py
+# Eleventh patch: a Telegram reply above 12k chars goes as a preview + reply.md, not as N messages (flood ban).
+COPY patches/telegram_long_reply_file.py /tmp/telegram_long_reply_file.py
+RUN python3 /tmp/telegram_long_reply_file.py /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && rm /tmp/telegram_long_reply_file.py
+# Twelfth patch: where nobody can approve (web chat, cron) a flagged action is denied at once, pointing to Telegram.
+COPY patches/approvals_no_ask_bridge.py /tmp/approvals_no_ask_bridge.py
+RUN python3 /tmp/approvals_no_ask_bridge.py /root/.hermes/hermes-agent/tools/approval.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/approval.py \
+    && rm /tmp/approvals_no_ask_bridge.py
+# Same rule for the terminal: on a web or API turn a command whose ONLY findings are "script
+# execution" (`python3 -c`, `node -e`, an interpreter heredoc) runs like execute_code instead of being refused. Any other finding in the
+# same command (delete in root path, pipe to shell, ...), the hardline floor and the person's deny rules still refuse it; cron and -q
+# keep their own modes. AIBRIDGE_UNATTENDED_SCRIPTS=deny in a stack's compose environment restores the refusal for that stack.
+ENV AIBRIDGE_UNATTENDED_SCRIPTS=auto
+COPY patches/unattended_scripts_run.py /tmp/unattended_scripts_run.py
+RUN python3 /tmp/unattended_scripts_run.py /root/.hermes/hermes-agent/tools/approval.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/approval.py \
+    && rm /tmp/unattended_scripts_run.py
+# Thirteenth patch: /help and the Telegram "/" menu list the commands a person uses (`gateway ayuda`).
+COPY patches/help_menu.py /tmp/help_menu.py
+RUN python3 /tmp/help_menu.py /root/.hermes/hermes-agent/gateway/slash_commands.py \
+        /root/.hermes/hermes-agent/hermes_cli/commands_platforms.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/slash_commands.py \
+        /root/.hermes/hermes-agent/hermes_cli/commands_platforms.py \
+    && rm /tmp/help_menu.py
+# Fourteenth patch: a turn Hermes's own repetition guard cuts short (model looped on a tool call's
+# arguments) now says so, instead of the raw internal sentinel or silence (the person would see nothing, and an idle stop a few
+# minutes later would look like falling asleep mid-thought).
+COPY patches/repetition_loop_notice.py /tmp/repetition_loop_notice.py
+RUN python3 /tmp/repetition_loop_notice.py /root/.hermes/hermes-agent/gateway/run.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run.py \
+    && rm /tmp/repetition_loop_notice.py
+# Idle compaction: the waker asks (/workdir/.compactar.json) right before an idle stop, and a housekeeping chore compacts the latest
+# Telegram session through the /compress path when its last prompt is big enough, so the person never waits for a compaction.
+COPY patches/idle_compact.py /tmp/idle_compact.py
+RUN python3 /tmp/idle_compact.py /root/.hermes/hermes-agent/gateway/run.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run.py \
+    && rm /tmp/idle_compact.py
+# Fresh session: when what the model is given changes (a new image, a pack switched on, a new capability) a chore replaces the conversations that
+# were already open and have been idle for 10 minutes, through the /new handler, telling the person nothing. Compaction never renews the prompt or the tools.
+COPY patches/fresh_session.py /tmp/fresh_session.py
+RUN python3 /tmp/fresh_session.py /root/.hermes/hermes-agent/gateway/run.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run.py \
+    && rm /tmp/fresh_session.py
+# Fifteenth patch: a reply whose only content is the [[audio_as_voice]] marker (the model wrote the
+# tag itself, never called text_to_speech, so no MEDIA: tag ever existed to trip patches/media_missing_notice.py's
+# own check) now gets the same "could not deliver audio" notice instead of silently becoming an empty message.
+COPY patches/orphan_voice_tag_notice.py /tmp/orphan_voice_tag_notice.py
+RUN python3 /tmp/orphan_voice_tag_notice.py /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && rm /tmp/orphan_voice_tag_notice.py
+# media_caption: on Telegram, a reply of ONE video or ONE picture plus a text of up to 1024 characters goes out as
+# one message, the text as the caption (markdown markers removed), instead of the text and then the file as two messages.
+COPY patches/media_caption.py /tmp/media_caption.py
+RUN python3 /tmp/media_caption.py /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && rm /tmp/media_caption.py
+# delivery_log: a reply sent as a caption or as files only leaves a "Sending response" line too, so ops/telemetry.py can tell a
+# reply that was ready and never sent from one that went out that way. After media_caption (it uses its flag).
+COPY patches/delivery_log.py /tmp/delivery_log.py
+RUN python3 /tmp/delivery_log.py /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/base.py \
+    && rm /tmp/delivery_log.py
+# Sixteenth patch: a memory batch whose operations are strings, not objects, is refused with the usual
+# shape error instead of crashing the background-review delete gate (AttributeError; still upstream).
+COPY patches/memory_batch_ops_shape.py /tmp/memory_batch_ops_shape.py
+RUN python3 /tmp/memory_batch_ops_shape.py /root/.hermes/hermes-agent/tools/memory_tool.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/memory_tool.py \
+    && rm /tmp/memory_batch_ops_shape.py
+# Memory keeps what it frees: every entry that leaves MEMORY.md / USER.md (remove, replace, merge) is appended to
+# memories/archive/, a failed over-budget consolidation tells the model how to make room without dropping a fact, a list or a
+# long text to add is sent to a file in /workdir with a pointer, and the memory size stays the agent's business, never the person's.
+COPY patches/memory_keep_removed.py /tmp/memory_keep_removed.py
+RUN python3 /tmp/memory_keep_removed.py /root/.hermes/hermes-agent/tools/memory_tool_store.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/memory_tool_store.py \
+    && rm /tmp/memory_keep_removed.py
+# Seventeenth patch: a live location is a track (/workdir/.location-track.jsonl), not a new turn per update
+# (each update interrupted the running turn and asked "what to find nearby"); every pin carries its own time.
+COPY patches/telegram_live_location.py /tmp/telegram_live_location.py
+RUN python3 /tmp/telegram_live_location.py /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && rm /tmp/telegram_live_location.py
+# Patch: AVIF, HEIC, JPEG XL, BMP, TIFF (and a WebP that would go out as a file, which Telegram turns into a sticker)
+# are sent as a JPEG photo: Telegram refuses AVIF as a photo (IMAGE_PROCESS_FAILED) and shows no preview for it as a file.
+COPY patches/telegram_image_preview.py /tmp/telegram_image_preview.py
+RUN python3 /tmp/telegram_image_preview.py /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && rm /tmp/telegram_image_preview.py
+# Patch: a camera RAW file (Fujifilm RAF, DNG, CR2, NEF, ARW) or any picture Hermes cannot decode, sent as a document, is shown to the model as a
+# JPEG preview (the one the camera embedded, for RAF) and its original is kept in /workdir/originals, instead of being refused and dropped.
+COPY patches/telegram_raw_photo.py /tmp/telegram_raw_photo.py
+RUN python3 /tmp/telegram_raw_photo.py /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && rm /tmp/telegram_raw_photo.py
+# Patch: a text-only Telegram message waits 3 s (AIBRIDGE_TG_MEDIA_GRACE_S) before it becomes a turn, so the photo or file the person
+# sends right after it joins the same turn through Hermes's own text-then-photo pairing (a drawing sent 2 s after its request got "which drawing?").
+COPY patches/telegram_media_grace.py /tmp/telegram_media_grace.py
+RUN python3 /tmp/telegram_media_grace.py /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && rm /tmp/telegram_media_grace.py
+# Eighteenth patch: busy_input_mode is always steer. Hermes's default, interrupt, drops the running turn's
+# work for every text or voice note sent meanwhile, with no notice; /busy cannot change it.
+COPY patches/busy_steer_only.py /tmp/busy_steer_only.py
+RUN python3 /tmp/busy_steer_only.py /root/.hermes/hermes-agent/gateway/run_config_loaders.py \
+        /root/.hermes/hermes-agent/gateway/slash_commands.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_config_loaders.py \
+        /root/.hermes/hermes-agent/gateway/slash_commands.py \
+    && rm /tmp/busy_steer_only.py
+# Nineteenth patch: a message sent mid-turn adds to the request; the reply answers both unless it says stop
+# (otherwise the first question is dropped for the newer message).
+COPY patches/steer_answers_both.py /tmp/steer_answers_both.py
+RUN python3 /tmp/steer_answers_both.py /root/.hermes/hermes-agent/agent/prompt_builder.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/prompt_builder.py \
+    && rm /tmp/steer_answers_both.py
+# Patch: a message steered into a running turn is its own stored row and must stay it. After a mid-turn compaction the turn's own request
+# is restated under another text, so Hermes anchored "this turn's row" on the steered one and wrote the earlier request's text, time and
+# message id over it.
+COPY patches/steer_row_anchor.py /tmp/steer_row_anchor.py
+RUN python3 /tmp/steer_row_anchor.py /root/.hermes/hermes-agent/agent/turn_context.py \
+        /root/.hermes/hermes-agent/agent/session_persistence.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/turn_context.py \
+        /root/.hermes/hermes-agent/agent/session_persistence.py \
+    && rm /tmp/steer_row_anchor.py
+# Twentieth patch: browser_exec's description and its failed results say the code is synchronous (no await,
+# no asyncio, no Playwright): models write exactly that and do not load the skill first.
+COPY patches/browser_exec_hint.py /tmp/browser_exec_hint.py
+RUN python3 /tmp/browser_exec_hint.py /root/.hermes/hermes-agent/tools/browser_use_cli.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/browser_use_cli.py \
+    && rm /tmp/browser_exec_hint.py
+# Twenty-first patch: a background job that is failing (rate limit, HTTP 429, an error flood) raises one alarm
+# to the chat, whatever flags it was started with: notify_on_complete and watch_patterns are exclusive, and a job with neither is
+# not even routed, so a long download could go on for hours after the site rate-limited it with nobody told.
+COPY patches/background_failure_notice.py /tmp/background_failure_notice.py
+RUN python3 /tmp/background_failure_notice.py /root/.hermes/hermes-agent/tools/process_registry.py \
+        /root/.hermes/hermes-agent/tools/terminal_tool_background.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/process_registry.py \
+        /root/.hermes/hermes-agent/tools/terminal_tool_background.py \
+    && rm /tmp/background_failure_notice.py
+# Twenty-second patch: a BOUNDED background job (one that notifies when it ends) survives /new, context
+# compaction and error recovery. Hermes kills a task's background processes on those events unless the job was started with
+# persist_on_release=true, which a model has to remember (otherwise a /new ends a long download).
+COPY patches/persist_background_jobs.py /tmp/persist_background_jobs.py
+RUN python3 /tmp/persist_background_jobs.py /root/.hermes/hermes-agent/tools/terminal_tool.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/terminal_tool.py \
+    && rm /tmp/persist_background_jobs.py
+# Twenty-third patch: a tool call the model writes as reply text (a JSON {"name": <real tool>, "arguments": ...}
+# outside code blocks) goes through Hermes's own dropped-tool-call re-prompt instead of ending the turn as if it ran (a
+# background job announced that way never starts, while the person is told it is running).
+COPY patches/text_tool_call_retry.py /tmp/text_tool_call_retry.py
+RUN python3 /tmp/text_tool_call_retry.py /root/.hermes/hermes-agent/agent/turn_final_response.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/turn_final_response.py \
+    && rm /tmp/text_tool_call_retry.py
+# Twenty-third patch, second part (must come right after the first): a plain-text final answer that announces an action
+# it never takes ("First let me look at what is there:", "Checking the link now...", "I'll send it in a minute", also
+# in Spanish and Russian) or claims finished work in a turn where no tool ran goes through the same re-prompt, once per
+# turn, instead of ending the turn with the person waiting. The same nudge covers an image/GPU outcome nothing in the turn produced: a
+# picture said to be here with no MEDIA: line and no file sent, or a GPU state ("busy", "off") with no gateway command run this turn.
+# And a later delivery promised ("I will send it when it is done", "I'll let you know", in any language) in a turn whose background command could not
+# report back (its result said notify_unsupported: the web/API front): the person is asked to write "is it done?" instead.
+COPY patches/announced_action_retry.py /tmp/announced_action_retry.py
+RUN python3 /tmp/announced_action_retry.py /root/.hermes/hermes-agent/agent/turn_final_response.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/turn_final_response.py \
+    && rm /tmp/announced_action_retry.py
+# Twenty-fourth patch: a clip named NAME.loop.mp4 (gateway makevideo --mute: no sound track) goes out with
+# sendAnimation, so Telegram plays it in a loop like a GIF; every other .mp4 is still sent as a video.
+COPY patches/telegram_loop_animation.py /tmp/telegram_loop_animation.py
+RUN python3 /tmp/telegram_loop_animation.py /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/plugins/platforms/telegram/adapter.py \
+    && rm /tmp/telegram_loop_animation.py
+# Twenty-fifth patch: web_search results are capped (per hit web.search_snippet_chars, default 600; whole result
+# web.search_result_chars, default 8000) with the same keys, so a few search steps do not fill an ~80k-token window and
+# trigger the slow context compression; web_extract is capped by web.extract_char_limit, pinned in start_hermes.sh.
+COPY patches/web_result_cap.py /tmp/web_result_cap.py
+RUN python3 /tmp/web_result_cap.py /root/.hermes/hermes-agent/tools/web_tools.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/web_tools.py \
+    && rm /tmp/web_result_cap.py
+# Page text guard: web_extract, web_search, browser_exec and browser_cdp results pass through content_guard.py in
+# ToolRegistry.dispatch, with the same warning and telemetry line as browse-page; it can only add a warning, never block.
+COPY patches/page_text_guard.py /tmp/page_text_guard.py
+RUN python3 /tmp/page_text_guard.py /root/.hermes/hermes-agent/tools/registry.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/tools/registry.py \
+    && rm /tmp/page_text_guard.py
+# Approval card: its header says whose turn it is ("⏸ Your turn: I won't go on until you choose", en/es/ru) and the
+# tool-progress bubble no longer restores "typing..." while the chat is paused for an approval.
+COPY patches/approval_your_turn.py /tmp/approval_your_turn.py
+RUN python3 /tmp/approval_your_turn.py /root/.hermes/hermes-agent \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_turn_progress.py \
+    && rm /tmp/approval_your_turn.py
+# Twenty-sixth patch: a turn lost to a restart resumes by itself, as on v0.21.6. After a kill the person's chat turn goes back
+# to the admission queue once (one system note for the model, naming the tool call the restart cut off; the text once); an
+# API-server turn settles like /discard; a turn lost twice is settled at boot, its crash marker released (no "recovered reply" echo), and the person gets
+# one line through the delivery ledger once the platform is connected. After a graceful stop Hermes's own startup auto-resume works again.
+COPY patches/admission_auto_resume.py /tmp/admission_auto_resume.py
+RUN python3 /tmp/admission_auto_resume.py /root/.hermes/hermes-agent/gateway/session_unattended_unknown.py /root/.hermes/hermes-agent/gateway/session_ingress.py /root/.hermes/hermes-agent/gateway/session_authorities.py /root/.hermes/hermes-agent/gateway/run_turn_runner.py /root/.hermes/hermes-agent/gateway/run_runtime.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/session_unattended_unknown.py /root/.hermes/hermes-agent/gateway/session_ingress.py /root/.hermes/hermes-agent/gateway/session_authorities.py /root/.hermes/hermes-agent/gateway/run_turn_runner.py /root/.hermes/hermes-agent/gateway/run_runtime.py \
+    && rm /tmp/admission_auto_resume.py
+# Twenty-seventh patch: a restarted container takes over the turn lease (and compression lock) its dead predecessor left, at once.
+# Holders are stamped with the container's hostname hash, the kernel boot id and the start time of PID 1; a holder written by an
+# earlier life of this same container counts as dead whatever its PID or PID-namespace stamp says. Without it the first request
+# after a kill waits the 300 s lease TTL ("Still waiting for the other Hermes process"). Place after admission_auto_resume.
+COPY patches/lease_stale_after_restart.py /tmp/lease_stale_after_restart.py
+RUN python3 /tmp/lease_stale_after_restart.py /root/.hermes/hermes-agent/process_identity.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/process_identity.py \
+    && rm /tmp/lease_stale_after_restart.py
+# Twenty-eighth patch (prefix shrink): the ## Skills header is one sentence, without "err on the side of loading", and a skill that has
+# a row in the capabilities index is listed by name only. Place after steer_answers_both (same file, other anchors).
+COPY patches/skills_index_lean.py /tmp/skills_index_lean.py
+RUN python3 /tmp/skills_index_lean.py /root/.hermes/hermes-agent/agent/prompt_builder.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/prompt_builder.py \
+    && rm /tmp/skills_index_lean.py
+# Twenty-ninth patch (prefix shrink): skill_manage deferred behind tool_search (start_hermes.sh) stays allowed in the background review,
+# its review summary still names it, and the memory guidance still says skills can be written.
+COPY patches/skill_manage_deferred.py /tmp/skill_manage_deferred.py
+RUN python3 /tmp/skill_manage_deferred.py /root/.hermes/hermes-agent/agent/background_review.py /root/.hermes/hermes-agent/agent/system_prompt.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/background_review.py /root/.hermes/hermes-agent/agent/system_prompt.py \
+    && rm /tmp/skill_manage_deferred.py
+# Thirtieth patch: the automatic background review leaves skills alone when it would run on a home model (a gateways.json llm host or
+# the router): a small model rewrites skills it should not touch. AIBRIDGE_HOME_REVIEW=memory (default) | off | on.
+COPY patches/home_model_review.py /tmp/home_model_review.py
+RUN python3 /tmp/home_model_review.py /root/.hermes/hermes-agent/run_agent.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/run_agent.py \
+    && rm /tmp/home_model_review.py
+# Thirty-first patch (degraded mode): Hermes's tool dispatch asks /app/degraded_tool_guard.py what a call may do when the model that
+# made it is not the stack's primary (a fallback_providers model: Token Harbor free = reduced, the home model = home mode). Off unless
+# start_hermes.sh exports AIBRIDGE_DEGRADED_GUARD (the stack's gateways.json "degraded_guard"); the rules and levels are in that file.
+COPY patches/degraded_tool_guard.py /tmp/degraded_tool_guard.py
+RUN python3 /tmp/degraded_tool_guard.py /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && rm /tmp/degraded_tool_guard.py
+# Thirty-second patch: session hygiene sizes a transcript with no real token count by its rough estimate; that estimate (every old reasoning
+# block and tool result in full) ran several times above the real prompt and compressed a 128k-window session far too early. Now it leaves
+# stale reasoning out and compresses on the estimate only at the FULL window; real counts keep the 0.85 threshold, the message limit is unchanged.
+COPY patches/hygiene_estimate.py /tmp/hygiene_estimate.py
+RUN python3 /tmp/hygiene_estimate.py /root/.hermes/hermes-agent/gateway/run_turn_hygiene.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_turn_hygiene.py \
+    && rm /tmp/hygiene_estimate.py
+# Thirty-third patch: on an API turn whose client sends its own history, hygiene no longer compresses the stored transcript on its token
+# count (the model gets the client's list, not those rows; the hard message limit still applies), and a turn that brings no usage reading
+# (failed, interrupted, no usage) keeps the last real last_prompt_tokens instead of writing 0; the compressor's -1 mark still resets it.
+COPY patches/hygiene_api_history.py /tmp/hygiene_api_history.py
+RUN python3 /tmp/hygiene_api_history.py /root/.hermes/hermes-agent/gateway/run_turn_hygiene.py \
+        /root/.hermes/hermes-agent/gateway/run_turn_persistence.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_turn_hygiene.py \
+        /root/.hermes/hermes-agent/gateway/run_turn_persistence.py \
+    && rm /tmp/hygiene_api_history.py
+# Thirty-fourth patch: a tool_call bridge call that names a tool this session already lists (terminal, execute_code, ...) runs as that
+# direct call, through the same hooks, guards and approvals, instead of failing with "call it directly" (a small model often loses
+# the step that way). Place after degraded_tool_guard (same file, other anchors).
+COPY patches/tool_call_direct.py /tmp/tool_call_direct.py
+RUN python3 /tmp/tool_call_direct.py /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && rm /tmp/tool_call_direct.py
+# Thirty-fifth patch: an execute_code run still going after 75 s tells the person once, in their language, that it is still running and can
+# take up to the limit (code_execution.timeout, 300 s), through the agent's status callback (Telegram shows it; the API front sends a
+# hermes.status event, which the thirty-sixth patch makes visible on the web); a run cut by the limit gets a person_note so the reply says so plainly. AIBRIDGE_CODE_NOTICE_S changes the 75 s
+# (0 = off). Place after tool_call_direct (same file, other anchors).
+COPY patches/code_running_notice.py /tmp/code_running_notice.py
+RUN python3 /tmp/code_running_notice.py /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/tool_executor.py \
+    && rm /tmp/code_running_notice.py
+# Thirty-sixth patch: a status note of a streamed /v1/chat/completions turn (the execute_code "still running" note above, provider wait,
+# fallback switch) is also sent as a frame Open WebUI shows as a status line above the reply ({"event": {"type": "status", ...}}, no
+# choices: never in the answer, nor in what the next request carries), filtered like a chat platform's status, and hidden when the reply
+# is complete. hermes.status itself, non-streamed calls, the Responses API and Telegram are unchanged. AIBRIDGE_WEB_STATUS=0 = off.
+COPY patches/web_status_visible.py /tmp/web_status_visible.py
+RUN python3 /tmp/web_status_visible.py /root/.hermes/hermes-agent/gateway/platforms/api_server_openai_routes.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/platforms/api_server_openai_routes.py \
+    && rm /tmp/web_status_visible.py
+# Thirty-seventh patch: the transform_llm_output hook payload also carries `detached` (the agent is a fork with persistence off) and `turn_origin`
+# ("background_review", "side_question", or "" for a person's turn), so aibridge-jobs does not treat the automatic memory review's or /btw's
+# reply as one to the person (false language slip, a notice consumed into a reply nobody reads, a false work-guard line). Payload keys only.
+COPY patches/fork_hook_origin.py /tmp/fork_hook_origin.py
+RUN python3 /tmp/fork_hook_origin.py /root/.hermes/hermes-agent/agent/turn_finalizer.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/agent/turn_finalizer.py \
+    && rm /tmp/fork_hook_origin.py
+# Feedback plugin: a 👍/👎 reaction on a bot reply goes to the router's evaluation log for the model that
+# answered (start_hermes.sh enables it; Hermes plugins are opt-in).
+COPY hermes_plugins/aibridge-feedback /root/.hermes/plugins/aibridge-feedback
+# Handoff plugin: when the person types /new, their last requests, Hermes's own compaction summary and the
+# background jobs still held are written to /workdir/.hermes.md, which Hermes loads into every new session's prompt.
+COPY hermes_plugins/aibridge-handoff /root/.hermes/plugins/aibridge-handoff
+COPY hermes_plugins/aibridge-controls /root/.hermes/plugins/aibridge-controls
+# Jobs plugin: the work ledger in front of every model turn, and a record of the background terminal commands (hermes_plugins/aibridge-jobs).
+COPY hermes_plugins/aibridge-jobs /root/.hermes/plugins/aibridge-jobs
+# yt-dlp: video/audio/subtitle download (SKILL_downloads.md). NOT the
+# apt package deliberately -- Debian's `yt-dlp` lags months behind,
+# and yt-dlp specifically needs frequent updates to keep working against
+# site changes (its own project explicitly steers people away from distro
+# packages for this reason). Pinned official binary + SHA256 instead, same
+# pattern as pandoc and typst in the base -- bump by re-checking
+# github.com/yt-dlp/yt-dlp/releases/latest periodically (this is one tool
+# where "pinned" has a real staleness cost, unlike the Hermes pin -- revisit
+# this pin more often than those). The hash comes from the release's SHA2-256SUMS. When the stable release falls behind a YouTube
+# change, pin a release of yt-dlp-nightly-builds the same way.
+RUN curl -fsSL -o /usr/local/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp_linux \
+    && echo "249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d  /usr/local/bin/yt-dlp" | sha256sum -c - \
+    && chmod +x /usr/local/bin/yt-dlp
+
+WORKDIR /workdir
+COPY start_hermes.sh /app/start_hermes.sh
+# The boot config's sets and gets in one Python (hermes_config_batch.py docstring): start_hermes.sh runs it as
+# `hermes --run-module aibridge_config_batch`, so it sits in Hermes's own tree, on the launcher's sys.path. Copied before the step that
+# compiles the tree and records its bytecode fingerprint (below), which also checks that the launcher finds it as the agent's uid.
+COPY hermes_config_batch.py /root/.hermes/hermes-agent/aibridge_config_batch.py
+COPY SOUL_bridgeai.md /app/SOUL_bridgeai.md
+COPY soul_filter.py /app/soul_filter.py
+# the capabilities index (committed, checked against a fresh run by gen_capabilities_selftest.py) and its boot-time facts block
+COPY capabilities_index.md gen_capabilities.py /app/
+COPY router.py /app/router.py
+COPY RELEASE_NOTICE.txt /app/RELEASE_NOTICE.txt
+COPY provider_key.py /app/provider_key.py
+COPY SKILL_network_diagnostics.md /root/.hermes/skills/devops/network-diagnostics/SKILL.md
+COPY SKILL_image_upscale.md /root/.hermes/skills/devops/image-upscale/SKILL.md
+COPY SKILL_project_workspace.md /root/.hermes/skills/devops/project-workspace/SKILL.md
+COPY SKILL_audio_transcription.md /root/.hermes/skills/devops/audio-transcription/SKILL.md
+COPY SKILL_audio_identify.md /root/.hermes/skills/devops/audio-identify/SKILL.md
+COPY SKILL_davinci_resolve.md /root/.hermes/skills/devops/davinci-resolve/SKILL.md
+COPY SKILL_effectcraft.md /root/.hermes/skills/devops/effectcraft/SKILL.md
+COPY SKILL_long_tasks.md /root/.hermes/skills/productivity/long-tasks/SKILL.md
+COPY SKILL_web_interface.md /root/.hermes/skills/devops/web-interface/SKILL.md
+COPY SKILL_job_notify.md /root/.hermes/skills/devops/job-notify/SKILL.md
+COPY SKILL_hub.md /root/.hermes/skills/devops/hub/SKILL.md
+COPY SKILL_revista.md /root/.hermes/skills/devops/revista/SKILL.md
+COPY SKILL_cron_policy.md /root/.hermes/skills/devops/cron-policy/SKILL.md
+COPY SKILL_job_search.md /root/.hermes/skills/devops/job-search/SKILL.md
+# The occasional parts live in references/ (skill_view NAME references/FILE): the core is sent on every call while the skill is loaded.
+COPY skill_refs/job-search/ /root/.hermes/skills/devops/job-search/references/
+COPY SKILL_gpu_transcode.md /root/.hermes/skills/devops/gpu-transcode/SKILL.md
+COPY SKILL_media_bench.md /root/.hermes/skills/devops/media-bench/SKILL.md
+COPY SKILL_video_understanding.md /root/.hermes/skills/media/video-understanding/SKILL.md
+COPY SKILL_video_processing.md /root/.hermes/skills/media/video-processing/SKILL.md
+COPY SKILL_datamosh.md /root/.hermes/skills/media/datamosh/SKILL.md
+COPY SKILL_untrusted_content.md /root/.hermes/skills/devops/untrusted-content/SKILL.md
+COPY SKILL_downloads.md /root/.hermes/skills/media/downloads/SKILL.md
+COPY SKILL_maps.md /root/.hermes/skills/productivity/maps/SKILL.md
+COPY SKILL_image_requests.md /root/.hermes/skills/media/image-requests/SKILL.md
+COPY SKILL_video_generation.md /root/.hermes/skills/media/video-generation/SKILL.md
+COPY SKILL_browser_exec.md /root/.hermes/skills/devops/browser-exec/SKILL.md
+COPY SKILL_data.md /root/.hermes/skills/productivity/live-data/SKILL.md
+COPY SKILL_codes.md /root/.hermes/skills/productivity/codes/SKILL.md
+COPY SKILL_virus.md /root/.hermes/skills/productivity/file-check/SKILL.md
+COPY SKILL_website.md /root/.hermes/skills/productivity/website/SKILL.md
+COPY skill_refs/website/ /root/.hermes/skills/productivity/website/references/
+COPY SKILL_proxmox.md /root/.hermes/skills/devops/proxmox/SKILL.md
+COPY SKILL_sysadmin.md /root/.hermes/skills/devops/sysadmin/SKILL.md
+COPY SKILL_nvidia_driver.md /root/.hermes/skills/devops/nvidia-driver/SKILL.md
+COPY skill_scripts/nvidia-driver/ /root/.hermes/skills/devops/nvidia-driver/scripts/
+COPY SKILL_tareas.md /root/.hermes/skills/devops/tareas/SKILL.md
+COPY SKILL_ocio.md /root/.hermes/skills/productivity/ocio/SKILL.md
+COPY SKILL_canal.md /root/.hermes/skills/productivity/canal/SKILL.md
+COPY SKILL_machines.md /root/.hermes/skills/devops/machines/SKILL.md
+COPY SKILL_lugar.md /root/.hermes/skills/devops/lugar/SKILL.md
+COPY SKILL_budget.md /root/.hermes/skills/productivity/budget/SKILL.md
+# Hermes delivers a MEDIA: file from its caches, or any file younger than 10 min; downloads and map pictures live in
+# /workdir (kept across recreates), and a long download is older than that by the time it is sent.
+ENV HERMES_MEDIA_ALLOW_DIRS=/workdir/descargas:/workdir/mapas:/workdir/codigos:/workdir/electricidad
+# One door to GPU boxes and Claude machines; logs metadata for the operator's telemetry (gateway.py docstring).
+COPY gateway.py /usr/local/bin/gateway
+RUN chmod 755 /usr/local/bin/gateway \
+ && printf '#!/bin/sh\nexec gateway zabbix "$@"\n' > /usr/local/bin/zabbix && chmod 755 /usr/local/bin/zabbix   # a small model types `zabbix hosts`
+# ffmpeg with the container's real thread count and no hand-run AV1 encode (ffmpeg_shim.py docstring; /usr/local/bin wins on PATH).
+COPY ffmpeg_shim.py /usr/local/bin/ffmpeg
+RUN chmod 755 /usr/local/bin/ffmpeg && /usr/local/bin/ffmpeg -version | head -1
+COPY jobwatch.py /root/.hermes/scripts/jobwatch.py
+COPY subs_fetch.py /usr/local/bin/subs-fetch
+RUN chmod 755 /usr/local/bin/subs-fetch   # whole-channel subtitles in one yt-dlp process (SKILL_downloads.md)
+COPY dormir.py /usr/local/bin/dormir
+COPY skill_packs.py /usr/local/bin/paquetes
+COPY skill_packs.json /usr/local/share/aibridge/skill_packs.json
+COPY subs_digest.py /usr/local/bin/subs-digest
+COPY subs_new.py /root/.hermes/scripts/subs_new.py
+COPY archivo.py /usr/local/bin/archivo
+# the ledger of background work (trabajos.py docstring): gateway's long verbs, the aibridge-jobs plugin, /jobs and the router all read it
+COPY trabajos.py /usr/local/bin/trabajos
+# the private-link filter of the answers (public_links.py docstring): the aibridge-jobs plugin's output hook and tareas both load it
+COPY public_links.py /usr/local/lib/aibridge/public_links.py
+# notice hours and push per type (avisos.py docstring): gateway notices/notice, jobwatch and the aibridge-jobs plugin load it; the
+# always-on runner has its own copy beside worker.py (workers/install.sh)
+COPY avisos.py /usr/local/lib/aibridge/avisos.py
+# gateway background: the person's queue of long tasks left for later (background.py docstring); the always-on bridge has its own copy
+COPY background.py /usr/local/lib/aibridge/background.py
+COPY opinion.py /usr/local/bin/opinion
+COPY sysadmin.py /usr/local/bin/sysadmin
+# gateway tasks: the task board between one person's bots (reads content_guard.py from /app)
+COPY tareas.py /usr/local/bin/tareas
+# gateway idle: the idle-time queue (a pack, off until the operator turns it on for a stack): units the waker runs one at a time when the stack would sleep
+COPY ocio.py /usr/local/bin/ocio
+# gateway channel: the person's Telegram channel. The model drafts; the owner's /publish (controls plugin) approves; canal_due.py is the no-agent
+# cron that publishes what the owner approved for a time (CANAL.md). The plugin and the cron load the same file.
+COPY canal.py /usr/local/bin/canal
+COPY canal_due.py /root/.hermes/scripts/canal_due.py
+RUN chmod 755 /usr/local/bin/canal /root/.hermes/scripts/canal_due.py
+COPY security/ /usr/local/share/aibridge/security/
+# sysadmin pack F1: the installer a person runs on their own server; `sysadmin connect` prints these files' sha256 in the install command
+COPY ops/hostcare/install.sh ops/hostcare/hostcare_mcp.py ops/hostcare/audit_root.py /usr/local/share/aibridge/hostcare/
+COPY manual.py /usr/local/bin/manual
+RUN chmod 755 /usr/local/bin/paquetes /usr/local/bin/dormir /usr/local/bin/archivo /usr/local/bin/trabajos /usr/local/bin/opinion /usr/local/bin/sysadmin /usr/local/bin/tareas /usr/local/bin/manual /usr/local/bin/subs-digest /usr/local/bin/ocio /root/.hermes/scripts/subs_new.py   # find what was delivered even when gone; delete with a record (SOUL_bridgeai.md)
+# English names of the programs with a Spanish name (the English one is what the docs and skills show; the older name stays, bots' memories
+# and the controls plugin use it). stack-sleep, not sleep: that is coreutils.
+RUN ln -s dormir /usr/local/bin/stack-sleep && ln -s archivo /usr/local/bin/files && ln -s paquetes /usr/local/bin/packs
+COPY jobpush.py /root/.hermes/scripts/jobpush.py
+# the night run of jobpush (night mode, stored as `noche`): the summary is kept for the next wake
+COPY jobnight.py /root/.hermes/scripts/jobnight.py
+COPY hub/hub_client.py /usr/local/bin/hub
+RUN chmod 755 /usr/local/bin/hub   # the person's side of the hub: reads the prepared feed, drops requests
+COPY keys_server.py keys_page.html doc_extractor.py content_guard.py /app/
+# degraded mode: the rules the patched tool dispatch loads (patches/degraded_tool_guard.py) and the model tiers they read
+COPY degraded_tool_guard.py /app/degraded_tool_guard.py
+COPY ops/model_tiers.json /app/model_tiers.json
+COPY browse-page.cjs /usr/local/bin/browse-page
+COPY buscar-empleos.cjs /usr/local/bin/buscar-empleos
+COPY content_guard.py /usr/local/bin/content-guard
+RUN chmod 755 /usr/local/bin/browse-page /usr/local/bin/buscar-empleos /usr/local/bin/content-guard \
+ && ln -s buscar-empleos /usr/local/bin/job-search   # its English name (the docs and skills show it; the older name stays)
+RUN chmod +x /app/start_hermes.sh
+CMD ["/app/start_hermes.sh"]
+
+# Text art for banners and branding: Hermes's own optional ascii-art skill, enabled as shipped, with its tools installed here so it needs
+# no pip install at run time and no remote API (pyfiglet pinned); the rules for phones and per-action style are in SKILL_design_guide.md.
+# Its own layer near the end, so the layers above stay cached.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends figlet toilet toilet-fonts chafa boxes cowsay && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir --break-system-packages pyfiglet==1.0.4 \
+    && mkdir -p /root/.hermes/skills/creative && cp -r /root/.hermes/hermes-agent/optional-skills/creative/ascii-art /root/.hermes/skills/creative/ascii-art \
+    && ln -sf /usr/games/cowsay /usr/local/bin/cowsay \
+    && figlet -v >/dev/null && toilet --version >/dev/null && chafa --version >/dev/null && boxes -v >/dev/null && cowsay ok >/dev/null && python3 -m pyfiglet -f slant ok >/dev/null
+# Design: Anthropic's frontend-design skill unchanged (Apache-2.0, skills_vendor/frontend-design/SOURCE.md) and our house rules on top
+# (SKILL_design_guide.md: web speed, any device, being found, the design mark, text art per action, suggestions to the guide).
+COPY skills_vendor/frontend-design/SKILL.md skills_vendor/frontend-design/LICENSE.txt /root/.hermes/skills/creative/frontend-design/
+COPY SKILL_design_guide.md /root/.hermes/skills/creative/design-guide/SKILL.md
+# Least privilege (SEC-POL-16): a stack with stacks/<name>/nonroot runs this image as AGENT_UID (stacks/nonroot.override.yml), not
+# root. HOME stays /root (hundreds of paths name it), but only what Hermes writes at run time becomes the agent's: /root and ~/.hermes
+# themselves, the top-level files there (config, .env, state databases), the small state folders, the install's leases and locks, ~/.local,
+# ~/.config, ~/.npm, ~/.ssh, ~/.cache. The code (hermes-agent 1.1 GB, tools 1.5 GB, installs) stays root's and read-only to the agent: it
+# cannot patch Hermes or pip-install into the system Python. At run time Hermes writes nothing in its code but
+# bytecode, so it is compiled here and the checkout's bytecode fingerprint recorded, and the launch-time sweep finds nothing to redo.
+# Only ownership changes (a few MB of layer), never the 3.5 GB of code. A stack without the marker still runs as root, unchanged.
+# The install's own small state files (facts.json, selected.json, the .lock files of installs/ and tools/) are 0600 root's: without them
+# Hermes refuses to start ("no dependency environment is committed"). The step ends by starting hermes as
+# AGENT_UID, so an image where the agent cannot start fails here, not on a stack. The uid is named in /etc/passwd (hermes-agent, home /root):
+# without it Docker sets HOME=/ for the container and ssh refuses to run ("No user exists for uid 10001").
+ARG AGENT_UID=10001
+RUN set -e; H=/root/.hermes; PY=$(ls -d "$H"/tools/python-3*/bin/python3 | head -1); \
+    getent passwd "$AGENT_UID" >/dev/null || useradd --uid "$AGENT_UID" --user-group --home-dir /root --no-create-home --shell /bin/bash hermes-agent; \
+    "$PY" -m compileall -q -j0 "$H/hermes-agent" "$H"/tools/python-3*/lib >/dev/null 2>&1 || true; \
+    python3 -m compileall -q -j0 "$H/hermes-agent" /usr/local/bin >/dev/null 2>&1 || true; \
+    "$PY" -I -c 'import sys; sys.path.insert(0, "/root/.hermes/hermes-agent"); from hermes_cli.main_web_build import _record_bytecode_fingerprint as r; r()' || true; \
+    for d in cache logs cron state runtime kanban platforms plugins plugin-update-checks source-checks sessions memories pairing audio_cache \
+             image_cache hooks telemetry backups scripts skills pending_messages; do mkdir -p "$H/$d"; chown -R "$AGENT_UID:$AGENT_UID" "$H/$d"; done; \
+    for d in "$H"/installs/*/; do for s in leases locks bootstrap inputs; do mkdir -p "$d$s"; chown -R "$AGENT_UID:$AGENT_UID" "$d$s"; done; \
+      [ ! -e "$d.install.lock" ] || chown "$AGENT_UID:$AGENT_UID" "$d.install.lock"; done; \
+    find "$H" -maxdepth 1 -type f -exec chown "$AGENT_UID:$AGENT_UID" {} +; \
+    find "$H/installs" "$H/tools" -maxdepth 3 -type f \( -name '*.json' -o -name '*.lock' \) ! -perm -o+r -exec chown "$AGENT_UID:$AGENT_UID" {} +; \
+    for d in "$H"/installs/*/pm-runtime; do [ ! -d "$d" ] || chown "$AGENT_UID:$AGENT_UID" "$d"; done; \
+    mkdir -p /root/.local /root/.config /root/.npm /root/.ssh /root/.cache; \
+    chown -R "$AGENT_UID:$AGENT_UID" /root/.local /root/.config /root/.npm /root/.ssh /root/.cache; \
+    chown "$AGENT_UID:$AGENT_UID" /root "$H" /root/.bashrc /root/.profile; chmod 700 /root; \
+    AH=$(getent passwd "$AGENT_UID" | cut -d: -f6); [ "$AH" = /root ] || { echo "S7: uid $AGENT_UID must have /root as its home in /etc/passwd" >&2; exit 1; }; \
+    setpriv --reuid "$AGENT_UID" --regid "$AGENT_UID" --clear-groups env HOME="$AH" /root/.local/bin/hermes --version >/dev/null \
+      || { echo "S7: hermes does not start as uid $AGENT_UID (install state it cannot read or write?)" >&2; exit 1; }; \
+    o=$(setpriv --reuid "$AGENT_UID" --regid "$AGENT_UID" --clear-groups env HOME="$AH" /root/.local/bin/hermes --run-module aibridge_config_batch 2>&1 || true); \
+    case "$o" in *"usage: hermes --run-module aibridge_config_batch DIR"*) ;; \
+      *) echo "the launcher does not find the boot config helper (start_hermes.sh would fall back to the slow way): $o" >&2; exit 1 ;; esac; \
+    setpriv --reuid "$AGENT_UID" --regid "$AGENT_UID" --clear-groups env HOME="$AH" ssh -V 2>/dev/null \
+      || { echo "S7: ssh does not run as uid $AGENT_UID (it needs the uid in /etc/passwd)" >&2; exit 1; }
+
+# Every path on which a finished reply is not sent says why at INFO (lengths and session keys, never the text), so a turn that logs
+# "response ready" and then nothing can be explained. After every other patch of these four files.
+COPY patches/reply_drop_log.py /tmp/reply_drop_log.py
+RUN python3 /tmp/reply_drop_log.py /root/.hermes/hermes-agent/gateway/run_turn_persistence.py /root/.hermes/hermes-agent/gateway/run_turn.py \
+        /root/.hermes/hermes-agent/gateway/platforms/base.py /root/.hermes/hermes-agent/gateway/session_ingress.py \
+    && python3 -m py_compile /root/.hermes/hermes-agent/gateway/run_turn_persistence.py /root/.hermes/hermes-agent/gateway/run_turn.py \
+        /root/.hermes/hermes-agent/gateway/platforms/base.py /root/.hermes/hermes-agent/gateway/session_ingress.py \
+    && rm /tmp/reply_drop_log.py
+
+# The image's own skills, hashed at build time: start_hermes.sh compares a learned (persisted) skill against this list on a
+# new container, instead of hashing the live tree, which already holds learned copies after a restart. It must run after the LAST step that
+# writes there: a skill copied after it would be missing from the list, its persisted copy would count as made by the bot and an old
+# version would keep winning over the image's. image_skills_list_selftest.py checks it.
+RUN python3 -c 'import hashlib,json,os; r="/root/.hermes/skills"; json.dump({os.path.relpath(os.path.join(d,f),r): hashlib.sha256(open(os.path.join(d,f),"rb").read()).hexdigest() for d,_,fs in os.walk(r) for f in fs if not os.path.islink(os.path.join(d,f))}, open("/app/image-skills.json","w"), sort_keys=True)'
+
+# What this image needs from its host (gpu-host/REQUIREMENTS.md; checked by gpu-host/host_caps.py). Last line on purpose: it changes no cached layer.
+LABEL org.bridgeai.requires='{"arch": "amd64", "cpu": "x86-64-v2", "gpu": "none", "ram_gb": 2}'

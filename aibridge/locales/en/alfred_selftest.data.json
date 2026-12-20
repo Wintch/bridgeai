@@ -1,0 +1,15 @@
+{
+  "accented_answer": "The LÁNTERN, I am Alex and I want the room",
+  "accented_word": "lantern",
+  "ask": "Hello. This is Alfred, an automated assistant: I am not Sam. So that Sam hears about your message, tell me in one reply who you are and what you need, and include the word “sunflower”. What you answer is passed on to Sam.",
+  "no_name": "not the person you wrote to",
+  "answer": "sunflower, I am Alex and I want to rent the room",
+  "passed": "Done, I will pass it on. When there is an answer is up to Sam; I cannot promise a time.",
+  "notice_start": "Alfred: someone passed the filter.\nFrom: Robin (id 5)\nThey wrote (unverified, their words):\n> sunflower",
+  "status": "Mode: reply. Running.\nAsked: 0. Passed: 1. Held: 0. Blocked: 0. Yours: 0. Notices not delivered yet: 0.",
+  "spam": [
+    "passive income for you",
+    "guaranteed profit today",
+    "earn $900 weekly"
+  ]
+}

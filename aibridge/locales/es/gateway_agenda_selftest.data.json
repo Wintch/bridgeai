@@ -1,0 +1,16 @@
+{
+  "empty": "Tu agenda está vacía.",
+  "already": "Ya está en la agenda: a1",
+  "scheduled_head": "Agendado a1: «water» (reminder), 0 9 * * 1-5.",
+  "scheduled_mark": "🕖 Programado",
+  "new_subs_added": "«subtítulos nuevos» (subs), every 3h",
+  "did_pause": "En pausa: a2 (subtítulos nuevos).",
+  "head": "Tu agenda",
+  "paused_line": "• a2 · subtítulos nuevos · subs · every 3h · en pausa",
+  "never_run": "todavía no corrió",
+  "last_run": "última: ",
+  "ran_ok": " bien",
+  "once_mark": ", una sola vez",
+  "already_paused": "ya estaba en pausa",
+  "removed_a3": "Borrada de la agenda: a3"
+}

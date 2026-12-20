@@ -1,0 +1,8 @@
+{
+  "notice|🕖 Scheduled": "🕖 По расписанию",
+  "notice|checked": "проверено",
+  "notice|ready": "готово",
+  "notice|sent": "отправлено",
+  "notice|🕖 {n} held notices · sent {sent}": "🕖 Отложенные уведомления ({n}) · отправлено {sent}",
+  "notice|🕖 Kept for you meanwhile:": "🕖 Пока вас не было, я сохранил:"
+}

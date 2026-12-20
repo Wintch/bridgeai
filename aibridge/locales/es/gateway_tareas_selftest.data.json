@@ -1,0 +1,32 @@
+{
+  "keys": {
+    "requested-by": "pedido-por",
+    "to": "para",
+    "hop": "salto",
+    "chain": "cadena",
+    "parent": "desde",
+    "date": "fecha"
+  },
+  "new_cmd": "nueva",
+  "to_flag": "--para",
+  "body_flag": "--cuerpo",
+  "asked_flag": "--pedido-persona",
+  "asked_word": "pedido",
+  "list_cmd": "listar",
+  "mine_flag": "--mias",
+  "open_flag": "--abiertas",
+  "all_flag": "--todas",
+  "closed_flag": "--cerradas",
+  "view_cmd": "ver",
+  "state_cmd": "estado",
+  "in_progress": "en-curso",
+  "pending": "pendiente",
+  "done": "hecho",
+  "blocked": "bloqueado",
+  "comment_cmd": "comentar",
+  "from_flag": "--desde",
+  "assign_cmd": "asignar",
+  "person": "persona",
+  "close_cmd": "cerrar",
+  "label_prefix": "estado/"
+}

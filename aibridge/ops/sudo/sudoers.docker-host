@@ -1,0 +1,37 @@
+# /etc/sudoers.d/91-aibridge-min on the Docker host: the host account's passwordless sudo, ONLY the exact commands the automation of
+# this repository runs there. If the host account is not `aibridge`, change it on the rule line below. Install ONLY with a way back:
+#   1. As root, keep a second root shell open (sudo -i) until the end, and check that your own admin account has a password and is
+#      in the sudo group. Keep the host from suspending until step 7: the rollback timer does not count while it sleeps.
+#   2. TS=$(date +%Y%m%d-%H%M%S); cp -a /etc/sudoers.d /root/sudoers.d.bak-$TS
+#   3. A timed rollback: systemd-run --unit=sudoers-rollback --on-active=10min /bin/sh -c "rm -f /etc/sudoers.d/* && cp -a /root/sudoers.d.bak-$TS/. /etc/sudoers.d/ && visudo -c"
+#   4. visudo -cf THIS_FILE && install -o root -g root -m 0440 THIS_FILE /etc/sudoers.d/91-aibridge-min && visudo -c
+#   5. Remove the blanket rules (grep -l 'NOPASSWD: *ALL' /etc/sudoers.d/* lists them), then visudo -c
+#   6. From NEW ssh sessions: the host account's `sudo -n -l` lists these commands and `sudo -n true` fails; your admin account's
+#      `sudo -v` still asks for its password and accepts it.
+#   7. systemctl stop sudoers-rollback.timer, and only then close the root shell.
+#
+# Rule: passwordless sudo only for what a timer, a service or a script of this repository runs;
+# administration goes through the operator's account in the sudo group, WITH a password. Exact arguments everywhere: an option can
+# turn a harmless program into root (iptables --modprobe=PROGRAM, nft -f FILE, journalctl's pager). Every line names the code that
+# runs it. The host account's docker group membership is still root-equivalent: this file guards against mistakes and
+# agent sessions, not against a compromised host account.
+
+# ops/after_batch.py (the fw_barrier check, its script run on this host over ssh) and ops/ingress_check.py (CMDS["nft"]): read the
+# loaded firewall, read only
+Cmnd_Alias AIB_FW_READ = /usr/sbin/nft list ruleset
+
+# ops/ingress_check.py (CMDS["pinholes"], run by ops/after_batch.py check_ingress): the pinhole lines as the firewall reads them, through
+# the host's root-owned pinhole wrapper (installed by the host's administrator, not by this repository). Only `list`: adding or removing
+# a pinhole is a firewall change, so it is the operator's, with the password.
+Cmnd_Alias AIB_PINHOLE_LIST = /usr/local/sbin/aibridge-pinhole list
+
+# ops/provision_stack.sh (after a new stack, when its nginx cannot reach its waker): re-run the firewall from its root-owned config so
+# the new stack's gateway pinhole is loaded. Bounded: the rules come from root's files, not from the caller.
+# reset-failed first: back-to-back restarts can leave the unit in start-limit-hit, where a restart alone fails
+Cmnd_Alias AIB_FW_APPLY = /usr/bin/systemctl reset-failed docker-user-fw.service, /usr/bin/systemctl restart docker-user-fw.service
+
+aibridge ALL=(root) NOPASSWD: AIB_FW_READ, AIB_PINHOLE_LIST, AIB_FW_APPLY
+
+# Nothing else is passwordless. In particular `aibridge-pinhole add|del`, journalctl reads,
+# iptables, editing /etc/default/aibridge-fw, reading stack files as root, python3/bash/cat/tee as root, the nvidia-smi power cap (this
+# host has no GPU any more). The operator runs those with the password, from the operator's account.

@@ -1,0 +1,88 @@
+{
+  "picture": {
+    "es ahí te va (picture asked for)": [
+      "¡Ahí te va! 🌅",
+      "hacé una foto de un faro rojo",
+      []
+    ],
+    "es aquí está tu imagen, no tools": [
+      "Aquí está tu imagen del faro.",
+      "hola",
+      []
+    ],
+    "es te generé la foto": [
+      "Listo, te generé la foto del faro.",
+      "hola",
+      []
+    ],
+    "es aquí tienes la foto (picture asked for)": [
+      "Aquí tienes la foto.",
+      "mandame una foto del faro",
+      []
+    ],
+    "es long reply, first-person made claim still counts": [
+      [
+        [
+          "Te generé la foto del faro",
+          1
+        ],
+        [
+          ". Usé luz de atardecer y un mar tranquilo para que se vea natural",
+          40
+        ],
+        [
+          ". ",
+          1
+        ]
+      ],
+      "hola",
+      []
+    ]
+  },
+  "quiet": {
+    "gateway ran through a tool_call wrapper that worked": [
+      "La GPU está ocupada, probá en unos minutos.",
+      "make a quick photo of a red lighthouse",
+      [
+        "WRAPPER_RAN"
+      ]
+    ],
+    "es question": [
+      "¿Querés que vea si la GPU está ocupada?",
+      "hola",
+      []
+    ],
+    "picture with a MEDIA line, no gateway (downloaded)": [
+      "Aquí está la foto.\nMEDIA:/workdir/dl/eiffel.jpg",
+      "mandame una foto de la torre eiffel",
+      [
+        "DOWNLOAD"
+      ]
+    ],
+    "picture with MEDIA: and a path inline": [
+      "Aquí está la foto: MEDIA:/workdir/images/x.png",
+      "make a quick photo of a red lighthouse",
+      [
+        "TERMINAL_DONE"
+      ]
+    ],
+    "a negated made-claim after gateway said busy": [
+      "No pude generar la imagen: la GPU está ocupada. Probá en unos minutos.",
+      "make a quick photo of a red lighthouse",
+      [
+        "TERMINAL_BUSY"
+      ]
+    ],
+    "es aquí tienes + requisitos de imágenes (colon)": [
+      "Aquí tienes los requisitos de las imágenes:\n- A4\n- color",
+      "¿qué piden en la convocatoria?",
+      [
+        "RULES_PAGE"
+      ]
+    ]
+  },
+  "gpu": {
+    "es GPU ocupada, no tool": "La GPU está ocupada, probá en unos minutos.",
+    "es no la generé porque la GPU está ocupada (no gateway ran)": "No generé la imagen porque la GPU está ocupada."
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "sleep_now": [
+    "ya",
+    "ahora"
+  ],
+  "sleep_later": [
+    "luego",
+    "despues",
+    "después"
+  ],
+  "sleep_cancel": [
+    "cancelar"
+  ],
+  "dormir_now": [
+    "ya",
+    "ahora"
+  ],
+  "dormir_later": [
+    "luego",
+    "despues",
+    "después"
+  ],
+  "dormir_cancel": [
+    "cancelar"
+  ],
+  "paquete_on": [
+    "si",
+    "sí"
+  ],
+  "pack_yes": [
+    "si",
+    "sí",
+    "activar"
+  ],
+  "pack_no": [
+    "desactivar"
+  ],
+  "packs_list": [
+    "lista"
+  ],
+  "manual_full": [
+    "completo",
+    "todo"
+  ],
+  "jobs_list": [
+    "lista",
+    "estado"
+  ],
+  "jobs_all": [
+    "todo",
+    "todos"
+  ],
+  "jobs_stop": [
+    "parar",
+    "cancelar"
+  ],
+  "jobs_resume": [
+    "retomar",
+    "continuar"
+  ],
+  "set_language": [
+    "idioma"
+  ],
+  "set_voice": [
+    "voz"
+  ],
+  "set_listen": [
+    "escucha",
+    "dictado"
+  ],
+  "set_alerts": [
+    "avisos",
+    "alertas"
+  ],
+  "set_preview": [
+    "vista",
+    "vistas"
+  ],
+  "set_packs": [
+    "paquetes",
+    "paquete"
+  ],
+  "set_feedback": [
+    "compartir",
+    "datos"
+  ],
+  "production_no": [
+    "cancelar"
+  ]
+}

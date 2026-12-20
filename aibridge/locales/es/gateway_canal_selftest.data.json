@@ -1,0 +1,19 @@
+{
+  "refused": "rechazó",
+  "unsure": "No sé si",
+  "expired": "venció",
+  "changed": "cambió",
+  "still_pending": "Sigue pendiente",
+  "post_changed": "Cambiado el post 1",
+  "not_to_assistant": "No se lo des al asistente",
+  "deleted_1": "Borrado el post 1",
+  "published_in": "Publicado en",
+  "gave_up": "Dejé de intentar",
+  "sixty": "60 minutos",
+  "could_not": "No pude",
+  "no_match": "no corresponde",
+  "cancelled": "Cancelado",
+  "published": "Publicado",
+  "scheduled": "Programado",
+  "draft_noun": "borrador"
+}

@@ -1,0 +1,24 @@
+{
+  "name": "Example Builders",
+  "timezone": "America/Argentina/Buenos_Aires",
+  "hours": {"mon-fri": "09:00-18:00", "sat": "09:00-13:00"},
+  "answer_within_minutes": 30,
+  "closed_dates": ["2026-12-25", "2027-01-01"],
+  "full_dates": ["2026-12-21"],
+  "zones": {
+    "Downtown": true,
+    "Riverside": true,
+    "Harbor": {"refer": "harbor"},
+    "Hillside": false
+  },
+  "items": [
+    {"name": "drywall partition", "keywords": ["drywall", "partition", "plaster"], "unit": "m2", "price_from": 25000, "currency": "ARS"},
+    {"name": "metal roof", "keywords": ["roof", "metal"]},
+    {"name": "laminate floor", "keywords": ["laminate"], "in_stock": false, "refer": "floors"}
+  ],
+  "fallbacks": {
+    "harbor": {"name": "the Harbor branch", "contact": "https://t.me/example_harbor_bot"},
+    "floors": {"name": "Example Floors", "contact": "https://t.me/example_floors_bot"}
+  },
+  "reasons": {"availability": "harbor"}
+}

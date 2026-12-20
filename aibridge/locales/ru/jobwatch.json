@@ -1,0 +1,14 @@
+{
+  "✅ {title} is done (took {mins}).": "✅ {title}: готово (заняло {mins}).",
+  "❌ {title} failed (after {mins}).": "❌ {title}: ошибка (через {mins}).",
+  "⚠️ {title} was cut off before finishing (after {mins}).": "⚠️ {title}: прервалось, не закончив (через {mins}).",
+  "{title}: cancelled.": "{title}: отменено.",
+  "{title}: no longer in the job ledger, not watching it any more.": "{title}: больше нет в журнале задач, перестаю следить.",
+  "⚠️ {title}: not done after {max} min, not watching it any more.": "⚠️ {title}: не закончилось за {max} мин, перестаю следить.",
+  "📍 You are {d} from {place} ({hm}).": "📍 До {place} {d} ({hm}).",
+  "📍 {title} (you are {d} from {place}, {hm}).": "📍 {title} (до {place} {d}, {hm}).",
+  "⚠️ Stopped watching your arrival at {place}: {max} min went by.": "⚠️ Перестал следить за прибытием в {place}: прошло {max} мин.",
+  "⚠️ No live location from you for {mins}: stopped watching your arrival at {place}. Share it again and ask me if you want.": "⚠️ {mins} нет вашей live-локации: перестаю следить за прибытием в {place}. Включите трансляцию снова и попросите ещё раз.",
+  "⚠️ {title}: I cannot watch it, that check is not allowed (only `test -f PATH`, also as `ssh HOST 'test -f PATH'`). I will stop watching it.": "⚠️ {title}: не могу следить, такая проверка не разрешена (только `test -f ПУТЬ`, также как `ssh HOST 'test -f ПУТЬ'`). Перестаю следить.",
+  "⚠️ Unreadable job record: {name} (I left it as .bad)": "⚠️ Не читается запись задачи: {name} (оставил как .bad)"
+}

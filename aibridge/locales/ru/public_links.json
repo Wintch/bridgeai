@@ -1,0 +1,7 @@
+{
+  "internal board link: it cannot be opened from outside the local network": "внутренняя ссылка доски: снаружи локальной сети не откроется",
+  "internal link": "внутренняя ссылка",
+  "internal link: it cannot be opened from outside the local network": "внутренняя ссылка: снаружи локальной сети не откроется",
+  "internal task board: it does not open from outside, ask me to read the list to you with `gateway tasks list`": "внутренняя доска задач: снаружи не откроется, попросите меня прочитать список через `gateway tasks list`",
+  "task #{n} on the internal board: it does not open from outside, ask me to read it to you with `gateway tasks show {n}`": "задача #{n} на внутренней доске: снаружи не откроется, попросите меня прочитать её через `gateway tasks show {n}`"
+}

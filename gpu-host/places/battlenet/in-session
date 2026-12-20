@@ -1,0 +1,8 @@
+#!/bin/bash
+# in-session COMMAND [ARGS]: runs COMMAND with the XFCE session's environment (display, D-Bus, sound), for a command started with `docker exec`
+# as the desktop user: a window, gio metadata and xfconf need it.
+set -e
+pid=$(pgrep -u "$(id -u)" -x xfce4-session | head -1)
+[ -n "$pid" ] || { echo "in-session: no XFCE session of this user is running" >&2; exit 1; }
+while IFS= read -r -d '' kv; do case "$kv" in DISPLAY=*|DBUS_SESSION_BUS_ADDRESS=*|XDG_*|PULSE_*|HOME=*|LANG=*|LC_*|MANGOHUD=*|DISABLE_MANGOHUD=*|BWRAP=*|__GL_*|NVIDIA_*) export "$kv";; esac; done < "/proc/$pid/environ"
+exec "$@"

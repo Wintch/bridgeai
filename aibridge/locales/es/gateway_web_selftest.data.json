@@ -1,0 +1,29 @@
+{
+  "today": "hoy",
+  "yesterday": "ayer",
+  "day_before_yesterday": "anteayer",
+  "tomorrow": "mañana",
+  "days_ago_30": [
+    "hace",
+    "30",
+    "días"
+  ],
+  "days_ago_3": [
+    "hace",
+    "3",
+    "días"
+  ],
+  "weekdays_mon_sat_wed": [
+    [
+      "el",
+      "lunes"
+    ],
+    [
+      "sábado",
+      "pasado"
+    ],
+    [
+      "miercoles"
+    ]
+  ]
+}

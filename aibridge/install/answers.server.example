@@ -1,0 +1,63 @@
+# Answers file of the unattended installer, ROLE=server (the machine that runs the assistant). See INSTALL.md.
+# Copy it OUTSIDE the code folders (it will hold secrets), from the root of the copy of the repository:
+#   cp aibridge/install/answers.server.example ~/aibridge-answers && chmod 600 ~/aibridge-answers   # any other mode is refused
+#   sudo bash aibridge/install/install.sh --answers ~/aibridge-answers
+# KEY=VALUE, one per line; lines starting with # are comments. Nothing is run or expanded. No spaces around "=", no "export",
+# no comment after a value (it would be part of it); quotes around a whole value are removed. Never commit the filled file.
+
+# --- required ---
+ROLE=server
+# name of the first assistant: 2-20 characters, a-z and 0-9, starting with a letter
+STACK_NAME=demo
+
+# --- optional (the value shown is the default) ---
+# auto = home when the machine's main address is private, else vps
+#   home: the web pages are published on the machine's LAN address, only the LAN is let in
+#   vps:  they are published on 127.0.0.1 only; reach them through an SSH tunnel
+#PROFILE=auto
+# account that owns the code and runs the services (created if missing; never root)
+#SERVICE_USER=aibridge
+# language the person speaks: es, ru or en sets speech to text, the voice and every text (bot, Hermes, Telegram menu, waker
+# notices, welcome banner). auto: speech is detected and no text language is set (a new stack's texts are English until the
+# person picks one with /settings language). Set = applied on every run; left out = a new stack is auto and an existing one
+# keeps its language
+#STACK_LANG=auto
+# public name, if a reverse proxy of your own will serve the web page under one. Set = applied on every run
+#PUBLIC_HOST=demo.home.arpa
+#TIMEZONE=Europe/Madrid
+# network values, only when the detected ones are wrong (documentation addresses shown)
+#LAN_IP=192.0.2.10
+#LAN_CIDR=192.0.2.0/24
+#EDGE_IP=192.0.2.5
+
+# --- Telegram (both or neither): token from @BotFather, your numeric id from @userinfobot ---
+# a wrong id makes the bot silent: write to the bot, then run the installer again (it shows which id was ignored)
+#TELEGRAM_BOT_TOKEN=
+#TELEGRAM_USER_ID=
+
+# --- the person's own model key (both or neither): nvidia, gemini, openrouter or huggingface ---
+#LLM_PROVIDER=nvidia
+#LLM_API_KEY=
+# required for gemini, openrouter and huggingface when VERIFY_LIVE is not yes
+#LLM_MODEL=
+
+# --- a GPU machine installed with ROLE=gpu (both or neither): speech to text for voice notes and the web page's voice ---
+# its LAN address (its BIND_ADDR; documentation address shown), and the GATE_TOKEN read on that machine with
+#   sudo grep '^GATE_TOKEN=' ~bridgeai/bridgeai/gpu-host/host.env      (its GPU_USER in place of bridgeai)
+# Leaving them out later keeps what was registered (INSTALL.md, "A GPU host")
+#GPU_ADDR=192.0.2.20
+#GPU_GATE_TOKEN=
+
+# who the assistant runs as (INSTALL.md, "What the assistant can and cannot read"). Either way it can read its own bot token,
+# model keys and dashboard password.
+#   left out: a new stack runs as an unprivileged user (no apt, raw sockets or chown inside); an existing one stays as it is
+#   yes:      also convert an existing stack that runs as root (it is stopped and started again)
+#   no:       a new stack runs as root; an existing unprivileged one is not turned back (ops/stack_nonroot.sh off does that)
+#AGENT_NONROOT=yes
+
+# yes = ask Telegram and the provider whether the token and the key work (needs real ones). no = only check their shape
+#VERIFY_LIVE=no
+# yes = on a machine already installed, replace its code with this copy (normally use aibridge/ops/pipeline.sh)
+#UPDATE_CODE=no
+# yes = install although the container firewall will cut off other containers' published ports or virtual machines (INSTALL.md)
+#FIREWALL_CUTS_OTHERS=no

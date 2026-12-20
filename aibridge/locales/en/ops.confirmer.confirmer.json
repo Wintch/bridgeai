@@ -1,0 +1,17 @@
+{
+  "Confirmer test (does nothing)": "Confirmer test (does nothing)",
+  "Detail sent by the assistant:": "Detail sent by the assistant:",
+  "Expires in {min} min. Only you can tap the button: the assistant cannot. Code {code}.": "Expires in {min} min. Only you can tap the button: the assistant cannot. Code {code}.",
+  "I am the confirmer: I send you buttons to approve what your assistant asks for. I do not read messages.": "I am the confirmer: I send you buttons to approve what your assistant asks for. I do not read messages.",
+  "Publish your website FOR EVERYBODY (move the preview to production)": "Publish your website FOR EVERYBODY (move the preview to production)",
+  "Release held work that DELETES data": "Release held work that DELETES data",
+  "Release held work that RESTARTS OR STOPS something": "Release held work that RESTARTS OR STOPS something",
+  "Release held work that TAKES DATA OUTSIDE": "Release held work that TAKES DATA OUTSIDE",
+  "This button is not for you.": "This button is not for you.",
+  "This request is no longer valid (expired or used).": "This request is no longer valid (expired or used).",
+  "confirmer|✅ Approved": "✅ Approved",
+  "confirmer|✅ Yes": "✅ Yes",
+  "confirmer|❌ Denied": "❌ Denied",
+  "confirmer|❌ No": "❌ No",
+  "🔐 Your assistant ({stack}) asks for your confirmation": "🔐 Your assistant ({stack}) asks for your confirmation"
+}

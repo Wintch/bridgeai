@@ -1,0 +1,637 @@
+{
+  "language_name": "español",
+  "zbx_hosts": [
+    "estado",
+    "servidores"
+  ],
+  "zbx_problems": [
+    "problemas",
+    "alertas",
+    "problema"
+  ],
+  "zbx_groups": [
+    "grupos"
+  ],
+  "zbx_focus": [
+    "foco"
+  ],
+  "zbx_events": [
+    "eventos"
+  ],
+  "zbx_item": [
+    "historial"
+  ],
+  "services_save": [
+    "guardar"
+  ],
+  "services_remove": [
+    "quitar"
+  ],
+  "services_mute": [
+    "no"
+  ],
+  "services_unmute": [
+    "si",
+    "sí"
+  ],
+  "machine_list": [
+    "lista",
+    "estado"
+  ],
+  "machine_on": [
+    "encender",
+    "prender"
+  ],
+  "machine_shot": [
+    "captura",
+    "pantalla"
+  ],
+  "machine_enter": [
+    "entrar",
+    "conectar"
+  ],
+  "machine_credit": [
+    "saldo",
+    "credito"
+  ],
+  "machine_release": [
+    "soltar",
+    "suspender"
+  ],
+  "machine_freeze": [
+    "congelar",
+    "pausar",
+    "pausa"
+  ],
+  "machine_shutdown": [
+    "apagar"
+  ],
+  "machine_reboot": [
+    "reiniciar"
+  ],
+  "confirm_yes": [
+    "si",
+    "sí",
+    "confirmo"
+  ],
+  "place_profile_quality": [
+    "calidad"
+  ],
+  "place_profile_medium": [
+    "medio"
+  ],
+  "place_profile_light": [
+    "ligero"
+  ],
+  "place_games": [
+    "juegos",
+    "lista"
+  ],
+  "place_run": [
+    "correr",
+    "jugar",
+    "lanzar",
+    "abrir"
+  ],
+  "place_status": [
+    "estado",
+    "estadisticas",
+    "estadísticas"
+  ],
+  "place_freeze": [
+    "congelar",
+    "suspender",
+    "pausar"
+  ],
+  "place_shutdown": [
+    "apagar"
+  ],
+  "place_screen": [
+    "pantalla",
+    "captura",
+    "foto"
+  ],
+  "place_rec": [
+    "perfil"
+  ],
+  "place_clip": [
+    "vídeo",
+    "grabar"
+  ],
+  "place_long": [
+    "largo",
+    "sesion",
+    "sesión"
+  ],
+  "place_long_start": [
+    "iniciar",
+    "empezar",
+    "grabar"
+  ],
+  "place_long_stop": [
+    "parar",
+    "cortar",
+    "fin"
+  ],
+  "place_long_list": [
+    "lista",
+    "estado"
+  ],
+  "place_long_send": [
+    "enviar",
+    "entregar"
+  ],
+  "place_long_delete": [
+    "borrar",
+    "eliminar"
+  ],
+  "place_rec_on": [
+    "si",
+    "sí",
+    "encender",
+    "habilitar"
+  ],
+  "place_rec_off": [
+    "apagar",
+    "deshabilitar"
+  ],
+  "desktop_open": [
+    "abrir",
+    "arrancar"
+  ],
+  "desktop_close": [
+    "cerrar",
+    "apagar"
+  ],
+  "desktop_keep": [
+    "seguir",
+    "extender",
+    "sigo"
+  ],
+  "desktop_status": [
+    "estado"
+  ],
+  "desktop_files": [
+    "archivos",
+    "lista"
+  ],
+  "desktop_upload": [
+    "subir",
+    "mandar"
+  ],
+  "desktop_devices": [
+    "dispositivos"
+  ],
+  "desktop_revoke": [
+    "revocar",
+    "desemparejar"
+  ],
+  "desktop_convert": [
+    "convertir"
+  ],
+  "desktop_download": [
+    "bajar",
+    "traer"
+  ],
+  "desktop_delete": [
+    "borrar"
+  ],
+  "desktop_screen": [
+    "pantalla",
+    "captura"
+  ],
+  "desktop_games": [
+    "juegos"
+  ],
+  "desktop_killgame": [
+    "cerrarjuego",
+    "cerrar-juego"
+  ],
+  "desktop_diag": [
+    "diagnostico",
+    "diagnóstico",
+    "rendimiento",
+    "carga",
+    "perfil"
+  ],
+  "desktop_raw": [
+    "crudo"
+  ],
+  "desktop_all": [
+    "todos",
+    "todo"
+  ],
+  "lan_status": [
+    "estado"
+  ],
+  "download_status": [
+    "estado"
+  ],
+  "here": [
+    "aqui",
+    "aquí",
+    "yo"
+  ],
+  "near_supermarket": [
+    "supermercado",
+    "super",
+    "súper"
+  ],
+  "near_convenience": [
+    "almacen",
+    "almacén",
+    "kiosco",
+    "kiosko",
+    "minimercado",
+    "despensa",
+    "autoservicio"
+  ],
+  "near_drinks": [
+    "cerveza",
+    "birra",
+    "bebidas",
+    "vino",
+    "alcohol",
+    "licoreria",
+    "licorería",
+    "vinoteca"
+  ],
+  "near_bar": [
+    "bar",
+    "bares",
+    "cerveceria",
+    "cervecería",
+    "pub"
+  ],
+  "near_cafe": [
+    "cafe",
+    "café",
+    "cafeteria",
+    "cafetería"
+  ],
+  "near_food": [
+    "restaurante",
+    "comer",
+    "comida",
+    "parrilla",
+    "pizzeria",
+    "pizzería"
+  ],
+  "near_icecream": [
+    "heladeria",
+    "heladería",
+    "helado"
+  ],
+  "near_bakery": [
+    "panaderia",
+    "panadería"
+  ],
+  "near_pharmacy": [
+    "farmacia"
+  ],
+  "near_atm": [
+    "cajero"
+  ],
+  "near_bank": [
+    "banco"
+  ],
+  "near_toilet": [
+    "baño",
+    "bano"
+  ],
+  "near_fuel": [
+    "nafta",
+    "estacion de servicio",
+    "estación de servicio"
+  ],
+  "near_park": [
+    "plaza",
+    "parque"
+  ],
+  "news_feeds": {
+    "ar": [
+      [
+        "La Nación",
+        "https://www.lanacion.com.ar/arc/outboundfeeds/rss/?outputType=xml"
+      ],
+      [
+        "Clarín",
+        "https://www.clarin.com/rss/lo-ultimo/"
+      ],
+      [
+        "Infobae",
+        "https://www.infobae.com/arc/outboundfeeds/rss/"
+      ],
+      [
+        "Ámbito",
+        "https://www.ambito.com/rss/pages/home.xml"
+      ]
+    ],
+    "mundo": [
+      [
+        "BBC Mundo",
+        "https://feeds.bbci.co.uk/mundo/rss.xml"
+      ],
+      [
+        "DW Español",
+        "https://rss.dw.com/xml/rss-sp-all"
+      ],
+      [
+        "El País",
+        "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada"
+      ]
+    ]
+  },
+  "data_movies": [
+    "pelis",
+    "peliculas",
+    "películas",
+    "cine"
+  ],
+  "movie_listing": [
+    "cartelera",
+    "cine"
+  ],
+  "common_words": [
+    "el",
+    "la",
+    "los",
+    "las",
+    "de",
+    "del",
+    "que",
+    "y",
+    "en",
+    "un",
+    "una",
+    "es",
+    "por",
+    "con",
+    "para",
+    "no",
+    "se",
+    "lo",
+    "le",
+    "su",
+    "al",
+    "como",
+    "más",
+    "pero",
+    "sí",
+    "muy",
+    "esta",
+    "este",
+    "está",
+    "hay",
+    "ya",
+    "también",
+    "porque",
+    "cuando",
+    "qué",
+    "cómo"
+  ],
+  "alerts_noche": [
+    "noche",
+    "de noche",
+    "nocturno",
+    "nocturna",
+    "al entrar",
+    "resumen"
+  ],
+  "alerts_diario": [
+    "diario",
+    "diaria",
+    "todos los dias",
+    "cada dia"
+  ],
+  "alerts_nuevo": [
+    "nuevo",
+    "nuevos",
+    "solo nuevo",
+    "solo lo nuevo",
+    "solo nuevos",
+    "solo novedades"
+  ],
+  "alerts_no": [
+    "no",
+    "nada",
+    "nunca",
+    "apagar",
+    "desactivar"
+  ],
+  "web_vista_pedido": [
+    "pedido",
+    "a pedido",
+    "cuando pida",
+    "cuando las pida",
+    "solo si pido",
+    "solo cuando pida",
+    "no",
+    "nunca"
+  ],
+  "web_vista_siempre": [
+    "siempre",
+    "si",
+    "sí"
+  ],
+  "pref_lang": [
+    "idioma"
+  ],
+  "pref_voice": [
+    "voz"
+  ],
+  "pref_stt": [
+    "escucha",
+    "dictado"
+  ],
+  "pref_verbosity": [
+    "verbosidad"
+  ],
+  "pref_vocab": [
+    "vocabulario"
+  ],
+  "pref_avisos": [
+    "avisos",
+    "alertas"
+  ],
+  "pref_vista": [
+    "vista",
+    "vistas"
+  ],
+  "verbosity_critical": [
+    "critico",
+    "crítico"
+  ],
+  "verbosity_normal": [
+    "normal"
+  ],
+  "verbosity_detailed": [
+    "detallado"
+  ],
+  "date_today": [
+    "hoy"
+  ],
+  "date_yesterday": [
+    "ayer"
+  ],
+  "date_two_days_ago": [
+    "anteayer",
+    "antes de ayer",
+    "antier"
+  ],
+  "date_days_ago": [
+    "hace (\\d{1,3}) d[ií]as?"
+  ],
+  "date_weekday_0": [
+    "lunes",
+    "el lunes",
+    "lunes pasado",
+    "el lunes pasado"
+  ],
+  "date_weekday_1": [
+    "martes",
+    "el martes",
+    "martes pasado",
+    "el martes pasado"
+  ],
+  "date_weekday_2": [
+    "miercoles",
+    "el miercoles",
+    "miercoles pasado",
+    "el miercoles pasado",
+    "miércoles",
+    "el miércoles",
+    "miércoles pasado",
+    "el miércoles pasado"
+  ],
+  "date_weekday_3": [
+    "jueves",
+    "el jueves",
+    "jueves pasado",
+    "el jueves pasado"
+  ],
+  "date_weekday_4": [
+    "viernes",
+    "el viernes",
+    "viernes pasado",
+    "el viernes pasado"
+  ],
+  "date_weekday_5": [
+    "sabado",
+    "el sabado",
+    "sabado pasado",
+    "el sabado pasado",
+    "sábado",
+    "el sábado",
+    "sábado pasado",
+    "el sábado pasado"
+  ],
+  "date_weekday_6": [
+    "domingo",
+    "el domingo",
+    "domingo pasado",
+    "el domingo pasado"
+  ],
+  "verb_links": [],
+  "agenda_add": [
+    "agregar",
+    "nueva"
+  ],
+  "agenda_list": [
+    "lista",
+    "listar"
+  ],
+  "agenda_pause": [
+    "pausar"
+  ],
+  "agenda_resume": [
+    "reanudar",
+    "seguir"
+  ],
+  "agenda_remove": [
+    "borrar",
+    "quitar"
+  ],
+  "notices_ver": [
+    "lista",
+    "ver"
+  ],
+  "notices_horario": [
+    "horario"
+  ],
+  "notices_desde": [
+    "desde"
+  ],
+  "notices_hasta": [
+    "hasta"
+  ],
+  "notices_push": [],
+  "notices_resumen": [
+    "resumen"
+  ],
+  "notices_tareas": [
+    "tareas"
+  ],
+  "notices_reset": [
+    "defecto"
+  ],
+  "notices_all_day": [
+    "todo el dia",
+    "todo el día",
+    "siempre"
+  ],
+  "notices_tasks_cada": [
+    "cada",
+    "cada_una",
+    "una_por_una"
+  ],
+  "notices_tasks_al_final": [
+    "al_final",
+    "juntas",
+    "todas"
+  ],
+  "notice_hora": [
+    "a"
+  ],
+  "notice_en": [],
+  "notice_fin": [],
+  "notice_llegada": [
+    "cerca"
+  ],
+  "notice_lista": [],
+  "notice_borrar": [
+    "quitar"
+  ],
+  "notice_day_0": [
+    "hoy"
+  ],
+  "notice_day_1": [
+    "mañana",
+    "manana"
+  ],
+  "notice_day_2": [
+    "pasado"
+  ],
+  "unit_minutes": [
+    "minutos?"
+  ],
+  "unit_hours": [
+    "horas?"
+  ],
+  "background_add": [
+    "agregar",
+    "dejar",
+    "nueva"
+  ],
+  "background_list": [
+    "lista"
+  ],
+  "background_show": [
+    "ver",
+    "mostrar"
+  ],
+  "background_cancel": [
+    "cancelar",
+    "quitar"
+  ]
+}

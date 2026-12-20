@@ -1,0 +1,16 @@
+{
+  "announce": [
+    "\\b(?:lanzo|relanzo|empiezo|arranco|sigo con|voy a)\\b"
+  ],
+  "generic_words": [
+    "imagen",
+    "trabajo",
+    "una",
+    "uno",
+    "los",
+    "las",
+    "del",
+    "con",
+    "para"
+  ]
+}

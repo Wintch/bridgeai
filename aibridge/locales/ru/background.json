@@ -1,0 +1,13 @@
+{
+  "✅ Done in the background ({id}): “{title}”": "✅ Готово в фоне ({id}): «{title}»",
+  "⚠️ I could not finish task {id}: “{title}” ({why})": "⚠️ Не удалось выполнить задачу {id}: «{title}» ({why})",
+  "Ask me to “show {id}” to see it in full.": "Попросите «покажи {id}», чтобы увидеть целиком.",
+  "✅ Your background tasks are done: {ok} ready{bad}. ({ids})": "✅ Фоновые задачи выполнены: готово {ok}{bad}. ({ids})",
+  ", {n} with problems": ", с проблемами {n}",
+  "✅ Batch “{batch}” finished: {ok} ready{bad}. ({ids})": "✅ Пакет «{batch}» завершён: готово {ok}{bad}. ({ids})",
+  "Tell me which one you want to see (for example “show {id}”).": "Скажите, какую показать (например «покажи {id}»).",
+  "task|it failed": "ошибка",
+  "task|it took too long": "слишком долго",
+  "task|it got lost on the way": "потерялась",
+  "task|it was refused": "не приняли"
+}

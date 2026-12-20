@@ -1,0 +1,46 @@
+{
+  "warned": [
+    "Tu escritorio se apaga pronto",
+    "Se apaga en 5 min si nadie lo usa. Mové el mouse para seguir."
+  ],
+  "prep_start": [
+    "Diagnóstico: Steam compila shaders",
+    "Doom: Steam prepara sus shaders. Mientras dura, el juego tarda en abrir."
+  ],
+  "prep_end": [
+    "Diagnóstico: shaders listos",
+    "Doom: Steam terminó de preparar los shaders."
+  ],
+  "shot": [
+    "Tu bot miró tu pantalla",
+    "Sacó una captura porque se la pediste."
+  ],
+  "game_crash": [
+    "Se cerró Doom",
+    "Usaba demasiada memoria y lo cerré para cuidar tu escritorio. Ya quedó reportado: podés volver a abrirlo; tus partidas guardadas siguen acá."
+  ],
+  "brand": [
+    "Reiniciando tu escritorio",
+    "Un momento: vuelve solo."
+  ],
+  "unknown_game": "el juego",
+  "load": [
+    "Máquina",
+    "Mío",
+    "Procesador de la máquina",
+    "Tu escritorio",
+    "de su tope de",
+    "núcleos",
+    "Memoria",
+    "Memoria de video",
+    "Placa de video"
+  ],
+  "ask": [
+    "¿Apagar el escritorio?",
+    "Se cierran los programas abiertos (un juego, sin guardar). Tus archivos quedan.",
+    "Apagar",
+    "Cancelar",
+    "Apagando… en un minuto se cierra el escritorio."
+  ],
+  "entry_name": "Apagar el escritorio"
+}

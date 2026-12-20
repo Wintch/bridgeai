@@ -1,0 +1,19 @@
+{
+  "enabled": false,
+  "stacks": ["stack-name-that-agreed"],
+  "tz": "UTC",
+  "delay_s": 20,
+  "ads": [
+    {
+      "id": "example-studio",
+      "url": "https://example.com/",
+      "title": {
+        "en": "Handmade sculptures and objects"
+      },
+      "owner_stacks": [],
+      "consent": "YYYY-MM-DD",
+      "until": "YYYY-MM-DD",
+      "active": true
+    }
+  ]
+}

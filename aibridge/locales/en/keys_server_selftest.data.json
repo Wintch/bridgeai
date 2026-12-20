@@ -1,0 +1,13 @@
+{
+  "key_shape": "empty or contains spaces",
+  "rejected": "rejected the key",
+  "saved_starts": "Saved and checked: ",
+  "rate_limited_starts": "The NVIDIA NIM key is valid",
+  "gateway_saved": "",
+  "gateway_refused": "",
+  "why_refused": "the service rejected the key (HTTP 401)",
+  "refused_word": "",
+  "removed_tail": "",
+  "nvidia_note_starts": "",
+  "telegram_on": "connected"
+}

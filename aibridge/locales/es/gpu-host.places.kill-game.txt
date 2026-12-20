@@ -1,0 +1,4 @@
+# The words of kill-game (gpu-host/places/kill-game), one "key=value" per line. {n} is the number of game processes closed.
+title=Cerrar juego a la fuerza
+closed=procesos de juego cerrados: {n}
+none=no había ningún juego abierto

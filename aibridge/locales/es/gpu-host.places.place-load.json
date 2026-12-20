@@ -1,0 +1,10 @@
+{
+  "Graphics card: {load}%": "Placa de video: {load}%",
+  "Machine's processor: {load} · {cores} cores": "Procesador de la máquina: {load} · {cores} núcleos",
+  "Memory: {used} / {total} GB": "Memoria: {used} / {total} GB",
+  "Video memory: {used} / {total} GB": "Memoria de video: {used} / {total} GB",
+  "Your desktop: {load} of its cap of {cap} cores": "Tu escritorio: {load} de su tope de {cap} núcleos",
+  "Your desktop: {used} / {total} GB": "Tu escritorio: {used} / {total} GB",
+  "load panel|Machine": "Máquina",
+  "load panel|Mine": "Mío"
+}

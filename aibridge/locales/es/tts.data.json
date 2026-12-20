@@ -1,0 +1,8 @@
+{
+  "common_words": "el la los las de del que y en un una es por con para no se lo le su al como más pero sí muy esta este está hay ya también porque cuando qué cómo",
+  "word_pattern": "[a-záéíóúñü]+",
+  "letters": "áéíóúñ¿¡",
+  "markers": [
+    "el"
+  ]
+}

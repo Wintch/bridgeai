@@ -1,0 +1,13 @@
+{
+  ", {n} with problems": ", {n} with problems",
+  "Ask me to “show {id}” to see it in full.": "Ask me to “show {id}” to see it in full.",
+  "Tell me which one you want to see (for example “show {id}”).": "Tell me which one you want to see (for example “show {id}”).",
+  "task|it failed": "it failed",
+  "task|it got lost on the way": "it got lost on the way",
+  "task|it took too long": "it took too long",
+  "task|it was refused": "it was refused",
+  "⚠️ I could not finish task {id}: “{title}” ({why})": "⚠️ I could not finish task {id}: “{title}” ({why})",
+  "✅ Batch “{batch}” finished: {ok} ready{bad}. ({ids})": "✅ Batch “{batch}” finished: {ok} ready{bad}. ({ids})",
+  "✅ Done in the background ({id}): “{title}”": "✅ Done in the background ({id}): “{title}”",
+  "✅ Your background tasks are done: {ok} ready{bad}. ({ids})": "✅ Your background tasks are done: {ok} ready{bad}. ({ids})"
+}

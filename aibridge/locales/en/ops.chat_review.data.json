@@ -1,0 +1,61 @@
+{
+  "promises": [
+    [
+      "I'll let you know",
+      "\\bI(?:['’]ll| will) let you know\\b"
+    ],
+    [
+      "I'll ping you",
+      "\\bI(?:['’]ll| will) (?:ping|message|text) you\\b"
+    ]
+  ],
+  "backing_verbs": [
+    "notify"
+  ],
+  "backing_kinds": [
+    "at",
+    "in",
+    "done",
+    "end",
+    "arrive",
+    "arrival"
+  ],
+  "agenda_add": [
+    "add"
+  ],
+  "find_words": [
+    "find"
+  ],
+  "restaurant_words": [
+    "restaurant",
+    "cafe"
+  ],
+  "when_promises": [
+    [
+      "I'll tell you",
+      "\\bI(?:['’]ll| will) tell you\\b"
+    ]
+  ],
+  "when": [
+    "\\b(?:when|once|as soon as)\\b"
+  ],
+  "person_first": [
+    "\\b(?:write|message|text|ask|tell|send)(?: to)? me\\b",
+    "\\bwhen(?:ever)? you (?:want|like|ask)\\b"
+  ],
+  "if_wanted": [
+    "\\bif you(?: would|'d)? (?:want|like|prefer)\\b"
+  ],
+  "denied": [],
+  "ending": [
+    "finish|\\bdone\\b|\\bready\\b|complet"
+  ],
+  "backing_desktop_nouns": [
+    "desktop"
+  ],
+  "backing_desktop_verbs": [
+    "open",
+    "on",
+    "start"
+  ]
+}

@@ -1,0 +1,3 @@
+{
+  "⏳ The code is still running (over {after} min so far). It can take up to {limit} min; if it reaches that limit it is stopped and I will tell you.": "⏳ El código sigue corriendo (lleva más de {after} min). Puede tardar hasta {limit} min; si llega a ese límite se corta y te lo digo."
+}

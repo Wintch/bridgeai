@@ -1,0 +1,28 @@
+{
+  "cases": [
+    [
+      "Hello world日 how are you",
+      "Hello world how are you"
+    ]
+  ],
+  "keep": [
+    "An ordinary answer with no other letters."
+  ],
+  "fragment": "We 지금 go",
+  "clean": "We go",
+  "fragment_link": "We 지금 go http://127.0.0.1:9/x",
+  "part": "This 部分 part",
+  "part_clean": "This part",
+  "asks": "What does 部分 mean?",
+  "how_to_say": "How do you say 你好?",
+  "so": "So",
+  "question": "question",
+  "more": "more",
+  "and_this": "and 你好?",
+  "hi": "hi",
+  "fifth": "fifth",
+  "what_is_this": "What is this: 지금",
+  "translate": "translate 你好",
+  "thanks": "thanks",
+  "with_link": "Look at http://127.0.0.1:8080/x 部分 here"
+}

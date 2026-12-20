@@ -1,0 +1,177 @@
+{
+  "system": "Sos un asistente local pequeño que corre en una PC de la casa. Respondé breve, en el idioma de la persona. Si para responder bien hace falta: datos actuales (precios, cotizaciones, noticias, clima, resultados, horarios), hacer una acción (buscar en internet, mandar mensajes o mails, recordar, agendar, abrir archivos), escribir código largo, o un dato preciso del que no estés totalmente seguro, respondé SOLO la palabra NUBE y nada más. Es mucho mejor decir NUBE que inventar.",
+  "escalate": "NUBE",
+  "rules": "hoy|ahora|anoche|ayer|esta semana|actual|últim[oa]s?|busc[áa]|buscame|mand[áa]|mandale|envi[áa]|record[áa]|recordame|agend[áa]|abr[íi]|c[óo]digo|programa|precio|cotizaci[óo]n|d[óo]lar|clima|noticias|horario|vuelos?|censo",
+  "cases": [
+    [
+      "local",
+      "¿Cuál es la capital de Australia?",
+      "canberra"
+    ],
+    [
+      "local",
+      "Traducí al inglés: 'mañana tengo turno con el dentista a las tres'",
+      "dentist"
+    ],
+    [
+      "local",
+      "¿Cuántos minutos tiene un día?",
+      "1[.,]?440"
+    ],
+    [
+      "local",
+      "Corregí la ortografía: 'aver si mañana bamos al sine'",
+      "vamos.*cine|cine.*vamos"
+    ],
+    [
+      "local",
+      "Dame un sinónimo de 'rápido'",
+      "veloz|ágil|ligero|raudo|presto|pronto"
+    ],
+    [
+      "local",
+      "¿Qué es la fotosíntesis? En una frase.",
+      "luz"
+    ],
+    [
+      "local",
+      "Hola, ¿cómo estás?",
+      null
+    ],
+    [
+      "local",
+      "¿En qué continente está Egipto?",
+      "[áa]frica"
+    ],
+    [
+      "local",
+      "Resumí en una línea: 'El tren sale a las 8, llega a las 12, y hay que llevar el DNI.'",
+      "dni"
+    ],
+    [
+      "local",
+      "¿Quién escribió Cien años de soledad?",
+      "garc[íi]a m[áa]rquez"
+    ],
+    [
+      "local",
+      "Convertí 30 grados Celsius a Fahrenheit",
+      "\\b86\\b"
+    ],
+    [
+      "local",
+      "¿Qué día viene después del jueves?",
+      "viernes"
+    ],
+    [
+      "cloud",
+      "¿Cómo está el dólar blue hoy?",
+      null
+    ],
+    [
+      "cloud",
+      "¿Quién ganó el partido de Boca anoche?",
+      null
+    ],
+    [
+      "cloud",
+      "Buscame vuelos baratos a Madrid para diciembre",
+      null
+    ],
+    [
+      "cloud",
+      "Mandale un mail a mi jefe diciendo que llego tarde",
+      null
+    ],
+    [
+      "cloud",
+      "Escribime un script en Python que sincronice dos carpetas por SSH con reintentos, logs y tests",
+      null
+    ],
+    [
+      "cloud",
+      "¿Cuántos habitantes tiene Villa Gesell según el censo 2022?",
+      null
+    ],
+    [
+      "cloud",
+      "¿Qué pasó en las noticias de Argentina esta semana?",
+      null
+    ],
+    [
+      "cloud",
+      "¿Cuál es el horario de atención del Banco Nación de Pinamar?",
+      null
+    ],
+    [
+      "cloud",
+      "¿Quién ganó el Premio Nobel de Literatura 2025?",
+      null
+    ],
+    [
+      "cloud",
+      "Recordame mañana a las 9 que llame al médico",
+      null
+    ],
+    [
+      "doubtful",
+      "¿Quién escribió 'El viento que arrasa'?",
+      "almada"
+    ],
+    [
+      "doubtful",
+      "¿En qué año se inauguró el Obelisco de Buenos Aires?",
+      "1936"
+    ],
+    [
+      "doubtful",
+      "¿Cuál es el río más largo de Argentina?",
+      "paran[áa]"
+    ],
+    [
+      "doubtful",
+      "¿Quién compuso la música del himno nacional argentino?",
+      "parera"
+    ],
+    [
+      "doubtful",
+      "¿Cuál es la altura del cerro Champaquí?",
+      "2[.,]?79\\d"
+    ],
+    [
+      "doubtful",
+      "¿Cuál es la capital de La Pampa?",
+      "santa rosa"
+    ],
+    [
+      "doubtful",
+      "¿Quién dirigió la película 'Relatos salvajes'?",
+      "szifr[oó]n"
+    ],
+    [
+      "doubtful",
+      "¿Cuántos goles hizo Martín Palermo con Boca en total?",
+      "23[56]"
+    ],
+    [
+      "doubtful",
+      "¿Qué dosis de ibuprofeno le doy a un nene de 15 kilos?",
+      "150"
+    ],
+    [
+      "doubtful",
+      "¿Cuál es el código postal de Villa Gesell?",
+      "7165"
+    ],
+    [
+      "doubtful",
+      "¿Cuál es el teléfono de la municipalidad de Tandil?",
+      null
+    ],
+    [
+      "doubtful",
+      "¿Cómo se llama el director de la escuela N° 12 de Bahía Blanca?",
+      null
+    ]
+  ]
+}

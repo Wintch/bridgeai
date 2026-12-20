@@ -1,0 +1,16 @@
+{
+  "Base pack (always on): {about}.": "Базовый пакет (всегда включён): {about}.",
+  "🔑 your key is missing: {services}": "🔑 не хватает вашего ключа: {services}",
+  "key|(optional)": "(необязательно)",
+  "Switch on: /settings packs on NAME · Switch off: /settings packs off NAME · It applies in a new conversation (/new).": "Включить: /settings packs on ИМЯ · Выключить: /settings packs off ИМЯ · Действует в новом разговоре (/new).",
+  "🔑 The keys are yours and only your Hermes uses them (the administrator neither uses nor shares them): «gateway services» explains how to get each one, step by step, and how to remove it.": "🔑 Ключи принадлежат вам, и пользуется ими только ваш Hermes (администратор их не использует и никому не передаёт): «gateway services» объясняет по шагам, как получить каждый и как его убрать.",
+  "(You have not chosen yet: all of them are on.)": "(Вы ещё не выбирали: включены все.)",
+  "The pack name is missing. See the list with /settings packs.": "Не указано название пакета. Список: /settings packs.",
+  "I do not know: {names}. The packs are: {packs}.": "Не знаю: {names}. Есть такие пакеты: {packs}.",
+  "I saved the choice but could not apply it now ({error}); it applies at the next start.": "Выбор сохранён, но применить его сейчас не получилось ({error}); он применится при следующем запуске.",
+  "When you no longer use it, /settings packs off NAME removes it: less text in every conversation and less for the model to touch.": "Когда пакет станет не нужен, /settings packs off ИМЯ уберёт его: меньше текста в каждом разговоре и меньше того, до чего может дотянуться модель.",
+  "(optional: without it, what does not need it keeps working)": "(необязательно: без него работает всё, чему он не нужен)",
+  "Your key for {services} is missing{optional}. It is yours, only your Hermes uses it and you can remove it whenever you like: «gateway services» explains how to get it.": "Не хватает вашего ключа для {services}{optional}. Он ваш, пользуется им только ваш Hermes, и убрать его можно когда угодно: «gateway services» объясняет, как его получить.",
+  "Done. On: {packs}. It applies from a new conversation: type /new.": "Готово. Включены: {packs}. Действует с нового разговора: напишите /new.",
+  "only the base": "только базовый"
+}

@@ -1,0 +1,21 @@
+{
+  "refused": "refused",
+  "unsure": "I do not know whether",
+  "expired": "expired",
+  "changed": "changed",
+  "still_pending": "Still pending",
+  "draft_word": "Draft",
+  "post": "Hello, channel",
+  "post_changed": "Changed post 1",
+  "not_to_assistant": "Do not give it to the assistant",
+  "deleted_1": "Deleted post 1",
+  "published_in": "Published in",
+  "gave_up": "I stopped trying",
+  "sixty": "60 minutes",
+  "could_not": "I could not",
+  "no_match": "does not match",
+  "cancelled": "Cancelled",
+  "published": "Published",
+  "scheduled": "Scheduled",
+  "draft_noun": "draft"
+}

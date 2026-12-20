@@ -1,0 +1,46 @@
+{
+  "While you were away I kept an eye on the job boards for you.": "Mientras no estabas estuve mirando ofertas para vos.",
+  "I did the night round of the job boards for you.": "Anoche hice la ronda de portales por vos.",
+  "I got this ready for you overnight; here is the summary.": "Te preparé esto a la noche, va el resumen.",
+  "The job boards were watched for you overnight.": "Estuve atento a los portales mientras no estabas.",
+  "New jobs: {n}. I could not open the ones marked \"unverified\":": "Ofertas nuevas: {n}. A las marcadas «sin verificar» no pude abrirlas:",
+  "Found {n} new jobs that fit:": [
+    "Encontré {n} oferta nueva que encaja:",
+    "Encontré {n} ofertas nuevas que encajan:"
+  ],
+  "Checked {c} postings: {k} new, but none passed your filters.": [
+    "Revisé {c} avisos: {k} nuevos, pero ninguno pasó tus filtros.",
+    "Revisé {c} avisos: {k} nuevos, pero ninguno pasó tus filtros."
+  ],
+  "Checked {c} postings: nothing new that fits.": [
+    "Revisé {c} avisos: nada nuevo que encaje.",
+    "Revisé {c} avisos: nada nuevo que encaje."
+  ],
+  "job offer|unverified": "sin verificar",
+  "a job from your list": "una oferta de tu lista",
+  "closing date|closes today": "cierra hoy",
+  "closing date|closes tomorrow": "cierra mañana",
+  "closing date|closes in {n} days ({d})": [
+    "cierra en {n} día ({d})",
+    "cierra en {n} días ({d})"
+  ],
+  "closing date|closes on {d}": "cierra el {d}",
+  "closing date|closes soon": "cierra pronto",
+  "Closing soon, from your list:": "Cierran pronto, de tu lista:",
+  "job list|+{n} more": "+{n} más",
+  "1 of your evaluated or applied jobs closed:": "1 de tus ofertas evaluadas o postuladas ya cerró:",
+  "{n} of your evaluated or applied jobs closed:": "{n} de tus ofertas evaluadas o postuladas ya cerraron:",
+  "Taken from your queue of unchecked jobs (it was in your list, not reviewed yet; I looked: still open and a fit):": "Saqué esto de tu cola de pendientes (estaba en tu lista sin revisar; lo miré, sigue abierto y encaja):",
+  "Reply \"evaluate\" and I will evaluate them and prepare your CV.\nTo change these notices: /settings alerts night | daily | new | off": "Respondé «evaluá» y las evalúo y te preparo el CV.\nPara cambiar estos avisos: /settings alerts noche | diario | nuevo | no",
+  "Checked today's postings: {k} new, but none passed your filters.": "Revisé las ofertas de hoy: {k} nuevas, pero ninguna pasó tus filtros.",
+  "Checked today's postings: nothing new that fits.": "Revisé las ofertas de hoy: nada nuevo que encaje.",
+  "The job check could not run (it failed). It is written to the system log.": "No pude revisar las ofertas (la revisión falló). Quedó anotado en el registro del sistema.",
+  "{k} new, but none passed your filters.": "{k} ofertas nuevas, pero ninguna pasó tus filtros.",
+  "Nothing new that fits.": "Nada nuevo que encaje.",
+  "To change these notices: /settings alerts night | daily | new | off": "Para cambiar estos avisos: /settings alerts noche | diario | nuevo | no",
+  "Last night's job check:": "Revisión de ofertas de anoche:",
+  "Job checks of the last {n} nights:": "Revisión de ofertas de las últimas {n} noches:",
+  "One of the checks failed; the others ran.": "Una de las revisiones falló; las demás sí corrieron.",
+  "The daily job check could not run (it failed twice in a row). It is written to the system log.": "No pude hacer la revisión diaria de ofertas (falló dos veces seguidas). Quedó anotado en el registro del sistema.",
+  "Still checking for jobs every day: nothing new that fits in the last week.\nTo stop these messages: /settings alerts off": "Sigo revisando ofertas todos los días: en la última semana no hubo nada nuevo que encaje.\nPara dejar de recibir esto: /settings alerts no"
+}

@@ -1,0 +1,46 @@
+{
+  "1 of your evaluated or applied jobs closed:": "1 of your evaluated or applied jobs closed:",
+  "Checked today's postings: nothing new that fits.": "Checked today's postings: nothing new that fits.",
+  "Checked today's postings: {k} new, but none passed your filters.": "Checked today's postings: {k} new, but none passed your filters.",
+  "Checked {c} postings: nothing new that fits.": [
+    "Checked {c} posting: nothing new that fits.",
+    "Checked {c} postings: nothing new that fits."
+  ],
+  "Checked {c} postings: {k} new, but none passed your filters.": [
+    "Checked {c} posting: {k} new, but none passed your filters.",
+    "Checked {c} postings: {k} new, but none passed your filters."
+  ],
+  "Closing soon, from your list:": "Closing soon, from your list:",
+  "Found {n} new jobs that fit:": [
+    "Found {n} new job that fits:",
+    "Found {n} new jobs that fit:"
+  ],
+  "I did the night round of the job boards for you.": "I did the night round of the job boards for you.",
+  "I got this ready for you overnight; here is the summary.": "I got this ready for you overnight; here is the summary.",
+  "Job checks of the last {n} nights:": "Job checks of the last {n} nights:",
+  "Last night's job check:": "Last night's job check:",
+  "New jobs: {n}. I could not open the ones marked \"unverified\":": "New jobs: {n}. I could not open the ones marked \"unverified\":",
+  "Nothing new that fits.": "Nothing new that fits.",
+  "One of the checks failed; the others ran.": "One of the checks failed; the others ran.",
+  "Reply \"evaluate\" and I will evaluate them and prepare your CV.\nTo change these notices: /settings alerts night | daily | new | off": "Reply \"evaluate\" and I will evaluate them and prepare your CV.\nTo change these notices: /settings alerts night | daily | new | off",
+  "Still checking for jobs every day: nothing new that fits in the last week.\nTo stop these messages: /settings alerts off": "Still checking for jobs every day: nothing new that fits in the last week.\nTo stop these messages: /settings alerts off",
+  "Taken from your queue of unchecked jobs (it was in your list, not reviewed yet; I looked: still open and a fit):": "Taken from your queue of unchecked jobs (it was in your list, not reviewed yet; I looked: still open and a fit):",
+  "The daily job check could not run (it failed twice in a row). It is written to the system log.": "The daily job check could not run (it failed twice in a row). It is written to the system log.",
+  "The job boards were watched for you overnight.": "The job boards were watched for you overnight.",
+  "The job check could not run (it failed). It is written to the system log.": "The job check could not run (it failed). It is written to the system log.",
+  "To change these notices: /settings alerts night | daily | new | off": "To change these notices: /settings alerts night | daily | new | off",
+  "While you were away I kept an eye on the job boards for you.": "While you were away I kept an eye on the job boards for you.",
+  "a job from your list": "a job from your list",
+  "closing date|closes in {n} days ({d})": [
+    "closes in {n} day ({d})",
+    "closes in {n} days ({d})"
+  ],
+  "closing date|closes on {d}": "closes on {d}",
+  "closing date|closes soon": "closes soon",
+  "closing date|closes today": "closes today",
+  "closing date|closes tomorrow": "closes tomorrow",
+  "job list|+{n} more": "+{n} more",
+  "job offer|unverified": "unverified",
+  "{k} new, but none passed your filters.": "{k} new, but none passed your filters.",
+  "{n} of your evaluated or applied jobs closed:": "{n} of your evaluated or applied jobs closed:"
+}

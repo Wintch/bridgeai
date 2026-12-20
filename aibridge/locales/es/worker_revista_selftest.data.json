@@ -1,0 +1,8 @@
+{
+  "prompt": "Ejecuta en la terminal: hub revista . Si la salida dice NOTHING NEW y no tiene la sección COULD NOT BE FETCHED, contesta una sola línea breve diciendo que tus fuentes no tuvieron novedades. Si no, escribe la revista de la mañana. ",
+  "run_words": "Ejecuta en la terminal",
+  "kept_words": "Si la salida dice NOTHING NEW",
+  "digest_prompt": "Ejecuta en la terminal: hub digest --peek . Luego escribí la revista.",
+  "then_write": "Luego escribí la revista.",
+  "mark": "🕖 Programado · "
+}

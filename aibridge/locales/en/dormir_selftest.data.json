@@ -1,0 +1,12 @@
+{
+  "sleeping": "«💤 Dreaming»",
+  "received": "Request received",
+  "last_message": "last message",
+  "nothing_running": "nothing running",
+  "pending": "Pending shutdown",
+  "pending_now": "Pending shutdown: now",
+  "stopped_one": "I stopped 1",
+  "subtitle_words": [
+    "subs"
+  ]
+}

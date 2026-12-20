@@ -1,0 +1,22 @@
+{
+  "one_marks": "🕖 Programado · render · chequeado 03:10 · enviado 08:00",
+  "group_top": "🕖 3 avisos guardados · enviado 08:00",
+  "group_day_before": "(listo 01/12 23:50)",
+  "group_checked": "• 🕖 Programado · render · chequeado 03:10",
+  "group_ready": "• 🕖 Programado · magazine 07:30 · listo 07:31",
+  "next_top": "🕖 Te guardé esto mientras tanto:",
+  "kept": "Te guardé",
+  "sent": "enviado",
+  "gw_reminders": "Recordatorios que pedís: siempre",
+  "gw_news": "Novedades periódicas: en un resumen diario",
+  "gw_inside": "dentro del horario",
+  "gw_bad_value": "Valor no válido",
+  "gw_unknown_kind": "No conozco ese tipo",
+  "gw_bad_time": "Hora no válida",
+  "gw_outside": "Cae fuera de su horario",
+  "gw_bad_push": "--push no válido",
+  "gw_next_message": "lo ve cuando me vuelva a escribir",
+  "gw_waits": "espera tu horario",
+  "marks": "chequeado 03:10 · enviado 08:00",
+  "gw_outside_start": "Cae fuera"
+}

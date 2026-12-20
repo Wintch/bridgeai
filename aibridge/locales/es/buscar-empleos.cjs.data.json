@@ -1,0 +1,49 @@
+{
+  "dead": [
+    "ya no (?:est[aá]|se encuentra) (?:disponible|activ[ao])",
+    "(?:oferta|aviso|publicaci[oó]n|vacante|empleo) (?:finalizad[ao]|cerrad[ao]|vencid[ao]|expirad[ao]|no disponible)",
+    "postulaciones cerradas",
+    "no encontramos la p[aá]gina",
+    "p[aá]gina no encontrada"
+  ],
+  "related": [
+    "Ofertas de empleo similares",
+    "Empleos similares",
+    "Ofertas similares",
+    "Otras personas (?:tambi[eé]n )?(?:vieron|consultaron)"
+  ],
+  "ago": [
+    "hace\\s+(\\d+|un|una)\\s+(d[ií]as?|semanas?|mes(?:es)?)"
+  ],
+  "today": [
+    "publicad[oa] hoy"
+  ],
+  "yesterday": [
+    "publicad[oa] ayer"
+  ],
+  "unit_day": [
+    "d[ií]a"
+  ],
+  "unit_week": [
+    "semana"
+  ],
+  "postings_count": [
+    "ofertas?",
+    "trabajos?",
+    "empleos?",
+    "vacantes"
+  ],
+  "postings_count_in_brackets": [
+    "vacantes"
+  ],
+  "no_ai": [
+    "(?<![a-z])(?:sin|libre de|nada de) +(?:(?:el )?uso de +)?(?:ia|inteligencia artificial)(?: +generativa)?(?![a-z])",
+    "(?<![a-z])no +(?:se +)?(?:usa|usamos|utiliza|utilizamos|acepta|aceptamos|permite|permitimos) +(?:(?:el )?uso de +)?(?:la +)?(?:ia|inteligencia artificial)(?: +generativa)?(?![a-z])"
+  ],
+  "ai_terms": [
+    "ia",
+    "inteligencia artificial",
+    "generativa",
+    "ia generativa"
+  ]
+}

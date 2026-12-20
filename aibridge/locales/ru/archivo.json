@@ -1,0 +1,20 @@
+{
+  "(exists)": "(есть)",
+  "(no longer there)": "(уже нет)",
+  "NO exact MATCH.": "ТОЧНОГО СОВПАДЕНИЯ НЕТ.",
+  "Nothing similar either.": "Ничего похожего тоже нет.",
+  "Similar:": "Похожие:",
+  "deleted {when}  reason: {reason}": "удалён {when}  причина: {reason}",
+  "file state|DELETED": "УДАЛЁН",
+  "file state|EXISTS": "ЕСТЬ",
+  "file state|LOST": "ПРОПАЛ",
+  "file state|similar": "похожий",
+  "it was outside /workdir and is lost when the container is recreated": "он лежал вне /workdir и пропадает при пересоздании контейнера",
+  "no longer on disk": "на диске его больше нет",
+  "no record that it was sent": "нет записи, что он отправлялся",
+  "sent {when}": "отправлен {when}",
+  "sent {when}; {where}": "отправлен {when}; {where}",
+  "source {url}": "источник {url}",
+  "source {url} (can be downloaded again)": "источник {url} (можно скачать заново)",
+  "{path} ({size}); recorded in {file}": "{path} ({size}); записано в {file}"
+}

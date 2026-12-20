@@ -1,0 +1,28 @@
+{
+  "today": "today",
+  "yesterday": "yesterday",
+  "day_before_yesterday": "the day before yesterday",
+  "tomorrow": "tomorrow",
+  "days_ago_30": [
+    "30",
+    "days",
+    "ago"
+  ],
+  "days_ago_3": [
+    "3",
+    "days",
+    "ago"
+  ],
+  "weekdays_mon_sat_wed": [
+    [
+      "monday"
+    ],
+    [
+      "last",
+      "saturday"
+    ],
+    [
+      "wednesday"
+    ]
+  ]
+}

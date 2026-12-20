@@ -1,0 +1,16 @@
+{
+  "Base pack (always on): {about}.": "Paquete base (siempre activo): {about}.",
+  "🔑 your key is missing: {services}": "🔑 falta tu clave: {services}",
+  "key|(optional)": "(opcional)",
+  "Switch on: /settings packs on NAME · Switch off: /settings packs off NAME · It applies in a new conversation (/new).": "Activar: /settings packs on NOMBRE · Desactivar: /settings packs off NOMBRE · Se aplica en la conversación nueva (/new).",
+  "🔑 The keys are yours and only your Hermes uses them (the administrator neither uses nor shares them): «gateway services» explains how to get each one, step by step, and how to remove it.": "🔑 Las claves son tuyas y solo las usa tu Hermes (el administrador no las usa ni las comparte): «gateway services» explica cómo sacar cada una, paso a paso, y cómo quitarla.",
+  "(You have not chosen yet: all of them are on.)": "(Todavía no elegiste: están todos activos.)",
+  "The pack name is missing. See the list with /settings packs.": "Falta el nombre del paquete. Mira la lista con /settings packs.",
+  "I do not know: {names}. The packs are: {packs}.": "No conozco: {names}. Los paquetes son: {packs}.",
+  "I saved the choice but could not apply it now ({error}); it applies at the next start.": "Guardé la elección pero no pude aplicarla ahora ({error}); se aplica en el próximo arranque.",
+  "When you no longer use it, /settings packs off NAME removes it: less text in every conversation and less for the model to touch.": "Cuando ya no lo uses, /settings packs off NOMBRE lo quita: menos texto en cada conversación y menos que el modelo pueda tocar.",
+  "(optional: without it, what does not need it keeps working)": "(opcional: sin ella sigue andando lo que no la necesita)",
+  "Your key for {services} is missing{optional}. It is yours, only your Hermes uses it and you can remove it whenever you like: «gateway services» explains how to get it.": "Falta tu clave de {services}{optional}. Es tuya, solo la usa tu Hermes y la podés quitar cuando quieras: «gateway services» te explica cómo sacarla.",
+  "Done. On: {packs}. It applies from a new conversation: type /new.": "Listo. Activos: {packs}. Se aplica desde la conversación nueva: escribe /new.",
+  "only the base": "solo el base"
+}

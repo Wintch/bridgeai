@@ -1,0 +1,72 @@
+{
+  "promises": [
+    [
+      "te aviso",
+      "\\bte (?:aviso|avisar[ée]|voy a avisar)\\b"
+    ],
+    [
+      "aviso cuando",
+      "(?<!te )\\baviso (?:cuando|apenas|en cuanto)\\b"
+    ],
+    [
+      "te escribo",
+      "\\bte (?:escribo|escribir[ée]|voy a escribir)\\b[^.!?\\n]{0,60}?\\b(?:cuando|apenas|en cuanto|despu[eé]s|luego|m[aá]s tarde|ma[ñn]ana|a las|en \\d+|al terminar)"
+    ],
+    [
+      "te mando",
+      "\\bte (?:mando|mandar[ée]|voy a mandar)\\b[^.!?\\n]{0,60}?\\b(?:cuando|apenas|en cuanto|despu[eé]s|luego|m[aá]s tarde|ma[ñn]ana|a las|en \\d+|al terminar)"
+    ]
+  ],
+  "backing_verbs": [
+    "aviso",
+    "avisar"
+  ],
+  "backing_kinds": [
+    "hora",
+    "en",
+    "fin",
+    "llegada",
+    "a",
+    "cerca"
+  ],
+  "agenda_add": [
+    "agregar",
+    "nueva"
+  ],
+  "find_words": [
+    "buscar"
+  ],
+  "restaurant_words": [
+    "café"
+  ],
+  "when_promises": [
+    [
+      "te digo",
+      "\\bte (?:l[oa]s? )?(?:(?:digo|cuento|confirmo|comento)\\b|(?:dir|contar|confirmar|comentar)[ée](?!\\w)|voy a (?:decir|contar|confirmar|comentar)\\b)"
+    ]
+  ],
+  "when": [
+    "\\b(?:cuando|apenas|en cuanto|al terminar)\\b"
+  ],
+  "person_first": [
+    "\\b(?:escrib[íi]me|preg[uú]ntame|av[íi]same|m[aá]ndame|decime|dime|contame|cu[ée]ntame|ll[aá]mame)\\b",
+    "\\b(?:cuando|apenas|en cuanto) (?:me \\w+s\\b|quieras|quieres|quer[eé]s|gustes|puedas)"
+  ],
+  "if_wanted": [
+    "\\bsi (?:quer[eé]s|quieres|prefer[íi]s|prefieres)\\b"
+  ],
+  "denied": [
+    "no",
+    "nunca"
+  ],
+  "ending": [
+    "termin|finaliz|\\blist[oa]s?\\b|acabe|complet"
+  ],
+  "backing_desktop_nouns": [
+    "escritorio"
+  ],
+  "backing_desktop_verbs": [
+    "abrir",
+    "arrancar"
+  ]
+}

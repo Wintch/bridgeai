@@ -1,0 +1,85 @@
+{
+  "sleep_now": [
+    "now"
+  ],
+  "sleep_later": [
+    "later"
+  ],
+  "sleep_cancel": [
+    "cancel"
+  ],
+  "dormir_now": [],
+  "dormir_later": [],
+  "dormir_cancel": [],
+  "paquete_on": [
+    "on"
+  ],
+  "paquete_off": [
+    "no",
+    "off"
+  ],
+  "pack_yes": [
+    "yes",
+    "on",
+    "enable"
+  ],
+  "pack_no": [
+    "no",
+    "off",
+    "disable"
+  ],
+  "packs_list": [
+    "list",
+    "ls"
+  ],
+  "manual_full": [
+    "full"
+  ],
+  "jobs_list": [
+    "list",
+    "status"
+  ],
+  "jobs_all": [
+    "all"
+  ],
+  "jobs_stop": [
+    "stop",
+    "cancel"
+  ],
+  "jobs_resume": [
+    "resume",
+    "continue"
+  ],
+  "set_language": [
+    "language",
+    "lang"
+  ],
+  "set_voice": [
+    "voice",
+    "speaker"
+  ],
+  "set_listen": [
+    "listen",
+    "stt"
+  ],
+  "set_alerts": [
+    "alerts"
+  ],
+  "set_preview": [
+    "preview",
+    "previews"
+  ],
+  "set_packs": [
+    "packs",
+    "pack"
+  ],
+  "set_feedback": [
+    "feedback",
+    "data",
+    "share"
+  ],
+  "production_no": [
+    "no",
+    "cancel"
+  ]
+}

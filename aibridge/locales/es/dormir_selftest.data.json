@@ -1,0 +1,13 @@
+{
+  "sleeping": "«💤 Soñando»",
+  "received": "Pedido recibido",
+  "last_message": "último mensaje",
+  "nothing_running": "nada corriendo",
+  "pending": "Apagado pendiente",
+  "pending_now": "Apagado pendiente: ahora",
+  "stopped_one": "Detuve 1",
+  "subtitle_words": [
+    "subtitulos",
+    "subtítulos"
+  ]
+}

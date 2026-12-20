@@ -1,0 +1,12 @@
+{
+  "header_key_aliases": {
+    "pedido-por": "requested-by",
+    "para": "to",
+    "salto": "hop",
+    "cadena": "chain",
+    "desde": "parent",
+    "fecha": "date",
+    "reasignada-por": "reassigned-by",
+    "origen": "origin"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "board_before": "Tarea:",
+  "board_between": "y también",
+  "task_prefix": "tarea #",
+  "task_12": "tarea #12 del tablero interno",
+  "internal": "enlace interno",
+  "done_accented": "Listo, ahí está",
+  "ascii_answer": "Listo, la tarea quedo creada para el tablero: http://10.0.0.1:3000/x",
+  "link_answer": "Hola, te dejo el enlace al tablero interno para que lo veas: http://10.0.0.1/x",
+  "one_word": "listo"
+}

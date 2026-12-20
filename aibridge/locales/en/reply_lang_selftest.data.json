@@ -1,0 +1,36 @@
+{
+  "register_cases": [
+    [
+      "ok",
+      null
+    ]
+  ],
+  "ukrainian": "Done, I checked the state of the tasks. (Ukrainian text)",
+  "es_with_terms": "I set up the pipeline and the endpoint.",
+  "ru_with_products": "I set up Docker and nginx.",
+  "unclosed_fence": "Look at this:\n```\n",
+  "ru_products_short": "I set up Docker.",
+  "tagged_hi": "[2026-11-17 20:00:00] hi [reply in Russian]",
+  "klingon_hello": "[reply in Klingon] hello",
+  "help_understand": "Help me understand what this is",
+  "privet": "hi",
+  "privet_bang": "Hi!",
+  "what_error": " And what is this error?",
+  "what_do_you_see": "What do you see in this picture?",
+  "history_help": "hi, can you help me with this that I do not understand at all?",
+  "history_work": "yes, it is for tomorrow's work and I do not know where to start",
+  "turn_vos": "[Sat 2026-11-24 01:44:00 -03] can you help me with this?",
+  "turn_tu": "[Sat 2026-11-24 01:46:00 -03] can you help me?",
+  "ok_go": "ok go",
+  "thanks": "thanks",
+  "can_you_tell_me": "can you tell me?",
+  "hello": "hello",
+  "reply": "A reply in that language.",
+  "reply_voseo": "A reply in Rioplatense Spanish.",
+  "mixed_reply": "A reply mixing two languages.",
+  "spanish_paths": " /workdir/downloads/the_video_for_the_friends.mp4 https://example.com/the/page MEDIA:/workdir/another.mp4",
+  "register_line": "The instruction about the register, as the model reads it.",
+  "short_reply": "Done, that is it.",
+  "tagged_tell_me": "[2026-11-17 20:00:00] tell me [reply in Spanish]",
+  "tagged_tell_me_turn": "[Sat 2026-11-24 01:44:00 -03] [reply in Spanish] tell me"
+}

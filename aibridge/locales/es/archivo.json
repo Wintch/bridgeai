@@ -1,0 +1,20 @@
+{
+  "(exists)": "(existe)",
+  "(no longer there)": "(ya no está)",
+  "NO exact MATCH.": "SIN COINCIDENCIA exacta.",
+  "Nothing similar either.": "Nada parecido tampoco.",
+  "Similar:": "Parecidos:",
+  "deleted {when}  reason: {reason}": "borrado {when}  motivo: {reason}",
+  "file state|DELETED": "BORRADO",
+  "file state|EXISTS": "EXISTE",
+  "file state|LOST": "PERDIDO",
+  "file state|similar": "parecido",
+  "it was outside /workdir and is lost when the container is recreated": "estaba fuera de /workdir y se pierde al recrear el contenedor",
+  "no longer on disk": "ya no está en disco",
+  "no record that it was sent": "no consta que se haya enviado",
+  "sent {when}": "enviado {when}",
+  "sent {when}; {where}": "enviado {when}; {where}",
+  "source {url}": "fuente {url}",
+  "source {url} (can be downloaded again)": "fuente {url} (se puede bajar de nuevo)",
+  "{path} ({size}); recorded in {file}": "{path} ({size}); registrado en {file}"
+}

@@ -1,0 +1,251 @@
+{
+  "language_name": "русский",
+  "confirm_yes": [
+    "да"
+  ],
+  "here": [
+    "здесь",
+    "я"
+  ],
+  "near_supermarket": [
+    "супермаркет"
+  ],
+  "near_convenience": [
+    "магазин",
+    "киоск"
+  ],
+  "near_drinks": [
+    "пиво",
+    "алкоголь",
+    "вино"
+  ],
+  "near_bar": [
+    "бар",
+    "паб",
+    "пивная"
+  ],
+  "near_cafe": [
+    "кафе",
+    "кофейня"
+  ],
+  "near_food": [
+    "ресторан",
+    "еда"
+  ],
+  "near_icecream": [
+    "мороженое"
+  ],
+  "near_bakery": [
+    "пекарня"
+  ],
+  "near_pharmacy": [
+    "аптека"
+  ],
+  "near_atm": [
+    "банкомат"
+  ],
+  "near_bank": [
+    "банк"
+  ],
+  "near_toilet": [
+    "туалет"
+  ],
+  "near_fuel": [
+    "заправка"
+  ],
+  "near_park": [
+    "парк"
+  ],
+  "news_feeds": {
+    "ru": [
+      [
+        "BBC Русская служба",
+        "https://feeds.bbci.co.uk/russian/rss.xml"
+      ],
+      [
+        "DW на русском",
+        "https://rss.dw.com/rdf/rss-ru-all"
+      ],
+      [
+        "Meduza",
+        "https://meduza.io/rss/all"
+      ]
+    ]
+  },
+  "data_movies": [],
+  "movie_listing": [],
+  "common_words": [],
+  "alerts_noche": [
+    "ночью",
+    "ночь",
+    "ночная",
+    "при входе",
+    "сводка"
+  ],
+  "alerts_diario": [
+    "ежедневно",
+    "каждый день",
+    "ежедневный"
+  ],
+  "alerts_nuevo": [
+    "новое",
+    "новые",
+    "новых",
+    "только новое",
+    "только новые"
+  ],
+  "alerts_no": [
+    "нет",
+    "выкл",
+    "выключить",
+    "не надо"
+  ],
+  "web_vista_pedido": [
+    "по запросу",
+    "запрос",
+    "когда попрошу",
+    "только по запросу",
+    "нет",
+    "никогда"
+  ],
+  "web_vista_siempre": [
+    "всегда",
+    "да",
+    "каждый раз"
+  ],
+  "pref_lang": [],
+  "pref_voice": [],
+  "pref_stt": [
+    "слух"
+  ],
+  "pref_verbosity": [
+    "подробность"
+  ],
+  "pref_vocab": [
+    "словарь"
+  ],
+  "pref_avisos": [],
+  "pref_vista": [
+    "превью"
+  ],
+  "verbosity_critical": [
+    "тихо"
+  ],
+  "verbosity_normal": [],
+  "verbosity_detailed": [
+    "подробно"
+  ],
+  "date_today": [],
+  "date_yesterday": [],
+  "date_two_days_ago": [],
+  "date_days_ago": [],
+  "date_weekday_0": [],
+  "date_weekday_1": [],
+  "date_weekday_2": [],
+  "date_weekday_3": [],
+  "date_weekday_4": [],
+  "date_weekday_5": [],
+  "date_weekday_6": [],
+  "verb_links": [
+    "ссылки"
+  ],
+  "agenda_add": [
+    "добавить"
+  ],
+  "agenda_list": [
+    "список"
+  ],
+  "agenda_pause": [
+    "пауза"
+  ],
+  "agenda_resume": [
+    "возобновить"
+  ],
+  "agenda_remove": [
+    "удалить"
+  ],
+  "notices_ver": [
+    "показать"
+  ],
+  "notices_horario": [
+    "часы"
+  ],
+  "notices_desde": [
+    "с"
+  ],
+  "notices_hasta": [
+    "до"
+  ],
+  "notices_push": [],
+  "notices_resumen": [
+    "сводка"
+  ],
+  "notices_tareas": [
+    "задачи"
+  ],
+  "notices_reset": [
+    "сброс"
+  ],
+  "notices_all_day": [
+    "круглосуточно"
+  ],
+  "notices_tasks_cada": [
+    "каждую",
+    "каждая"
+  ],
+  "notices_tasks_al_final": [
+    "в_конце",
+    "все"
+  ],
+  "notice_hora": [
+    "в",
+    "время"
+  ],
+  "notice_en": [
+    "через"
+  ],
+  "notice_fin": [
+    "конец"
+  ],
+  "notice_llegada": [
+    "прибытие"
+  ],
+  "notice_lista": [
+    "список"
+  ],
+  "notice_borrar": [
+    "удалить"
+  ],
+  "notice_day_0": [
+    "сегодня"
+  ],
+  "notice_day_1": [
+    "завтра"
+  ],
+  "notice_day_2": [
+    "послезавтра"
+  ],
+  "unit_minutes": [
+    "мин",
+    "минуты?",
+    "минут"
+  ],
+  "unit_hours": [
+    "ч",
+    "час",
+    "часа",
+    "часов"
+  ],
+  "background_add": [
+    "добавить"
+  ],
+  "background_list": [
+    "список"
+  ],
+  "background_show": [
+    "показать"
+  ],
+  "background_cancel": [
+    "отменить"
+  ]
+}

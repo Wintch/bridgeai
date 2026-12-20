@@ -1,0 +1,16 @@
+{
+  "challenge": [
+    "girasol",
+    "farol",
+    "mandarina",
+    "brújula",
+    "tortuga",
+    "ventana"
+  ],
+  "spam": [
+    "ganancias? garantizadas?",
+    "ingresos pasivos",
+    "gan[aá] dinero"
+  ],
+  "spam_anywhere": []
+}

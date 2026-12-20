@@ -1,0 +1,73 @@
+# Steam and its 32-bit runtime on top of the Sunshine image: the place for a person's game library (create|recreate --games, which also gives the container
+# the narrow user-namespace profile Steam's runtime and Proton need; see PLACES.md, "Games").
+#   build-steam.sh [BASE_IMAGE] [TAG]     builds bridgeai-place-steam:latest
+# Steam is Debian's own steam-installer package (non-free), so apt checks it; the client itself downloads its updates into the person's folder at first start.
+# The 32-bit NVIDIA libraries are NOT in the image: the NVIDIA runtime mounts the host's own once the image has the i386 architecture.
+# The Quake III demo's data comes from a small data-only image (bridgeai-quake3-demo-data:N, made once from game-data-packager's package:
+# see PLACES.md "Quake III demo data"), not downloaded at every build: the vendor's mirrors come and go, and the data never changes.
+ARG Q3DATA=bridgeai-quake3-demo-data:1
+ARG BASE=bridgeai-place-sunshine:latest
+FROM ${Q3DATA} AS q3data
+FROM ${BASE}
+# The base image makes ~/.local/bin/bwrap a link to proot at every start and points BWRAP there unless BWRAP is already set. Steam's runtime takes BWRAP:
+# under proot (ptrace on every system call) Steam and every Proton game ran several times slower with the card nearly idle. A games place has real user
+# namespaces (--games), so the real bubblewrap is used.
+ENV BWRAP=/usr/bin/bwrap
+USER root
+RUN set -eux; \
+    dpkg --add-architecture i386; \
+    printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main contrib non-free non-free-firmware\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' > /etc/apt/sources.list.d/bridgeai-nonfree.sources; \
+    echo 'steam steam/question select I AGREE' | debconf-set-selections; echo 'steam steam/license note' | debconf-set-selections; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends steam-installer libc6:i386 libgl1:i386 libvulkan1:i386 libgl1-mesa-dri:i386 mesa-vulkan-drivers:i386 libgl1-mesa-dri mesa-vulkan-drivers vulkan-tools pciutils xdg-utils; \
+    # Steam's own browser (the whole client UI) draws only a black window on the place's virtual X display unless it skips the GPU; games still use the card
+    printf '#!/bin/sh\nexec /usr/games/steam -cef-disable-gpu "$@"\n' > /usr/local/bin/steam; chmod 755 /usr/local/bin/steam; \
+    sed -i 's#^Exec=/usr/games/steam#Exec=/usr/local/bin/steam#' /usr/share/applications/steam.desktop; \
+    apt-get clean; rm -rf /var/lib/apt/lists/*
+# Epic Games (and GOG, Amazon) through Heroic Games Launcher, the open-source client: the pinned release .deb, checked against its sha256. Its games run
+# under Proton/Wine with the same runtime Steam uses. Electron's own sandbox cannot start under no-new-privileges: the launcher gets --no-sandbox (the
+# container is the sandbox), like Brave.
+ARG HEROIC_VERSION=2.22.4
+ADD --checksum=sha256:46aa36778f16d98a86823fc42fcb7ef47efab346ff19380165201aa373ebf70a https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/releases/download/v${HEROIC_VERSION}/Heroic-${HEROIC_VERSION}-linux-amd64.deb /tmp/heroic.deb
+RUN set -eux; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/heroic.deb; rm -f /tmp/heroic.deb; \
+    printf '#!/bin/sh\nexec /opt/Heroic/heroic --no-sandbox "$@"\n' > /usr/local/bin/heroic; chmod 755 /usr/local/bin/heroic; \
+    sed -i 's#^Exec=/opt/Heroic/heroic#Exec=/usr/local/bin/heroic#' /usr/share/applications/heroic.desktop; grep -q '^Exec=/usr/local/bin/heroic' /usr/share/applications/heroic.desktop; \
+    apt-get clean; rm -rf /var/lib/apt/lists/*
+# The Quake III Arena demo on ioquake3 (contrib), its data copied from the data-only image (see the top). Two places can play it against each other
+# over the LAN (PLACE_GAME_UDP, place.py --udp 27960; PLACES.md). Before people's paid machines it becomes their own choice.
+RUN set -eux; apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ioquake3 arc-theme papirus-icon-theme librsvg2-common xfce4-genmon-plugin; \
+    test -n "$(find /usr/lib -name 'libpixbufloader*svg*')"; \
+    apt-get clean; rm -rf /var/lib/apt/lists/*
+COPY --from=q3data /usr/share/games/quake3-demo-data /usr/share/games/quake3-demo-data
+COPY --from=q3data /usr/lib/quake3 /usr/lib/quake3
+COPY --from=q3data /usr/share/doc/quake3-demo-data /usr/share/doc/quake3-demo-data
+RUN test -e /usr/lib/quake3/demo/demoq3/pak0.pk3
+# FPS for the person's diagnostic (gateway escritorio diag): MangoHud as a Vulkan layer on every Vulkan game (Windows games under Proton/DXVK
+# are Vulkan), no overlay on screen, logging from the first second to ~/.bridgeai/mangohud (the gate reads the newest log and keeps 30 days).
+# Native OpenGL games (Quake) are not covered. A transparent HUD, not no_display: with no_display MangoHud 0.7.2 logs nothing. Both architectures: a 32-bit game (GTA IV) loads only the i386 layer, and without it
+# nothing is logged. log_interval=0 logs every frame, so the lows (1 %, 0.1 %) and the stalls are real, not 1 s averages. Its own layer after the heavy one, so the Quake download above stays cached.
+RUN set -eux; apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mangohud mangohud:i386; apt-get clean; rm -rf /var/lib/apt/lists/*
+ENV MANGOHUD=1 \
+    MANGOHUD_CONFIG=alpha=0,background_alpha=0,autostart_log=1,log_interval=0,output_folder=/config/.bridgeai/mangohud
+COPY quake3-demo /usr/local/bin/quake3-demo
+COPY kill-game /usr/local/bin/kill-game
+COPY kill-game.desktop /usr/share/applications/kill-game.desktop
+COPY place-desktop-links /usr/local/bin/place-desktop-links
+COPY place-desktop-links.desktop /etc/xdg/autostart/place-desktop-links.desktop
+COPY place-desktop-style /usr/local/bin/place-desktop-style
+COPY place-desktop-style.desktop /etc/xdg/autostart/place-desktop-style.desktop
+# Steam at desktop start is the place's choice (place.py steam NAME auto|no -> PLACE_STEAM); off by default
+COPY place-steam-autostart /usr/local/bin/place-steam-autostart
+COPY place-steam-autostart.desktop /etc/xdg/autostart/place-steam-autostart.desktop
+COPY place-load /usr/local/bin/place-load
+# place-load's words (../stage-lang.sh fills lang/): again here, so a build on an older base image has them too
+COPY lang/ /usr/local/share/aibridge/
+RUN chmod -R a+rX /usr/local/share/aibridge
+COPY place-name-init /custom-cont-init.d/50-place-name
+COPY quake3-demo.desktop /usr/share/applications/quake3-demo.desktop
+COPY quake3-demo-window.desktop /usr/share/applications/quake3-demo-window.desktop
+RUN chmod 755 /usr/local/bin/place-steam-autostart /usr/local/bin/quake3-demo /usr/local/bin/kill-game /usr/local/bin/place-desktop-links /usr/local/bin/place-desktop-style /usr/local/bin/place-load /custom-cont-init.d/50-place-name
+
+# What this image needs from its host (../REQUIREMENTS.md; checked by ../host_caps.py). Last line on purpose: it changes no cached layer.
+LABEL org.bridgeai.requires='{"arch": "amd64", "cpu": "x86-64-v3", "gpu": "nvidia", "vram_gb": 4, "encoder": "nvenc", "userns": true, "ram_gb": 8}'

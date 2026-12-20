@@ -1,0 +1,20 @@
+{
+  "(exists)": "(exists)",
+  "(no longer there)": "(no longer there)",
+  "NO exact MATCH.": "NO exact MATCH.",
+  "Nothing similar either.": "Nothing similar either.",
+  "Similar:": "Similar:",
+  "deleted {when}  reason: {reason}": "deleted {when}  reason: {reason}",
+  "file state|DELETED": "DELETED",
+  "file state|EXISTS": "EXISTS",
+  "file state|LOST": "LOST",
+  "file state|similar": "similar",
+  "it was outside /workdir and is lost when the container is recreated": "it was outside /workdir and is lost when the container is recreated",
+  "no longer on disk": "no longer on disk",
+  "no record that it was sent": "no record that it was sent",
+  "sent {when}": "sent {when}",
+  "sent {when}; {where}": "sent {when}; {where}",
+  "source {url}": "source {url}",
+  "source {url} (can be downloaded again)": "source {url} (can be downloaded again)",
+  "{path} ({size}); recorded in {file}": "{path} ({size}); recorded in {file}"
+}

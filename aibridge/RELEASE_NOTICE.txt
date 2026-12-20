@@ -1,0 +1,4 @@
+# The release being announced. Its texts are in locales/<tag>/release_notice.data.json: "notice" (the chat notice),
+# "web" (the web banner) and "id". To announce a release, write them in every language and set the same id there and here;
+# a text whose id is not the one below is not shown.
+id: 2026-11-03

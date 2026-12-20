@@ -1,0 +1,11 @@
+{
+  "todo_patterns": [
+    "pendiente",
+    "recordar",
+    "recordatorio",
+    "por hacer",
+    "hay que",
+    "tarea\\b",
+    "mañana"
+  ]
+}

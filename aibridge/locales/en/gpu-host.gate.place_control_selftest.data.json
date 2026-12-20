@@ -1,0 +1,46 @@
+{
+  "warned": [
+    "Your desktop switches off soon",
+    "It switches off in 5 min if nobody uses it. Move the mouse to keep going."
+  ],
+  "prep_start": [
+    "Diagnostics: Steam is compiling shaders",
+    "Doom: Steam is preparing its shaders. While it lasts, the game takes long to open."
+  ],
+  "prep_end": [
+    "Diagnostics: shaders ready",
+    "Doom: Steam finished preparing the shaders."
+  ],
+  "shot": [
+    "Your bot looked at your screen",
+    "It took a screenshot because you asked for it."
+  ],
+  "game_crash": [
+    "Doom closed",
+    "It was using too much memory and I closed it to protect your desktop. It is already reported: you can open it again; your saved games are still here."
+  ],
+  "brand": [
+    "Restarting your desktop",
+    "One moment: it comes back by itself."
+  ],
+  "unknown_game": "The game",
+  "load": [
+    "Machine",
+    "Mine",
+    "Machine's processor",
+    "Your desktop",
+    "of its cap of",
+    "cores",
+    "Memory",
+    "Video memory",
+    "Graphics card"
+  ],
+  "ask": [
+    "Switch off the desktop?",
+    "Open programs close (a game without saving). Your files stay.",
+    "Switch off",
+    "Cancel",
+    "Switching off… the desktop closes within a minute."
+  ],
+  "entry_name": "Switch off desktop"
+}

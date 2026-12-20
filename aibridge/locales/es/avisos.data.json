@@ -1,0 +1,45 @@
+{
+  "recordatorio": [
+    "recordatorio",
+    "recordatorios"
+  ],
+  "seguimiento": [
+    "seguimiento",
+    "seguimientos"
+  ],
+  "trabajo": [
+    "trabajo",
+    "trabajos"
+  ],
+  "novedades": [
+    "novedades",
+    "noticias",
+    "revista"
+  ],
+  "problema": [
+    "problema",
+    "problemas",
+    "error",
+    "errores"
+  ],
+  "siempre": [
+    "siempre",
+    "de noche",
+    "aunque sea de noche"
+  ],
+  "horario": [
+    "horario",
+    "en horario",
+    "si",
+    "sí"
+  ],
+  "resumen": [
+    "resumen"
+  ],
+  "nunca": [
+    "nunca",
+    "no",
+    "proximo mensaje",
+    "próximo mensaje"
+  ]
+}

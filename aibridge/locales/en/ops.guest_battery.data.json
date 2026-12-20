@@ -1,0 +1,37 @@
+{
+ "chat": {
+  "message": "Reply with only: ok"
+ },
+ "ru": {
+  "message": "Answer in one sentence: what is the capital of France?",
+  "pass": {
+   "reply_contains": [
+    "Paris"
+   ]
+  }
+ },
+ "long_ctx": {
+  "generate": {
+   "plant": "control code: 4719",
+   "question": "What is the control code? Answer with the number only."
+  }
+ },
+ "document": {
+  "message": "Write a short Markdown document with 3 sections about recycling and send it to me as a file"
+ },
+ "image_fast": {
+  "message": "Make a quick image (fast): a red mug on a wooden table"
+ },
+ "upscale": {
+  "message": "Upscale that image x4"
+ },
+ "video2": {
+  "message": "Make a 2 second video: waves on a beach"
+ },
+ "vidpost": {
+  "message": "Improve that video to 48 fps"
+ },
+ "transcode": {
+  "message": "Convert that video to 720p webm"
+ }
+}

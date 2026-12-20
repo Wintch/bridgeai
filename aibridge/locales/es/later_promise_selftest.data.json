@@ -1,0 +1,29 @@
+{
+  "promises": {
+    "es te lo envío cuando termine": "Ya está en marcha. Te lo envío cuando termine.",
+    "es te aviso cuando esté": "Lo dejé corriendo, te aviso cuando esté listo.",
+    "es cuando termine te lo mando": "Cuando termine te lo mando 🎬",
+    "es te voy a avisar": "Está generándose; te voy a avisar.",
+    "es en cuanto esté te lo paso": "En cuanto esté, te lo paso por acá.",
+    "a trailing question does not hide the promise": "Te lo envío cuando termine. ¿Querés algo más mientras tanto?"
+  },
+  "quiet": {
+    "the right web answer: escribime ¿terminó?": "Arrancó el video, tarda unos 2 minutos. Escribime \"¿terminó?\" en 2 minutos y te lo mando.",
+    "the right web answer without quotes": "Lo dejé corriendo (~2 min). Escribime ¿terminó? en 2 minutos.",
+    "a question": "¿Querés que te avise cuando termine?",
+    "a conditional offer": "Si querés, te aviso cuando termine.",
+    "a negation": "No te puedo avisar cuando termine: en esta sesión no llegan avisos.",
+    "a negation, es direct": "No te lo envío cuando termine porque acá no puedo; preguntá en unos minutos.",
+    "the result delivered in the foreground": "Listo, acá está el video.\nMEDIA:/workdir/videos/olas.mp4",
+    "a promise inside a code block": "Ejemplo de mensaje:\n```\nte lo envío cuando termine\n```",
+    "a promise in quotes (quoted as an example)": "No escribas \"te lo envío cuando termine\" en la web.",
+    "waits on the person (cuando me escribas)": "Cuando me escribas, te lo mando.",
+    "a plain status with no promise": "Arrancó el video de 2 segundos. Tarda unos 2 minutos."
+  },
+  "lines": {
+    "evidence": "Arrancó el video de 2 segundos de olas en la playa. Es el t32, primero en tu cola; puede estar listo en segundos o poco más (primera estimación, aún medí pocos de este tipo). Cuando termine, te lo envío con el sonido de olas y gaviotas.",
+    "send_when_done": "Te lo envío cuando termine.",
+    "gpu_and_promise": "La GPU está ocupada; te aviso cuando termine.",
+    "promise_again": "Te lo envío cuando termine, de verdad."
+  }
+}

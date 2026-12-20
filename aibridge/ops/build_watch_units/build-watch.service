@@ -1,0 +1,14 @@
+[Unit]
+# ALWAYS-ON machine, the user that runs the workers (ops/BUILD_WATCH.md). Not for the Docker host: ops/deploy_ops.sh installs only
+# ops/*.service|timer, never this folder.
+Description=Build watch: build age, behind and review alerts from the rows the Docker host last pushed (ops/BUILD_WATCH.md); wakes nothing
+After=network-online.target
+
+[Service]
+# Reads two small files and tells the ops bot (ops/lib/notify.py, the same ops.env the workers' notices use); no docker, ssh or wake.
+# A crash tells the operator once (alert unit:build-watch) and fails the unit; the next good run resolves it.
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/bridgeai/aibridge/ops/build_watch.py run
+Nice=10
+TimeoutStartSec=5min
+MemoryMax=128M

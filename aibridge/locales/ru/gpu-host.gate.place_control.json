@@ -1,0 +1,15 @@
+{
+  "Diagnostics: Steam is compiling shaders": "Диагностика: Steam компилирует шейдеры",
+  "Diagnostics: shaders ready": "Диагностика: шейдеры готовы",
+  "It switches off in {minutes} min if nobody uses it. Move the mouse to keep going.": "Выключится через {minutes} мин, если им не пользоваться. Пошевели мышью, чтобы продолжить.",
+  "It took a screenshot because you asked for it.": "Он сделал снимок экрана, потому что ты попросил.",
+  "It was using too much memory and I closed it to protect your desktop. It is already reported: you can open it again; your saved games are still here.": "Она заняла слишком много памяти, и я закрыл её, чтобы защитить твой рабочий стол. Я уже сообщил об этом: можешь запустить её снова, сохранения на месте.",
+  "One moment: it comes back by itself.": "Минуту: он вернётся сам.",
+  "Restarting your desktop": "Рабочий стол перезапускается",
+  "Your bot looked at your screen": "Твой бот посмотрел на экран",
+  "Your desktop switches off soon": "Рабочий стол скоро выключится",
+  "closed program|The game": "игра",
+  "{game} closed": "{game} закрылась",
+  "{game}: Steam finished preparing the shaders.": "{game}: Steam закончил готовить шейдеры.",
+  "{game}: Steam is preparing its shaders. While it lasts, the game takes long to open.": "{game}: Steam готовит шейдеры. Пока это идёт, игра запускается дольше."
+}

@@ -1,0 +1,10 @@
+{
+  "_comment": "status_push.py on the machine that keeps the people's data and runs worker.py (~/.config/aibridge-status/status.json, mode 600). push_url: the overview's drop listener (OVERVIEW_DROP_LISTEN) with /drop/<label>. token_file: this label's drop token (0600), the same value as the overview's credential drop-data.token.",
+  "label": "data",
+  "push_url": "http://<overview machine LAN address>:8098/drop/data",
+  "token_file": "~/.config/aibridge-status/drop.token",
+  "system_units": ["nfs-server.service", "docker.service", "auditd.service", "wazuh-agent.service"],
+  "user_units": ["aibridge-worker-*.timer", "build-watch.timer", "aibridge-hub*.timer"],
+  "nfs": true,
+  "workers": true
+}

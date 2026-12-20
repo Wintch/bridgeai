@@ -1,0 +1,20 @@
+{
+  "challenge": [
+    "sunflower",
+    "lantern",
+    "tangerine",
+    "compass",
+    "turtle",
+    "window"
+  ],
+  "spam": [
+    "airdrop",
+    "crypto ?signals?",
+    "forex",
+    "binary options",
+    "guaranteed (profit|income)",
+    "earn \\$?\\d+",
+    "passive income"
+  ],
+  "spam_anywhere": []
+}

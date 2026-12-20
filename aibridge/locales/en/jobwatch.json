@@ -1,0 +1,14 @@
+{
+  "{title}: cancelled.": "{title}: cancelled.",
+  "{title}: no longer in the job ledger, not watching it any more.": "{title}: no longer in the job ledger, not watching it any more.",
+  "⚠️ No live location from you for {mins}: stopped watching your arrival at {place}. Share it again and ask me if you want.": "⚠️ No live location from you for {mins}: stopped watching your arrival at {place}. Share it again and ask me if you want.",
+  "⚠️ Stopped watching your arrival at {place}: {max} min went by.": "⚠️ Stopped watching your arrival at {place}: {max} min went by.",
+  "⚠️ Unreadable job record: {name} (I left it as .bad)": "⚠️ Unreadable job record: {name} (I left it as .bad)",
+  "⚠️ {title} was cut off before finishing (after {mins}).": "⚠️ {title} was cut off before finishing (after {mins}).",
+  "⚠️ {title}: I cannot watch it, that check is not allowed (only `test -f PATH`, also as `ssh HOST 'test -f PATH'`). I will stop watching it.": "⚠️ {title}: I cannot watch it, that check is not allowed (only `test -f PATH`, also as `ssh HOST 'test -f PATH'`). I will stop watching it.",
+  "⚠️ {title}: not done after {max} min, not watching it any more.": "⚠️ {title}: not done after {max} min, not watching it any more.",
+  "✅ {title} is done (took {mins}).": "✅ {title} is done (took {mins}).",
+  "❌ {title} failed (after {mins}).": "❌ {title} failed (after {mins}).",
+  "📍 You are {d} from {place} ({hm}).": "📍 You are {d} from {place} ({hm}).",
+  "📍 {title} (you are {d} from {place}, {hm}).": "📍 {title} (you are {d} from {place}, {hm})."
+}

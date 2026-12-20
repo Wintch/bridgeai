@@ -1,0 +1,9 @@
+{
+  "stopwords": "el los las una unos unas es está están son fue eran ser por para con pero como muy más también esto esta este eso ese esos cuando donde porque sin sobre entre hasta desde ya sí su sus del mi tu te nos les hay tiene tienen puede pueden quiero tenés querés puedo acá ahora todo todos toda bien así aquí lo se al y qué cómo está estás tengo hace hacer voy vamos otro otra cada mejor nada algo muchas muchos pasó queda ahí además después antes mismo ha han he hemos",
+  "shared_words": "de la que en un no o a ni lo se si me mi tu las una uno dos será con por para del al es le",
+  "voseo_forms": "\\b(?:vos|sos|querés|queres|podés|podes|tenés|tenes|sabés|hacés|decís|decis|venís|venis|pensás|necesitás|conocés|entendés|entendes|creés|preferís|elegís|buscás|usás|andás|llegás|salís|ponés|volvés|contás|mirá|fijate|decime|contame|mostrame|haceme|escribime|recordame|poneme|acordate|sentate|andá|vení|hacé|decí|poné|salí|tené|probá|esperá|contá|escribí|elegí|buscá|mandá|pasá|avisá|dejá|sacá|agregá|cambiá|revisá|explicá|ayudá)\\b",
+  "tu_forms": "\\b(?:tú|eres|quieres|puedes|tienes|dices|vienes|piensas|prefieres|entiendes|eliges|vuelves|cuentas|dime|cuéntame|cuentame|muéstrame|muestrame|hazme|escríbeme|escribeme|recuérdame|recuerdame|ponme|acuérdate|acuerdate|siéntate|sientate|fíjate|mándame|pásame|avísame|ayúdame|explícame|búscame)\\b",
+  "vos_examples": "vos querés, podés, tenés, sos, mirá, decime",
+  "tu_name": "tú",
+  "tu_examples": "quieres, puedes, tienes, eres, mira, dime"
+}

@@ -1,0 +1,13 @@
+{
+  "desk_why": "The desktop does not open for now.",
+  "image_why": "Images take longer.",
+  "open": "open",
+  "status": "status",
+  "slow": "It is slow.",
+  "slow_notice": "⚠️ Known problem: It is slow. I try anyway",
+  "no_open": "It does not open.",
+  "free_text": "loose text",
+  "known": "⚠️ Known problem: ",
+  "local_why": "the home PC is under maintenance until Monday",
+  "local_reason": "your PC (the local model) does not answer (the home PC is under maintenance until Monday)"
+}

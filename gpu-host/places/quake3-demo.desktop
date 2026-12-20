@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Quake III Arena (demo)
+Comment=Quake III Arena demo on ioquake3, filling the screen (the browser window)
+Comment[es]=Demo de Quake III Arena en ioquake3, a pantalla completa (la ventana del navegador)
+Exec=/usr/local/bin/quake3-demo
+Icon=quake3
+Terminal=false
+Categories=Game;ActionGame;

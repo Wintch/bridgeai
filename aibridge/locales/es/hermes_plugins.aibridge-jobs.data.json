@@ -1,0 +1,13 @@
+{
+  "gateway_long_verbs": [
+    "bajar"
+  ],
+  "queue_verbs": [
+    "siguiente"
+  ],
+  "letters": "[áéíóúñ¿¡]",
+  "work_guard_before": [
+    "⚠️ No hay ningún trabajo en marcha: todavía no lo generé.",
+    "⚠️ Hay trabajos en cola que todavía no arrancaron: no lo generé aún."
+  ]
+}

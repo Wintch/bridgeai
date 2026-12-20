@@ -1,0 +1,16 @@
+{
+  "(You have not chosen yet: all of them are on.)": "(You have not chosen yet: all of them are on.)",
+  "(optional: without it, what does not need it keeps working)": "(optional: without it, what does not need it keeps working)",
+  "Base pack (always on): {about}.": "Base pack (always on): {about}.",
+  "Done. On: {packs}. It applies from a new conversation: type /new.": "Done. On: {packs}. It applies from a new conversation: type /new.",
+  "I do not know: {names}. The packs are: {packs}.": "I do not know: {names}. The packs are: {packs}.",
+  "I saved the choice but could not apply it now ({error}); it applies at the next start.": "I saved the choice but could not apply it now ({error}); it applies at the next start.",
+  "Switch on: /settings packs on NAME · Switch off: /settings packs off NAME · It applies in a new conversation (/new).": "Switch on: /settings packs on NAME · Switch off: /settings packs off NAME · It applies in a new conversation (/new).",
+  "The pack name is missing. See the list with /settings packs.": "The pack name is missing. See the list with /settings packs.",
+  "When you no longer use it, /settings packs off NAME removes it: less text in every conversation and less for the model to touch.": "When you no longer use it, /settings packs off NAME removes it: less text in every conversation and less for the model to touch.",
+  "Your key for {services} is missing{optional}. It is yours, only your Hermes uses it and you can remove it whenever you like: «gateway services» explains how to get it.": "Your key for {services} is missing{optional}. It is yours, only your Hermes uses it and you can remove it whenever you like: «gateway services» explains how to get it.",
+  "key|(optional)": "(optional)",
+  "only the base": "only the base",
+  "🔑 The keys are yours and only your Hermes uses them (the administrator neither uses nor shares them): «gateway services» explains how to get each one, step by step, and how to remove it.": "🔑 The keys are yours and only your Hermes uses them (the administrator neither uses nor shares them): «gateway services» explains how to get each one, step by step, and how to remove it.",
+  "🔑 your key is missing: {services}": "🔑 your key is missing: {services}"
+}

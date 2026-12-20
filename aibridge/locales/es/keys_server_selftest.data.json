@@ -1,0 +1,10 @@
+{
+  "key_shape": "vacía",
+  "rejected": "rechazó la clave",
+  "saved_starts": "Guardada y comprobada",
+  "rate_limited_starts": "La clave de NVIDIA NIM es válida",
+  "gateway_saved": "Guardada y comprobada: TMDB (películas) (…abcd). Ya la usa, sin reiniciar nada.",
+  "why_refused": "el servicio rechazó la clave (HTTP 401)",
+  "refused_word": "rechaz",
+  "telegram_on": "conectado"
+}

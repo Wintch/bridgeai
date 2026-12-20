@@ -1,0 +1,12 @@
+{
+  "key_shape": "пустой",
+  "rejected": "ключ отклонён",
+  "saved_starts": "Сохранено и проверено",
+  "rate_limited_starts": "Ключ NVIDIA NIM действителен",
+  "gateway_refused": "Не сохранено: сервис отклонил ключ (HTTP 401).",
+  "why_refused": "сервис отклонил ключ (HTTP 401)",
+  "refused_word": "отклонил",
+  "removed_tail": "Снова работает без ключа.",
+  "nvidia_note_starts": "Есть бесплатные",
+  "telegram_on": "подключён"
+}

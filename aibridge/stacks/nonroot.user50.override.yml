@@ -1,0 +1,20 @@
+# Least privilege (SEC-POL-16) for the MAIN stack: the one that runs from aibridge/docker-compose.yml and that the ops scripts call by the
+# name in this file's name. It does what stacks/nonroot.override.yml does for the per-person stacks, with this file's service names
+# (hermes-agent, web). ops/recreate_hermes.sh adds it only while the marker ~/aibridge/nonroot exists (ops/stack_nonroot.sh
+# `on <main stack>` makes the marker and gives the stack's folders to this uid). Optional, except with the credential proxy: the ops
+# script refuses to recreate a root agent next to it. STACK_SHARED_GID and AGENT_UMASK come from ~/aibridge/.env, as a per-person
+# stack's come from stacks/<name>/.env.
+# 10001 is AGENT_UID of Dockerfile.hermes-agent (ops/hardening_override_selftest.py keeps them equal).
+services:
+  hermes-agent:
+    user: "10001:10001"
+    group_add:
+      - "${STACK_SHARED_GID:-10001}"
+    environment:
+      AGENT_UMASK: "${AGENT_UMASK:-}"
+      HOME: /root
+  # nginx (root, only SETGID/SETUID) serves /web-outputs, which the agent now writes as 10001 with umask 007: DAC_READ_SEARCH lets it read
+  # and list them (the container is read-only and mounts /web-outputs read-only).
+  web:
+    cap_add:
+      - DAC_READ_SEARCH

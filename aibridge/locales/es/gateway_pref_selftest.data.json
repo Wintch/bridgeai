@@ -1,0 +1,66 @@
+{
+  "greeting": "hola como estas amigo",
+  "said_night": [
+    [
+      "noche"
+    ],
+    [
+      "al",
+      "entrar"
+    ]
+  ],
+  "said_alerts": [
+    [
+      [
+        "nuevo"
+      ],
+      "nuevo"
+    ],
+    [
+      [
+        "diario"
+      ],
+      "diario"
+    ],
+    [
+      [
+        "todos",
+        "los",
+        "días"
+      ],
+      "diario"
+    ]
+  ],
+  "alerts_off_head": "Avisos de ofertas de trabajo: no.",
+  "alerts_bullets": [
+    "• diario:",
+    "• nuevo:",
+    "• no:"
+  ],
+  "alerts_night_head": "Avisos de ofertas de trabajo: noche.",
+  "alerts_night_bullet": "• noche: las reviso de noche",
+  "dl_over_limit": "más de",
+  "dl_done": "lista",
+  "dl_free": "libre en disco",
+  "dl_unfinished": "incompleto",
+  "dl_empty": "vacío: empty.mp3",
+  "dl_unreadable": "no se puede leer, quizá truncado: cut.mp4",
+  "my_location": "tu ubicación",
+  "here": "aquí",
+  "turn_right": "girá a la derecha → Av. Córdoba (400 m)",
+  "exit_two": "salida 2",
+  "turn_left": "girá a la izquierda (2 m)",
+  "not_a_key": "no parece una clave",
+  "zbx_empty_item": "(vacío)  (item no soportado)",
+  "a_pharmacy": "una farmacia",
+  "always": "siempre",
+  "old_preview_note": "solo   cuando pido\n",
+  "stt_head": "Idioma de tus audios",
+  "improve": "Mejorar",
+  "home_pc": "PC de casa",
+  "voice_label": "Notas de voz (Groq)",
+  "key_rejected_401": "❌ no funciona (HTTP 401)",
+  "key_unchecked": "⚙️ sin comprobar",
+  "not_working": "NO funciona",
+  "active_own_key": "activo con tu clave"
+}

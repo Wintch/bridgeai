@@ -1,0 +1,15 @@
+{
+  "all_on": "all of them are on",
+  "unknown": "I do not know: ",
+  "missing_key": "your key is missing",
+  "missing_abusech": "🔑 your key is missing: abusech (optional)",
+  "missing_zabbix": "🔑 your key is missing: zabbix (optional)",
+  "keys_are_yours": "only your Hermes uses them",
+  "on_missing": "Your key for",
+  "key_is_yours": "only your Hermes uses it",
+  "next_start": "at the next start",
+  "base_head": "Base pack (always on):",
+  "vehicles_title": "Vehicles: cars, paperwork and repairs",
+  "said": {},
+  "security_head": "security — Downloaded file check (1): "
+}

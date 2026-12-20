@@ -1,0 +1,50 @@
+{
+  "While you were away I kept an eye on the job boards for you.": "Пока вас не было, вакансии были под присмотром.",
+  "I did the night round of the job boards for you.": "Ночной обход порталов для вас сделан.",
+  "I got this ready for you overnight; here is the summary.": "За ночь для вас подготовлена сводка.",
+  "The job boards were watched for you overnight.": "Пока вы отдыхали, порталы были под присмотром.",
+  "New jobs: {n}. I could not open the ones marked \"unverified\":": "Новых вакансий: {n}. Те, что с пометкой «не проверено», открыть не удалось:",
+  "Found {n} new jobs that fit:": [
+    "Нашёл {n} новую вакансию, которая подходит:",
+    "Нашёл {n} новые вакансии, которые подходят:",
+    "Нашёл {n} новых вакансий, которые подходят:"
+  ],
+  "Checked {c} postings: {k} new, but none passed your filters.": [
+    "Проверил {c} объявление: новых {k}, но ни одна не прошла ваши фильтры.",
+    "Проверил {c} объявления: новых {k}, но ни одна не прошла ваши фильтры.",
+    "Проверил {c} объявлений: новых {k}, но ни одна не прошла ваши фильтры."
+  ],
+  "Checked {c} postings: nothing new that fits.": [
+    "Проверил {c} объявление: ничего нового, что подходит.",
+    "Проверил {c} объявления: ничего нового, что подходит.",
+    "Проверил {c} объявлений: ничего нового, что подходит."
+  ],
+  "job offer|unverified": "не проверено",
+  "a job from your list": "вакансия из вашего списка",
+  "closing date|closes today": "закрывается сегодня",
+  "closing date|closes tomorrow": "закрывается завтра",
+  "closing date|closes in {n} days ({d})": [
+    "закрывается через {n} день ({d})",
+    "закрывается через {n} дня ({d})",
+    "закрывается через {n} дней ({d})"
+  ],
+  "closing date|closes on {d}": "закрывается {d}",
+  "closing date|closes soon": "скоро закрывается",
+  "Closing soon, from your list:": "Скоро закрываются, из вашего списка:",
+  "job list|+{n} more": "+{n} ещё",
+  "1 of your evaluated or applied jobs closed:": "Закрылась 1 из ваших оценённых или поданных вакансий:",
+  "{n} of your evaluated or applied jobs closed:": "Закрыто вакансий из ваших оценённых или поданных: {n}",
+  "Taken from your queue of unchecked jobs (it was in your list, not reviewed yet; I looked: still open and a fit):": "Достал из вашей очереди непросмотренных (лежало в списке без проверки; посмотрел — ещё открыто и подходит):",
+  "Reply \"evaluate\" and I will evaluate them and prepare your CV.\nTo change these notices: /settings alerts night | daily | new | off": "Ответьте «оцени» — оценю их и подготовлю резюме.\nИзменить эти уведомления: /settings alerts ночью | ежедневно | новые | нет",
+  "Checked today's postings: {k} new, but none passed your filters.": "Проверил сегодняшние вакансии: новых {k}, но ни одна не прошла ваши фильтры.",
+  "Checked today's postings: nothing new that fits.": "Проверил сегодняшние вакансии: ничего нового, что подходит.",
+  "The job check could not run (it failed). It is written to the system log.": "Проверить вакансии не удалось (проверка завершилась ошибкой). Запись об этом осталась в журнале системы.",
+  "{k} new, but none passed your filters.": "Новых: {k}, но ни одна не прошла ваши фильтры.",
+  "Nothing new that fits.": "Ничего нового, что подходит.",
+  "To change these notices: /settings alerts night | daily | new | off": "Изменить эти уведомления: /settings alerts ночью | ежедневно | новые | нет",
+  "Last night's job check:": "Ночная проверка вакансий:",
+  "Job checks of the last {n} nights:": "Проверка вакансий за последние ночи ({n}):",
+  "One of the checks failed; the others ran.": "Одна из проверок не удалась, остальные прошли.",
+  "The daily job check could not run (it failed twice in a row). It is written to the system log.": "Ежедневную проверку вакансий не удалось выполнить два раза подряд. Запись об этом осталась в журнале системы.",
+  "Still checking for jobs every day: nothing new that fits in the last week.\nTo stop these messages: /settings alerts off": "Я на связи и каждый день проверяю вакансии: за неделю ничего нового, что подходит.\nЧтобы не получать такие сообщения: /settings alerts нет"
+}

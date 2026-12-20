@@ -1,0 +1,32 @@
+{
+  "announce": {
+    "es voy a revisar": "Entendido, voy a revisar el archivo ahora.",
+    "es ya te paso": "Perfecto, ya te paso el enlace",
+    "es dame un minuto": "Dame un minuto.",
+    "es reviso ahora": "Reviso ahora mismo.",
+    "es gerund": "Verificando los enlaces...",
+    "es colon": "Primero voy a ver qué hay en la carpeta:",
+    "es te aviso luego": "Te aviso en un rato",
+    "es plain ya te paso": "Ya te paso el enlace."
+  },
+  "quiet": {
+    "es question": "¿Quieres que lo revise ahora?",
+    "es offer": "Ahí tienes el resumen. Si quieres, voy a revisar el resto.",
+    "es dime": "Listo el resumen, dime si necesitas algo más.",
+    "es promise waiting for the person": "Te paso el enlace en cuanto me confirmes.",
+    "es promise waiting (cuando)": "Reviso el archivo cuando me lo mandes.",
+    "es promise waiting (una vez que)": "Voy a revisar el CV una vez que me lo envíes.",
+    "es probá en unos minutos": "El servicio no está listo. Probá en unos minutos."
+  },
+  "drafts": {
+    "es cover letter draft": "Estimado equipo de selección,\nEn mi puesto anterior creé un panel de informes y corregí muchos errores.\nAtentamente,\nAlex",
+    "es letter sentences without markers": "Creé un panel de informes y corregí muchos errores.",
+    "es cv tip": "Describe tus logros, por ejemplo: «Creé un panel que ahorró 10 horas por semana»."
+  },
+  "claims": {
+    "es actualicé": "Listo, actualicé la lista con las ofertas nuevas.",
+    "es he guardado": "He guardado el archivo en la carpeta de descargas.",
+    "es participle": "Hecho. Lista actualizada.",
+    "es verifiqué": "Verifiqué todos los enlaces y funcionan."
+  }
+}

@@ -1,0 +1,4 @@
+# The words of kill-game (gpu-host/places/kill-game), one "key=value" per line. {n} is the number of game processes closed.
+title=Принудительно закрыть игру
+closed=закрыто игровых процессов: {n}
+none=ни одна игра не была запущена

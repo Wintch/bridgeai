@@ -1,0 +1,18 @@
+{
+  "one_preparing": "1 file(s) being prepared",
+  "freed": "freed 5 KB",
+  "pin_confirmed": "confirmed the PIN of \"phone\"",
+  "add_first": "add the desktop first",
+  "not_confirmed": "did not confirm",
+  "several": "more than one device",
+  "input_folder": "input folder",
+  "no_space": "no space",
+  "not_video": "is not a video",
+  "nothing_exported": "nothing exported",
+  "no_moonlight": "has no Moonlight",
+  "pair_again": "pair again",
+  "asleep_or_off": "asleep or off",
+  "no_device": "No device",
+  "confirms": "confirm",
+  "pin_command": "desktop pin"
+}

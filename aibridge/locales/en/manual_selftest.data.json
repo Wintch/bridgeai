@@ -1,0 +1,11 @@
+{
+  "never_promises": [
+    "not even the administrator"
+  ],
+  "title": "# Your Hermes",
+  "no_pdf": "I could not build the PDF",
+  "missing": "I cannot find",
+  "manual_words": [
+    "manual"
+  ]
+}

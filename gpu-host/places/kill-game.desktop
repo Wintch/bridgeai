@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Force-close game
+Name[es]=Cerrar juego a la fuerza
+Comment=Closes a frozen game (Windows games under Proton/Wine, Quake); Steam and the desktop stay open
+Comment[es]=Cierra un juego colgado (juegos de Windows con Proton/Wine, Quake); Steam y el escritorio siguen abiertos
+Exec=/usr/local/bin/kill-game
+Icon=process-stop
+Terminal=false
+Categories=Game;

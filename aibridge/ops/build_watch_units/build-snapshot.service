@@ -1,0 +1,16 @@
+[Unit]
+# DOCKER HOST, user aibridge (ops/BUILD_WATCH.md). Installed by hand: ops/deploy_ops.sh does not install this folder.
+OnFailure=ops-alert@%n.service
+Description=Push this host's build rows (which build each stack runs) to the always-on machine's build watch; read-only here
+
+[Service]
+# A few docker inspects and one ssh through the restricted door (BUILD_WATCH_PUSH and BUILD_WATCH_KEY in ~/aibridge/ops/build_watch.env;
+# unset: it says so and does nothing). The always-on machine not answering is no failure: the next tick sends again.
+Type=oneshot
+WorkingDirectory=%h/aibridge
+ExecStart=/usr/bin/python3 -I %h/aibridge/ops/build_watch.py push
+ExecStartPost=-/usr/bin/python3 %h/aibridge/ops/lib/notify.py resolve unit:%n "%n is working again"
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=3min
+MemoryMax=128M

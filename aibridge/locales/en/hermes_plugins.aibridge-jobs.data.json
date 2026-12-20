@@ -1,0 +1,19 @@
+{
+  "gateway_long_verbs": [
+    "image",
+    "makevideo",
+    "enhance",
+    "upscale",
+    "transcode",
+    "mosh",
+    "download"
+  ],
+  "queue_verbs": [
+    "plan"
+  ],
+  "letters": "",
+  "work_guard_before": [
+    "⚠️ No job is running: I have not made it yet.",
+    "⚠️ There are queued jobs that have not started: I have not made it yet."
+  ]
+}

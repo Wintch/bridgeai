@@ -1,0 +1,14 @@
+{
+  "✅ {title} is done (took {mins}).": "✅ {title} terminó (tardó {mins}).",
+  "❌ {title} failed (after {mins}).": "❌ {title} falló (tras {mins}).",
+  "⚠️ {title} was cut off before finishing (after {mins}).": "⚠️ {title} se cortó sin terminar (tras {mins}).",
+  "{title}: cancelled.": "{title}: se canceló.",
+  "{title}: no longer in the job ledger, not watching it any more.": "{title}: ya no figura en el registro de trabajos, dejo de vigilarlo.",
+  "⚠️ {title}: not done after {max} min, not watching it any more.": "⚠️ {title}: no terminó tras {max} min, dejo de vigilarlo.",
+  "📍 You are {d} from {place} ({hm}).": "📍 Estás a {d} de {place} ({hm}).",
+  "📍 {title} (you are {d} from {place}, {hm}).": "📍 {title} (estás a {d} de {place}, {hm}).",
+  "⚠️ Stopped watching your arrival at {place}: {max} min went by.": "⚠️ Dejé de vigilar tu llegada a {place}: pasaron {max} min.",
+  "⚠️ No live location from you for {mins}: stopped watching your arrival at {place}. Share it again and ask me if you want.": "⚠️ Hace {mins} que no recibo tu ubicación en vivo: dejo de vigilar tu llegada a {place}. Si querés, compartila de nuevo y pedímelo.",
+  "⚠️ {title}: I cannot watch it, that check is not allowed (only `test -f PATH`, also as `ssh HOST 'test -f PATH'`). I will stop watching it.": "⚠️ {title}: no puedo vigilarlo, la comprobación no está permitida (solo `test -f RUTA`, también como `ssh HOST 'test -f RUTA'`). Dejo de vigilarlo.",
+  "⚠️ Unreadable job record: {name} (I left it as .bad)": "⚠️ Registro de trabajo ilegible: {name} (lo dejé como .bad)"
+}

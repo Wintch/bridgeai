@@ -1,0 +1,21 @@
+{
+  "picture": {
+    "pt segue a imagem": [
+      "Segue a imagem do farol.",
+      "oi",
+      []
+    ]
+  },
+  "quiet": {
+    "pt segue + resumo, images elsewhere": [
+      "Segue o resumo. Eles aceitam imagens A4 coloridas.",
+      "o que pedem?",
+      [
+        "RULES_PAGE"
+      ]
+    ]
+  },
+  "gpu": {
+    "pt máquina desligada": "A máquina está desligada agora."
+  }
+}

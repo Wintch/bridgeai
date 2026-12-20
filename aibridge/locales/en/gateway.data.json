@@ -1,0 +1,549 @@
+{
+  "language_name": "English",
+  "zbx_hosts": [
+    "mon",
+    "status"
+  ],
+  "zbx_problems": [
+    "problem"
+  ],
+  "zbx_groups": [
+    "group"
+  ],
+  "zbx_focus": [
+    "focus"
+  ],
+  "zbx_events": [
+    "event"
+  ],
+  "zbx_item": [
+    "item"
+  ],
+  "services_save": [
+    "save"
+  ],
+  "services_remove": [
+    "remove"
+  ],
+  "services_mute": [
+    "mute"
+  ],
+  "services_unmute": [
+    "unmute"
+  ],
+  "machine_list": [
+    "list",
+    "status"
+  ],
+  "machine_on": [
+    "on",
+    "wake"
+  ],
+  "machine_shot": [
+    "shot",
+    "screenshot",
+    "capture"
+  ],
+  "machine_enter": [
+    "enter",
+    "link"
+  ],
+  "machine_credit": [
+    "credit",
+    "balance"
+  ],
+  "machine_release": [
+    "release",
+    "off"
+  ],
+  "machine_freeze": [
+    "freeze"
+  ],
+  "machine_shutdown": [
+    "shutdown"
+  ],
+  "machine_reboot": [
+    "reboot"
+  ],
+  "confirm_yes": [
+    "yes"
+  ],
+  "place_profile_full": [
+    "full"
+  ],
+  "place_profile_quality": [
+    "quality"
+  ],
+  "place_profile_medium": [
+    "medium"
+  ],
+  "place_profile_light": [
+    "light"
+  ],
+  "place_games": [
+    "games",
+    "list"
+  ],
+  "place_run": [
+    "run",
+    "play",
+    "launch"
+  ],
+  "place_status": [
+    "status",
+    "state",
+    "stats"
+  ],
+  "place_freeze": [
+    "freeze"
+  ],
+  "place_shutdown": [
+    "shutdown",
+    "poweroff"
+  ],
+  "place_screen": [
+    "screen",
+    "screenshot",
+    "shot"
+  ],
+  "place_rec": [
+    "rec",
+    "recording",
+    "profile"
+  ],
+  "place_clip": [
+    "clip",
+    "video",
+    "record"
+  ],
+  "place_long": [
+    "long"
+  ],
+  "place_long_start": [
+    "start",
+    "on"
+  ],
+  "place_long_stop": [
+    "stop",
+    "off"
+  ],
+  "place_long_list": [
+    "list",
+    "ls"
+  ],
+  "place_long_send": [
+    "send"
+  ],
+  "place_long_delete": [
+    "delete",
+    "rm"
+  ],
+  "place_rec_on": [
+    "on"
+  ],
+  "place_rec_off": [
+    "off",
+    "no"
+  ],
+  "desktop_open": [
+    "open",
+    "on",
+    "start"
+  ],
+  "desktop_close": [
+    "close",
+    "off",
+    "stop"
+  ],
+  "desktop_keep": [
+    "keep"
+  ],
+  "desktop_status": [
+    "status"
+  ],
+  "desktop_files": [
+    "files",
+    "ls"
+  ],
+  "desktop_upload": [
+    "upload"
+  ],
+  "desktop_pin": [
+    "pin"
+  ],
+  "desktop_devices": [
+    "devices",
+    "moonlight"
+  ],
+  "desktop_revoke": [
+    "revoke"
+  ],
+  "desktop_convert": [
+    "convert"
+  ],
+  "desktop_download": [
+    "download"
+  ],
+  "desktop_delete": [
+    "delete",
+    "rm"
+  ],
+  "desktop_screen": [
+    "screen",
+    "screenshot"
+  ],
+  "desktop_games": [
+    "games"
+  ],
+  "desktop_killgame": [
+    "close-game",
+    "closegame",
+    "kill-game"
+  ],
+  "desktop_diag": [
+    "diag",
+    "stats",
+    "fps",
+    "profile"
+  ],
+  "desktop_raw": [
+    "raw"
+  ],
+  "desktop_all": [
+    "all"
+  ],
+  "lan_status": [
+    "status"
+  ],
+  "download_status": [
+    "status"
+  ],
+  "here": [
+    "here",
+    "me"
+  ],
+  "near_supermarket": [
+    "supermarket",
+    "grocery"
+  ],
+  "near_convenience": [
+    "convenience",
+    "kiosk"
+  ],
+  "near_drinks": [
+    "beer",
+    "liquor",
+    "drinks",
+    "alcohol"
+  ],
+  "near_bar": [
+    "bar",
+    "pub",
+    "brewery"
+  ],
+  "near_cafe": [
+    "cafe",
+    "coffee"
+  ],
+  "near_food": [
+    "restaurant",
+    "food"
+  ],
+  "near_icecream": [
+    "ice cream"
+  ],
+  "near_bakery": [
+    "bakery"
+  ],
+  "near_pharmacy": [
+    "pharmacy"
+  ],
+  "near_atm": [
+    "atm"
+  ],
+  "near_bank": [
+    "bank"
+  ],
+  "near_toilet": [
+    "toilet"
+  ],
+  "near_fuel": [
+    "fuel",
+    "gas station"
+  ],
+  "near_park": [
+    "park"
+  ],
+  "news_feeds": {},
+  "data_movies": [
+    "series"
+  ],
+  "movie_listing": [],
+  "common_words": [
+    "the",
+    "a",
+    "an",
+    "of",
+    "and",
+    "to",
+    "in",
+    "is",
+    "it",
+    "that",
+    "for",
+    "on",
+    "with",
+    "as",
+    "are",
+    "was",
+    "be",
+    "this",
+    "you",
+    "not",
+    "have",
+    "at",
+    "but",
+    "or",
+    "from",
+    "by",
+    "what",
+    "how",
+    "can",
+    "will",
+    "your"
+  ],
+  "alerts_noche": [
+    "night",
+    "nightly",
+    "at night",
+    "summary"
+  ],
+  "alerts_diario": [
+    "daily",
+    "every day",
+    "everyday"
+  ],
+  "alerts_nuevo": [
+    "new",
+    "only new",
+    "only when new"
+  ],
+  "alerts_no": [
+    "no",
+    "off",
+    "none",
+    "stop"
+  ],
+  "web_vista_pedido": [
+    "on request",
+    "on-request",
+    "request",
+    "when i ask",
+    "only when i ask",
+    "ask",
+    "never",
+    "off"
+  ],
+  "web_vista_siempre": [
+    "always",
+    "every time",
+    "yes",
+    "on"
+  ],
+  "pref_lang": [
+    "lang",
+    "language"
+  ],
+  "pref_voice": [
+    "voice"
+  ],
+  "pref_stt": [
+    "stt",
+    "listen"
+  ],
+  "pref_verbosity": [
+    "verbosity"
+  ],
+  "pref_vocab": [
+    "vocab",
+    "vocabulary"
+  ],
+  "pref_avisos": [
+    "alerts"
+  ],
+  "pref_vista": [
+    "web_vista",
+    "preview",
+    "previews"
+  ],
+  "verbosity_critical": [
+    "critical"
+  ],
+  "verbosity_normal": [
+    "normal"
+  ],
+  "verbosity_detailed": [
+    "detailed"
+  ],
+  "date_today": [
+    "today"
+  ],
+  "date_yesterday": [
+    "yesterday"
+  ],
+  "date_two_days_ago": [
+    "the day before yesterday"
+  ],
+  "date_days_ago": [
+    "(\\d{1,3}) days? ago"
+  ],
+  "date_weekday_0": [
+    "monday",
+    "last monday",
+    "on monday"
+  ],
+  "date_weekday_1": [
+    "tuesday",
+    "last tuesday",
+    "on tuesday"
+  ],
+  "date_weekday_2": [
+    "wednesday",
+    "last wednesday",
+    "on wednesday"
+  ],
+  "date_weekday_3": [
+    "thursday",
+    "last thursday",
+    "on thursday"
+  ],
+  "date_weekday_4": [
+    "friday",
+    "last friday",
+    "on friday"
+  ],
+  "date_weekday_5": [
+    "saturday",
+    "last saturday",
+    "on saturday"
+  ],
+  "date_weekday_6": [
+    "sunday",
+    "last sunday",
+    "on sunday"
+  ],
+  "verb_links": [],
+  "agenda_add": [
+    "add"
+  ],
+  "agenda_list": [
+    "list",
+    "ls"
+  ],
+  "agenda_pause": [
+    "pause"
+  ],
+  "agenda_resume": [
+    "resume"
+  ],
+  "agenda_remove": [
+    "remove",
+    "rm"
+  ],
+  "notices_ver": [
+    "show",
+    "list"
+  ],
+  "notices_horario": [
+    "hours"
+  ],
+  "notices_desde": [
+    "from"
+  ],
+  "notices_hasta": [
+    "to"
+  ],
+  "notices_push": [
+    "push"
+  ],
+  "notices_resumen": [
+    "digest"
+  ],
+  "notices_tareas": [
+    "tasks"
+  ],
+  "notices_reset": [
+    "reset",
+    "default"
+  ],
+  "notices_all_day": [
+    "24h",
+    "24 h",
+    "always",
+    "all day"
+  ],
+  "notices_tasks_cada": [
+    "each"
+  ],
+  "notices_tasks_al_final": [
+    "at_end",
+    "end",
+    "final"
+  ],
+  "notice_hora": [
+    "at"
+  ],
+  "notice_en": [
+    "in"
+  ],
+  "notice_fin": [
+    "done",
+    "end"
+  ],
+  "notice_llegada": [
+    "arrive",
+    "arrival"
+  ],
+  "notice_lista": [
+    "list",
+    "ls"
+  ],
+  "notice_borrar": [
+    "remove",
+    "rm"
+  ],
+  "notice_day_0": [
+    "today"
+  ],
+  "notice_day_1": [
+    "tomorrow"
+  ],
+  "notice_day_2": [],
+  "unit_minutes": [
+    "m",
+    "min",
+    "mins",
+    "minutes?"
+  ],
+  "unit_hours": [
+    "h",
+    "hs",
+    "hours?"
+  ],
+  "background_add": [
+    "add",
+    "new"
+  ],
+  "background_list": [
+    "list",
+    "ls"
+  ],
+  "background_show": [
+    "show"
+  ],
+  "background_cancel": [
+    "cancel",
+    "remove",
+    "rm"
+  ]
+}

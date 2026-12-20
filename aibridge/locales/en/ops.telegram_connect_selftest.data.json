@@ -1,0 +1,7 @@
+{
+  "number": "number",
+  "token": "token",
+  "unknown_bot": "does not recognise",
+  "administrator": "administrator",
+  "managed": "The administrator connected Telegram."
+}

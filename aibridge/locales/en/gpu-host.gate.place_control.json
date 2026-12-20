@@ -1,0 +1,15 @@
+{
+  "Diagnostics: Steam is compiling shaders": "Diagnostics: Steam is compiling shaders",
+  "Diagnostics: shaders ready": "Diagnostics: shaders ready",
+  "It switches off in {minutes} min if nobody uses it. Move the mouse to keep going.": "It switches off in {minutes} min if nobody uses it. Move the mouse to keep going.",
+  "It took a screenshot because you asked for it.": "It took a screenshot because you asked for it.",
+  "It was using too much memory and I closed it to protect your desktop. It is already reported: you can open it again; your saved games are still here.": "It was using too much memory and I closed it to protect your desktop. It is already reported: you can open it again; your saved games are still here.",
+  "One moment: it comes back by itself.": "One moment: it comes back by itself.",
+  "Restarting your desktop": "Restarting your desktop",
+  "Your bot looked at your screen": "Your bot looked at your screen",
+  "Your desktop switches off soon": "Your desktop switches off soon",
+  "closed program|The game": "The game",
+  "{game} closed": "{game} closed",
+  "{game}: Steam finished preparing the shaders.": "{game}: Steam finished preparing the shaders.",
+  "{game}: Steam is preparing its shaders. While it lasts, the game takes long to open.": "{game}: Steam is preparing its shaders. While it lasts, the game takes long to open."
+}

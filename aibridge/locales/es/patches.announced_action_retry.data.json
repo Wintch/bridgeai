@@ -1,0 +1,403 @@
+{
+  "announce": [
+    "\\b(?:voy a|vamos a|me pongo a|procedo a)\\s+(?:ahora |ya |primero |también |a )*(?:{verbs})(?:{clitic})?\\b",
+    "\\b(?:déjame|dejame|permíteme|permiteme)\\s+(?:ahora |primero |ya )*(?:{verbs})(?:{clitic})?\\b",
+    "\\b(?:ya|ahora|enseguida|ahorita|ahora mismo|en un momento|en breve|ya mismo)\\b[^.!?]{0,40}\\b(?:{present}|{present_ambiguous})\\b",
+    "\\b(?:{present})\\b[^.!?]{0,40}\\b(?:ya|ahora|ahora mismo|enseguida|ahorita|en un momento|en un rato|en unos minutos|en un minuto|en breve|más tarde|luego)\\b",
+    "\\b(?:estoy|estamos)\\s+(?:ahora |ya |todavía )*(?:{gerunds})\\b",
+    "^{lead}(?:{gerunds})\\b"
+  ],
+  "check_back": [
+    "termin[oó]\\s*\\?",
+    "ya est[aá]\\s*\\?",
+    "\\bescr[ií]b(?:ime|eme|íme|ame|irme|inos|enos)\\b",
+    "\\bpreg[uú]nta(?:me|nos)\\b",
+    "\\bconsult[aá]me\\b",
+    "\\b(?:volv[eé]|vuelve) a (?:escribir|preguntar)"
+  ],
+  "claim": [
+    "^{open_filler}(?:yo )?(?:ya |también )?(?:{done})\\b\\s+(?:{done_object})\\b",
+    "^{open_filler}(?:\\w+ )?(?:{done_participle})\\b"
+  ],
+  "clitic": [
+    "me",
+    "te",
+    "se",
+    "lo",
+    "la",
+    "los",
+    "las",
+    "le",
+    "les",
+    "melo",
+    "telo",
+    "selo"
+  ],
+  "colon_verb": [
+    "\\b(?:{verbs})(?:{clitic})?\\b",
+    "\\b(?:{present}|{present_ambiguous})\\b"
+  ],
+  "cond": [
+    "\\b(?:cuando|en cuanto|apenas|después de que|despues de que|una vez que|mientras no|si)\\b"
+  ],
+  "deliver_bare": [
+    "ahí te va",
+    "ahi te va",
+    "aquí está",
+    "aqui esta",
+    "aquí la tienes",
+    "aqui la tienes",
+    "aquí tienes",
+    "aqui tienes",
+    "acá está",
+    "aca esta",
+    "acá la tenés",
+    "aca la tenes",
+    "acá tenés",
+    "aca tenes",
+    "ahí la tenés",
+    "ahi la tenes",
+    "ahí tienes",
+    "te la (?:generé|genere|hice|dejo)"
+  ],
+  "deliver_filler": [
+    "listo",
+    "lista",
+    "bueno",
+    "dale"
+  ],
+  "deliver_made": [
+    "\\b(?:generé|genere|hice|creé|cree|dibujé|dibuje|edité|edite)\\b"
+  ],
+  "done": [
+    "actualicé",
+    "guardé",
+    "agregué",
+    "añadí",
+    "verifiqué",
+    "revisé",
+    "escribí",
+    "creé",
+    "corregí",
+    "envié",
+    "eliminé",
+    "instalé",
+    "probé",
+    "confirmé",
+    "edité",
+    "cambié",
+    "generé",
+    "descargué",
+    "configuré",
+    "apliqué",
+    "comprobé",
+    "chequeé",
+    "he (?:actualizado|guardado|agregado|añadido|verificado|revisado|escrito|creado|corregido|enviado|eliminado|instalado|probado|confirmado|editado|cambiado|generado|descargado|configurado|aplicado|comprobado)"
+  ],
+  "done_object": [
+    "el",
+    "la",
+    "los",
+    "las",
+    "lo",
+    "tu",
+    "tus",
+    "todo",
+    "todos",
+    "todas",
+    "este",
+    "esta",
+    "estos",
+    "estas",
+    "ese",
+    "esa",
+    "esos",
+    "esas",
+    "ambos",
+    "ambas",
+    "cada"
+  ],
+  "done_participle": [
+    "actualizad[oa]s?",
+    "guardad[oa]s?",
+    "agregad[oa]s?",
+    "añadid[oa]s?",
+    "verificad[oa]s?",
+    "revisad[oa]s?"
+  ],
+  "draft_salutation": [
+    "estimad[oa]s?\\b",
+    "a quien corresponda"
+  ],
+  "draft_signoff": [
+    "atentamente",
+    "cordialmente",
+    "saludos cordiales",
+    "un saludo"
+  ],
+  "gerunds": [
+    "revisando",
+    "verificando",
+    "buscando",
+    "chequeando",
+    "comprobando",
+    "consultando",
+    "abriendo",
+    "probando",
+    "leyendo",
+    "preparando",
+    "generando",
+    "actualizando",
+    "guardando",
+    "enviando",
+    "analizando",
+    "investigando",
+    "descargando",
+    "ejecutando",
+    "armando"
+  ],
+  "gpu_busy": [
+    "ocupad[ao]",
+    "en uso"
+  ],
+  "gpu_subject": [
+    "tarjeta gráfica",
+    "tarjeta grafica",
+    "placa de video",
+    "placa gráfica"
+  ],
+  "later": [
+    "cuando",
+    "en cuanto",
+    "apenas",
+    "ni bien",
+    "al terminar",
+    "al final",
+    "una vez que",
+    "después",
+    "despues",
+    "luego",
+    "más tarde",
+    "mas tarde",
+    "en unos minutos",
+    "en un rato",
+    "en breve",
+    "esté list[oa]",
+    "este list[oa]",
+    "quede list[oa]",
+    "termine",
+    "finalice",
+    "se complete"
+  ],
+  "later_conditional": [
+    "\\b(?:si|en caso)\\b"
+  ],
+  "later_deliver": [
+    "\\bte (?:lo |la |los |las )?(?:envío|envio|enviaré|enviare|mando|mandaré|mandare|paso|pasaré|pasare|comparto|compartiré|compartire|subo|dejo|traigo|muestro|voy a (?:enviar|mandar|pasar|compartir|mostrar))\\b",
+    "\\b(?:voy a|vamos a) (?:enviártel[oa]s?|enviartel[oa]s?|mandártel[oa]s?|mandartel[oa]s?|pasártel[oa]s?|pasartel[oa]s?|enviarte|mandarte|pasarte|compartirte|mostrarte)\\b",
+    "\\b(?:lo|la) (?:envío|envio|mando|paso|subo)\\b"
+  ],
+  "later_negation": [
+    "nunca"
+  ],
+  "lead": [
+    "bien",
+    "vale",
+    "listo"
+  ],
+  "list_context": [
+    "\\blo que hice\\b",
+    "\\bcambios realizados\\b",
+    "\\bhe hecho\\b"
+  ],
+  "machine_off": [
+    "apagad[ao]",
+    "dormid[ao]"
+  ],
+  "machine_subject": [
+    "máquina",
+    "maquina",
+    "servidor",
+    "computadora",
+    "ordenador"
+  ],
+  "narrative": [
+    "\\ben mi (?:puesto|trabajo|rol|empleo|cargo|experiencia) (?:anterior|previo)\\b",
+    "\\ben mi (?:último|ultimo|anterior)\\b",
+    "\\bdurante mi (?:tiempo|carrera|trayectoria)\\b",
+    "\\ba[nñ]os de experiencia\\b",
+    "\\bcuando trabaj[ée]\\b"
+  ],
+  "negation": [
+    "nunca"
+  ],
+  "not_a_claim": [
+    "\\b(?:si|en caso)\\b"
+  ],
+  "not_announcement": [
+    "\\bsi (?:quieres|querés|necesitas|gustas|prefieres|deseas)\\b",
+    "\\bavísame\\b",
+    "\\bavisame\\b",
+    "\\bdime\\b",
+    "\\bhazme saber\\b",
+    "\\bquieres que\\b",
+    "\\bquerés que\\b",
+    "\\bte gustaría\\b",
+    "\\b(?:cuando me|cuando nos|cuando tú|una vez que me|una vez que nos)\\b",
+    "\\bprob[aá] (?:de nuevo|otra vez|más tarde|mas tarde|en)\\b",
+    "\\bintent[aá](?:lo)? (?:de nuevo|otra vez|más tarde|mas tarde|en)\\b",
+    "\\bvolv[eé] a (?:probar|intentar|pedir)",
+    "\\bvuelve a (?:probar|intentar|pedir)"
+  ],
+  "not_announcement_start": [
+    "si",
+    "cuando",
+    "una vez",
+    "en caso de"
+  ],
+  "notice": [
+    "\\bte (?:aviso|avisaré|avisare|voy a avisar|notifico|notificaré|notificare|voy a notificar|escribo cuando|escribiré|escribire)\\b",
+    "\\b(?:voy a|vamos a) (?:avisarte|notificarte|escribirte)\\b",
+    "\\bte va a (?:llegar|avisar)\\b",
+    "\\bte (?:llegará|llegara)\\b",
+    "\\bya te (?:digo|cuento)\\b"
+  ],
+  "open_filler": [
+    "listo",
+    "hecho",
+    "ya",
+    "también",
+    "ahora",
+    "además"
+  ],
+  "person": [
+    "\\b(?:tú|usted|ustedes|vos|me|te|nos|tu|tus|su|sus|tengas|puedas|quieras|estés|estes|digas|pases|confirmes|envíes|envies|mandes|respondas|indiques|elijas|decidas|avises|apruebes|autorices|subas|compartas|adjuntes|sepas|vuelvas|termines|tengan|puedan|quieran|digan|pasen|confirmen)\\b"
+  ],
+  "person_turn": [
+    "\\b(?:cuando|en cuanto|apenas) (?:vos |tú |tu |usted )?(?:me |nos )?(?:escribas|escribís|escribis|vuelvas|preguntes|pidas|digas|avises|confirmes|quieras|puedas|mandes|respondas|escriba|pregunte|pida|diga|vuelva)\\b",
+    "\\b(?:cuando|en cuanto) (?:vos|tú|usted)\\b"
+  ],
+  "picture_command": [
+    "imagen"
+  ],
+  "picture_noun": [
+    "imagen",
+    "imágenes",
+    "imagenes",
+    "foto",
+    "fotos",
+    "dibujo",
+    "ilustración",
+    "ilustracion"
+  ],
+  "present": [
+    "reviso",
+    "verifico",
+    "chequeo",
+    "compruebo",
+    "consulto",
+    "preparo",
+    "genero",
+    "agrego",
+    "actualizo",
+    "guardo",
+    "investigo",
+    "analizo",
+    "descargo",
+    "ejecuto",
+    "empiezo",
+    "confirmo",
+    "corrijo",
+    "aplico",
+    "te paso",
+    "te envío",
+    "te envio",
+    "te mando",
+    "te aviso",
+    "te muestro",
+    "te comparto"
+  ],
+  "present_ambiguous": [
+    "busco",
+    "miro",
+    "abro",
+    "pruebo",
+    "cambio",
+    "edito",
+    "añado",
+    "escribo",
+    "armo"
+  ],
+  "verbs": [
+    "revisar",
+    "buscar",
+    "ver",
+    "verificar",
+    "comprobar",
+    "abrir",
+    "probar",
+    "leer",
+    "consultar",
+    "preparar",
+    "enviar",
+    "mandar",
+    "pasar",
+    "armar",
+    "crear",
+    "generar",
+    "agregar",
+    "añadir",
+    "actualizar",
+    "guardar",
+    "escribir",
+    "hacer",
+    "investigar",
+    "analizar",
+    "chequear",
+    "mirar",
+    "intentar",
+    "descargar",
+    "cargar",
+    "ejecutar",
+    "correr",
+    "iniciar",
+    "empezar",
+    "comenzar",
+    "confirmar",
+    "comparar",
+    "calcular",
+    "instalar",
+    "corregir",
+    "editar",
+    "cambiar",
+    "aplicar",
+    "eliminar",
+    "borrar",
+    "poner",
+    "dar",
+    "compilar",
+    "juntar",
+    "recopilar",
+    "terminar",
+    "continuar",
+    "seguir",
+    "responder",
+    "mostrar",
+    "compartir",
+    "fijar"
+  ],
+  "wait": [
+    "un (?:momento|momentito|segundo|segundito|minuto|minutito|ratito)",
+    "dame (?:un|una) (?:momento|momentito|segundo|minuto|minutito|ratito)",
+    "espera(?:me)? un (?:momento|segundo|minuto)",
+    "ya vuelvo",
+    "ya regreso",
+    "enseguida",
+    "ahorita",
+    "en un momento",
+    "en unos minutos",
+    "en un minuto",
+    "en breve",
+    "ahora mismo"
+  ]
+}

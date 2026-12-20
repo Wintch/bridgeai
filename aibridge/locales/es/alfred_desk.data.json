@@ -1,0 +1,95 @@
+{
+  "person": [
+    "persona",
+    "humano",
+    "alguien",
+    "asesor",
+    "vendedor",
+    "hablar",
+    "llamada",
+    "llamar",
+    "llaman",
+    "llamen",
+    "llamame",
+    "llamenme",
+    "llamanos"
+  ],
+  "area": [
+    "zona",
+    "cubren",
+    "area",
+    "llegan (?:a|hasta)\\b(?! las?\\b)"
+  ],
+  "price": [
+    "presupuestos?",
+    "precios?",
+    "cuanto (?:salen?|cuestan?|valen?|cobran)",
+    "cotizacion",
+    "cotizar"
+  ],
+  "today": [
+    "hoy"
+  ],
+  "tomorrow": [
+    "(?<!la )(?<!esta )manana"
+  ],
+  "day_after_tomorrow": [
+    "pasado manana"
+  ],
+  "weekdays": [
+    "lunes",
+    "martes",
+    "miercoles",
+    "jueves",
+    "viernes",
+    "sabado",
+    "domingo"
+  ],
+  "months": [
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre"
+  ],
+  "worded_date": "(\\d{1,2}) de ({months})",
+  "area_units": [
+    "metros? cuadrados?",
+    "metros?"
+  ],
+  "count_units": [
+    "unidades",
+    "unidad"
+  ],
+  "count_unit_names": [
+    "unidad"
+  ],
+  "not_a_date_before": [
+    "metros?",
+    "litros?"
+  ],
+  "units_after_number": [
+    "metros?",
+    "unidades"
+  ],
+  "dimension_units": [
+    "mts?",
+    "metros?"
+  ],
+  "dimension_by": [
+    "por"
+  ],
+  "street_prefixes": [
+    "av",
+    "av.",
+    "avenida",
+    "calle"
+  ]
+}

@@ -1,0 +1,9 @@
+# Python packages forced to a newer version inside Hermes's own virtual environments. Dockerfile.hermes-agent installs this file with
+# --no-deps and --require-hashes. Hermes pins exact versions; when an image scan reports one of them and a fixed release exists, the
+# fixed version goes here, and the entry is removed once the pinned Hermes commit asks for that version or newer.
+#   certifi: a CA bundle refresh, newer than the version Hermes pins. The pinned version already carries the fix for
+#   GHSA-6q48-6c7w-9gw2 (root CAs with compromised intermediates), so this entry is not what closes that advisory.
+# PyJWT needs no entry: the pinned Hermes already asks for 2.15.1, and the Dockerfile asserts at least that.
+# Only drop-in upgrades belong here; a major version bump of a package needs its own testing first.
+# Each entry is a py3-none-any wheel from PyPI, with the hash from the release JSON.
+certifi==2026.10.23 --hash=sha256:e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1

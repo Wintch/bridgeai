@@ -1,0 +1,88 @@
+{
+  "check_back": [
+    "terminou\\s*\\?",
+    "ficou pront[oa]\\s*\\?",
+    "\\bme (?:escreva|escreve|pergunte|pergunta)\\b",
+    "\\bpergunte\\b"
+  ],
+  "deliver_bare": [
+    "aqui vai",
+    "aqui está ela",
+    "segue a imagem",
+    "segue"
+  ],
+  "deliver_filler": [
+    "pronto",
+    "feito"
+  ],
+  "deliver_made": [
+    "\\b(?:gerei|fiz|criei|desenhei|editei)\\b"
+  ],
+  "gpu_busy": [
+    "ocupad[ao]",
+    "em uso"
+  ],
+  "gpu_subject": [
+    "placa de vídeo"
+  ],
+  "later": [
+    "quando",
+    "assim que",
+    "logo que",
+    "depois",
+    "mais tarde",
+    "em (?:alguns|uns|poucos) minutos",
+    "ficar pront[oa]",
+    "estiver pront[oa]",
+    "terminar",
+    "acabar"
+  ],
+  "later_conditional": [
+    "\\bcaso\\b",
+    "^se\\b"
+  ],
+  "later_deliver": [
+    "(?:^|\\b(?:te|lhe|eu)\\s+)(?:envio|mando|passo|enviarei|mandarei|mostro)\\b",
+    "\\b(?:vou|irei) (?:te |lhe )?(?:enviar|mandar|passar|mostrar|compartilhar)\\b",
+    "\\b(?:envio|mando|passo)-(?:te|lhe)\\b"
+  ],
+  "later_negation": [
+    "não",
+    "nao"
+  ],
+  "machine_off": [
+    "desligad[ao]"
+  ],
+  "machine_subject": [
+    "máquina",
+    "maquina",
+    "servidor"
+  ],
+  "negation": [
+    "não",
+    "nao"
+  ],
+  "not_a_claim": [
+    "\\bcaso\\b",
+    "^se\\b"
+  ],
+  "not_announcement": [
+    "\\btente (?:de novo|novamente|mais tarde|em)\\b"
+  ],
+  "notice": [
+    "(?:^|\\b(?:te|lhe|eu|vos)\\s+)(?:aviso|avisarei|notifico|notificarei)\\b",
+    "\\b(?:vou|irei) (?:te |lhe )?(?:avisar|notificar)\\b",
+    "\\b(?:avisar|notificar)-(?:te|lhe)\\b"
+  ],
+  "person_turn": [
+    "\\bquando (?:você|voce|vc|me (?:escrever|perguntar|pedir))\\b"
+  ],
+  "picture_noun": [
+    "imagem",
+    "imagens",
+    "foto",
+    "fotos",
+    "desenho",
+    "ilustração"
+  ]
+}

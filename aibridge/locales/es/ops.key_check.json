@@ -1,0 +1,17 @@
+{
+  "⚠️ Some keys stopped working": "⚠️ Hay claves que dejaron de funcionar",
+  "Paste a new key on the keys page (/keys/) or tell the operator.": "Pegá una clave nueva en la página de claves (/keys/) o avisale al operador.",
+  "⚠️ Keys that stopped working:": "⚠️ Claves caídas:",
+  "Until they are renewed, that does not work. You can paste a new one on the keys page (/keys/).": "Hasta que se renueven, eso no funciona. Podés pegar una nueva en la página de claves (/keys/).",
+  "saved keys: ": "teclas guardadas: ",
+  "container environment": "entorno del contenedor",
+  "web voice (Open WebUI)": "voz de la web (Open WebUI)",
+  "{label} …{last4} ({places}): {detail}. Effect: {effect}.": "{label} …{last4} ({places}): {detail}. Consecuencia: {effect}.",
+  "the main model does not answer": "el modelo principal no responde",
+  "the Gemini backup fails": "falla el respaldo Gemini",
+  "the Hugging Face backup fails": "falla el respaldo Hugging Face",
+  "the OpenRouter backup fails": "falla el respaldo OpenRouter",
+  "the Token Harbor backup fails": "falla el respaldo Token Harbor",
+  "voice notes are not understood": "no se entienden las notas de voz",
+  "Groq (speech to text)": "Groq (voz a texto)"
+}

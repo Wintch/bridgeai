@@ -1,0 +1,4 @@
+{
+  "🕖 Scheduled · {label} {hm}": "🕖 Programado · {label} {hm}",
+  "🕖 Scheduled · {label} · scheduled {hm} · sent {sent}": "🕖 Programado · {label} · programado {hm} · enviado {sent}"
+}

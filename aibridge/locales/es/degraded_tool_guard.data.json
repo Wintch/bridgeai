@@ -1,0 +1,138 @@
+{
+  "help": [
+    "ayuda"
+  ],
+  "status": [
+    "estado"
+  ],
+  "check": [
+    "verificar"
+  ],
+  "show": [
+    "ver"
+  ],
+  "on": [
+    "encender"
+  ],
+  "list": [
+    "lista"
+  ],
+  "to_list": [
+    "listar"
+  ],
+  "map": [
+    "mapa"
+  ],
+  "data": [
+    "dato"
+  ],
+  "links": [
+    "enlaces"
+  ],
+  "models": [
+    "modelos"
+  ],
+  "vehicles": [
+    "vehiculos"
+  ],
+  "electricity": [
+    "electricidad"
+  ],
+  "desktop": [
+    "escritorio"
+  ],
+  "place": [
+    "lugar"
+  ],
+  "machine": [
+    "maquina"
+  ],
+  "notice": [
+    "aviso"
+  ],
+  "notices": [
+    "avisos"
+  ],
+  "tasks": [
+    "tareas"
+  ],
+  "services": [
+    "servicios"
+  ],
+  "download": [
+    "bajar"
+  ],
+  "idle": [
+    "ocio"
+  ],
+  "channel": [
+    "canal"
+  ],
+  "background": [
+    "fondo"
+  ],
+  "publish": [
+    "publicar"
+  ],
+  "production": [
+    "produccion",
+    "producción"
+  ],
+  "undo": [
+    "deshacer"
+  ],
+  "upload": [
+    "subir"
+  ],
+  "delete": [
+    "borrar",
+    "eliminar",
+    "quitar"
+  ],
+  "delete_flag": [
+    "--borrar"
+  ],
+  "files": [
+    "archivo"
+  ],
+  "jobs": [
+    "trabajos"
+  ],
+  "packs": [
+    "paquetes"
+  ],
+  "mail": [
+    "correo"
+  ],
+  "create": [
+    "crear"
+  ],
+  "assign": [
+    "asignar"
+  ],
+  "new": [
+    "nueva",
+    "nuevo"
+  ],
+  "comment": [
+    "comentar"
+  ],
+  "close": [
+    "cerrar"
+  ],
+  "reply": [
+    "responder"
+  ],
+  "off": [
+    "apagar"
+  ],
+  "freeze": [
+    "congelar"
+  ],
+  "reboot": [
+    "reiniciar"
+  ],
+  "suspend": [
+    "suspender"
+  ]
+}

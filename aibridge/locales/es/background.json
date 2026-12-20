@@ -1,0 +1,13 @@
+{
+  "✅ Done in the background ({id}): “{title}”": "✅ Listo en segundo plano ({id}): «{title}»",
+  "⚠️ I could not finish task {id}: “{title}” ({why})": "⚠️ No pude terminar la tarea {id}: «{title}» ({why})",
+  "Ask me to “show {id}” to see it in full.": "Pedime «mostrame {id}» para verla completa.",
+  "✅ Your background tasks are done: {ok} ready{bad}. ({ids})": "✅ Terminé tus tareas en segundo plano: {ok} listas{bad}. ({ids})",
+  ", {n} with problems": ", {n} con problemas",
+  "✅ Batch “{batch}” finished: {ok} ready{bad}. ({ids})": "✅ Lote «{batch}» terminado: {ok} listas{bad}. ({ids})",
+  "Tell me which one you want to see (for example “show {id}”).": "Pedime la que quieras ver (por ejemplo «mostrame {id}»).",
+  "task|it failed": "falló",
+  "task|it took too long": "tardó demasiado",
+  "task|it got lost on the way": "se perdió en el camino",
+  "task|it was refused": "no la aceptaron"
+}

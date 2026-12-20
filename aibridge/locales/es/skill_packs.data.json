@@ -1,0 +1,118 @@
+{
+  "about.base": "navegar por internet, YouTube, voz a texto, consultas simples y lo que el bot necesita para funcionar",
+  "title.editing": "Edición de medios",
+  "about.editing": "editar y convertir video, audio e imágenes (ffmpeg, GPU, DaVinci Resolve, EffectCraft), entender un video, identificar canciones",
+  "hints.editing": [
+    "edit(ar|á|ame|o) (el |un |este |mi )?(video|audio|clip)",
+    "recort(ar|á|ame) (el |un |este )?(video|audio)",
+    "(qué|que) canción (es|suena)"
+  ],
+  "title.world": "Mundo",
+  "about.world": "lugares y mapas, clima y datos en vivo, reconocer la canción que está sonando; más adelante, un intérprete entre idiomas (mapas y clima están siempre incluidos)",
+  "title.digest": "Revista",
+  "about.digest": "seguir canales de Telegram, blogs y noticias, y recibir cada mañana una revista con lo importante primero (YouTube más adelante)",
+  "hints.digest": [
+    "resumen de (noticias|canales)",
+    "segu(ir|í) (el |un |este )?canal",
+    "noticias de (hoy|la mañana)"
+  ],
+  "title.creative": "Imágenes y diseño",
+  "about.creative": "generar imágenes y videos cortos, infografías, diagramas, animaciones, música y GIF",
+  "hints.creative": [
+    "gener(á|ar|ame|a) (una |un )?(imagen|foto|ilustraci[oó]n|logo|gif|animaci[oó]n|canci[oó]n)",
+    "dibuj(á|ar|ame)",
+    "infograf[ií]a"
+  ],
+  "title.jobs": "Búsqueda de empleo",
+  "about.jobs": "buscar y evaluar avisos de trabajo, adaptar el CV (leer y crear PDF), seguir las postulaciones",
+  "hints.jobs": [
+    "busc(ar|o|á|ando) (trabajo|empleo|laburo)",
+    "ofertas? de (trabajo|empleo)",
+    "curr[ií]culum",
+    "postul(arme|aci[oó]n)"
+  ],
+  "title.budget": "Presupuesto y precios",
+  "about.budget": "impuestos, servicios, gastos de todos los días en Argentina y seguimiento de precios",
+  "hints.budget": [
+    "monotributo",
+    "\\bafip\\b",
+    "(clave|p[aá]gina|web|tr[aá]mite|deuda|factura)s? (de |en |del )?(la )?arca\\b",
+    "ingresos brutos",
+    "factura de (luz|gas|agua)",
+    "presupuesto (mensual|familiar)",
+    "gastos (del mes|mensuales)"
+  ],
+  "title.office": "Documentos y oficina",
+  "about.office": "PDF, Word, Excel, PowerPoint, reuniones, correo, Google Workspace, Box, Obsidian, Notion, Airtable",
+  "hints.office": [
+    "planilla",
+    "hoja de c[aá]lculo",
+    "documento (de )?word",
+    "\\b(en|de|mi|con) notion\\b"
+  ],
+  "title.research": "Investigación",
+  "about.research": "artículos científicos, citas con fuente, una wiki personal, seguir a la competencia y X",
+  "hints.research": [
+    "papers? cient[ií]fic",
+    "art[ií]culos? cient[ií]fic",
+    "estado del arte",
+    "citas? bibliogr[aá]fic"
+  ],
+  "title.programming": "Programación",
+  "about.programming": "agentes de código, revisión, depuración, pruebas, GitHub",
+  "hints.programming": [
+    "depur(ar|á)"
+  ],
+  "title.qr": "QR y códigos de barras",
+  "about.qr": "leer y crear códigos QR y de barras a partir de fotos o videos",
+  "hints.qr": [
+    "c[oó]digo de barras"
+  ],
+  "title.security": "Revisión de archivos descargados",
+  "about.security": "comprobar si un .exe, .dll, instalador, script o .zip descargado figura como amenaza conocida (solo viaja el hash; para la segunda lista necesitás tu propia clave gratuita de abuse.ch)",
+  "hints.security": [
+    "virus en (la|mi|el) (pc|compu|computadora|notebook|celu|archivo)",
+    "(tiene|tendr[aá]) (un )?virus (el|este|ese) (archivo|programa|instalador)",
+    "es seguro (este|el|ese) (archivo|instalador|programa)"
+  ],
+  "title.electricity": "Electricidad: obras e instalaciones",
+  "about.electricity": "normativa argentina (AEA 90364, normas IRAM, SRT, distribuidoras), materiales y fabricantes nacionales, cuánto aguanta cada cable, térmica y disyuntor, cálculo de cables, caída de tensión y protecciones, tableros, edificios, seguridad en obra, mediciones y puesta en servicio, diagnóstico de fallas y revisión de un tablero por foto",
+  "hints.electricity": [
+    "instalaci[oó]n el[eé]ctrica",
+    "t[eé]rmica",
+    "disyuntor",
+    "tablero el[eé]ctrico",
+    "ca[ií]da de tensi[oó]n",
+    "secci[oó]n del cable",
+    "\\baea\\b"
+  ],
+  "title.vehicles": "Vehículos: autos, trámites y reparaciones",
+  "about.vehicles": "ley de tránsito y señales, multas y cómo pagar menos, peajes y TelePASE, seguro obligatorio y siniestros, papeles del auto (registro, cédula, patente, VTV, licencia), preparar un viaje y cruzar a países vecinos, mantenimiento y diagnóstico, y reparaciones del VW Gol cuadrado 1994",
+  "hints.vehicles": [
+    "fotomulta",
+    "multa de tr[aá]nsito",
+    "\\bmultas?\\b",
+    "telepase",
+    "peajes?",
+    "\\bvtv\\b",
+    "c[eé]dula (verde|azul)",
+    "registro automotor",
+    "seguro del (auto|coche)",
+    "licencia de conducir",
+    "carnet de conducir"
+  ],
+  "title.website": "Sitio web propio",
+  "about.website": "editar y publicar el sitio web de la persona (solo donde está configurado)",
+  "title.sysadmin": "Sysadmin: tus propios servidores",
+  "about.sysadmin": "revisar la seguridad de tus servidores y sitios con reglas citables (y, más adelante, corregir con tu confirmación), diagnóstico de red, el driver NVIDIA de tu máquina Linux (versiones, instalación, vuelta atrás), una vista de solo lectura de Proxmox donde el operador lo configuró y de tu monitoreo Zabbix (con tu propio token de solo lectura)",
+  "title.team": "Equipo de bots: tareas entre ellos",
+  "about.team": "dejar una tarea para otro de tus bots (o para vos) en un tablero de Gitea y ver las que dejaron para vos (solo donde el operador configuró el tablero)",
+  "title.idle": "Trabajo en tiempo libre",
+  "about.idle": "poner en cola bocetos, pruebas y variantes para hacer en los ratos libres, de a una unidad chica, sin interrumpir nunca a nadie; a la persona se le cuenta una vez qué se hizo (solo donde el operador lo activó para el bot)",
+  "title.broadcast": "Difusión: tu canal",
+  "about.broadcast": "preparar las publicaciones de tu canal de Telegram: el bot redacta, vos aprobás desde tu chat y recién entonces se publica (solo donde el operador configuró el canal)",
+  "title.machines": "Máquinas remotas",
+  "about.machines": "encender, mirar y entrar a una máquina remota con crédito (solo donde el operador te dio una cuenta)",
+  "title.place": "PC de juegos",
+  "about.place": "abrir por su nombre un juego en tu propia PC de streaming, ver cuándo está listo para entrar, congelarlo o apagarlo (solo donde el operador te dio una)"
+}

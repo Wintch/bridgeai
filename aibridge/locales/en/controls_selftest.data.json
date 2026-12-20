@@ -1,0 +1,258 @@
+{
+  "publishing": "Publishing",
+  "confirmer": "CONFIRMER",
+  "not_understood": "I did not understand",
+  "sleep_description": "Sleep for real (now | later | cancel)",
+  "text_hint": "<text>",
+  "help_all": "/jobs all: everything kept",
+  "help_title": "Controls",
+  "unknown_word": "tomorrow",
+  "unknown_word_caps": "BECAUSE",
+  "production_no": [
+    "no",
+    "cancel"
+  ],
+  "sleep": [
+    [
+      "now",
+      "--igual"
+    ],
+    [
+      "later",
+      "--cuando-termine"
+    ],
+    [
+      "cancel",
+      "--cancelar"
+    ]
+  ],
+  "jobs_verbs": [
+    [
+      "list",
+      "list"
+    ],
+    [
+      "status",
+      "list"
+    ],
+    [
+      "stop",
+      "stop"
+    ],
+    [
+      "cancel",
+      "stop"
+    ],
+    [
+      "resume",
+      "resume"
+    ],
+    [
+      "continue",
+      "resume"
+    ]
+  ],
+  "settings": [
+    [
+      "language ru",
+      [
+        "gateway",
+        "pref",
+        "lang",
+        "ru"
+      ]
+    ],
+    [
+      "voice",
+      [
+        "gateway",
+        "pref",
+        "voice"
+      ]
+    ],
+    [
+      "listen ru",
+      [
+        "gateway",
+        "pref",
+        "stt",
+        "ru"
+      ]
+    ],
+    [
+      "alerts daily",
+      [
+        "gateway",
+        "pref",
+        "avisos",
+        "daily"
+      ]
+    ],
+    [
+      "preview on request",
+      [
+        "gateway",
+        "pref",
+        "vista",
+        "on",
+        "request"
+      ]
+    ],
+    [
+      "feedback all",
+      [
+        "opinion",
+        "compartir",
+        "all"
+      ]
+    ],
+    [
+      "data none",
+      [
+        "opinion",
+        "compartir",
+        "none"
+      ]
+    ]
+  ],
+  "settings_verbs": [
+    [
+      "lang en",
+      [
+        "gateway",
+        "pref",
+        "lang",
+        "en"
+      ]
+    ],
+    [
+      "speaker",
+      [
+        "gateway",
+        "pref",
+        "voice"
+      ]
+    ],
+    [
+      "stt ru",
+      [
+        "gateway",
+        "pref",
+        "stt",
+        "ru"
+      ]
+    ],
+    [
+      "previews",
+      [
+        "gateway",
+        "pref",
+        "vista"
+      ]
+    ],
+    [
+      "share usage",
+      [
+        "opinion",
+        "compartir",
+        "usage"
+      ]
+    ]
+  ],
+  "packs": [
+    [
+      "packs on work",
+      [
+        "paquetes",
+        "on",
+        "work"
+      ]
+    ],
+    [
+      "packs off work",
+      [
+        "paquetes",
+        "off",
+        "work"
+      ]
+    ],
+    [
+      "packs work yes",
+      [
+        "paquetes",
+        "on",
+        "work"
+      ]
+    ],
+    [
+      "packs enable work",
+      [
+        "paquetes",
+        "on",
+        "work"
+      ]
+    ],
+    [
+      "packs disable work",
+      [
+        "paquetes",
+        "off",
+        "work"
+      ]
+    ],
+    [
+      "pack work off",
+      [
+        "paquetes",
+        "off",
+        "work"
+      ]
+    ]
+  ],
+  "subtitles_section": "Subtitles (files on disk)",
+  "processes_section": "Running processes",
+  "busy": "Channels are already downloading",
+  "paused": "rate limit",
+  "files_empty": "Write what to look for",
+  "unreadable": "I could not read that text",
+  "cannot_run": "I could not run",
+  "cannot": "I could not",
+  "usage": "Usage:",
+  "already": "Already publishing",
+  "ask_the_bot": "Ask the bot to put it live",
+  "opinion_text": "I liked  it",
+  "opinion_passed": [
+    "I",
+    "liked",
+    "it"
+  ],
+  "private_note": "private something of mine",
+  "private_passed": [
+    "private",
+    "something",
+    "of",
+    "mine"
+  ],
+  "private_feedback": "private something of mine",
+  "private_feedback_passed": [
+    "private",
+    "something",
+    "of",
+    "mine"
+  ],
+  "share_all": "all and more things",
+  "share_all_passed": [
+    "all",
+    "and"
+  ],
+  "full_manual": "full",
+  "yes_word": "on",
+  "no_word": "OFF",
+  "unsure_word": "maybe",
+  "jobs_all": [
+    "all"
+  ],
+  "dormir": [],
+  "late_word": "later",
+  "pack_on_word": "enable"
+}

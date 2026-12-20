@@ -1,0 +1,92 @@
+#!/bin/bash
+# The desktop of a place where Battle.net was installed (BATTLENET.md). Runs as the desktop user inside the place, at every session start
+# (the image recreates its desktop icons) and by hand through in-session. Safe to run again. It deletes nothing of the person's.
+# 1) links the copied game into Battle.net's default install folder, so "Install" there finds the files;
+# 2) puts away the launchers the person does not need (Steam, Heroic), gives the others a readable name and a PNG icon, adds the game's icon.
+# Settings: battlenet.conf beside the prefix (written by install.sh), KEY=VALUE:
+#   GAME=Diablo IV                  the game's folder name, the same as Blizzard's installer uses
+#   LIBRARY=~/SteamLibraryExtra     the folder of the place that holds the copied game
+#   LABEL_OFF, LABEL_KILL, LABEL_QUAKE   the names of the three launchers kept, in the person's language
+set -euo pipefail
+export HOME=${PLACE_HOME:-/config}
+base=$HOME/.local/share/bridgeai/battlenet
+pf="$base/prefix/drive_c/Program Files (x86)"
+desktop=$HOME/Desktop
+
+conf() {   # conf KEY DEFAULT (read as text, never sourced)
+  local v=""
+  if [ -f "$base/battlenet.conf" ]; then v=$(sed -n "s/^$1=//p" "$base/battlenet.conf" | head -1); fi
+  printf '%s' "${v:-$2}"
+}
+game_name=$(conf GAME "Diablo IV")
+game="$(conf LIBRARY "$HOME/SteamLibraryExtra")/$game_name"
+mkdir -p "$base" "$desktop" "$HOME/.config/bridgeai"
+
+if [ ! -d "$game" ]; then echo "no game folder at $game"
+elif [ ! -d "$pf" ]; then echo "no Wine prefix yet: run 'battlenet setup'"
+elif [ -L "$pf/$game_name" ] || [ ! -e "$pf/$game_name" ]; then ln -sfn "$game" "$pf/$game_name"   # a link is repointed, a real folder stays
+fi
+echo "game link: $(readlink "$pf/$game_name" 2>/dev/null || echo none)"
+
+png() {  # png FILE COLOR TEXT: a plain PNG icon (SVG icons do not render on this desktop)
+  [ -s "$1" ] && return 0
+  font=$(fc-match -f '%{file}' "DejaVu Sans:bold")
+  ffmpeg -loglevel error -y -f lavfi -i "color=c=$2:s=128x128" -frames:v 1 \
+    -vf "drawbox=x=4:y=4:w=120:h=120:color=0xdddddd:t=4,drawtext=fontfile=$font:text=$3:fontcolor=white:fontsize=50:x=(w-text_w)/2:y=(h-text_h)/2" "$1"
+}
+trust() {  # Xfce starts a desktop launcher without asking only if it is executable and its checksum is in the file's metadata
+  chmod 755 "$1"
+  gio set -t string "$1" metadata::xfce-exe-checksum "$(sha256sum "$1" | cut -d' ' -f1)" ||
+    echo "warning: could not mark $(basename "$1") as trusted (not inside the desktop session?)"
+}
+put() {    # put NEW FILE: NEW replaces FILE only when they differ
+  if cmp -s "$1" "$2"; then rm -f "$1"; else mv "$1" "$2"; fi
+  trust "$2"
+}
+
+# The same choices are written for place-desktop-links, which rewrites the place's icons every minute: without this file it would undo them.
+choices="$HOME/.config/bridgeai/desktop-launchers"
+: > "$choices.new"
+hide() {   # hide LAUNCHER
+  printf 'hide\t%s\n' "$1" >> "$choices.new"
+  [ -f "$desktop/bridgeai-$1" ] || return 0
+  mkdir -p "$base/hidden-launchers"
+  mv -f "$desktop/bridgeai-$1" "$base/hidden-launchers/"
+}
+relabel() {  # relabel LAUNCHER NAME COLOR TEXT
+  local icon="$base/icon-$4.png" f="$desktop/bridgeai-$1"
+  png "$icon" "$3" "$4"
+  printf 'label\t%s\t%s\t%s\n' "$1" "$icon" "${2//$'\t'/ }" >> "$choices.new"
+  [ -f "$f" ] || return 0
+  # only the [Desktop Entry] section changes: its names (translated ones too) and its icon
+  L_NAME="$2" L_ICON="$icon" awk '
+    /^\[/ { main = ($0 == "[Desktop Entry]") }
+    main && /^Name(\[[^]]*\])?=/ { next }
+    main && /^Icon=/ { print "Icon=" ENVIRON["L_ICON"]; next }
+    { print }
+    $0 == "[Desktop Entry]" { print "Name=" ENVIRON["L_NAME"] }' "$f" > "$f.new"
+  put "$f.new" "$f"
+}
+hide steam.desktop
+hide heroic.desktop
+relabel place-apagar.desktop "$(conf LABEL_OFF "Switch off desktop")" 0x444444 OFF
+relabel kill-game.desktop "$(conf LABEL_KILL "Force-close game")" 0x8b5a00 X
+relabel quake3-demo.desktop "$(conf LABEL_QUAKE "Quake III (demo)")" 0x2f4f2f Q3
+mv "$choices.new" "$choices"
+
+# the game's icon; a file of that name that is not ours is left alone
+launcher="$desktop/battlenet-game.desktop"
+if [ ! -e "$launcher" ] || grep -q '^X-Bridgeai-Battlenet=true$' "$launcher"; then
+  png "$base/icon.png" 0x0a5c9e BN
+  printf '%s\n' "[Desktop Entry]" "Type=Application" "Version=1.0" "Name=$game_name" "Comment=Battle.net" \
+    "Exec=$HOME/.local/bin/battlenet run" "Icon=$base/icon.png" "Terminal=false" "Categories=Game;" "X-Bridgeai-Battlenet=true" > "$launcher.new"
+  put "$launcher.new" "$launcher"
+fi
+
+# no file-system, home, trash or drive icons on the desktop (the files stay where they are)
+for k in show-filesystem show-home show-trash show-removable; do
+  xfconf-query -c xfce4-desktop -p "/desktop-icons/file-icons/$k" -n -t bool -s false 2>/dev/null ||
+    xfconf-query -c xfce4-desktop -p "/desktop-icons/file-icons/$k" -s false ||
+    echo "warning: could not set $k"
+done
+xfdesktop --reload || echo "warning: the desktop was not reloaded"

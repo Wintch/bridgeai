@@ -1,0 +1,17 @@
+{
+  "empty": "Your agenda is empty.",
+  "already": "Already in the agenda: a1",
+  "scheduled_head": "Scheduled a1: \"water\" (reminder), 0 9 * * 1-5.",
+  "scheduled_mark": "🕖 Scheduled",
+  "new_subs_added": "\"new subtitles\" (subs), every 3h",
+  "did_pause": "Paused: a2 (new subtitles).",
+  "head": "Your agenda",
+  "paused_line": "• a2 · new subtitles · subs · every 3h · paused",
+  "never_run": "not run yet",
+  "last_run": "last: ",
+  "ran_ok": " ok",
+  "paused_head": "Paused: a1",
+  "once_mark": ", only once",
+  "already_paused": "was already paused",
+  "removed_a3": "Removed from the agenda: a3"
+}

@@ -1,0 +1,45 @@
+# Purpose: the values of an unattended install of a GPU host (speech to text behind the GPU gate).
+# For: whoever installs one (see INSTALL.md, ROLE=gpu). State: example; copy it outside the code folders, edit it, chmod 600 it,
+# then as root from a copy of the repository:
+#   aibridge/install/install.sh --answers /root/answers.gpu --dry-run    (says what would run, changes nothing)
+#   aibridge/install/install.sh --answers /root/answers.gpu
+# Start from a clean Debian 13 amd64 with an NVIDIA card (driver 550 or newer is needed; Debian's packaged one is installed),
+# Internet access and about 25 GB free for Docker. Secure Boot must be off. Exit code: 0 done, 1 a step failed (the line names
+# it), 3 reboot and run the same command again. Running it again later changes nothing that is already in place.
+# KEY=VALUE, one per line; read as text, never executed. Unknown keys are refused.
+
+ROLE=gpu
+# The account that runs the gate and owns the code (~/bridgeai). Created if it does not exist. Not root.
+# Use one of its own: an existing account that gets added to the docker group has its user services restarted once.
+GPU_USER=bridgeai
+
+# The token the Docker host's stacks send to the gate, and a second one for power benchmarks. Leave them out and they are made
+# on the machine and kept in ~GPU_USER/bridgeai/gpu-host/host.env (0600); they are never printed. 16-128 of A-Z a-z 0-9 _ . + / = -
+#GATE_TOKEN=
+#GATE_BENCH_TOKEN=
+
+# The IPv4 address the gate (8700) and speech to text (8620) listen on. auto (default) is 127.0.0.1: nothing else can use them.
+# For the Docker host to use this machine, give this machine's LAN address. Speech to text asks for NO token and no firewall is
+# set here: everything that reaches that address can use it. 0.0.0.0 is every address, a public one too.
+#BIND_ADDR=192.0.2.20
+
+# Where Docker keeps images and volumes, if the system disk is small. And name servers for containers, if they cannot use
+# the machine's (the run says so).
+#DOCKER_DATA_ROOT=/mnt/data/docker
+#DOCKER_DNS=192.0.2.53
+
+# Sleep: trial (default) only writes what it would do; active suspends the machine after 10 quiet minutes and needs
+# wake-on-LAN armed; off does not install it (or turns its timer off). Without this key a machine keeps the mode it has.
+#SLEEP_MODE=trial
+# Wake-on-LAN by magic packet on the card of the default route (or WOL_IFACE). The firmware setting is yours to switch on.
+#WAKE_ON_LAN=yes
+#WOL_IFACE=enp3s0
+# Wake sources to turn off, for a board that wakes the moment it suspends (gpu-host/sleep/README.md). Names differ per board.
+#WAKE_OFF=
+
+# After an install has completed, code that differs from the copy you run from is left alone (the copy may be older) and the
+# run stops; yes replaces it.
+#UPDATE_CODE=no
+
+# Only for a rehearsal on a machine without a card (a test VM): everything that needs no card is done, the rest is skipped.
+#ALLOW_NO_GPU=no

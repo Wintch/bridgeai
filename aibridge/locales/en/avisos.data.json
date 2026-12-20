@@ -1,0 +1,40 @@
+{
+  "recordatorio": [
+    "reminder",
+    "reminders"
+  ],
+  "seguimiento": [
+    "follow-up",
+    "followup",
+    "follow-ups"
+  ],
+  "trabajo": [
+    "job",
+    "jobs"
+  ],
+  "novedades": [
+    "news"
+  ],
+  "problema": [
+    "problem",
+    "problems",
+    "error"
+  ],
+  "siempre": [
+    "always"
+  ],
+  "horario": [
+    "on",
+    "yes",
+    "hours"
+  ],
+  "resumen": [
+    "digest",
+    "summary"
+  ],
+  "nunca": [
+    "no",
+    "off",
+    "never"
+  ]
+}

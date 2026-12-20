@@ -1,0 +1,32 @@
+{
+  "keys": {
+    "requested-by": "requested-by",
+    "to": "to",
+    "hop": "hop",
+    "chain": "chain",
+    "parent": "parent",
+    "date": "date"
+  },
+  "new_cmd": "new",
+  "to_flag": "--to",
+  "body_flag": "--body",
+  "asked_flag": "--person-asked",
+  "asked_word": "person-asked",
+  "list_cmd": "list",
+  "mine_flag": "--mine",
+  "open_flag": "--open",
+  "all_flag": "--all",
+  "closed_flag": "--closed",
+  "view_cmd": "show",
+  "state_cmd": "state",
+  "in_progress": "in-progress",
+  "pending": "pending",
+  "done": "done",
+  "blocked": "blocked",
+  "comment_cmd": "comment",
+  "from_flag": "--from-task",
+  "assign_cmd": "assign",
+  "person": "person",
+  "close_cmd": "close",
+  "label_prefix": "state/"
+}

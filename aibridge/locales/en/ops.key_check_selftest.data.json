@@ -1,0 +1,11 @@
+{
+  "effect": "Effect",
+  "pool": "saved keys: ",
+  "env": "container environment",
+  "main_down": "the main model does not answer",
+  "title": "⚠️ Some keys stopped working",
+  "ask": "Paste a new key on the keys page (/keys/) or tell the operator.",
+  "tg_head": "⚠️ Keys that stopped working:",
+  "tg_tail": "Until they are renewed, that does not work. You can paste a new one on the keys page (/keys/).",
+  "line": "Groq (speech to text) …1234 (container environment): HTTP 401. Effect: voice notes are not understood."
+}

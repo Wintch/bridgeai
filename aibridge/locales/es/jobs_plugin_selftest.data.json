@@ -1,0 +1,10 @@
+{
+  "hello": "hola",
+  "done_here": "Listo, acá está.",
+  "v9_failed": "v9 falló.",
+  "uploaded_after_marker": "\n\nListo, ya subí la página.",
+  "uploaded": "Listo, ya subí la página.",
+  "failed_v3": "⚠️ Falló: clip v3",
+  "day_summary": "Listo, acá está el resumen de tu día: nada urgente.",
+  "summary_leak": "Perdón, en vez de responderte se me escapó un resumen interno de la conversación. ¿Me decís de nuevo qué necesitás ahora?"
+}

@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""place-desktop-style [--watch]: the look of the place's XFCE desktop, chosen by the person at the door.
+
+The choice is one word in ~/.config/bridgeai/desktop, written by the gate when the person presses Encender (or Cambiar) at the door:
+  moderno  a dark theme (Arc-Dark), Papirus icons and a soft gradient background (there is no dock: it gets in the way)
+  clasico  the image's own look (its defaults in /defaults/xfce), a plain dark background
+No file means moderno. Applied live, in the running session (no restart, nothing recreated); with --watch it runs from the session's autostart and
+applies a new choice within seconds. Only these few settings are touched; the person's other settings stay.
+"""
+import colorsys, glob, hashlib, html, json, os, re, socket, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+CHOICE = os.path.join(HOME, ".config", "bridgeai", "desktop")
+APPLIED = os.path.join(HOME, ".config", "bridgeai", "desktop.applied")
+STYLES = ("moderno", "clasico")
+# Bumped whenever apply() draws something new: desktop.applied holds "<style> <LOOK>", so a session whose stamp came from an older version applies
+# the look once more. Without it the machine's name on the background (LOOK 2) never reached a place whose stamp an earlier version had written
+# ("moderno" = "moderno": nothing to do; otherwise no place gets a wallpaper.svg).
+LOOK = 3   # 3: the wallpaper is a PNG (the images have no SVG loader for gdk-pixbuf: xfdesktop showed only the colours, no name)
+MODERN = {("xsettings", "/Net/ThemeName"): "Arc-Dark", ("xsettings", "/Net/IconThemeName"): "Papirus-Dark", ("xfwm4", "/general/theme"): "Arc-Dark"}
+CLASSIC_FALLBACK = {("xsettings", "/Net/ThemeName"): "Greybird-dark", ("xsettings", "/Net/IconThemeName"): "elementary-xfce", ("xfwm4", "/general/theme"): "Default"}
+GRADIENT = ((0.07, 0.10, 0.20, 1.0), (0.18, 0.12, 0.30, 1.0))      # top and bottom of the modern background (kept for a nameless container)
+# Every machine looks different: its name, big, on a background of its own colour (a hue from the name), so a person with several machines (or the
+# operator) never confuses them. The name is the container's hostname without its "doc" suffix; ~/.config/bridgeai/machine.json (written by the gate,
+# optional) adds the label and purpose the person gave it. The wallpaper is an SVG in ~/.config/bridgeai, rewritten only when it changes.
+MACHINE_INFO = os.path.join(HOME, ".config", "bridgeai", "machine.json")
+WALLPAPER = os.path.join(HOME, ".config", "bridgeai", "wallpaper.svg")
+# What xfdesktop shows: the same drawing as a PNG, made with PIL (in every place image). The images carry no SVG loader for gdk-pixbuf
+# (librsvg2-common), so an SVG wallpaper leaves only the background colours and no name. The SVG stays as the drawing's fingerprint.
+WALLPAPER_PNG = os.path.join(HOME, ".config", "bridgeai", "wallpaper.png")
+FONTS = ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+
+
+def machine_name():
+    n = socket.gethostname()
+    n = n[:-3] if n.endswith("doc") and len(n) > 3 else n
+    return n if re.fullmatch(r"[a-z][a-z0-9-]{1,30}", n) else ""
+
+
+def machine_slot():
+    """The machine's number on its host: its own uid is 3001 + its port slot (place.py), unique per machine; None for an older uid."""
+    u = os.getuid()
+    return u - 3001 if 3001 <= u < 3001 + 500 else None
+
+
+def machine_colors(name, slot=None, color=None):
+    """(top, bottom) RGBA of the machine's background, dark enough for white text. Pure. The hue: `color` ("#rrggbb", from machine.json) when given,
+    else the machine's slot spread by the golden ratio (neighbours get far-apart hues), else one taken from its name."""
+    if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        hue = colorsys.rgb_to_hsv(*(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)))[0]
+    elif isinstance(slot, int) and slot >= 0:
+        hue = (slot * 0.61803398875 + 0.58) % 1.0
+    else:
+        hue = int(hashlib.sha1(name.encode()).hexdigest()[:4], 16) % 360 / 360.0
+    top = colorsys.hsv_to_rgb(hue, 0.55, 0.34)
+    bottom = colorsys.hsv_to_rgb((hue + 0.07) % 1.0, 0.65, 0.16)
+    return (*top, 1.0), (*bottom, 1.0)
+
+
+def machine_info():
+    try:
+        d = json.load(open(MACHINE_INFO))
+        return {k: str(d[k])[:80] for k in ("label", "purpose", "color") if isinstance(d.get(k), str) and d[k].strip()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def wallpaper_svg(name, top, bottom, info):
+    """The wallpaper: the colour gradient, the machine's name big at the lower left, its label and purpose under it. Pure."""
+    hexc = lambda c: "#%02x%02x%02x" % tuple(round(x * 255) for x in c[:3])
+    sub = " · ".join(html.escape(info[k]) for k in ("label", "purpose") if info.get(k))
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">'
+            f'<defs><linearGradient id="g" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="{hexc(top)}"/>'
+            f'<stop offset="1" stop-color="{hexc(bottom)}"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#g)"/>'
+            f'<text x="96" y="900" font-family="sans-serif" font-weight="700" font-size="150" fill="#ffffff" fill-opacity="0.22">{html.escape(name)}</text>'
+            + (f'<text x="104" y="980" font-family="sans-serif" font-size="54" fill="#ffffff" fill-opacity="0.30">{sub}</text>' if sub else "")
+            + "</svg>\n")
+
+
+def wallpaper_png(name, top, bottom, info, path):
+    """The same drawing as wallpaper_svg, as a PNG at path (1920x1080). False when PIL or the font is missing (then nothing is written)."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        return False
+    W, H = 1920, 1080
+    t, b = [tuple(round(x * 255) for x in c[:3]) for c in (top, bottom)]
+    img = Image.new("RGB", (W, H))
+    px = ImageDraw.Draw(img)
+    for y in range(H):                                       # top to bottom, as the SVG's gradient (its slight slant is not worth the time)
+        f = y / (H - 1)
+        px.line([(0, y), (W, y)], fill=tuple(round(t[i] + (b[i] - t[i]) * f) for i in range(3)))
+    over = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(over)
+    bold, regular = (next((f for f in FONTS[i:] if os.path.exists(f)), None) for i in (0, 1))
+    if not bold:
+        return False
+    d.text((96, 900), name, font=ImageFont.truetype(bold, 150), fill=(255, 255, 255, round(255 * 0.22)), anchor="ls")   # baseline at y=900, as the SVG
+    sub = " · ".join(info[k] for k in ("label", "purpose") if info.get(k))
+    if sub:
+        d.text((104, 980), sub, font=ImageFont.truetype(regular or bold, 54), fill=(255, 255, 255, round(255 * 0.30)), anchor="ls")
+    img = Image.alpha_composite(img.convert("RGBA"), over).convert("RGB")
+    img.save(path + ".tmp.png", "PNG")
+    os.replace(path + ".tmp.png", path)
+    return True
+
+
+def write_wallpaper(name):
+    """(top, bottom, the picture for xfdesktop): the PNG when PIL could draw it, else the SVG. Redrawn only when the drawing changed."""
+    info = machine_info()
+    top, bottom = machine_colors(name, machine_slot(), info.get("color"))
+    body = wallpaper_svg(name, top, bottom, info)
+    try:
+        same = open(WALLPAPER).read() == body
+    except OSError:
+        same = False
+    if same and os.path.isfile(WALLPAPER_PNG):
+        return top, bottom, WALLPAPER_PNG
+    os.makedirs(os.path.dirname(WALLPAPER), exist_ok=True)
+    with open(WALLPAPER + ".tmp", "w") as f:
+        f.write(body)
+    os.replace(WALLPAPER + ".tmp", WALLPAPER)
+    try:
+        png = wallpaper_png(name, top, bottom, info, WALLPAPER_PNG)
+    except Exception as e:                                   # a drawing problem must not leave the desktop without its colours
+        print(f"place-desktop-style: no PNG wallpaper ({type(e).__name__}: {e})", file=sys.stderr)
+        png = False
+    return top, bottom, (WALLPAPER_PNG if png else WALLPAPER)
+DOCK = ["brave-browser", "chromium", "firefox-esr", "firefox", "thunar", "xfce4-terminal", "steam", "heroic", "quake3-demo", "com.blackmagicdesign.resolve", "DaVinciResolve"]
+
+
+def run(*argv, timeout=10):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def choice():
+    try:
+        c = open(CHOICE).read().strip()
+    except OSError:
+        c = ""
+    return c if c in STYLES else "moderno"
+
+
+def classic_values():
+    """The image's own defaults (what a new place had), read from the files the image copies into a new home."""
+    out = dict(CLASSIC_FALLBACK)
+    for (chan, prop) in out:
+        name = prop.rsplit("/", 1)[1]
+        try:
+            m = re.search(r'<property name="%s" type="string" value="([^"]*)"' % re.escape(name), open(f"/defaults/xfce/{chan}.xml").read())
+        except OSError:
+            m = None
+        if m:
+            out[(chan, prop)] = m.group(1)
+    return out
+
+
+def setp(chan, prop, *typed):
+    """typed: ("string", "x") or several ("double", 0.1) for an array. Creates the property when missing."""
+    args = []
+    for t, v in typed:
+        args += ["-t", t]
+    for t, v in typed:
+        args += ["-s", str(v)]
+    r = run("xfconf-query", "-c", chan, "-p", prop, *args)
+    if r is None or r.returncode != 0:
+        run("xfconf-query", "-c", chan, "-p", prop, "-n", *args)
+
+
+def backdrops():
+    """Every backdrop the desktop has (one per monitor and workspace), plus the current output's, so a resized screen keeps the look."""
+    r = run("xfconf-query", "-c", "xfce4-desktop", "-l")
+    paths = {p.rsplit("/", 1)[0] for p in (r.stdout.split() if r and r.returncode == 0 else []) if re.match(r"^/backdrop/screen0/monitor[^/]+/workspace\d+/", p)}
+    x = run("xrandr")
+    m = re.search(r"^(\S+) connected", x.stdout, re.M) if x and x.returncode == 0 else None
+    for mon in ([m.group(1)] if m else []) + ["screen"]:
+        for w in range(4):
+            paths.add(f"/backdrop/screen0/monitor{mon}/workspace{w}")
+    return sorted(paths)
+
+
+def dock_items():
+    d = os.path.join(HOME, ".config", "plank", "dock1", "launchers")
+    if os.path.isdir(d) and os.listdir(d):
+        return                                       # the person's own dock: never rewritten
+    os.makedirs(d, exist_ok=True)
+    browser = False
+    for app in DOCK:
+        src = f"/usr/share/applications/{app}.desktop"
+        if not os.path.isfile(src):
+            continue
+        if app in ("brave-browser", "chromium", "firefox-esr", "firefox"):
+            if browser:
+                continue
+            browser = True
+        with open(os.path.join(d, app + ".dockitem"), "w") as f:
+            f.write(f"[PlankDockItemPreferences]\nLauncher=file://{src}\n")
+
+
+def plank(on):
+    running = run("pgrep", "-u", str(os.getuid()), "-x", "plank")
+    up = running is not None and running.returncode == 0
+    if on and not up:
+        dock_items()
+        subprocess.Popen(["setsid", "plank"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif not on and up:
+        run("pkill", "-u", str(os.getuid()), "-x", "plank")
+
+
+def load_widget():
+    """Once per home: a genmon item on the top panel running place-load every 3 s (the machine's load and this desktop's share).
+    Added before the panel's last two items (tray and clock); a person who removes it is not given it again."""
+    mark = os.path.join(HOME, ".config", "bridgeai", "load-widget")
+    if os.path.exists(mark) or not os.path.exists("/usr/local/bin/place-load"):
+        return
+    r = run("xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/plugin-ids")
+    if r is None or r.returncode != 0:
+        return
+    ids = [int(x) for x in r.stdout.splitlines() if x.strip().isdigit()]      # one id per line; the header line also has a number
+    allp = run("xfconf-query", "-c", "xfce4-panel", "-l")
+    used = [int(m) for m in re.findall(r"^/plugins/plugin-(\d+)$", allp.stdout if allp else "", re.M)] + ids
+    new = max(used + [0]) + 1
+    run("xfconf-query", "-c", "xfce4-panel", "-p", f"/plugins/plugin-{new}", "-n", "-t", "string", "-s", "genmon")
+    rc = os.path.join(HOME, ".config", "xfce4", "panel", f"genmon-{new}.rc")
+    os.makedirs(os.path.dirname(rc), exist_ok=True)
+    with open(rc, "w") as f:
+        f.write("Command=/usr/local/bin/place-load\nUseLabel=0\nText=\nUpdatePeriod=3000\nFont=Sans 9\n")
+    for prop, typ, val in (("command", "string", "/usr/local/bin/place-load"), ("use-label", "bool", "false"), ("update-period", "int", "3000")):
+        run("xfconf-query", "-c", "xfce4-panel", "-p", f"/plugins/plugin-{new}/{prop}", "-n", "-t", typ, "-s", val)
+    at = max(0, len(ids) - 2)
+    ids = ids[:at] + [new] + ids[at:]
+    args = []
+    for i in ids:
+        args += ["-t", "int", "-s", str(i)]
+    run("xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/plugin-ids", "--force-array", *args)
+    run("xfce4-panel", "-r")
+    os.makedirs(os.path.dirname(mark), exist_ok=True)
+    open(mark, "w").write(str(new) + "\n")
+
+
+def apply(style):
+    values = MODERN if style == "moderno" else classic_values()
+    for (chan, prop), v in values.items():
+        setp(chan, prop, ("string", v))
+    name = machine_name()
+    picture = None
+    if name:                                          # both looks: the machine's own colour and name (the classic one without the gradient)
+        top, bottom, picture = write_wallpaper(name)
+        if style != "moderno":
+            bottom = top
+    else:
+        top, bottom = GRADIENT if style == "moderno" else ((0.0, 0.0, 0.0, 1.0), (0.0, 0.0, 0.0, 1.0))
+    for b in backdrops():
+        setp("xfce4-desktop", b + "/image-style", ("int", 5 if name else 0))       # 5: zoomed, the wallpaper fills any screen size
+        if name:
+            setp("xfce4-desktop", b + "/last-image", ("string", picture))
+        setp("xfce4-desktop", b + "/color-style", ("int", 2 if style == "moderno" else 0))
+        setp("xfce4-desktop", b + "/rgba1", *[("double", c) for c in top])
+        setp("xfce4-desktop", b + "/rgba2", *[("double", c) for c in bottom])
+    plank(False)                                     # a dock left by an earlier version is closed
+    os.makedirs(os.path.dirname(APPLIED), exist_ok=True)
+    with open(APPLIED, "w") as f:
+        f.write(stamp(style) + "\n")
+
+
+def stamp(style):
+    return f"{style} {LOOK}"
+
+
+def machine_info_changed():
+    """True once after machine.json changed (the gate wrote a new label or purpose): the wallpaper is redrawn without a restart."""
+    try:
+        m = os.path.getmtime(MACHINE_INFO)
+    except OSError:
+        return False
+    if getattr(machine_info_changed, "seen", None) != m:
+        machine_info_changed.seen = m
+        return True
+    return False
+
+
+def applied():
+    try:
+        return open(APPLIED).read().strip()
+    except OSError:
+        return ""
+
+
+def main(argv):
+    watch = "--watch" in argv
+    while True:
+        try:
+            if watch and not getattr(main, "widget_done", False):
+                load_widget()
+                main.widget_done = True
+            style = choice()
+            if stamp(style) != applied() or not watch or machine_info_changed():
+                apply(style)
+        except Exception as e:
+            print(f"place-desktop-style: {e}", file=sys.stderr)
+        if not watch:
+            return
+        time.sleep(3)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

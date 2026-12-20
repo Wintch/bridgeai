@@ -1,0 +1,9 @@
+{
+ "title": "👋 Welcome to your Hermes",
+ "description": "Hermes Agent (files, PDF, images, Mermaid diagrams)",
+ "battery_ru": "Answer in one sentence: what is the capital of France?",
+ "battery_chat": "Reply with only: ok",
+ "greeting": "hello",
+ "heading": "Attention in English",
+ "yes": "y"
+}

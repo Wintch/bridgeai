@@ -1,0 +1,7 @@
+{
+  "internal board link: it cannot be opened from outside the local network": "internal board link: it cannot be opened from outside the local network",
+  "internal link": "internal link",
+  "internal link: it cannot be opened from outside the local network": "internal link: it cannot be opened from outside the local network",
+  "internal task board: it does not open from outside, ask me to read the list to you with `gateway tasks list`": "internal task board: it does not open from outside, ask me to read the list to you with `gateway tasks list`",
+  "task #{n} on the internal board: it does not open from outside, ask me to read it to you with `gateway tasks show {n}`": "task #{n} on the internal board: it does not open from outside, ask me to read it to you with `gateway tasks show {n}`"
+}

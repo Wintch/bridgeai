@@ -1,0 +1,17 @@
+{
+  "Publish your website FOR EVERYBODY (move the preview to production)": "Publicar tu sitio web PARA TODOS (pasar la vista previa a producción)",
+  "Confirmer test (does nothing)": "Prueba del confirmador (no hace nada)",
+  "🔐 Your assistant ({stack}) asks for your confirmation": "🔐 Tu asistente ({stack}) pide tu confirmación",
+  "Detail sent by the assistant:": "Detalle que mandó el asistente:",
+  "Expires in {min} min. Only you can tap the button: the assistant cannot. Code {code}.": "Vence en {min} min. Solo vos podés tocar el botón: el asistente no puede. Código {code}.",
+  "confirmer|✅ Yes": "✅ Sí",
+  "confirmer|❌ No": "❌ No",
+  "confirmer|✅ Approved": "✅ Aprobado",
+  "confirmer|❌ Denied": "❌ Rechazado",
+  "This request is no longer valid (expired or used).": "Este pedido ya no vale (vencido o usado).",
+  "This button is not for you.": "Este botón no es para vos.",
+  "I am the confirmer: I send you buttons to approve what your assistant asks for. I do not read messages.": "Soy el confirmador: te mando botones para aprobar lo que pide tu asistente. No leo mensajes.",
+  "Release held work that DELETES data": "Soltar un trabajo retenido que BORRA datos",
+  "Release held work that RESTARTS OR STOPS something": "Soltar un trabajo retenido que REINICIA O APAGA",
+  "Release held work that TAKES DATA OUTSIDE": "Soltar un trabajo retenido que SACA DATOS AFUERA"
+}

@@ -1,0 +1,14 @@
+{
+  "dreaming": "💤 Soñando",
+  "still_up": "sigue arriba",
+  "dreaming_25": "💤 Soñando · 25 s",
+  "frozen_8": "🧊 Congelado · 8 s",
+  "dreaming_33": "💤 Soñando · 33 s",
+  "woke_task": "💤 Soñando · 25 s · desperté por tarea programada «Resumen»",
+  "why_two": " · desperté por tarea programada «a, b +1»",
+  "woke_update_slept_idle": "💤 Soñando · 25 s · desperté por actualización · me dormí por inactividad",
+  "nap_25": "😴 Me eché una siesta, dame 25 segundos y estoy.",
+  "woke_message_slept_idle": "💤 Soñando · 25 s · desperté por tu mensaje · me dormí por inactividad",
+  "woke_task_slept_ram": "💤 Soñando · 25 s · desperté por tarea programada «subs-nuevos» · me dormí por memoria para otro",
+  "stop_sharing": "Dejar de compartir"
+}

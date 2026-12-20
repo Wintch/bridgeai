@@ -1,0 +1,61 @@
+{
+  "bad": "Wrong user or password",
+  "label_user": "User",
+  "label_pass": "Password",
+  "password": "another password 123",
+  "off": "is off",
+  "on": "Switch on",
+  "enter": "Enter the desktop",
+  "keep": "Keep it open",
+  "close": "Switch the desktop off",
+  "logout": "Log out",
+  "compiling": "compiling shaders",
+  "shader_update": "Call of Duty: World at War updated: compiling shaders, ~2 min",
+  "shader_paused": "The game: compiling shaders, paused",
+  "shader_escaped": "&lt;script&gt;x&lt;/script&gt;: compiling shaders, ~1 min",
+  "shader_driver": "The game: compiling shaders (the video driver changed), ~1 min",
+  "playing": "Playing now",
+  "down": "not answering",
+  "steps": "Step by step",
+  "copy": "Copy and paste",
+  "play_title": "For games",
+  "play_moonlight": "Moonlight works well too",
+  "play_web": "nothing to install",
+  "check_title": "Check your setup once",
+  "decoder": [
+    "White",
+    "Yellow"
+  ],
+  "bad_mouse": [
+    "mouse works worse",
+    "fixes the mouse"
+  ],
+  "bad_smooth": [
+    "smoothest",
+    "fixes the mouse"
+  ],
+  "machine_now": "The machine now",
+  "full": "Full: better wait",
+  "open_two": "Desktops open: 2",
+  "last_time": "Last time",
+  "never": "Not yet",
+  "on_modern": "Switch on with XFCE modern",
+  "ready_in": "Ready in about",
+  "starting": "Switching on",
+  "too_many": "Too many attempts",
+  "more_names": "and 4 more",
+  "nobody": "nobody yet",
+  "one_bot": "+1 bot",
+  "bots": [
+    "+1 bot",
+    "+2 bots",
+    "+5 bots",
+    "+11 bots",
+    "+22 bots"
+  ],
+  "power": "The machines are at their power limit: your desktop opens as soon as there is room (usually a few minutes).",
+  "welcome_title": "Welcome",
+  "maint_title": "Maintenance",
+  "maint_text": "The desktops are moving to a new disk. Back in a few minutes; your files are safe.",
+  "maint_also": "Maintenance: the desktops are moving to a new disk. Back in a few minutes; your files are safe."
+}

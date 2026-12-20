@@ -1,0 +1,8 @@
+{
+  "subs-nuevos: I could not run subs-fetch: {error}": "subs-nuevos: no pude ejecutar subs-fetch: {error}",
+  "subs-nuevos: YouTube slowed down the requests; a 1 hour pause, it retries by itself on the next round.": "subs-nuevos: YouTube frenó las peticiones; pausa de 1 hora, se reintenta solo en la próxima vuelta.",
+  "subs-nuevos: checking the channels took more than {minutes} minutes and was cut off.": "subs-nuevos: la revisión de canales tardó más de {minutes} minutos y se cortó.",
+  "subs-nuevos: it failed (code {rc}).\n{tail}": "subs-nuevos: falló (código {rc}).\n{tail}",
+  "subs-nuevos: the subtitle backlog failed (code {rc}).\n{tail}": "subs-nuevos: el pendiente de subtítulos falló (código {rc}).\n{tail}",
+  "subs-nuevos: the subtitle backlog has not gone down for {hours} h: {missing} videos are missing. It retries by itself every 3 h, but something is holding it back: it has to be checked (`subs-fetch --status /workdir/descargas`).": "subs-nuevos: el pendiente de subtítulos no baja desde hace {hours} h: faltan {missing} videos. Se reintenta solo cada 3 h, pero algo lo está frenando: hay que revisarlo (`subs-fetch --status /workdir/descargas`)."
+}

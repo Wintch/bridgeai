@@ -1,0 +1,21 @@
+{
+  "done": [
+    "done"
+  ],
+  "resolved": [
+    "resolved"
+  ],
+  "on_branch": [
+    "on a branch",
+    "on branch"
+  ],
+  "branch": [
+    "branch"
+  ],
+  "pending_notes": [
+    "pending"
+  ],
+  "blocked_notes": [
+    "blockers"
+  ]
+}

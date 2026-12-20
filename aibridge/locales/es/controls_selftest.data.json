@@ -1,0 +1,276 @@
+{
+  "publishing": "Publicando",
+  "confirmer": "CONFIRMADOR",
+  "not_understood": "No entendí",
+  "sleep_description": "Apagarme de verdad (ya | luego | cancelar)",
+  "text_hint": "<texto>",
+  "subtitles_section": "Subtítulos (archivos en disco)",
+  "processes_section": "Procesos en marcha",
+  "busy": "Ya hay canales descargando",
+  "paused": "pausa por límite",
+  "files_empty": "Escribí qué buscás",
+  "unreadable": "No pude leer ese texto",
+  "cannot_run": "No pude ejecutar",
+  "cannot": "No pude",
+  "usage": "Uso:",
+  "already": "Ya se está publicando",
+  "ask_the_bot": "pasalo a producción",
+  "unknown_word": "mañana",
+  "opinion_text": "me gustó  mucho",
+  "opinion_passed": [
+    "me",
+    "gustó",
+    "mucho"
+  ],
+  "private_note": "privado algo mío",
+  "private_passed": [
+    "privado",
+    "algo",
+    "mío"
+  ],
+  "private_feedback": "private algo mío",
+  "private_feedback_passed": [
+    "private",
+    "algo",
+    "mío"
+  ],
+  "share_all": "todo y más cosas",
+  "share_all_passed": [
+    "todo",
+    "y"
+  ],
+  "full_manual": "completo",
+  "yes_word": "si",
+  "no_word": "NO",
+  "unsure_word": "quizas",
+  "production_no": [
+    "no",
+    "cancelar"
+  ],
+  "jobs_all": [
+    "todo",
+    "todos"
+  ],
+  "dormir": [
+    [
+      "ya",
+      "--igual"
+    ],
+    [
+      "ahora",
+      "--igual"
+    ],
+    [
+      "luego",
+      "--cuando-termine"
+    ],
+    [
+      "despues",
+      "--cuando-termine"
+    ],
+    [
+      "después",
+      "--cuando-termine"
+    ],
+    [
+      "cancelar",
+      "--cancelar"
+    ]
+  ],
+  "sleep": [
+    [
+      "ya",
+      "--igual"
+    ],
+    [
+      "ahora",
+      "--igual"
+    ],
+    [
+      "luego",
+      "--cuando-termine"
+    ],
+    [
+      "despues",
+      "--cuando-termine"
+    ],
+    [
+      "después",
+      "--cuando-termine"
+    ],
+    [
+      "cancelar",
+      "--cancelar"
+    ]
+  ],
+  "jobs_verbs": [
+    [
+      "lista",
+      "list"
+    ],
+    [
+      "estado",
+      "list"
+    ],
+    [
+      "parar",
+      "stop"
+    ],
+    [
+      "cancelar",
+      "stop"
+    ],
+    [
+      "retomar",
+      "resume"
+    ],
+    [
+      "continuar",
+      "resume"
+    ]
+  ],
+  "settings": [
+    [
+      "idioma en",
+      [
+        "gateway",
+        "pref",
+        "lang",
+        "en"
+      ]
+    ],
+    [
+      "escucha auto",
+      [
+        "gateway",
+        "pref",
+        "stt",
+        "auto"
+      ]
+    ],
+    [
+      "avisos nuevo",
+      [
+        "gateway",
+        "pref",
+        "avisos",
+        "nuevo"
+      ]
+    ],
+    [
+      "vista pedido",
+      [
+        "gateway",
+        "pref",
+        "vista",
+        "pedido"
+      ]
+    ]
+  ],
+  "settings_verbs": [
+    [
+      "voz",
+      [
+        "gateway",
+        "pref",
+        "voice"
+      ]
+    ],
+    [
+      "dictado",
+      [
+        "gateway",
+        "pref",
+        "stt"
+      ]
+    ],
+    [
+      "alertas",
+      [
+        "gateway",
+        "pref",
+        "avisos"
+      ]
+    ],
+    [
+      "vistas",
+      [
+        "gateway",
+        "pref",
+        "vista"
+      ]
+    ],
+    [
+      "compartir uso",
+      [
+        "opinion",
+        "compartir",
+        "uso"
+      ]
+    ],
+    [
+      "datos nada",
+      [
+        "opinion",
+        "compartir",
+        "nada"
+      ]
+    ],
+    [
+      "paquetes",
+      [
+        "paquetes",
+        "list"
+      ]
+    ],
+    [
+      "paquete lista",
+      [
+        "paquetes",
+        "list"
+      ]
+    ]
+  ],
+  "packs": [
+    [
+      "packs si work",
+      [
+        "paquetes",
+        "on",
+        "work"
+      ]
+    ],
+    [
+      "packs sí work",
+      [
+        "paquetes",
+        "on",
+        "work"
+      ]
+    ],
+    [
+      "packs activar work",
+      [
+        "paquetes",
+        "on",
+        "work"
+      ]
+    ],
+    [
+      "packs desactivar work",
+      [
+        "paquetes",
+        "off",
+        "work"
+      ]
+    ],
+    [
+      "packs work no",
+      [
+        "paquetes",
+        "off",
+        "work"
+      ]
+    ]
+  ]
+}

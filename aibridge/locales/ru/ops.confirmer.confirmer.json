@@ -1,0 +1,17 @@
+{
+  "Publish your website FOR EVERYBODY (move the preview to production)": "Опубликовать ваш сайт ДЛЯ ВСЕХ (перенести предпросмотр в рабочую версию)",
+  "Confirmer test (does nothing)": "Проверка подтверждения (ничего не делает)",
+  "🔐 Your assistant ({stack}) asks for your confirmation": "🔐 Ваш ассистент ({stack}) просит подтверждения",
+  "Detail sent by the assistant:": "Подробности от ассистента:",
+  "Expires in {min} min. Only you can tap the button: the assistant cannot. Code {code}.": "Истекает через {min} мин. Нажать кнопку можете только вы: ассистент не может. Код {code}.",
+  "confirmer|✅ Yes": "✅ Да",
+  "confirmer|❌ No": "❌ Нет",
+  "confirmer|✅ Approved": "✅ Одобрено",
+  "confirmer|❌ Denied": "❌ Отклонено",
+  "This request is no longer valid (expired or used).": "Запрос больше не действует (истёк или использован).",
+  "This button is not for you.": "Эта кнопка не для вас.",
+  "I am the confirmer: I send you buttons to approve what your assistant asks for. I do not read messages.": "Я бот подтверждений: присылаю кнопки, чтобы вы одобряли то, что просит ассистент. Сообщения не читаю.",
+  "Release held work that DELETES data": "Разрешить задержанную работу, которая УДАЛЯЕТ данные",
+  "Release held work that RESTARTS OR STOPS something": "Разрешить задержанную работу, которая ПЕРЕЗАПУСКАЕТ ИЛИ ОТКЛЮЧАЕТ",
+  "Release held work that TAKES DATA OUTSIDE": "Разрешить задержанную работу, которая ВЫНОСИТ ДАННЫЕ"
+}

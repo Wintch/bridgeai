@@ -1,0 +1,41 @@
+#!/bin/bash
+# The places' night prep (gate/night_prep.py) in the GPU host's "before sleep" window: installed as /etc/gpu-host-sleep/before.d/40-places-prep
+# (root 0755), so it runs before the game dedupe (50) and new game files get shared the same night. It asks the GPU gate to prepare every games
+# place that opted in (place.py night-prep NAME on) and waits until the gate says the run is over. The gate decides everything: whether a place
+# is due tonight, the time caps, handing the place over when somebody arrives. Does nothing when no place opted in or all are done tonight.
+# Needs GATE_HOST_TOKEN in the gate's host.env (HOST_ENV of /etc/default/gpu-host-sleep). Never wakes the host.
+set -u
+conf=${GPU_SLEEP_CONF:-/etc/default/gpu-host-sleep}
+[ -f "$conf" ] && . "$conf"
+pconf=${PLACES_CONF:-/etc/default/bridgeai-places}
+[ -f "$pconf" ] && . "$pconf"
+CURL=${CURL:-curl}
+base=${PLACE_PREP_GATE:-${GATE_URL:-http://127.0.0.1:8700/state}}; base=${base%/state}
+tok=""
+[ -n "${HOST_ENV:-}" ] && [ -r "$HOST_ENV" ] && tok=$(sed -n 's/^GATE_HOST_TOKEN=//p' "$HOST_ENV" | tail -1 | sed "s/^['\"]//; s/['\"]\$//")
+[ -n "$tok" ] || { echo "night prep: no GATE_HOST_TOKEN in HOST_ENV, skipped"; exit 0; }
+max=${PLACE_PREP_WAIT_S:-1700}; every=${PLACE_PREP_HOOK_POLL_S:-10}
+state() { printf '%s' "$1" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("state", ""))
+except Exception: print("")'; }
+out=$($CURL -s -m 20 -X POST -H "Authorization: Bearer $tok" -H "Content-Length: 0" "$base/host/nightprep" 2>/dev/null)
+s=$(state "$out")
+case "$s" in
+  running) ;;
+  nothing|done) echo "night prep: nothing to do"; exit 0 ;;
+  *) echo "night prep: the gate did not take it (${out:0:120})"; exit 0 ;;
+esac
+t0=$(date +%s)
+while [ $(( $(date +%s) - t0 )) -lt "$max" ]; do
+  sleep "$every"
+  out=$($CURL -s -m 20 -H "Authorization: Bearer $tok" "$base/host/nightprep" 2>/dev/null)
+  s=$(state "$out")
+  [ "$s" = running ] && continue
+  printf '%s' "$out" | python3 -c 'import json,sys
+try: d = json.load(sys.stdin)
+except Exception: d = {}
+print("night prep: " + ("; ".join("%s %s%s" % (r.get("place"), r.get("outcome"), (" (" + str(r.get("why")) + ")") if r.get("why") else "") for r in d.get("results") or []) or "ended"))'
+  exit 0
+done
+echo "night prep: still running after ${max} s; the gate keeps the host awake until it ends (sleep_ok false)"
+exit 0

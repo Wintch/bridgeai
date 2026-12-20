@@ -1,0 +1,61 @@
+{
+  "all_on": "todos activos",
+  "unknown": "No conozco: ",
+  "missing_key": "falta tu clave",
+  "missing_abusech": "🔑 falta tu clave: abusech (opcional)",
+  "missing_zabbix": "🔑 falta tu clave: zabbix (opcional)",
+  "keys_are_yours": "solo las usa tu Hermes",
+  "on_missing": "Falta tu clave de",
+  "key_is_yours": "solo la usa tu Hermes",
+  "next_start": "próximo arranque",
+  "base_head": "Paquete base (siempre activo):",
+  "vehicles_title": "Vehículos: autos, trámites y reparaciones",
+  "said": {
+    "editing": [
+      "editá este video",
+      "recortame el audio",
+      "qué canción es"
+    ],
+    "digest": [
+      "resumen de noticias",
+      "noticias de hoy"
+    ],
+    "creative": [
+      "generame una imagen",
+      "dibujame un gato"
+    ],
+    "jobs": [
+      "busco trabajo de diseñador",
+      "mi currículum"
+    ],
+    "budget": [
+      "cuánto pago de monotributo",
+      "factura de luz"
+    ],
+    "office": [
+      "armá una planilla",
+      "un documento word",
+      "guardalo en mi notion"
+    ],
+    "research": [
+      "un artículo científico"
+    ],
+    "programming": [
+      "ayudame a depurar"
+    ],
+    "qr": [
+      "leé este código de barras"
+    ],
+    "security": [
+      "es seguro este instalador"
+    ],
+    "electricity": [
+      "salta la térmica"
+    ],
+    "vehicles": [
+      "me llegó una fotomulta",
+      "¿la multa vence?"
+    ]
+  },
+  "security_head": "security — Revisión de archivos descargados (1): "
+}

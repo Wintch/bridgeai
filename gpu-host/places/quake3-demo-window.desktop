@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Quake III Arena (demo, window)
+Name[es]=Quake III Arena (demo, ventana)
+Comment=Quake III Arena demo on ioquake3 in a 1280x720 window
+Comment[es]=Demo de Quake III Arena en ioquake3 en una ventana de 1280x720
+Exec=/usr/local/bin/quake3-demo +set r_mode -1 +set r_customwidth 1280 +set r_customheight 720 +set r_noborder 0
+Icon=quake3
+Terminal=false
+Categories=Game;ActionGame;

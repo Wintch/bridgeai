@@ -1,0 +1,12 @@
+{
+  "desk_why": "El escritorio no abre por ahora.",
+  "image_why": "Las imágenes tardan más.",
+  "open": "abrir",
+  "status": "estado",
+  "slow": "Va lento.",
+  "slow_notice": "⚠️ Problema conocido: Va lento. Lo intento igual",
+  "no_open": "No abre.",
+  "free_text": "texto suelto",
+  "local_why": "la PC de casa está en mantenimiento hasta el lunes",
+  "local_reason": "tu PC (el modelo local) no responde (la PC de casa está en mantenimiento hasta el lunes)"
+}

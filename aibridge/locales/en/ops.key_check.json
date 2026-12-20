@@ -1,0 +1,17 @@
+{
+  "Groq (speech to text)": "Groq (speech to text)",
+  "Paste a new key on the keys page (/keys/) or tell the operator.": "Paste a new key on the keys page (/keys/) or tell the operator.",
+  "Until they are renewed, that does not work. You can paste a new one on the keys page (/keys/).": "Until they are renewed, that does not work. You can paste a new one on the keys page (/keys/).",
+  "container environment": "container environment",
+  "saved keys: ": "saved keys: ",
+  "the Gemini backup fails": "the Gemini backup fails",
+  "the Hugging Face backup fails": "the Hugging Face backup fails",
+  "the OpenRouter backup fails": "the OpenRouter backup fails",
+  "the Token Harbor backup fails": "the Token Harbor backup fails",
+  "the main model does not answer": "the main model does not answer",
+  "voice notes are not understood": "voice notes are not understood",
+  "web voice (Open WebUI)": "web voice (Open WebUI)",
+  "{label} …{last4} ({places}): {detail}. Effect: {effect}.": "{label} …{last4} ({places}): {detail}. Effect: {effect}.",
+  "⚠️ Keys that stopped working:": "⚠️ Keys that stopped working:",
+  "⚠️ Some keys stopped working": "⚠️ Some keys stopped working"
+}

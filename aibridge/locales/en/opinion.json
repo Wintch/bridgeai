@@ -1,0 +1,18 @@
+{
+  "Careful: something looked like a key and I blanked it before saving. Keys do not go in the chat.": "Careful: something looked like a key and I blanked it before saving. Keys do not go in the chat.",
+  "Done, you now share: {lvl}. {what}": "Done, you now share: {lvl}. {what}",
+  "I could not save the note ({error}).": "I could not save the note ({error}).",
+  "I did not understand. The levels are: none, usage, all. Try /feedback data usage.\nIf you meant a note that starts with \"data\", write /feedback note data ...": "I did not understand. The levels are: none, usage, all. Try /feedback data usage.\nIf you meant a note that starts with \"data\", write /feedback note data ...",
+  "Noted in your own space. Nobody reads it: it is only yours.": "Noted in your own space. Nobody reads it: it is only yours.",
+  "Noted. The administrator will read it to improve the assistant. Thank you.": "Noted. The administrator will read it to improve the assistant. Thank you.",
+  "The administrator does not review how you use me, not even counts. The server keeps the technical records it needs to run, with no conversation text.": "The administrator does not review how you use me, not even counts. The server keeps the technical records it needs to run, with no conversation text.",
+  "The administrator may read the conversation, only to improve the assistant. Keys and long secret-like strings are blanked.": "The administrator may read the conversation, only to improve the assistant. Keys and long secret-like strings are blanked.",
+  "The administrator may see which tools I used, how many times, errors, timings and which model answered. Never the text of your messages or the content of your files.": "The administrator may see which tools I used, how many times, errors, timings and which model answered. Never the text of your messages or the content of your files.",
+  "The administrator runs the server: this is an agreement about what he looks at, not a technical barrier.": "The administrator runs the server: this is an agreement about what he looks at, not a technical barrier.",
+  "What you share: {lvl}. {what}\nTo change it: /feedback data none, /feedback data usage or /feedback data all.": "What you share: {lvl}. {what}\nTo change it: /feedback data none, /feedback data usage or /feedback data all.",
+  "Write your opinion after the command. For example: /feedback I liked how fast it answers.\nIf you want it to stay only with you: /feedback private TEXT.\nTo choose how much the administrator may review: /feedback data none, usage or all.": "Write your opinion after the command. For example: /feedback I liked how fast it answers.\nIf you want it to stay only with you: /feedback private TEXT.\nTo choose how much the administrator may review: /feedback data none, usage or all.",
+  "[redacted]": "[redacted]",
+  "sharing level|all": "all",
+  "sharing level|none": "none",
+  "sharing level|usage": "usage"
+}

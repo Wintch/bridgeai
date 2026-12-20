@@ -1,0 +1,20 @@
+{
+  "done": [
+    "hecho"
+  ],
+  "resolved": [
+    "resuelto"
+  ],
+  "on_branch": [
+    "en rama"
+  ],
+  "branch": [
+    "rama"
+  ],
+  "pending_notes": [
+    "pendientes"
+  ],
+  "blocked_notes": [
+    "bloqueantes"
+  ]
+}

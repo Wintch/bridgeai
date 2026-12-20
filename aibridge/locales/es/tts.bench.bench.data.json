@@ -1,0 +1,5 @@
+{
+  "short": "Listo, ya lo mandé.",
+  "mid": "Terminé de renderizar el video y lo subí a la carpeta compartida. Avisame si querés que lo revise antes de enviarlo.",
+  "long": "El pipeline tardó cuarenta y dos segundos en total: la transcripción fue casi instantánea, el render llevó la mayor parte del tiempo, y la subida terminó sin errores. No hubo ningún reintento."
+}

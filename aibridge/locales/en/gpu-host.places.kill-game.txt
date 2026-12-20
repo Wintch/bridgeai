@@ -1,0 +1,5 @@
+# The words of kill-game (gpu-host/places/kill-game), one "key=value" per line. English is the text written in the script; it is kept here so a
+# translator has something to copy. {n} is the number of game processes closed.
+title=Force-close game
+closed={n} game process(es) closed
+none=no game was running

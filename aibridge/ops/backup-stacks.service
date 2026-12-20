@@ -1,0 +1,9 @@
+[Unit]
+OnFailure=ops-alert@%n.service
+OnSuccess=backup-watch.service
+Description=Back up the per-person Hermes stacks (data only); a good backup starts backup-watch right away
+
+[Service]
+Type=oneshot
+ExecStart=%h/aibridge/ops/backup-stacks.sh
+ExecStartPost=-/usr/bin/python3 %h/aibridge/ops/lib/notify.py resolve unit:%n "%n is working again"

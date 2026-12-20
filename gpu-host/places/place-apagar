@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""place-apagar: "Switch off desktop" from inside the place. Asks first (in the person's language, which the gate leaves in
+~/.bridgeai/lang), then leaves a request (~/.bridgeai/apagar, the time) that the gate reads from the host side within a minute and
+switches the place off like the door's Switch off (files stay). No token or key inside the desktop: the request is only a file.
+
+  place-apagar                  ask, and leave the request when the person confirms
+  place-apagar localize FILE    add the entry's name in every installed language to the desktop entry FILE (the image build does it)
+
+The texts are in the language packs the image carries (aibridge/locales/README.md); without them everything is in English.
+"""
+import importlib.util, os, re, shutil, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+HERE = os.path.dirname(os.path.realpath(__file__))
+# Where the language module and its packs are looked for: next to this file, in the repository, else where the place image puts them.
+LANG_PLACES = (HERE, os.path.join(HERE, "..", "..", "aibridge"), "/usr/local/share/aibridge")
+
+
+class _English:
+    """Stands in for aibridge_lang where it is not installed: every text is the source, English."""
+    mark = staticmethod(lambda text: text)
+    choose = staticmethod(lambda *wanted, langs=None: "en")
+    available = staticmethod(lambda: {})
+
+    def tr(self, text, code=None, /, **values):
+        return re.sub(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), text)
+
+    def trc(self, context, text, code=None, /, **values):
+        return self.tr(text, code, **values)
+
+
+def _lang_module(places=LANG_PLACES):
+    """aibridge_lang.py with its locales/ folder, or the English stand-in."""
+    for folder in places:
+        path = os.path.join(folder, "aibridge_lang.py")
+        if os.path.isfile(path):
+            try:
+                spec = importlib.util.spec_from_file_location("aibridge_lang", path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                return module
+            except Exception as exc:      # a broken install must not take the button away
+                print(f"place-apagar: cannot load {path} ({type(exc).__name__}): English", file=sys.stderr)
+    return _English()
+
+
+L = _lang_module()
+ENTRY_NAME = L.mark("Switch off desktop")          # the Name= line of place-apagar.desktop
+
+
+def localize(path):
+    """Writes a Name[xx]= line under Name= for every installed language that has one (the desktop entry standard's own localisation)."""
+    with open(path, encoding="utf-8") as f:
+        lines = [l for l in f.read().split("\n") if not l.startswith("Name[")]
+    at = next(i for i, l in enumerate(lines) if l.startswith("Name="))
+    lines[at + 1:at + 1] = [f"Name[{code.replace('-', '_')}]={L.tr(ENTRY_NAME, code)}" for code in sorted(L.available())
+                            if code != "en" and L.tr(ENTRY_NAME, code) != ENTRY_NAME]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
+def ask():
+    try:
+        with open(os.path.join(HOME, ".bridgeai", "lang"), encoding="utf-8", errors="replace") as f:
+            stored = f.read().strip()
+    except OSError:
+        stored = ""
+    lang = L.choose(stored)
+    title = L.tr("Switch off the desktop?", lang)
+    try:
+        r = subprocess.run(["zenity", "--question", f"--title={title}",
+                            "--text=" + L.tr("Open programs close (a game without saving). Your files stay.", lang),
+                            "--ok-label=" + L.trc("dialog button", "Switch off", lang),
+                            "--cancel-label=" + L.trc("dialog button", "Cancel", lang), "--width=380"], stderr=subprocess.DEVNULL)
+    except OSError:
+        return
+    if r.returncode != 0:
+        return
+    request = os.path.join(HOME, ".bridgeai", "apagar")
+    os.makedirs(os.path.dirname(request), exist_ok=True)
+    with open(request + ".tmp", "w") as f:
+        f.write(f"{int(time.time())}\n")
+    os.replace(request + ".tmp", request)
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", "-a", "bridgeai", "-i", "system-shutdown", title,
+                        L.tr("Switching off… the desktop closes within a minute.", lang)], stderr=subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["localize"] and len(sys.argv) == 3:
+        localize(sys.argv[2])
+    else:
+        ask()

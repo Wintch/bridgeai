@@ -1,0 +1,40 @@
+#!/bin/sh
+# kill-game: force-closes a hung game in this desktop: every Windows program under Proton/Wine (games, their launchers and anti-cheat helpers), their
+# Wine servers and the Quake engine. Steam, Heroic and the desktop itself stay open. Run by the person (menu: Games -> Force-close game) or by the
+# operator (place.py kill-game NAME).
+# pgrep -f cannot see a program whose main thread has ended while its other threads go on (a game that froze half way out): the process shows
+# no command line, only "[name]". A live thread still has it, so for those it is read from there and matched with the same pattern.
+matching() {
+  pgrep -u "$(id -u)" -f "$1"
+  for p in $(ps -u "$(id -u)" -o pid=,stat= | awk '$2 ~ /^Z/ {print $1}'); do
+    for t in /proc/"$p"/task/[0-9]*; do
+      if [ "${t##*/}" != "$p" ] && tr '\0' ' ' 2>/dev/null < "$t/cmdline" | grep -qE -- "$1"; then echo "$p"; break; fi
+    done
+  done
+}
+n=0
+for p in $(matching '\.exe( |$)|(^|[/ ])ioquake3( |$)'); do kill -9 "$p" 2>/dev/null && n=$((n + 1)); done
+sleep 1
+for w in $(pgrep -u "$(id -u)" -f '/wineserver( |$)'); do kill "$w" 2>/dev/null; done
+sleep 2
+for w in $(matching '/wineserver( |$)|\.exe( |$)'); do kill -9 "$w" 2>/dev/null; done
+title="Force-close game"
+msg="$n game process(es) closed"
+[ "$n" -eq 0 ] && msg="no game was running"
+# The desktop's language (place.py language): its words come from the language pack, aibridge/locales/<tag>/gpu-host.places.kill-game.txt
+# ("key=value": title, closed with {n}, none), copied into the image by ../stage-lang.sh. English is written above and stays wherever the pack
+# has no such file or no such key.
+tag=${LC_ALL:-${LANG:-}}; tag=${tag%%.*}; tag=${tag%%_*}
+pack=${AIBRIDGE_LOCALES_DIR:-/usr/local/share/aibridge/locales}/$tag/gpu-host.places.kill-game.txt
+case "$tag" in
+  ""|*[!a-z]*|en) ;;
+  *) if [ -r "$pack" ]; then
+       word() { sed -n "s/^$1=//p" "$pack" | head -n 1; }
+       t=$(word title); [ -n "$t" ] && title=$t
+       if [ "$n" -eq 0 ]; then t=$(word none); [ -n "$t" ] && msg=$t
+       else t=$(word closed); [ -n "$t" ] && msg=$(printf '%s' "$t" | sed "s/{n}/$n/g"); fi
+     fi ;;
+esac
+echo "$msg"
+command -v notify-send >/dev/null && [ -n "${DISPLAY:-}" ] && notify-send -a bridgeai -i process-stop "$title" "$msg" 2>/dev/null
+exit 0

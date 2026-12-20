@@ -1,0 +1,8 @@
+{
+  "subs-nuevos: I could not run subs-fetch: {error}": "subs-nuevos: не удалось запустить subs-fetch: {error}",
+  "subs-nuevos: YouTube slowed down the requests; a 1 hour pause, it retries by itself on the next round.": "subs-nuevos: YouTube ограничил запросы; пауза 1 час, на следующем круге попытка повторится сама.",
+  "subs-nuevos: checking the channels took more than {minutes} minutes and was cut off.": "subs-nuevos: проверка каналов шла дольше {minutes} минут и была прервана.",
+  "subs-nuevos: it failed (code {rc}).\n{tail}": "subs-nuevos: ошибка (код {rc}).\n{tail}",
+  "subs-nuevos: the subtitle backlog failed (code {rc}).\n{tail}": "subs-nuevos: ошибка при докачке субтитров (код {rc}).\n{tail}",
+  "subs-nuevos: the subtitle backlog has not gone down for {hours} h: {missing} videos are missing. It retries by itself every 3 h, but something is holding it back: it has to be checked (`subs-fetch --status /workdir/descargas`).": "subs-nuevos: очередь субтитров не уменьшается уже {hours} ч: не хватает видео: {missing}. Попытка повторяется сама каждые 3 ч, но что-то мешает: это нужно проверить (`subs-fetch --status /workdir/descargas`)."
+}

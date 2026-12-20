@@ -1,0 +1,10 @@
+{
+  "header_keys": {
+    "pedido-por": "requested-by",
+    "para": "to",
+    "salto": "hop",
+    "cadena": "chain",
+    "desde": "parent",
+    "fecha": "date"
+  }
+}

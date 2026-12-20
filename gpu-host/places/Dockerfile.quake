@@ -1,0 +1,41 @@
+# The Quake III Arena demo on the plain place image, without Steam or the games profile (ioquake3 needs no user namespaces): a light desktop for
+# LAN games between places. Same launcher and menu entries as the games image (quake3-demo, quake3-demo.desktop, quake3-demo-window.desktop).
+#   python3 -I ../lib/image_tag.py build bridgeai-place-quake:latest --src . -- -f Dockerfile.quake .   (dated tag + :prev)
+# The Quake III demo's data comes from a small data-only image (bridgeai-quake3-demo-data:N, made once from game-data-packager's package:
+# see PLACES.md "Quake III demo data"), not downloaded at every build: the vendor's mirrors come and go, and the data never changes.
+ARG Q3DATA=bridgeai-quake3-demo-data:1
+ARG BASE=bridgeai-place:latest
+FROM ${Q3DATA} AS q3data
+FROM ${BASE}
+USER root
+# The heavy part first (packages, the Quake demo data download): it stays cached when only a script below changes, so a rebuild
+# for a script writes kilobytes, not gigabytes, to the host's disk.
+RUN set -eux; \
+    printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main contrib\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' > /etc/apt/sources.list.d/bridgeai-contrib.sources; \
+    apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ioquake3 arc-theme papirus-icon-theme librsvg2-common xfce4-genmon-plugin; \
+    test -n "$(find /usr/lib -name 'libpixbufloader*svg*')"; \
+    apt-get clean; rm -rf /var/lib/apt/lists/*; \
+    # no Steam in this image: the base image's `steam` shim (it would install Steam through proot on first use) and any Steam menu entry go
+    rm -f /usr/local/bin/steam /usr/share/applications/steam*.desktop
+COPY --from=q3data /usr/share/games/quake3-demo-data /usr/share/games/quake3-demo-data
+COPY --from=q3data /usr/lib/quake3 /usr/lib/quake3
+COPY --from=q3data /usr/share/doc/quake3-demo-data /usr/share/doc/quake3-demo-data
+RUN test -e /usr/lib/quake3/demo/demoq3/pak0.pk3
+COPY quake3-demo /usr/local/bin/quake3-demo
+COPY kill-game /usr/local/bin/kill-game
+COPY kill-game.desktop /usr/share/applications/kill-game.desktop
+COPY place-desktop-links /usr/local/bin/place-desktop-links
+COPY place-desktop-links.desktop /etc/xdg/autostart/place-desktop-links.desktop
+COPY place-desktop-style /usr/local/bin/place-desktop-style
+COPY place-desktop-style.desktop /etc/xdg/autostart/place-desktop-style.desktop
+COPY place-load /usr/local/bin/place-load
+# place-load's words (../stage-lang.sh fills lang/): again here, so a build on an older base image has them too
+COPY lang/ /usr/local/share/aibridge/
+RUN chmod -R a+rX /usr/local/share/aibridge
+COPY place-name-init /custom-cont-init.d/50-place-name
+COPY quake3-demo.desktop /usr/share/applications/quake3-demo.desktop
+COPY quake3-demo-window.desktop /usr/share/applications/quake3-demo-window.desktop
+RUN chmod 755 /usr/local/bin/quake3-demo /usr/local/bin/kill-game /usr/local/bin/place-desktop-links /usr/local/bin/place-desktop-style /usr/local/bin/place-load /custom-cont-init.d/50-place-name
+
+# What this image needs from its host (../REQUIREMENTS.md; checked by ../host_caps.py). Last line on purpose: it changes no cached layer.
+LABEL org.bridgeai.requires='{"arch": "amd64", "cpu": "x86-64-v1", "gpu": "any"}'

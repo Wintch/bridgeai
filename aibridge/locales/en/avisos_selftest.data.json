@@ -1,0 +1,22 @@
+{
+  "one_marks": "🕖 Scheduled · render · checked 03:10 · sent 08:00",
+  "group_top": "🕖 3 held notices · sent 08:00",
+  "group_day_before": "(ready 1 Dec 23:50)",
+  "group_checked": "• 🕖 Scheduled · render · checked 03:10",
+  "group_ready": "• 🕖 Scheduled · magazine 07:30 · ready 07:31",
+  "next_top": "🕖 Kept for you meanwhile:",
+  "kept": "Kept for you",
+  "sent": "sent",
+  "gw_reminders": "Reminders you ask for: always",
+  "gw_news": "Periodic news: in a daily digest",
+  "gw_inside": "inside the hours",
+  "gw_bad_value": "Not a valid value",
+  "gw_unknown_kind": "I do not know that type",
+  "gw_bad_time": "Not a valid time",
+  "gw_outside": "Outside your hours",
+  "gw_bad_push": "--push is not valid",
+  "gw_next_message": "you will see it when you write to me again",
+  "gw_waits": "waits for your hours",
+  "marks": "checked 03:10 · sent 08:00",
+  "gw_outside_start": "Outside"
+}

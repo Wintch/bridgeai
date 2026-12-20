@@ -1,0 +1,66 @@
+{
+  "greeting": "hello how are you my friend",
+  "hello": "hello",
+  "help_me": "Friend, help me",
+  "said_night": [
+    [
+      "night"
+    ]
+  ],
+  "said_alerts": [
+    [
+      [
+        "new"
+      ],
+      "nuevo"
+    ],
+    [
+      [
+        "daily"
+      ],
+      "diario"
+    ]
+  ],
+  "alerts_off_head": "Job notices: off.",
+  "alerts_bullets": [
+    "• daily:",
+    "• new:",
+    "• off:"
+  ],
+  "alerts_new_head": "Job notices: new.",
+  "alerts_night_head": "Job notices: night.",
+  "alerts_night_bullet": "• night:",
+  "daily_word": "daily",
+  "alerts_daily_set": "Done: I will tell you every day, even when there is nothing new.",
+  "status_head": "Status",
+  "dl_over_limit": "more than",
+  "dl_done": "done",
+  "dl_free": "free on disk",
+  "dl_unfinished": "incomplete",
+  "dl_empty": "empty: empty.mp3",
+  "dl_unreadable": "cannot be read, maybe cut short: cut.mp4",
+  "my_location": "your location",
+  "here": "here",
+  "turn_right": "turn right",
+  "exit_two": "exit 2",
+  "turn_left": "turn left",
+  "not_a_key": "does not look like a key",
+  "zbx_empty_item": "(empty)  (item not supported)",
+  "a_pharmacy": "pharmacy",
+  "always": "always",
+  "old_preview_note": "only   when I ask\n",
+  "holiday": "Unity Day",
+  "training_word": "training",
+  "beer": "beer",
+  "on_request": [
+    "on-request"
+  ],
+  "stt_head": "Language of your audio",
+  "improve": "Improve",
+  "home_pc": "home PC",
+  "voice_label": "Voice notes (Groq)",
+  "key_rejected_401": "❌ not working (HTTP 401)",
+  "key_unchecked": "⚙️ not checked",
+  "not_working": "NOT working",
+  "active_own_key": "active with your key"
+}

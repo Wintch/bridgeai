@@ -1,0 +1,12 @@
+{
+  "board_before": "Task:",
+  "board_between": "and also",
+  "task_prefix": "task #",
+  "task_12": "task #12 on the internal board",
+  "internal": "internal link",
+  "done": "Done",
+  "done_accented": "Done, there it is",
+  "ascii_answer": "Done, the task is on the board: http://10.0.0.1:3000/x",
+  "link_answer": "Here is the link to the internal board for you: http://10.0.0.1/x",
+  "one_word": "done"
+}

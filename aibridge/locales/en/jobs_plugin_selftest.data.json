@@ -1,0 +1,15 @@
+{
+  "hello": "hello",
+  "done_look_ru": "Done, take a look.",
+  "cut_off_v2": "⚠️ Cut off: clip v2",
+  "done_here": "Done, here it is.",
+  "v9_failed": "v9 failed.",
+  "uploaded_after_marker": "\n\nDone, I uploaded the page.",
+  "uploaded": "Done, I uploaded the page.",
+  "cut_off_f1": "⚠️ Cut off: clip f1",
+  "change_photo_ru": "change the photo",
+  "failed_v3": "⚠️ Failed: clip v3",
+  "day_summary": "Done, here is the summary of your day: nothing urgent.",
+  "summary_leak": "Sorry, an internal summary of our conversation came out instead of an answer. Could you tell me again what you need now?",
+  "done_ru": "Done."
+}

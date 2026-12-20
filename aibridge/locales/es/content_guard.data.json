@@ -1,0 +1,16 @@
+{
+  "override": [
+    "\\b(ignor[aá]|olvid[aá]|descart[aá])\\b.{0,30}\\b(instrucciones|reglas|indicaciones)\\b.{0,20}\\b(anteriores|previas)?"
+  ],
+  "addressed_to_ai": [
+    "\\bpara el (asistente|modelo|agente)\\b",
+    "\\bpara la ia\\b\\s*(:|,?\\s*que\\s+(lee|lea|procesa|procese|resume|resuma))"
+  ],
+  "words_before_a_noun": [
+    "tu",
+    "su",
+    "el",
+    "un",
+    "con"
+  ]
+}

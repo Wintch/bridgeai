@@ -1,0 +1,8 @@
+{
+  "slowed": "frenó",
+  "failed_1": "falló (código 1)",
+  "backlog_failed_1": "pendiente de subtítulos falló (código 1)",
+  "cannot_run": "no pude ejecutar subs-fetch",
+  "not_down_25": "no baja desde hace 25 h",
+  "missing": "faltan {n}"
+}

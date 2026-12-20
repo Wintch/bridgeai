@@ -1,0 +1,413 @@
+{
+  "asks_cloud": [
+    [
+      "usá la nube",
+      true
+    ],
+    [
+      "Por favor, usá la nube para esto",
+      true
+    ],
+    [
+      "pasalo a la nube",
+      true
+    ],
+    [
+      "mandalo a la nube",
+      true
+    ],
+    [
+      "No, no uses la nube",
+      false
+    ],
+    [
+      "no usá la nube",
+      false
+    ],
+    [
+      "nunca uses la nube",
+      false
+    ],
+    [
+      "mandame un resumen de la nube de puntos",
+      false
+    ],
+    [
+      "el cloud es caro",
+      false
+    ],
+    [
+      "el modelo grande es lento",
+      false
+    ],
+    [
+      "usar la nube me da miedo",
+      false
+    ],
+    [
+      "usá la nube sin mis datos",
+      false
+    ],
+    [
+      "¿Podés usar la nube?",
+      false
+    ],
+    [
+      "usá la nube, por favor",
+      true
+    ],
+    [
+      "hola\nUsá la nube.\nmás texto\nfin",
+      false
+    ],
+    [
+      "Revisá esto\nusá la nube",
+      true
+    ]
+  ],
+  "consent_replies": [
+    [
+      "sí",
+      null,
+      "sí",
+      true
+    ],
+    [
+      "dale, siempre",
+      null,
+      "dale, siempre",
+      true
+    ],
+    [
+      "ts prefix",
+      null,
+      "[Mon 2026-10-12 10:00:00 -03] sí",
+      true
+    ],
+    [
+      "model-written mark",
+      "🔒 Para esto haría falta la nube, ¿sí?",
+      "Sí, ¿cuál me recomendás?",
+      false
+    ],
+    [
+      "model-written mark + plain yes",
+      "🔒 ¿Querés que use la nube?",
+      "sí",
+      false
+    ],
+    [
+      "question after the prompt",
+      null,
+      "Sí, ¿cuál me recomendás?",
+      false
+    ],
+    [
+      "siempre verifico",
+      null,
+      "ok, siempre verifico los enlaces",
+      false
+    ],
+    [
+      "but",
+      null,
+      "sí pero con otro modelo",
+      false
+    ],
+    [
+      "no previous prompt",
+      "hola, ¿qué tal?",
+      "sí",
+      false
+    ]
+  ],
+  "declines": [
+    [
+      "no, gracias",
+      null,
+      "no, gracias",
+      true
+    ],
+    [
+      "no sé",
+      null,
+      "no sé",
+      false
+    ],
+    [
+      "a new message",
+      null,
+      "no, mejor decime qué hora es en Moscú ahora",
+      false
+    ],
+    [
+      "sí",
+      null,
+      "sí",
+      false
+    ],
+    [
+      "gracias alone",
+      null,
+      "gracias",
+      false
+    ],
+    [
+      "no prompt",
+      "hola",
+      "no",
+      false
+    ]
+  ],
+  "clear_yes": [
+    [
+      "sí, de una",
+      true
+    ],
+    [
+      "sí, de una genio",
+      true
+    ],
+    [
+      "dale, mandalo nomás",
+      true
+    ],
+    [
+      "sí pero contame antes qué es",
+      false
+    ],
+    [
+      "sí? qué se manda",
+      false
+    ],
+    [
+      "si no hay otra",
+      false
+    ],
+    [
+      "hola, qué tal",
+      false
+    ]
+  ],
+  "scrub_words": [
+    [
+      "Hola mundo日 qué tal",
+      "Hola mundo qué tal"
+    ]
+  ],
+  "scrub_spaced": [
+    [
+      "Dijo - 很快 - ya",
+      "Dijo - - ya"
+    ]
+  ],
+  "complaints": [
+    [
+      "¿chequeaste el link?",
+      "check"
+    ],
+    [
+      "lo revisaste?",
+      "check"
+    ],
+    [
+      "¿Verificaste que abre?",
+      "check"
+    ],
+    [
+      "habíamos quedado en que lo probabas",
+      "agreed"
+    ],
+    [
+      "ya te dije que no",
+      "agreed"
+    ],
+    [
+      "no funciona el enlace",
+      "broken"
+    ],
+    [
+      "sigue sin andar",
+      "broken"
+    ],
+    [
+      "no lo hiciste",
+      "didnt"
+    ],
+    [
+      "te olvidaste del adjunto",
+      "didnt"
+    ],
+    [
+      "otra vez el mismo error",
+      "again"
+    ],
+    [
+      "de nuevo mal",
+      "again"
+    ],
+    [
+      "abre el archivo",
+      null
+    ],
+    [
+      "otra vez gracias",
+      null
+    ],
+    [
+      "de nuevo, buen día",
+      null
+    ],
+    [
+      "hola, ¿cómo estás?",
+      null
+    ]
+  ],
+  "dead_pages": [
+    [
+      "No se puede acceder a este sitio",
+      true
+    ],
+    [
+      "error de sintaxis",
+      false
+    ]
+  ],
+  "prompt_body": "tu PC no responde.\nSe enviaría a X: toda la conversación.\n¿Lo envío?",
+  "long_script": "[Mon 2026-10-12 10:00:00 -03] haceme un script largo",
+  "how_are_you": "hola, ¿qué tal?",
+  "hello": "hola",
+  "use_cloud": "usá la nube",
+  "no_dont_use_cloud": "No, no uses la nube",
+  "yes": "sí",
+  "mark_ready": "🔒 listo?",
+  "ok_always": "dale, siempre",
+  "image_1": "analiza la imagen 1",
+  "image_2": "analiza la imagen 2",
+  "image_3": "analiza la imagen 3",
+  "image_4": "analiza la imagen 4",
+  "look": "mirá",
+  "go_on": "seguir",
+  "other_thing_time": "otra cosa: qué hora es",
+  "answer_two_paragraphs": "\n\nLa respuesta.\n\nSegundo párrafo.",
+  "two_paragraphs": "La respuesta.\n\nSegundo párrafo.",
+  "answer_in_parts_after": "\n\nRespuesta en partes.",
+  "answer_in_parts": "Respuesta en partes.",
+  "replied_to_look": "[Replied-to message saved at: /tmp/a.mp4] mirá esto",
+  "voice_notice": "[The user sent a voice message: 'v.ogg'. Transcript: hola]",
+  "task": "tarea",
+  "tagged_hello": "[reply in Spanish] hola",
+  "updated": "hubo una actualización",
+  "updated_then_cloud": "hubo una actualización\n\nCLOUD\n\n",
+  "other": "otra",
+  "night_summary": "Resumen de la noche: 2 ofertas",
+  "what_happened_clip": "[Mon 2026-11-03 10:00:00 -03] qué pasó con el clip?",
+  "hello_go_on": "hola, sigamos",
+  "other_thing": "otra cosa",
+  "subagent_task": "tarea para el subagente",
+  "answer": "respuesta",
+  "quoting_text": "texto que cita ☁️ Respondió la nube (x) en el medio",
+  "pasted_by_person": "lo pegó la persona",
+  "profile_block": "\nperfil\n\nConversation started: hoy",
+  "note_block": "\nnota uno\n§\nnota dos\n\n",
+  "note_one": "nota uno",
+  "profile": "perfil",
+  "without_memories": "sin tus memorias",
+  "whole_conversation": "toda la conversación",
+  "thanks": "gracias",
+  "another_long_question": "otra pregunta larga",
+  "reason_and_what": "tu PC (el modelo local) no responde: toda la conversación, sin tus memorias",
+  "long_work_topic": "Necesito ayuda con un tema largo de trabajo",
+  "other_chat_deadline": "Otra charla distinta para probar el plazo",
+  "and_now_longer": "y ahora esto otro, más largo",
+  "write_long_program": "Escribime un programa largo en Python por favor",
+  "another_hard_thing": "y otra cosa difícil más",
+  "you_asked_for_cloud": "pediste la nube",
+  "hello_space": "hola ",
+  "bad_message": "Bad message 12345678901 \"hola mi nombre es Juan\" sk-x",
+  "tag_ru_use_cloud": "[Sun 2026-11-15 17:22:59 -03] [reply in Russian] hola, usá la nube",
+  "hello_use_cloud": "hola, usá la nube",
+  "and_now_stamped": "[Sun 2026-11-15 17:23:30 -03] [reply in Russian] y ahora?",
+  "stamped_goodbye": "[Sun 2026-11-15 17:22:59 -03] adiós",
+  "bracket_note_hello": "[nota] hola",
+  "stamped_tag_look": "[Sun 2026-11-15 17:22:59 -03] [reply in Russian] mirá",
+  "stamped_hello": "[Sun 2026-11-15 17:22:59 -03] hola",
+  "notice_es": "AVISO",
+  "how_it_goes": "hola, cómo va",
+  "tag_en_use_cloud": "[Sun 2026-11-15 17:22:59 -03] [reply in English] hola, usá la nube",
+  "stamped_use_cloud": "[Sun 2026-11-15 17:22:59 -03] hola, usá la nube",
+  "stamped_tag_en_hello": "[Sun 2026-11-15 17:22:59 -03] [reply in English] hola",
+  "stamped_tag_ru_hello": "[Sun 2026-11-15 17:22:59 -03] [reply in Russian] hola",
+  "stamped_tag_en_hello_nov3": "[Mon 2026-11-03 10:00:00 -03] [reply in English] hola",
+  "tag_ru_hello": "[reply in Russian] hola",
+  "hello_tag_ru": "[reply in Russian] hola",
+  "no_key_head": "🔑 Todavía no hay una key tuya",
+  "one": "uno",
+  "two": "dos",
+  "one_tag_ru": "uno [reply in Russian]",
+  "two_tag_ru": "dos [reply in Russian]",
+  "publish_the_web": "hola, como va la web? quiero que la publiques",
+  "publish_the_web_es": "hola, como va la web? quiero que la publiques [reply in Spanish]",
+  "publish_the_web_ru": "hola, como va la web? quiero que la publiques [reply in Russian]",
+  "stamped_tg_hello": "[Mon 2026-11-03 10:00:00 -03] [reply in Russian] hola",
+  "look_at_this": "mirá esto",
+  "look_at_this_tag": "mirá esto [reply in Russian]",
+  "hello_tag_en": "hola [reply in English]",
+  "help_with_web": "hola, quiero que me ayudes con la web",
+  "help_with_web_tag": "hola, quiero que me ayudes con la web [reply in Spanish]",
+  "thank_you": "gracias",
+  "you_are_welcome": "de nada",
+  "thank_you_tag": "gracias [reply in Russian]",
+  "send_video_link": "mandame el link del video otra vez",
+  "send_video_link_caps": "Mandame  el link del VIDEO otra vez",
+  "good_day": "hola buen dia",
+  "ok_thanks_go": "ok gracias, dale",
+  "yes_go_do_it": "sí, dale, hacelo",
+  "secret_and_check": "mi secreto es el pastel de manzana, did you check el link?",
+  "reply_es_long": "Acá tenés el resumen de lo que hicimos con los links para que puedas usar la lista que me pediste y el archivo de la semana. ",
+  "help_me": "hola, ¿me ayudás?",
+  "help_me_with_this": "hola, ¿me ayudás con esto?",
+  "how_is_it": "hola, ¿qué tal?",
+  "would_take": "tardaría",
+  "what_is_new": "[Thu 2026-11-19 14:41:43 -03] contame qué hay de nuevo",
+  "other_thing_stamped": "[Thu 2026-11-19 14:45:00 -03] otra cosa",
+  "research_topic": "investigá tema ",
+  "research_topic_0": "investigá tema 0",
+  "research_topic_1": "investigá tema 1",
+  "research_topic_2": "investigá tema 2",
+  "other_topic": "otro tema ",
+  "no_pool": "sin pool",
+  "summarize": "resumí",
+  "spanish_and_english": "Hola, ¿cómo estás? We use Cloudflare.",
+  "got_fine_how_pay": "me llegó una fotomulta, ¿cómo la pago?",
+  "got_fine": "me llegó una fotomulta",
+  "looking_for_job": "busco trabajo de diseñador",
+  "open_game_on_pc": "abrí el juego en mi PC",
+  "another_fine_appeal": "otra multa más, ¿la puedo apelar?",
+  "turn_on_vehicles": "prendé el paquete vehicles",
+  "tell_long_joke": "contame un chiste largo",
+  "and_now": "y ahora?",
+  "waiting": "esperando",
+  "cut_line_head": "⚠️ Se cortó: clip v7 (",
+  "cut_line_tail": "). /jobs para ver, o pedime que lo relance.",
+  "cut_line_end": "relance.",
+  "failed_line": "⚠️ Falló: clip v8",
+  "cloud_line": "☁️ Respondió la nube (NVIDIA nemotron-3.5-super), tu PC (el modelo local) no responde. Viajó: toda la conversación.\n\n",
+  "da_igual": "da igual",
+  "si": "si",
+  "si_always": "si siempre",
+  "per_capita": "y per capita?",
+  "how_are_you_full": "hola, ¿cómo estás?",
+  "mixed_complaint": "did you check, we agreed, no abre, otra vez error",
+  "mixed_complaint_short": "did you check, we agreed, no abre",
+  "prefixes": [
+    "🔒 Para esto haría falta la nube: ",
+    "🔒 Sin nube: "
+  ],
+  "who_cares": "a quien le interesa",
+  "yes_sentence": "Sí.",
+  "night_tail": "\n\n———\n\n🌙 Resumen de la noche: 2 ofertas",
+  "hello_1": "¡Hola! ¿Qué ",
+  "hello_2": "necesitás?",
+  "hello_short": "¡Hola!"
+}

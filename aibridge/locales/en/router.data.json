@@ -1,0 +1,205 @@
+{
+  "yes": [
+    "ok",
+    "okay",
+    "yes",
+    "sure",
+    "please",
+    "thanks",
+    "always",
+    "and"
+  ],
+  "strong_yes": [
+    "ok",
+    "okay",
+    "yes",
+    "sure"
+  ],
+  "but_no": [
+    "but",
+    "no",
+    "not",
+    "never",
+    "although"
+  ],
+  "no_words": [
+    "no",
+    "nope",
+    "nah",
+    "never",
+    "not",
+    "thanks",
+    "please",
+    "now",
+    "yet",
+    "ok"
+  ],
+  "refusal": [
+    "no",
+    "nope",
+    "nah",
+    "never",
+    "not"
+  ],
+  "continue": [
+    "continue",
+    "go",
+    "on"
+  ],
+  "always": [
+    "always"
+  ],
+  "ask_cloud_filler": [
+    "please",
+    "pls",
+    "hey",
+    "ok",
+    "now",
+    "then",
+    "so",
+    "let'?s"
+  ],
+  "ask_cloud_end": [
+    "for",
+    "to",
+    "please",
+    "now",
+    "this",
+    "that",
+    "and"
+  ],
+  "ask_cloud": [
+    "(?:use|try|switch to|go to|send (?:it|this|that) to|answer (?:with|in)|ask)\\s+(?:the\\s+)?cloud\\b"
+  ],
+  "negation": [
+    "no",
+    "not",
+    "never",
+    "without",
+    "do not",
+    "don.?t",
+    "dont"
+  ],
+  "common_words": [
+    "the",
+    "and",
+    "you",
+    "what",
+    "how",
+    "can",
+    "please",
+    "is",
+    "are",
+    "my",
+    "with",
+    "this",
+    "that",
+    "hello",
+    "thanks",
+    "why",
+    "do",
+    "does"
+  ],
+  "letters": "",
+  "share_commands": [
+    "feedback data"
+  ],
+  "complaint_check": [
+    "\\bdid you (actually )?(check|test|verify|try|open)\\b",
+    "\\byou (never|didn.?t) (check|test|verify)"
+  ],
+  "complaint_agreed": [
+    "\\bwe (agreed|said)\\b",
+    "\\bi (already )?(told|asked) you\\b"
+  ],
+  "complaint_broken": [
+    "\\b(doesn.?t|does not|won.?t|can.?t|cannot) (open|load|work)\\b",
+    "\\bnot working\\b",
+    "\\b(dead|broken) link\\b"
+  ],
+  "complaint_didnt": [
+    "\\byou (didn.?t|did not|forgot)\\b"
+  ],
+  "complaint_again": [
+    "\\b(same|again).{0,30}(error|mistake|problem|wrong)"
+  ],
+  "dead_page": [
+    "this site can.?t be reached",
+    "\\berr_[a-z_]{6,}",
+    "dns_probe_finished",
+    "\\b(404|page) not found\\b"
+  ],
+  "media": "\\b(?:images?|pictures?|photos?|videos?|clips?|files?|audios?|songs?|renders?|drawings?|illustrations?|logos?|animations?|gifs?|memes?|subtitles)\\b",
+  "gap_negations": [
+    "no",
+    "not",
+    "never"
+  ],
+  "claims": [
+    [
+      "now",
+      "\\b(?:is|are) (?:now |currently )?being (?:generated|created|rendered|produced)\\b"
+    ],
+    [
+      "now",
+      "<media><gap>\\s+(?:is|are) (?:now |currently )?being (?:made|prepared|processed)\\b"
+    ],
+    [
+      "now",
+      "\\b(?:i'?m|i am) (?:now |currently |already |still )?(?:generating|rendering|creating|preparing|producing|processing|sending)\\b"
+    ],
+    [
+      "now",
+      "<media><gap>(?:\\s+(?:is|are)|'s|'re) (?:now |still )?(?:in progress|underway|under way|queued|in the queue)\\b"
+    ],
+    [
+      "now",
+      "\\b(?:job|jobs|they|render|generation)(?:\\s+(?:is|are)|'s|'re) (?:now |still )?(?:in progress|underway|under way|queued|in the queue)\\b"
+    ],
+    [
+      "now",
+      "\\bi(?:'ve| have) (?:just |already )?(?:started|launched|queued|kicked off)\\b"
+    ],
+    [
+      "now",
+      "^\\W*(?:generating|rendering)\\b"
+    ],
+    [
+      "promise",
+      "\\bi(?:'ll| will) (?:send|share|deliver|post|forward) (?:it|them|you|the \\w+)\\b[^.!?\\n]{0,40}(?:\\bwhen\\b|\\bonce\\b|\\bas soon as\\b|\\bshortly\\b|\\bsoon\\b|\\bin a (?:moment|minute|bit|few minutes)\\b)"
+    ],
+    [
+      "promise",
+      "\\byou(?:'ll| will) (?:get|receive) (?:it|them|the \\w+)\\b[^.!?\\n]{0,40}(?:\\bwhen\\b|\\bonce\\b|\\bas soon as\\b|\\bshortly\\b|\\bsoon\\b|\\bin a (?:moment|minute|bit|few minutes)\\b)"
+    ],
+    [
+      "promise",
+      "\\bi(?:'ll| will) (?:now )?(?:generate|make|create|render) (?:it\\b|them\\b|your\\b|\\d|(?:the|a|an) (?:\\S+\\s+){0,2}?<media>)"
+    ],
+    [
+      "past",
+      "\\bi(?:'ve| have)? (?:already |just )?sent (?:it|them|you)\\b"
+    ],
+    [
+      "past",
+      "\\b(?:it|they)(?:'s| is| are| has| have)(?: already)? been sent\\b"
+    ]
+  ],
+  "claim_offers": [
+    "\\bif you (?:want|like|confirm|say|approve|wish|prefer|need|'d like)",
+    "\\b(?:once|when|after) you (?:confirm|approve|say|reply|are ready|decide)",
+    "\\b(?:would you like|do you want|should i|shall i|i can|i could|let me know)\\b"
+  ],
+  "claim_negations": [
+    "\\bno",
+    "\\bnot",
+    "n't",
+    "\\bnever"
+  ],
+  "asked_before": [],
+  "notice_heads": [],
+  "home_notices": [
+    "⚓ Home mode: the cloud is not answering right now, so the more limited home model is. I can chat and answer short questions; anything that needs tools waits until the cloud is back."
+  ],
+  "said_words": []
+}

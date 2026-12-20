@@ -1,0 +1,110 @@
+#!/bin/bash
+# Battle.net in a games place with GE-Proton and umu-launcher: no Steam account, no Heroic. Opt-in (BATTLENET.md).
+# Runs inside the place as the desktop user. Safe to repeat. It never types a login: the person signs in.
+#   battlenet setup     download the tools (pinned by SHA-256; a changed pin unpacks again), create the Wine prefix, run Blizzard's installer
+#   battlenet run       open Battle.net (the desktop icon)
+# Settings: the environment, else battlenet.conf (KEY=VALUE, written by install.sh) in BATTLENET_BASE:
+#   BATTLENET_BASE   where everything lives (default ~/.local/share/bridgeai/battlenet)
+#   BATTLENET_LANG   the installer's language, like enUS or esES (default enUS)
+set -euo pipefail
+BASE=${BATTLENET_BASE:-$HOME/.local/share/bridgeai/battlenet}
+GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-19/GE-Proton11-19-x86_64.tar.gz"
+GE_SHA=84f8a906b3bf0597489050ddc709f205ba13668debeb412e26c921675b877f9f
+UMU_URL="https://github.com/Open-Wine-Components/umu-launcher/releases/download/1.4.4/umu-launcher-1.4.4-zipapp.tar"
+UMU_SHA=eb590691841f7fad3fc3ad8fd5db4ccb87849fe7948e62b28ece7a4ee48cc851
+SETUP_URL="https://downloader.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live"
+APP="$BASE/prefix/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"
+
+say() { echo "$(date +%T) $*"; }
+die() { echo "$*" >&2; exit 1; }
+conf() {   # conf KEY DEFAULT: the value from battlenet.conf (read as text, never sourced)
+  local v=""
+  if [ -f "$BASE/battlenet.conf" ]; then v=$(sed -n "s/^$1=//p" "$BASE/battlenet.conf" | head -1); fi
+  printf '%s' "${v:-$2}"
+}
+
+fetch() {   # fetch URL FILE SHA256: FILE exists only with that checksum
+  [ -f "$2" ] && echo "$3  $2" | sha256sum -c --quiet >/dev/null 2>&1 && return 0
+  say "downloading $(basename "$2")"
+  curl -fsSL --retry 3 -o "$2.part" "$1"
+  if ! echo "$3  $2.part" | sha256sum -c --quiet >/dev/null 2>&1; then
+    rm -f "$2.part"
+    die "checksum mismatch for $(basename "$2"): nothing was unpacked or run"
+  fi
+  mv "$2.part" "$2"
+}
+
+env_umu() {
+  export WINEPREFIX="$BASE/prefix" GAMEID=umu-battlenet
+  PROTONPATH=$(find "$BASE/proton" -mindepth 1 -maxdepth 1 -type d -name 'GE-Proton*' 2>/dev/null | head -1 || true)
+  export PROTONPATH
+}
+
+umu() { python3 "$BASE/umu/umu-run" "$@"; }
+
+# Each tool is unpacked aside, moved in when whole, and only then marked with its pin: a cut run or a new pin unpacks it again.
+marked() {   # marked MARK SHA256
+  [ "$(cat "$1" 2>/dev/null)" = "$2" ]
+}
+
+tools() {
+  mkdir -p "$BASE/dl"
+  fetch "$GE_URL" "$BASE/dl/ge.tar.gz" "$GE_SHA"
+  fetch "$UMU_URL" "$BASE/dl/umu.tar" "$UMU_SHA"
+  if ! marked "$BASE/umu.sha256" "$UMU_SHA" || [ ! -s "$BASE/umu/umu-run" ]; then
+    say "unpacking umu-launcher"
+    rm -rf "$BASE/umu.sha256" "$BASE/umu.new"; mkdir -p "$BASE/umu.new"
+    tar -xf "$BASE/dl/umu.tar" -C "$BASE/umu.new"
+    rm -rf "$BASE/umu"; mv "$BASE/umu.new/umu" "$BASE/umu"; rm -rf "$BASE/umu.new"
+    echo "$UMU_SHA" > "$BASE/umu.sha256"
+  fi
+  if ! marked "$BASE/proton.sha256" "$GE_SHA" || [ -z "$(find "$BASE/proton" -mindepth 1 -maxdepth 1 -type d -name 'GE-Proton*' 2>/dev/null)" ]; then
+    say "unpacking GE-Proton"
+    rm -rf "$BASE/proton.sha256" "$BASE/proton.new"; mkdir -p "$BASE/proton.new"
+    tar -xzf "$BASE/dl/ge.tar.gz" -C "$BASE/proton.new"
+    rm -rf "$BASE/proton"; mv "$BASE/proton.new" "$BASE/proton"
+    echo "$GE_SHA" > "$BASE/proton.sha256"
+  fi
+}
+
+setup() {
+  lang=${BATTLENET_LANG:-$(conf BATTLENET_LANG enUS)}
+  [[ $lang =~ ^[a-z]{2}[A-Z]{2}$ ]] || die "BATTLENET_LANG must look like enUS, not '$lang'"
+  tools; env_umu
+  if [ ! -f "$WINEPREFIX/system.reg" ]; then
+    say "creating the Wine prefix (the first time umu also downloads its runtime)"; umu wineboot -u
+  fi
+  cfg="$WINEPREFIX/drive_c/users/steamuser/AppData/Roaming/Battle.net"
+  mkdir -p "$cfg"
+  [ -f "$cfg/Battle.net.config" ] || cat > "$cfg/Battle.net.config" <<'CFG'
+{"Client": {"GameLaunchWindowBehavior": "2", "HardwareAcceleration": "false", "Sound": {"Enabled": "false"}, "Streaming": {"StreamingEnabled": "false"}}}
+CFG
+  if [ -f "$APP" ]; then say "Battle.net is already installed"; return 0; fi
+  # Blizzard's installer changes often, so there is no checksum to pin: fetched anew each time, over HTTPS only (redirects too), and it
+  # must be a Windows program
+  exe="$BASE/dl/Battle.net-Setup.exe"
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$exe.part" "$SETUP_URL"
+  if [ "$(head -c 2 "$exe.part")" != MZ ]; then
+    rm -f "$exe.part"
+    die "Blizzard's installer download is not a Windows program: nothing was run"
+  fi
+  mv "$exe.part" "$exe"
+  say "running Blizzard's installer"
+  umu "$exe" --lang="$lang" --installpath='C:\Program Files (x86)\Battle.net'
+}
+
+run() {
+  [ -f "$APP" ] || die "Battle.net is not installed: run 'battlenet setup' first"
+  env_umu
+  [ -n "$PROTONPATH" ] && [ -f "$BASE/umu/umu-run" ] || die "GE-Proton or umu-launcher is missing: run 'battlenet setup' again"
+  exec >"$BASE/run.log" 2>&1
+  say "starting Battle.net"
+  # --in-process-gpu: without it the login window came up blank (BATTLENET.md, "Known limits")
+  exec python3 "$BASE/umu/umu-run" "$APP" --in-process-gpu
+}
+
+case "${1:-}" in
+  setup) setup ;;
+  run) run ;;
+  *) echo "usage: battlenet setup | run" >&2; exit 2 ;;
+esac

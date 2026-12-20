@@ -1,0 +1,26 @@
+{
+  "level_none": [
+    "nada",
+    "ninguno",
+    "ninguna",
+    "nunca"
+  ],
+  "level_usage": [
+    "uso"
+  ],
+  "level_all": [
+    "todo",
+    "todos"
+  ],
+  "private": [
+    "privado",
+    "privada"
+  ],
+  "data": [
+    "compartir",
+    "datos"
+  ],
+  "note": [
+    "nota"
+  ]
+}

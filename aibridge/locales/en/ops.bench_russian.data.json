@@ -1,0 +1,12 @@
+{
+  "prompts": [
+    "Hi! How are you? What's new?",
+    "Explain in simple words how a CV differs from a portfolio for an illustrator. Two or three paragraphs.",
+    "Here is a job posting in English: \"We are looking for a freelance 2D character artist to create cartoon monsters for a grid-based battle game. Remote, about 150 hours, $3,500-$5,000. Portfolio required.\" Retell it in four points: tasks, conditions, pay, what is needed to apply.",
+    "Write a short polite letter to the employer applying for this job (2D illustrator, five years of experience, portfolio at a link).",
+    "Translate from Spanish: \"Thank you for your message, I will write to you tomorrow with the project news and the photos of the work.\"",
+    "Make a list of six steps to prepare for an interview for a remote job.",
+    "Check the text and fix the mistakes: \"Yesterday I go to the shop and buyed bread, milk and also eggs, because at home was nothing.\"",
+    "Tell in five or six sentences how publishing a site on Cloudflare Pages works, in simple words."
+  ]
+}

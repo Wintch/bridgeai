@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "about": "Skill packs (2026-11-06). Everything here is English; titles, abouts and phrases of other languages are in locales/<tag>/skill_packs.data.json. 'base' is always on. Every other pack is off for a new stack and is switched on by the person (/settings packs on NAME) or by the operator. A skill that is in no pack (one the agent or the person made) is never touched. A skill in several packs stays on while any of them is on. hermes-agent can never be switched off (Hermes refuses).",
+  "retired": ["claude-design", "docx", "xlsx", "powerpoint", "ascii-art", "ascii-branding"],
+  "retired_why": "Off everywhere, files kept. claude-design: superseded by frontend-design. docx, xlsx, powerpoint: left on old stacks by an earlier Hermes, superseded by microsoft-office (office pack). airtable, notion are not retired: they are in the office pack (opt-in, each needs the person's own token). ascii-art, ascii-branding: never loaded in 30 days; pictures go through gateway image (SOUL), a fallback drawing is Pillow.",
+  "renamed": {"servidores": "sysadmin", "equipo": "team", "edicion": "editing", "mundo": "world", "revista": "digest", "creativo": "creative", "empleo": "jobs", "presupuesto": "budget", "oficina": "office", "investigacion": "research", "programacion": "programming", "codigos": "qr", "seguridad": "security", "electricidad": "electricity", "vehiculos": "vehicles", "sitio": "website", "ocio": "idle", "difusion": "broadcast", "maquinas": "machines", "lugar": "place"},
+  "base": {
+    "title": "Base",
+    "about": "browsing the internet, YouTube, speech to text, simple lookups and what the bot needs to work",
+    "skills": [
+      "hermes-agent", "untrusted-content", "project-workspace", "cron-policy", "hub", "web-interface", "job-notify",
+      "browser-exec", "blocked-page-recovery",
+      "downloads", "youtube-content",
+      "audio-transcription",
+      "live-data", "maps"
+    ]
+  },
+  "packs": {
+    "editing": {
+      "title": "Media editing",
+      "about": "edit and convert video, audio and images (ffmpeg, GPU, DaVinci Resolve, EffectCraft), understand a video, identify songs",
+      "skills": ["video-processing", "video-understanding", "audio-identify", "media-bench", "gpu-transcode", "image-upscale", "datamosh", "davinci-resolve", "effectcraft"],
+      "hints": ["\\bffmpeg\\b", "davinci", "edit (the |a |this |my )?(video|audio|clip)", "trim (the |a |this )?video"]
+    },
+    "world": {
+      "title": "World",
+      "about": "places and maps, weather and live data, recognise the song that is playing; later, an interpreter between languages (maps and weather are always included)",
+      "skills": ["audio-identify"]
+    },
+    "digest": {
+      "title": "Magazine",
+      "about": "follow Telegram channels, blogs and news, and get a magazine every morning with the important things first (YouTube later)",
+      "skills": ["revista"],
+      "hints": ["news digest"]
+    },
+    "creative": {
+      "title": "Images and design",
+      "about": "generate images and short videos, infographics, diagrams, animations, music and GIFs",
+      "skills": ["image-requests", "video-generation", "gif-search", "songsee", "ascii-video", "baoyu-infographic", "design-md", "humanizer", "manim-video", "p5js", "popular-web-designs", "songwriting-and-ai-music", "architecture-diagram", "frontend-design", "design-guide"],
+      "hints": ["generate (an? )?(image|picture|logo|gif|song)", "draw me"]
+    },
+    "jobs": {
+      "title": "Job search",
+      "about": "search and evaluate job ads, adapt the CV (read and create PDF), follow applications",
+      "skills": ["job-search", "job-portal-scraping", "pdf"],
+      "hints": ["\\bcv\\b", "job (search|offers?|ads?|hunting)", "\\bresume\\b"]
+    },
+    "budget": {
+      "title": "Budget and prices",
+      "about": "taxes, utilities, everyday expenses in Argentina and price tracking",
+      "skills": ["budget", "product-price-monitor"],
+      "hints": ["monthly budget", "\\btaxes\\b"]
+    },
+    "office": {
+      "title": "Documents and office",
+      "about": "PDF, Word, Excel, PowerPoint, meetings, email, Google Workspace, Box, Obsidian, Notion, Airtable",
+      "skills": ["pdf", "microsoft-office", "document-to-action-items", "meeting-action-items", "weekly-review-planning", "teams-meeting-pipeline", "google-workspace", "box", "obsidian", "email-inbox-triage", "himalaya", "notion", "airtable"],
+      "hints": ["\\bexcel\\b", "\\.?xlsx\\b", "\\.?docx\\b", "powerpoint", "\\.?pptx\\b", "\\bpdf\\b", "word document", "spreadsheet", "\\bnotion\\.so\\b|\\b(in|from|to|into|my|with) notion\\b", "\\bairtable\\b"]
+    },
+    "research": {
+      "title": "Research",
+      "about": "papers, sourced citations, a personal wiki, tracking competitors and X",
+      "skills": ["arxiv", "grounded-citations", "llm-wiki", "competitor-news-monitor", "xurl"],
+      "hints": ["scientific papers?", "literature review"]
+    },
+    "programming": {
+      "title": "Programming",
+      "about": "coding agents, review, debugging, tests, GitHub",
+      "skills": ["claude-code", "codex", "opencode", "computer-use", "codebase-inspection", "dogfood", "github", "hermes-agent-skill-authoring", "inspecting-hermes-desktop-dom", "node-inspect-debugger", "python-debugpy", "requesting-code-review", "simplify-code", "spike", "systematic-debugging", "test-driven-development"],
+      "hints": ["\\b(python|javascript|typescript|golang)\\b", "github", "pull request", "refactor", "unit tests?", "write (some |the |a )?code", "\\bdebug"]
+    },
+    "qr": {
+      "title": "QR and barcodes",
+      "about": "read and create QR codes and barcodes from photos or videos",
+      "skills": ["codes"],
+      "hints": ["\\bqr\\b", "barcode"]
+    },
+    "security": {
+      "title": "Downloaded file check",
+      "about": "check whether a downloaded .exe, .dll, installer, script or .zip is listed as a known threat (only the hash travels; you need your own free abuse.ch key for the second list)",
+      "skills": ["file-check"],
+      "hints": ["malware", "\\.exe\\b", "is (this|the|that) file safe"],
+      "needs": [{"service": "abusech", "env": "ABUSECH_AUTH_KEY", "optional": true}]
+    },
+    "electricity": {
+      "title": "Electricity: works and installations",
+      "about": "Argentine regulations (AEA 90364, IRAM standards, SRT, power distributors), national materials and manufacturers, how much each cable carries, circuit breaker and residual-current device, cable sizing, voltage drop and protections, distribution boards, buildings, site safety, measurements and commissioning, fault diagnosis and review of a board from a photo",
+      "skills": ["electricidad"],
+      "hints": ["\\bwiring\\b", "circuit breaker"]
+    },
+    "vehicles": {
+      "title": "Vehicles: cars, paperwork and repairs",
+      "about": "traffic law and signs, fines and how to pay less, tolls and TelePASE, compulsory insurance and claims, car papers (registration, ID card, number plates, VTV inspection, driving licence), preparing a trip and crossing into neighbouring countries, maintenance and diagnosis, and repairs of the 1994 boxy VW Gol",
+      "skills": ["vehiculos"],
+      "hints": ["traffic fine", "(parking|speeding) (fine|ticket)", "\\btolls?\\b"]
+    },
+    "website": {
+      "title": "Own website",
+      "about": "edit and publish the person's website (only where it is configured)",
+      "skills": ["website", "frontend-design", "design-guide"]
+    },
+    "sysadmin": {
+      "title": "Sysadmin: your own servers",
+      "about": "check the security of your servers and sites with citable rules (and, later, fix with your confirmation), network diagnosis, the NVIDIA driver of your Linux machine (versions, install, way back), a read-only view of Proxmox where the operator configured it and of your Zabbix monitoring (with your own read-only token)",
+      "skills": ["sysadmin", "network-diagnostics", "proxmox", "nvidia-driver"],
+      "needs": [{"service": "zabbix", "env": "ZABBIX_TOKEN", "optional": true}]
+    },
+    "team": {
+      "title": "Bot team: tasks between them",
+      "about": "leave a task for another of your bots (or for you) on a Gitea board and see the ones left for you (only where the operator configured the board)",
+      "skills": ["tareas"],
+      "gateway_config": ["tasks", "tareas"]
+    },
+    "idle": {
+      "title": "Idle-time work",
+      "about": "queue sketches, tests and variants to be made in idle time, one small unit at a time, never interrupting anyone; the person is told once what was done (only where the operator turned it on for the stack)",
+      "skills": ["ocio"]
+    },
+    "broadcast": {
+      "title": "Broadcast: your channel",
+      "about": "prepare the posts of your Telegram channel: the bot drafts, you approve from your chat and only then it is published (only where the operator configured the channel)",
+      "skills": ["canal"],
+      "gateway_config": "canal"
+    },
+    "machines": {
+      "title": "Remote machines",
+      "about": "power on, look at and enter a remote machine with credit (only where the operator gave you an account)",
+      "skills": ["machines"],
+      "gateway_config": "maquinas"
+    },
+    "place": {
+      "title": "Game PC",
+      "about": "run a game on your own streaming PC by name, see when it is ready to enter, freeze or switch it off (only where the operator gave you one)",
+      "skills": ["lugar"],
+      "gateway_config": "lugares"
+    }
+  }
+}

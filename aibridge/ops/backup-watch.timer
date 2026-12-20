@@ -1,0 +1,9 @@
+[Unit]
+Description=Fallback for the backup check: backup-stacks.service starts it right after a good backup; at 06:00 it runs only if that did not happen
+
+[Timer]
+OnCalendar=*-*-* 06:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

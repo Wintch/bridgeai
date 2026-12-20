@@ -1,0 +1,20 @@
+{
+  "cases": [
+    [
+      "Listo, ya lo mandé.",
+      1
+    ],
+    [
+      "Terminé de renderizar el video. Lo subí a la carpeta compartida. Avisame si querés que lo revise.",
+      3
+    ],
+    [
+      "Sí. No. Tal vez. Bueno, ahora te explico todo el asunto con calma.",
+      1
+    ],
+    [
+      "Versión 3.5 lista. El precio es $4.50 por mes.",
+      1
+    ]
+  ]
+}

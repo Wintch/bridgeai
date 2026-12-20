@@ -1,0 +1,12 @@
+# Least privilege for a guest: same as stacks/nonroot.override.yml for its only service (a guest has no web container). Added when
+# guests/<name>/nonroot exists (ops/stack_nonroot.sh on guest:<name>); 10001 is AGENT_UID of Dockerfile.hermes-agent.
+services:
+  hermes:
+    user: "10001:10001"
+    # Shared group: with STACK_SHARED_GID in the stack's .env the agent is also in that group, and AGENT_UMASK (007) makes what it
+    # writes group-writable (start_hermes.sh switches to it right before Hermes starts; its own secrets keep 077). Without them: 10001 only, 077.
+    group_add:
+      - "${STACK_SHARED_GID:-10001}"
+    environment:
+      AGENT_UMASK: "${AGENT_UMASK:-}"
+      HOME: /root   # Docker sets HOME from /etc/passwd; the image names the uid (hermes-agent) with /root, this keeps it right on older images

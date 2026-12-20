@@ -1,0 +1,40 @@
+{
+  "_why": "Power budget of the machines on one supply (a UPS or voltage stabilizer). Every watt here is an example ESTIMATE: put your machines' figures, or a meter's readings. budget_w is the W the supply is rated for (when its label gives only VA, VA x 0.6 is a cautious figure: 600 for 1000 VA).",
+  "budget_w": 600,
+  "margin": 0.85,
+  "release": 0.75,
+  "interval_s": 20,
+  "reserve_s": 180,
+  "port": 8795,
+  "extra_w": 30,
+  "estado_url": "http://<wake service LAN address>:8090/estado",
+  "despertar_url": "http://<wake service LAN address>:8090/despertar",
+  "machines": {
+    "hv1": {
+      "always": true,
+      "idle_w": 35
+    },
+    "hv2": {
+      "always": true,
+      "idle_w": 80
+    },
+    "hv4": {
+      "idle_w": 35,
+      "load_w": 60,
+      "asleep_w": 3
+    },
+    "accel1": {
+      "idle_w": 70,
+      "load_w": 350,
+      "asleep_w": 3,
+      "gpu_idle_w": 17,
+      "busy_w": 60,
+      "gate": {
+        "url": "http://<accel1-lan-ip>:8700",
+        "power_token_file": "accel1-power.token"
+      }
+    }
+  },
+  "_urls": "The wake service may listen only on its LAN address: with 127.0.0.1 every machine reads as unknown, is counted at its load and the budget can hold at once, at start.",
+  "_unknown": "A machine the wake service does not know is counted at its load_w (the safe side): leave it out until the wake service has it, or a machine that is off adds watts that do not exist."
+}

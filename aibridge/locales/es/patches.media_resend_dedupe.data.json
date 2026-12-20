@@ -1,0 +1,11 @@
+{
+  "resend": [
+    "de nuevo",
+    "otra vez",
+    "nuevamente",
+    "reenvi",
+    "reenví",
+    "mand[aá]\\w* (de nuevo|otra)",
+    "volv[eé]\\w* a mandar"
+  ]
+}

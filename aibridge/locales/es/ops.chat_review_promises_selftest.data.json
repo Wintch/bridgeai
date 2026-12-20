@@ -1,0 +1,88 @@
+{
+  "names": [
+    "te aviso",
+    "aviso cuando",
+    "te escribo",
+    "te mando"
+  ],
+  "will_tell": [
+    "Dale, te aviso.",
+    "Te avisaré mañana",
+    "te voy a avisar"
+  ],
+  "tell_when": [
+    "Aviso cuando termine",
+    "te aviso cuando llegues"
+  ],
+  "later": [
+    "te escribo a las 18",
+    "te mando el resumen cuando termine",
+    "Te mando el archivo:",
+    "te escribo el código abajo"
+  ],
+  "plain": [
+    "El clima hoy: 24 grados.",
+    "Aviso: el archivo es grande"
+  ],
+  "backed": [
+    "gateway aviso llegada \"Plaza\" --radio 800",
+    "gateway aviso en 20m 'pizza'",
+    "gateway avisar fin x --pid 3"
+  ],
+  "not_backed": [
+    "gateway aviso lista",
+    "gateway aviso borrar v1"
+  ],
+  "agenda": "gateway agenda add recordatorio \"0 9 * * *\" --param text=x",
+  "ask": "avisame cuando llegue a Plaza SECRETO",
+  "ask_command": "gateway aviso llegada \"Plaza SECRETO\" --radio 800",
+  "ask_result": "✅ Aviso v1",
+  "promise": "Listo, te aviso cuando estés cerca (aviso v1).",
+  "ask2": "y a las 18 recordame algo SECRETO",
+  "promise2": "Dale, te escribo a las 18 con eso.",
+  "thanks": "gracias",
+  "end_command": "gateway aviso fin 'x' --pid 4",
+  "welcome": "De nada.",
+  "offers": [
+    "¿Te aviso cuando termine?",
+    "¿Querés que mire, o te aviso mañana?",
+    "Si querés, te aviso cuando termine.",
+    "Ahora no te aviso solo."
+  ],
+  "question_apart": [
+    "Te aviso cuando termine, ¿dale?",
+    "Te aviso cuando termine, ok?",
+    "¿Algo más? Te aviso cuando llegues."
+  ],
+  "with_when": [
+    "Cuando pase lo del banco, te digo.",
+    "Te cuento apenas termine"
+  ],
+  "when_names": [
+    "te digo"
+  ],
+  "plain_talk": [
+    "Te digo la verdad: hace frío.",
+    "Escribime cuando estés cerca y te digo cuánto falta.",
+    "Cuando quieras te cuento más.",
+    "Cuando me pases el archivo te digo qué tiene."
+  ],
+  "download": "bajalo",
+  "started": "Ya arrancó.",
+  "how_going": "¿cómo va?",
+  "still_running": "Sigue bajando, te aviso cuando termine.",
+  "other_question": "y el colectivo?",
+  "on_arrival": "Te aviso cuando llegues.",
+  "finished": "Terminó.",
+  "download_another": "bajá otro",
+  "on_end": "Te aviso cuando termine.",
+  "desktop_backed": [
+    "gateway escritorio abrir",
+    "gateway escritorio mi-lugar arrancar"
+  ],
+  "desktop_not_backed": [
+    "gateway escritorio estado",
+    "gateway escritorio cerrar",
+    "gateway escritorio mi-lugar mantener"
+  ]
+}

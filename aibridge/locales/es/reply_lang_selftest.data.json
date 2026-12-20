@@ -1,0 +1,59 @@
+{
+  "register_cases": [
+    [
+      "che, ¿me podés buscar vuelos? decime los precios",
+      "vos"
+    ],
+    [
+      "mirá esta foto y fijate qué ves",
+      "vos"
+    ],
+    [
+      "queres que lo hagamos mañana? tenes tiempo?",
+      "vos"
+    ],
+    [
+      "vos sos un genio",
+      "vos"
+    ],
+    [
+      "¿puedes buscarme vuelos? dime los precios",
+      "tu"
+    ],
+    [
+      "tú eres un genio, ¿quieres ayudarme?",
+      "tu"
+    ],
+    [
+      "estás ahí? mandame el archivo",
+      null
+    ],
+    [
+      "haces el informe para el mes que viene",
+      null
+    ],
+    [
+      "Tomás llegó después del inglés",
+      null
+    ]
+  ],
+  "es_with_terms": "Ya configuré el pipeline, el endpoint y el timeout. Después de reiniciar el container vamos a probar el deploy otra vez con el mismo token, pero ahora sin el cache, porque creo que ahí estaba el problema.",
+  "unclosed_fence": "Mirá esto:\n```\n",
+  "klingon_hello": "[reply in Klingon] hola",
+  "what_do_you_see": "¿Qué ves en esta imagen?",
+  "history_help": "hola, ¿me podés ayudar con esto que no entiendo para nada?",
+  "history_work": "sí, es para el trabajo de mañana y no sé por dónde empezar",
+  "turn_vos": "[Sat 2026-11-24 01:44:00 -03] ¿me podés ayudar con esto?",
+  "turn_tu": "[Sat 2026-11-24 01:46:00 -03] ¿puedes ayudarme?",
+  "ok_go": "ok dale",
+  "thanks": "gracias",
+  "can_you_tell_me": "¿puedes decirme?",
+  "hello": "hola",
+  "reply": "Listo, ya revisé el estado de los trabajos. El primero terminó bien y el segundo todavía está en la cola, así que voy a esperar a que termine antes de lanzar el siguiente. Si querés, después te muestro cómo quedó el resultado.",
+  "reply_voseo": "Tenés razón, acá hay un problema con el formato. Ahora lo arreglo y te cuento cuando esté listo, porque no quiero que pierdas más tiempo.",
+  "spanish_paths": " /workdir/descargas/el_video_para_los_amigos.mp4 https://ejemplo.com/la/pagina/que/dice/todo MEDIA:/workdir/y_otra_cosa.mp4",
+  "register_line": "Register: this person writes Rioplatense Spanish with voseo. In Spanish use vos forms all through the reply (vos querés, podés, tenés, sos, mirá, decime), never tú forms (quieres, puedes, tienes, eres, mira, dime).",
+  "short_reply": "Listo, ya está.",
+  "tagged_tell_me": "[2026-11-17 20:00:00] decime [reply in Spanish]",
+  "tagged_tell_me_turn": "[Sat 2026-11-24 01:44:00 -03] [reply in Spanish] decime"
+}

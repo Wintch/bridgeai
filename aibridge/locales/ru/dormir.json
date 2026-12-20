@@ -1,0 +1,18 @@
+{
+  "Done, I cancelled the shutdown.": "Готово, выключение отменено.",
+  "I stopped {n} job(s):\n{list}\nTo carry on with the subtitles: /jobs resume": "Остановлено задач: {n}\n{list}\nЧтобы продолжить субтитры: /jobs resume",
+  "Pending shutdown: {mode}": "Ожидается выключение: {mode}",
+  "Request received. I close this turn and, when the container is really off (up to 1 minute), I write you «💤 Dreaming»: that will be my last message.": "Запрос принят. Я заканчиваю этот ответ и, когда контейнер действительно выключится (до 1 минуты), напишу вам «💤 Вижу сны»: это будет моё последнее сообщение.",
+  "Request received: I carry on with what is running and, when it ends and the container is off, I write you «💤 Dreaming».": "Запрос принят: я продолжаю то, что выполняется, и когда всё закончится и контейнер выключится, напишу вам «💤 Вижу сны».",
+  "Request received: nothing is running; I write you «💤 Dreaming» when I am off (up to 1 minute).": "Запрос принят: сейчас ничего не выполняется; напишу вам «💤 Вижу сны», когда выключусь (до 1 минуты).",
+  "There was no shutdown pending.": "Запроса на выключение не было.",
+  "There was nothing to stop.": "Останавливать было нечего.",
+  "Work is in progress, I am not shutting down yet:\n{list}\n\n/sleep now — I cut everything and go to sleep\n/sleep later — I go to sleep when it ends\n/jobs stop — I only stop the downloads and stay awake": "Идёт работа, пока не выключаюсь:\n{list}\n\n/sleep now — всё прервать и уснуть\n/sleep later — уснуть, когда закончится\n/jobs stop — только остановить загрузки, я остаюсь включённым",
+  "nothing running": "сейчас ничего не выполняется",
+  "process {pid}: {command}": "процесс {pid}: {command}",
+  "shutdown mode|now": "сейчас",
+  "shutdown mode|when the work ends": "когда закончится работа",
+  "{n} job(s) registered in {dir} (end notices pending)": "зарегистрированных задач в {dir}: {n} (уведомления о завершении ещё не отправлены)",
+  "{n} running job(s) are cut: the subtitles resume with /jobs resume.": "Будет прервано задач: {n}. Субтитры продолжаются командой /jobs resume.",
+  "💤 Dreaming": "💤 Вижу сны"
+}

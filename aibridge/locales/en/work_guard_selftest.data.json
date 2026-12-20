@@ -1,0 +1,28 @@
+{
+  "no_claim": [
+    "If you want, I will generate them now."
+  ],
+  "es_claims": [
+    "I will generate the 5 pictures."
+  ],
+  "third_party": [
+    "Your application is in progress."
+  ],
+  "hello": "hello",
+  "incident": "The 5 pictures are being generated, I will send them as soon as they are ready.",
+  "pictures_word": "pictures",
+  "sent_it": "I already sent it.",
+  "sent_it_ru": "I already sent you the file.",
+  "sent_a_while_ago": "Yes, I sent them a while ago, they are above.",
+  "mailed_it": "I mailed it to you on Tuesday",
+  "images_coming_ru": "The pictures are being generated, I will send them as soon as they are ready.",
+  "images_coming_ru_nl": "The pictures are being generated, I will send them as soon as they are ready.\n\n",
+  "will_make_five_ru": "I will make 5 pictures now.",
+  "will_make_five_ru_nl": "I will make 5 pictures now.\n\n",
+  "claim_with_link": "The photos are being generated, you will see them at http://gitea:3000/x in a while.",
+  "and_another": "another",
+  "lines": [
+    "⚠️ No job is running: I have not made it yet.",
+    "⚠️ There are queued jobs that have not started: I have not made it yet."
+  ]
+}

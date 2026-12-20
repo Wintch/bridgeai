@@ -1,0 +1,29 @@
+{
+ "chat": {
+  "message": "Respondé solo: ok"
+ },
+ "long_ctx": {
+  "generate": {
+   "plant": "código de control: 4719",
+   "question": "¿Cuál es el código de control? Respondé solo el número."
+  }
+ },
+ "document": {
+  "message": "Escribí un documento corto en Markdown con 3 secciones sobre el reciclaje y mandámelo como archivo"
+ },
+ "image_fast": {
+  "message": "Hacé una imagen rápida (fast): una taza roja sobre una mesa de madera"
+ },
+ "upscale": {
+  "message": "Ampliá x4 esa imagen"
+ },
+ "video2": {
+  "message": "Hacé un video de 2 segundos: olas en una playa"
+ },
+ "vidpost": {
+  "message": "Mejorá ese video a 48 fps"
+ },
+ "transcode": {
+  "message": "Pasá ese video a 720p webm"
+ }
+}

@@ -1,0 +1,8 @@
+{
+  "slowed": "slowed down",
+  "failed_1": "it failed (code 1)",
+  "backlog_failed_1": "subtitle backlog failed (code 1)",
+  "cannot_run": "I could not run subs-fetch",
+  "not_down_25": "has not gone down for 25 h",
+  "missing": "{n} videos are missing"
+}

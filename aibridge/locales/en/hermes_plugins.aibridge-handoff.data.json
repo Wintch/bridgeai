@@ -1,0 +1,13 @@
+{
+  "announce": [
+    "\\b(?:launching|relaunching|starting|next i(?:'ll| will))\\b"
+  ],
+  "generic_words": [
+    "clip",
+    "video",
+    "image",
+    "audio",
+    "job",
+    "the"
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "_comment": "Copy to ~/.config/bridgeai/projects.json on the operator's workstation (private: it names local paths). ops/project_publish.py packs each project's last commit on \"ref\" (+ the untracked system files in \"extra\") and ops/project_sync.py installs it in stacks/<stack>/workdir/<dest> on the VM. \"protect\": regexes of the person's own layer (the project's .gitignore'd files; the tracked .gitkeep, templates and batch scripts beside them are system files), never written (also refused if a release carries them). \"keep_local\": files the stack replaces with its own version (the Docker-free cops). A project with \"gitea\" instead of \"src\"/\"ref\" is read from that Gitea branch into the publisher's own repository; with \"approved_by\" + \"approved_from\" only what that login approved in pull requests goes out, and \"extra\" is not allowed (ops/project_gitea.py).",
+  "vm": "aibridge@<docker-host-ip>",
+  "projects": {
+    "project-a": {
+      "src": "<path-to-project-checkout>",
+      "ref": "main",
+      "extra": [
+        "modes/watch.md",
+        "package-lock.json"
+      ],
+      "dest": "project-a",
+      "stacks": [
+        "stack-a",
+        "stack-b"
+      ],
+      "keep_local": [
+        "cops"
+      ],
+      "protect": [
+        "^cv\\.md$",
+        "^article-digest\\.md$",
+        "^portals\\.yml$",
+        "^config/(profile\\.yml|cv-facts\\.json|plugins\\.yml|local-paths\\.txt)$",
+        "^modes/_(profile|brief|custom)\\.md$",
+        "^(data|reports|output|jds|local|interview-prep|batch/logs|batch/tracker-additions)/(?!(.*/)?\\.gitkeep$)(?!sessions/README\\.md$)",
+        "^\\.career-ops-data$"
+      ],
+      "aportes": "<path-for-contributions-back>"
+    },
+    "project-b": {
+      "gitea": {
+        "url": "http://<gitea-ip>:3000",
+        "repo": "<owner>/project-b",
+        "branch": "release",
+        "token_file": "~/.config/bridgeai/project-b.token",
+        "approved_by": "<gitea-login>",
+        "approved_from": "<full-40-character-commit-id-accepted-as-the-starting-point>"
+      },
+      "dest": "project-b",
+      "stacks": [
+        "stack-a"
+      ],
+      "protect": [
+        "^\\.env$",
+        "^data/"
+      ]
+    }
+  }
+}

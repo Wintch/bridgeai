@@ -1,0 +1,49 @@
+{
+  "bad": "incorrectos",
+  "label_user": "Usuario",
+  "label_pass": "Clave",
+  "off": "apagado",
+  "on": "Encender",
+  "enter": "Entrar al escritorio",
+  "keep": "Mantener",
+  "close": "Apagar el escritorio",
+  "compiling": "compilando shaders",
+  "shader_update": "Call of Duty: World at War actualizó: compilando shaders, ~2 min",
+  "shader_paused": "El juego: compilando shaders, en pausa",
+  "shader_escaped": "&lt;script&gt;x&lt;/script&gt;: compilando shaders, ~1 min",
+  "playing": "Jugando ahora",
+  "steps": "Paso a paso",
+  "copy": "Copiar y pegar",
+  "play_title": "Para jugar",
+  "play_moonlight": "Moonlight también anda bien",
+  "play_web": "sin instalar nada",
+  "check_title": "Revisá tu equipo una vez",
+  "decoder": [
+    "Blanco",
+    "Amarillo"
+  ],
+  "bad_mouse": [
+    "mouse anda peor",
+    "arregla el mouse"
+  ],
+  "bad_smooth": [
+    "más parejo",
+    "arregla el mouse"
+  ],
+  "machine_now": "La máquina ahora",
+  "full": "A tope",
+  "open_two": "Escritorios abiertos: 2",
+  "last_time": "Última vez",
+  "never": "Todavía no",
+  "on_modern": "Encender con XFCE moderno",
+  "ready_in": "Listo en unos",
+  "starting": "Encendiendo",
+  "too_many": "Demasiados",
+  "more_names": "y 4 más",
+  "nobody": "nadie por ahora",
+  "power": "Las máquinas están al límite de consumo eléctrico: tu escritorio se abre apenas haya lugar (suele ser cuestión de minutos).",
+  "welcome_title": "Bienvenido",
+  "maint_title": "Mantenimiento",
+  "maint_text": "Estamos mudando los escritorios a un disco nuevo. Vuelven en unos minutos; tus archivos están a salvo.",
+  "maint_also": "Mantenimiento: estamos mudando los escritorios a un disco nuevo. Vuelven en unos minutos; tus archivos están a salvo."
+}

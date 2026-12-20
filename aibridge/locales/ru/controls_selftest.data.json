@@ -1,0 +1,176 @@
+{
+  "publishing": "Публикую",
+  "confirmer": "ПОДТВЕРЖДЕНИЙ",
+  "help_all": "all — всё сохранённое",
+  "help_title": "Управление",
+  "late_word": "позже",
+  "pack_on_word": "включить",
+  "full_manual": "полный",
+  "production_no": [
+    "нет",
+    "отмена"
+  ],
+  "jobs_all": [
+    "все",
+    "всё"
+  ],
+  "sleep": [
+    [
+      "сейчас",
+      "--igual"
+    ],
+    [
+      "потом",
+      "--cuando-termine"
+    ],
+    [
+      "позже",
+      "--cuando-termine"
+    ],
+    [
+      "отмена",
+      "--cancelar"
+    ]
+  ],
+  "jobs_verbs": [
+    [
+      "стоп",
+      "stop"
+    ],
+    [
+      "остановить",
+      "stop"
+    ],
+    [
+      "продолжить",
+      "resume"
+    ]
+  ],
+  "settings": [
+    [
+      "слушать en",
+      [
+        "gateway",
+        "pref",
+        "stt",
+        "en"
+      ]
+    ],
+    [
+      "превью по запросу",
+      [
+        "gateway",
+        "pref",
+        "vista",
+        "по",
+        "запросу"
+      ]
+    ],
+    [
+      "отзыв всё",
+      [
+        "opinion",
+        "compartir",
+        "всё"
+      ]
+    ]
+  ],
+  "settings_verbs": [
+    [
+      "язык ru",
+      [
+        "gateway",
+        "pref",
+        "lang",
+        "ru"
+      ]
+    ],
+    [
+      "голос",
+      [
+        "gateway",
+        "pref",
+        "voice"
+      ]
+    ],
+    [
+      "слух",
+      [
+        "gateway",
+        "pref",
+        "stt"
+      ]
+    ],
+    [
+      "уведомления",
+      [
+        "gateway",
+        "pref",
+        "avisos"
+      ]
+    ],
+    [
+      "отзывы",
+      [
+        "opinion",
+        "compartir"
+      ]
+    ],
+    [
+      "данные",
+      [
+        "opinion",
+        "compartir"
+      ]
+    ],
+    [
+      "пакеты",
+      [
+        "paquetes",
+        "list"
+      ]
+    ]
+  ],
+  "packs": [
+    [
+      "packs да work",
+      [
+        "paquetes",
+        "on",
+        "work"
+      ]
+    ],
+    [
+      "packs work нет",
+      [
+        "paquetes",
+        "off",
+        "work"
+      ]
+    ],
+    [
+      "packs вкл work",
+      [
+        "paquetes",
+        "on",
+        "work"
+      ]
+    ],
+    [
+      "packs выкл work",
+      [
+        "paquetes",
+        "off",
+        "work"
+      ]
+    ],
+    [
+      "packs выключить work",
+      [
+        "paquetes",
+        "off",
+        "work"
+      ]
+    ]
+  ]
+}

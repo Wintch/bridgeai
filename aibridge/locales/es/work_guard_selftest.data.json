@@ -1,0 +1,38 @@
+{
+  "no_claim": [
+    "Acá está: MEDIA:/workdir/x.png\nYa te la mandé.",
+    "Si querés, te las genero ahora.",
+    "¿Querés que las genere?",
+    "Así se ve:\n```\nse están generando\n```",
+    "Te dejo el borrador: «ya te las mandé».",
+    "> Las fotos se están generando",
+    "🔒 Para esto haría falta la nube: se están generando.",
+    "⚓ Modo submarino: se están generando.",
+    "Hola, ¿cómo estás?"
+  ],
+  "es_claims": [
+    "Voy a generar las 5 imágenes.",
+    "¡Perfecto! Voy a generar las 5 imágenes con esos estilos.",
+    "Ahora genero las 5 imágenes.",
+    "Generando las 5 imágenes...",
+    "Se están generando, avisame si querés cambios."
+  ],
+  "third_party": [
+    "Tu solicitud de empleo está en proceso según la empresa.",
+    "Tu CV está en proceso de revisión por el reclutador.",
+    "Esta tarea está en cola en Jenkins desde ayer.",
+    "El correo ya fue enviado por el banco el martes."
+  ],
+  "hello": "hola",
+  "incident": "Las 5 imágenes se están generando, te las mando en cuanto estén.",
+  "pictures_word": "imágenes",
+  "sent_it": "Ya te la mandé.",
+  "sent_a_while_ago": "Sí, ya te las mandé hace un rato, están arriba.",
+  "mailed_it": "Ya te lo mandé por mail el martes",
+  "claim_with_link": "Las fotos se están generando, las vas a ver en http://gitea:3000/x en un rato.",
+  "and_another": "otra",
+  "lines": [
+    "⚠️ No hay ningún trabajo en marcha: todavía no lo generé.",
+    "⚠️ Hay trabajos en cola que todavía no arrancaron: no lo generé aún."
+  ]
+}

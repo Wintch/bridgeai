@@ -1,0 +1,263 @@
+{
+  "asks_cloud": [
+    [
+      "use the cloud",
+      true
+    ],
+    [
+      "don't use the cloud",
+      false
+    ]
+  ],
+  "consent_replies": [
+    [
+      "yes",
+      null,
+      "yes",
+      true
+    ]
+  ],
+  "declines": [
+    [
+      "no",
+      null,
+      "no",
+      true
+    ]
+  ],
+  "clear_yes": [
+    [
+      "yes, do it",
+      true
+    ]
+  ],
+  "scrub_words": [
+    [
+      "wo한어rd",
+      "word"
+    ]
+  ],
+  "scrub_spaced": [
+    [
+      "This is 部分 the rate",
+      "This is the rate"
+    ]
+  ],
+  "scrub_keeps": [
+    "He asked «哪些» yesterday"
+  ],
+  "scrub_chunks": [
+    [
+      [
+        "We ",
+        "지금",
+        " go"
+      ],
+      "We go"
+    ]
+  ],
+  "complaints": [
+    [
+      "did you check the link",
+      "check"
+    ]
+  ],
+  "dead_pages": [
+    [
+      "This site can't be reached",
+      true
+    ]
+  ],
+  "prompt_body": "your PC is not answering.\nIt would be sent to X: the whole conversation.\nShall I send it?",
+  "long_script": "[Mon 2026-10-12 10:00:00 -03] write me a long script",
+  "how_are_you": "hi, how are you?",
+  "hello": "hello",
+  "use_cloud": "use the cloud",
+  "no_dont_use_cloud": "No, don't use the cloud",
+  "yes": "yes",
+  "mark_ready": "🔒 ready?",
+  "ok_always": "ok, always",
+  "image_1": "look at picture 1",
+  "image_2": "look at picture 2",
+  "image_3": "look at picture 3",
+  "image_4": "look at picture 4",
+  "look": "look",
+  "go_on": "continue",
+  "privet": "hi",
+  "passed": "passed",
+  "other_thing_time": "another thing: what time is it",
+  "russian_go_on": "continue",
+  "answer_two_paragraphs": "\n\nThe answer.\n\nSecond paragraph.",
+  "two_paragraphs": "The answer.\n\nSecond paragraph.",
+  "answer_in_parts_after": "\n\nAn answer in parts.",
+  "answer_in_parts": "An answer in parts.",
+  "replied_to_look": "[Replied-to message saved at: /tmp/a.mp4] look at this",
+  "voice_notice": "[The user sent a voice message: 'v.ogg'. Transcript: hello]",
+  "task": "a task",
+  "tagged_hello": "[reply in Spanish] hello",
+  "updated": "there was an update",
+  "updated_ru": "there was an update",
+  "updated_then_cloud": "there was an update\n\nCLOUD\n\n",
+  "other": "another",
+  "night_summary": "Night summary: 2 offers",
+  "what_happened_clip": "[Mon 2026-11-03 10:00:00 -03] what happened to the clip?",
+  "hello_go_on": "hello, let us go on",
+  "cut_off_ru": "Cut off: clip v7",
+  "other_thing": "another thing",
+  "subagent_task": "a task for the subagent",
+  "answer": "answer",
+  "quoting_text": "text that quotes the cloud line in the middle",
+  "pasted_by_person": "the person pasted it",
+  "profile_block": "\nprofile\n\nConversation started: today",
+  "note_block": "\nnote one\n§\nnote two\n\n",
+  "note_one": "note one",
+  "profile": "profile",
+  "without_memories": "without your memories",
+  "whole_conversation": "the whole conversation",
+  "thanks": "thanks",
+  "stamped_yes_ru": "[Fri 2026-11-20 00:02:46 -03] yes [reply in Russian]\n\n",
+  "yes_ru": "yes",
+  "stamped_yes_go_ru": "[Fri 2026-11-20 00:02:46 -03] yes, go\n\n",
+  "another_long_question": "another long question",
+  "privet_how": "hi, how are you",
+  "reason_and_what": "your PC (the local model) is not answering: the whole conversation, without your memories",
+  "reason_and_what_ru": "your PC (the local model) is not answering: the whole conversation, without your memory notes",
+  "tell_me_something_ru": "Hi, tell me something interesting",
+  "time_in_moscow_ru": "Well, what time is it in Moscow now",
+  "whole_conversation_ru": "the whole conversation",
+  "long_work_topic": "I need help with a long work topic",
+  "other_chat_deadline": "A different chat to try the deadline",
+  "and_now_longer": "and now this other, longer one",
+  "write_long_program": "Write me a long program in Python please",
+  "another_hard_thing": "and another hard thing",
+  "you_asked_for_cloud": "you asked for the cloud",
+  "hello_space": "hello ",
+  "bad_message": "Bad message 12345678901 \"hello my name is John\" sk-x",
+  "tag_ru_use_cloud": "[Sun 2026-11-15 17:22:59 -03] [reply in Russian] hello, use the cloud",
+  "hello_use_cloud": "hello, use the cloud",
+  "and_now_stamped": "[Sun 2026-11-15 17:23:30 -03] [reply in Russian] and now?",
+  "stamped_goodbye": "[Sun 2026-11-15 17:22:59 -03] goodbye",
+  "bracket_note_hello": "[note] hello",
+  "stamped_tag_look": "[Sun 2026-11-15 17:22:59 -03] [reply in Russian] look",
+  "stamped_hello": "[Sun 2026-11-15 17:22:59 -03] hello",
+  "notice_es": "NOTICE",
+  "notice_ru": "UPDATE",
+  "how_it_goes": "hi, how is it going",
+  "tag_en_use_cloud": "[Sun 2026-11-15 17:22:59 -03] [reply in English] hello, use the cloud",
+  "stamped_use_cloud": "[Sun 2026-11-15 17:22:59 -03] hello, use the cloud",
+  "stamped_tag_en_hello": "[Sun 2026-11-15 17:22:59 -03] [reply in English] hello",
+  "stamped_tag_ru_hello": "[Sun 2026-11-15 17:22:59 -03] [reply in Russian] hello",
+  "stamped_tag_en_hello_nov3": "[Mon 2026-11-03 10:00:00 -03] [reply in English] hello",
+  "tag_ru_hello": "[reply in Russian] hello",
+  "hello_tag_ru": "hello [reply in Russian]",
+  "no_key_head": "there is no key of yours yet",
+  "no_key_head_ru": "your key",
+  "one": "one",
+  "two": "two",
+  "one_tag_ru": "one [reply in Russian]",
+  "two_tag_ru": "two [reply in Russian]",
+  "publish_the_web": "hello, how is the site going? I want you to publish it",
+  "publish_the_web_es": "hello, how is the site going? I want you to publish it [reply in Spanish]",
+  "publish_the_web_ru": "hello, how is the site going? I want you to publish it [reply in Russian]",
+  "stamped_tg_hello": "[Mon 2026-11-03 10:00:00 -03] [reply in Russian] hello",
+  "look_at_this": "look at this",
+  "look_at_this_tag": "look at this [reply in Russian]",
+  "hello_tag_en": "hello [reply in English]",
+  "help_with_web": "hello, I want you to help me with the site",
+  "privet_how_you": "hi, how are you doing",
+  "help_with_web_tag": "hello, I want you to help me with the site [reply in Spanish]",
+  "privet_how_you_tag": "hi, how are you doing [reply in Russian]",
+  "thank_you": "thank you",
+  "you_are_welcome": "you are welcome",
+  "thank_you_tag": "thank you [reply in Russian]",
+  "send_video_link": "send me the video link again",
+  "send_video_link_caps": "Send me  the VIDEO link again",
+  "good_day": "hello, good day",
+  "ok_thanks_go": "ok thanks, go",
+  "yes_go_do_it": "yes, go, do it",
+  "secret_and_check": "my secret is the apple pie, did you check the link?",
+  "reply_ru_long": "Hi! I checked all the links and updated the list, everything works as we agreed. ",
+  "reply_es_long": "Here is the summary of what we did with the links so that you can use the list you asked for and the file of the week. ",
+  "help_me": "hello, can you help me?",
+  "privet_help": "hi, help me",
+  "help_me_with_this": "hello, can you help me with this?",
+  "privet_done": "Hi, done.",
+  "links_ru": "links",
+  "how_is_it": "hello, how is it?",
+  "three_minutes_ru": "~3 min",
+  "no_ru": "no",
+  "would_take": "would take",
+  "what_is_new": "[Thu 2026-11-19 14:41:43 -03] tell me what is new",
+  "other_thing_stamped": "[Thu 2026-11-19 14:45:00 -03] another thing",
+  "research_topic": "research topic ",
+  "research_topic_0": "research topic 0",
+  "research_topic_1": "research topic 1",
+  "research_topic_2": "research topic 2",
+  "other_topic": "another topic ",
+  "no_pool": "no pool",
+  "summarize": "summarize",
+  "mixed_word_1_ru": "Other vacancies are still in processing.",
+  "mixed_word_2_ru": "They organised a meeting.",
+  "not_mixed_ru": "Send the PDF file and the phone, Cloudflare Pages",
+  "spanish_and_english": "Hello, how are you? We use Cloudflare.",
+  "mixed_word_3_ru": "This is a mixed word here",
+  "got_fine_how_pay": "I got a traffic fine, how do I pay it?",
+  "got_fine": "I got a traffic fine",
+  "parking_fine_ru": "a parking fine arrived",
+  "looking_for_job": "I am looking for a designer job",
+  "open_game_on_pc": "open the game on my PC",
+  "another_fine_appeal": "another fine, can I appeal it?",
+  "turn_on_vehicles": "turn on the vehicles pack",
+  "tell_long_joke": "tell me a long joke",
+  "and_now": "and now?",
+  "waiting": "waiting",
+  "cut_line_head": "⚠️ Cut off: clip v7 (",
+  "cut_line_tail": "). /jobs to see it, or ask me to start it again.",
+  "cut_line_end": "again.",
+  "failed_line": "⚠️ Failed: clip v8",
+  "cloud_line": "☁️ The cloud answered (NVIDIA nemotron-3.5-super), your PC (the local model) is not answering. Sent: the whole conversation.\n\n",
+  "latin_yes": [
+    "yes",
+    "Yes!",
+    "sure",
+    "ok",
+    "fine, go"
+  ],
+  "net": "no",
+  "da_igual": "whatever",
+  "si": "yes",
+  "si_always": "yes always",
+  "per_capita": "and per head?",
+  "s_we": "We 지금 ",
+  "s_go": "go",
+  "s_we_cut": "We",
+  "s_go_sp": " go",
+  "s_we_open": "We 지금",
+  "s_we_go": "We 지금 go",
+  "s_word_parts": [
+    "wo",
+    "r한",
+    "d"
+  ],
+  "s_word": "word",
+  "s_done_frag": "done한",
+  "s_done": "done",
+  "s_mid": "wo한rd",
+  "s_sse_word": "te가st",
+  "s_sse_clean": "test",
+  "s_sse_held": "We 지",
+  "s_phrase": "Phrase ",
+  "how_are_you_full": "hi, how are you?",
+  "mixed_complaint": "did you check, we agreed, it does not open, again an error",
+  "mixed_complaint_short": "did you check, we agreed, it does not open",
+  "prefixes": [
+    "🔒 This would need the cloud: ",
+    "🔒 No cloud: "
+  ],
+  "who_cares": "whoever it may concern",
+  "yes_sentence": "Yes.",
+  "night_tail": "\n\n———\n\n🌙 Night summary: 2 offers",
+  "hello_1": "Hello! What do ",
+  "hello_2": "you need?",
+  "hello_short": "Hello!"
+}

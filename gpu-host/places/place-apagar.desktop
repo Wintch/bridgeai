@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Switch off desktop
+Comment=Switches this desktop off (asks first); your files stay
+Comment[es]=Apaga este escritorio (antes pregunta); tus archivos quedan
+Exec=/usr/local/bin/place-apagar
+Icon=system-shutdown
+Terminal=false
+Categories=System;

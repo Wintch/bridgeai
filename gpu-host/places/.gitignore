@@ -1,0 +1,3 @@
+# the copy ../stage-lang.sh makes for the image build
+lang/aibridge_lang.py
+lang/locales/

@@ -1,0 +1,15 @@
+{
+  "dreaming": "💤 Dreaming",
+  "still_up": "still up",
+  "dreaming_25": "💤 Dreaming · 25 s",
+  "frozen_8": "🧊 Frozen · 8 s",
+  "dreaming_33": "💤 Dreaming · 33 s",
+  "woke_task": "💤 Dreaming · 25 s · woke for scheduled task «Resumen»",
+  "woke_update": "💤 Dreaming · 25 s · woke for update",
+  "why_two": " · woke for scheduled task «a, b +1»",
+  "woke_update_slept_idle": "💤 Dreaming · 25 s · woke for update · slept for inactivity",
+  "nap_25": "😴 I took a nap, give me 25 seconds and I'm here.",
+  "woke_message_slept_idle": "💤 Dreaming · 25 s · woke for your message · slept for inactivity",
+  "woke_task_slept_ram": "💤 Dreaming · 25 s · woke for scheduled task «subs-nuevos» · slept for memory for another",
+  "stop_sharing": "Stop sharing"
+}

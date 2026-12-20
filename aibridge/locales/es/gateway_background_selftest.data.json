@@ -1,0 +1,54 @@
+{
+  "queued_first": "✅ Quedó en cola (b1). Es la próxima en salir.",
+  "once_when_all": "una sola vez, cuando terminen todas",
+  "we_go_on": "seguimos",
+  "one_ahead": "Hay 1 antes.",
+  "cannot_write": "No tengo cómo escribirte por mi cuenta",
+  "tasks_each_line": "Tareas en segundo plano: te aviso por cada una al terminar",
+  "each_promise": "Te aviso por cada una cuando termine.",
+  "tasks_words": [
+    [
+      [
+        "al",
+        "final"
+      ],
+      "al_final"
+    ],
+    [
+      [
+        "cada",
+        "una"
+      ],
+      "cada"
+    ],
+    [
+      [
+        "todas"
+      ],
+      "al_final"
+    ]
+  ],
+  "bad_value": "Valor no válido",
+  "tasks_once_line": "Tareas en segundo plano: te aviso una sola vez, cuando terminaron todas",
+  "list_head": "Tareas en segundo plano (6 en curso, hoy 6/300):",
+  "queued_line": "• b1 · en cola · find cheap flights",
+  "b1_still_queued": "La tarea b1 todavía está en cola.",
+  "b1_more": "(sigue: gateway background show b1 --from 3000)",
+  "b2_cancelled": "La tarea b2 se canceló: no hay resultado.",
+  "not_found": "No encontré esa tarea.",
+  "already_done": "Esa tarea ya terminó.",
+  "fifty_waiting": "Ya hay 50 tareas",
+  "max_fifty": "máximo es 50",
+  "will_tell": "Te aviso",
+  "still_queued": "todavía está en cola",
+  "no_notices": "no hay avisos",
+  "old_fixed_phrase": "quedó en cola, te aviso",
+  "duplicate": "Esa misma tarea ya estaba en cola (b1).",
+  "no_promise": "No te prometo avisos",
+  "b3_line": "• b3 · en cola · trip · with alias",
+  "whole_batch": "lote «trip» completo",
+  "continues_word": "sigue:",
+  "daily_summary": "resumen diario",
+  "will_tell_lower": "te aviso",
+  "no_answer": "no responde"
+}

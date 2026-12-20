@@ -1,0 +1,81 @@
+{
+  "names": [
+    "I'll let you know",
+    "I'll ping you"
+  ],
+  "will_tell": [
+    "OK, I'll let you know.",
+    "I will ping you when it is done",
+    "I’ll message you later"
+  ],
+  "tell_when": [
+    "I will tell you when it is done",
+    "you will hear from me when you arrive"
+  ],
+  "later": [
+    "I will write at 6 pm",
+    "I will send the summary when it is done",
+    "Sending you the file:",
+    "I write the code below"
+  ],
+  "plain": [
+    "The weather today: 24 degrees.",
+    "Notice: the file is large"
+  ],
+  "backed": [
+    "gateway notify arrive \"Square\" --radius 800",
+    "gateway notify in 20m 'pizza'",
+    "gateway notify done x --pid 3"
+  ],
+  "not_backed": [
+    "gateway notify list",
+    "gateway notify delete v1"
+  ],
+  "agenda": "gateway agenda add reminder \"0 9 * * *\" --param text=x",
+  "ask": "tell me when I arrive at the SECRET square",
+  "ask_command": "gateway notify arrive \"SECRET square\" --radius 800",
+  "ask_result": "✅ Notice v1",
+  "promise": "Done, I'll let you know when you are near (notice v1).",
+  "ask2": "and at 6 pm remind me of something SECRET",
+  "promise2": "Sure, I will write at 6 pm about it.",
+  "promise3": "Sure, I'll let you know when it is ready SECRET.",
+  "thanks": "thanks",
+  "end_command": "gateway notify done 'x' --pid 4",
+  "welcome": "You are welcome.",
+  "offers": [
+    "Should it finish late, I'll let you know?",
+    "If you want, I'll ping you."
+  ],
+  "question_apart": [
+    "I'll let you know when it ends, ok?",
+    "I'll let you know when it ends, right?",
+    "Anything else? I'll let you know when you arrive."
+  ],
+  "with_when": [
+    "I'll tell you when it is done"
+  ],
+  "when_names": [
+    "I'll tell you"
+  ],
+  "plain_talk": [
+    "Write to me when you are close and I will tell you."
+  ],
+  "download": "download it",
+  "started": "It has started.",
+  "how_going": "how is it going?",
+  "still_running": "Still downloading, I'll let you know when it finishes.",
+  "other_question": "and the bus?",
+  "on_arrival": "I'll let you know when you arrive.",
+  "finished": "It finished.",
+  "download_another": "download another one",
+  "on_end": "I'll let you know when it finishes.",
+  "desktop_backed": [
+    "gateway desktop open",
+    "gateway desktop my-place start"
+  ],
+  "desktop_not_backed": [
+    "gateway desktop status",
+    "gateway desktop close",
+    "gateway desktop my-place keep"
+  ]
+}

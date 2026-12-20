@@ -1,0 +1,18 @@
+{
+  "Careful: something looked like a key and I blanked it before saving. Keys do not go in the chat.": "Внимание: в тексте было что-то похожее на ключ, я зачеркнул это перед сохранением. Ключи не пишут в чат.",
+  "Done, you now share: {lvl}. {what}": "Готово, теперь вы делитесь так: {lvl}. {what}",
+  "I could not save the note ({error}).": "Не удалось сохранить заметку ({error}).",
+  "I did not understand. The levels are: none, usage, all. Try /feedback data usage.\nIf you meant a note that starts with \"data\", write /feedback note data ...": "Не понял. Уровни: none (ничего), usage (использование), all (всё). Попробуйте /feedback data usage.\nЕсли вы хотели оставить заметку, которая начинается со слова data, напишите /feedback note data ...",
+  "Noted in your own space. Nobody reads it: it is only yours.": "Записано в вашем личном пространстве. Её никто не читает: она только ваша.",
+  "Noted. The administrator will read it to improve the assistant. Thank you.": "Записано. Администратор прочитает это, чтобы улучшить ассистента. Спасибо.",
+  "The administrator does not review how you use me, not even counts. The server keeps the technical records it needs to run, with no conversation text.": "Администратор не смотрит, как вы мной пользуетесь, даже счётчики. Сервер хранит только технические записи, нужные для работы, без текста ваших разговоров.",
+  "The administrator may read the conversation, only to improve the assistant. Keys and long secret-like strings are blanked.": "Администратор может читать разговор, только чтобы улучшить ассистента. Ключи и длинные строки, похожие на секреты, зачёркиваются.",
+  "The administrator may see which tools I used, how many times, errors, timings and which model answered. Never the text of your messages or the content of your files.": "Администратор может видеть, какие инструменты я использовал, сколько раз, ошибки, время и какая модель отвечала. Никогда не текст ваших сообщений и не содержимое файлов.",
+  "The administrator runs the server: this is an agreement about what he looks at, not a technical barrier.": "Администратор управляет сервером: это договорённость о том, на что он смотрит, а не техническая преграда.",
+  "What you share: {lvl}. {what}\nTo change it: /feedback data none, /feedback data usage or /feedback data all.": "Чем вы делитесь: {lvl}. {what}\nЧтобы изменить: /feedback data none, /feedback data usage или /feedback data all.",
+  "Write your opinion after the command. For example: /feedback I liked how fast it answers.\nIf you want it to stay only with you: /feedback private TEXT.\nTo choose how much the administrator may review: /feedback data none, usage or all.": "Напишите отзыв после команды. Например: /feedback мне понравилось, что вы быстро отвечаете.\nЕсли хотите оставить заметку только себе: /feedback private ТЕКСТ.\nЧтобы выбрать, сколько может смотреть администратор: /feedback data none, usage или all.",
+  "[redacted]": "[скрыто]",
+  "sharing level|all": "всё",
+  "sharing level|none": "ничего",
+  "sharing level|usage": "использование"
+}

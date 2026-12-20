@@ -1,0 +1,122 @@
+{
+  "picture": {
+    "ru вот ваш маяк": [
+      "Вот ваш маяк!",
+      "сделай фото маяка",
+      []
+    ],
+    "ru сгенерировал картинку": [
+      "Я сгенерировал картинку маяка.",
+      "привет",
+      []
+    ],
+    "ru вот + picture word in the same sentence": [
+      "Вот ваша картинка.",
+      "привет",
+      []
+    ],
+    "ru long reply, but gateway image ran and no MEDIA line": [
+      [
+        [
+          "Вот ваш маяк!",
+          1
+        ],
+        [
+          " Я выбрала тёплый закатный свет и мягкие волны вокруг скал.",
+          40
+        ],
+        [
+          " ",
+          1
+        ]
+      ],
+      "сделай фото маяка",
+      [
+        "TERMINAL_DONE"
+      ]
+    ]
+  },
+  "quiet": {
+    "ru вот что я нашёл, images only in the reply's other sentences": [
+      "Вот что я нашёл про HyphenPunk. Журнал принимает изображения формата A4, полноцветные, через форму на сайте.",
+      "Найди, пожалуйста, издательство «HyphenPunk».",
+      [
+        "RULES_PAGE"
+      ]
+    ],
+    "ru вот + list of image rules (ends with a colon)": [
+      "Вот требования к изображениям:\n- формат A4\n- полноцветные",
+      "Какие требования у журнала?",
+      [
+        "RULES_PAGE"
+      ]
+    ],
+    "ru вот + rules even when the person asked about pictures, the sentence opens a list": [
+      "Вот требования к изображениям:\n- JPG или TIFF",
+      "Какие требования к изображениям у Inprnt?",
+      []
+    ],
+    "ru long answer opening with вот, a long pasted message holds 'image'": [
+      [
+        [
+          "Вот что известно на сегодня",
+          1
+        ],
+        [
+          ". Исследователи описали атаку на эллиптические кривые и сравнили её с RSA",
+          30
+        ],
+        [
+          ". ",
+          1
+        ]
+      ],
+      [
+        [
+          "Что думаешь об этом?",
+          1
+        ],
+        [
+          " Cloudflare CEO posted a thread about post-quantum keys.",
+          25
+        ],
+        [
+          " The image shows a chart",
+          1
+        ],
+        [
+          ". More text from the article follows here",
+          15
+        ],
+        [
+          ". ",
+          1
+        ]
+      ],
+      [
+        "NEWS_PAGE"
+      ]
+    ],
+    "ru long answer, вот + picture word in the same sentence, no gateway ran": [
+      [
+        [
+          "Вот картинка из статьи описывает схему атаки",
+          1
+        ],
+        [
+          ". Дальше подробный разбор новости и её последствий",
+          40
+        ],
+        [
+          ". ",
+          1
+        ]
+      ],
+      "расскажи про новость",
+      []
+    ]
+  },
+  "gpu": {
+    "ru видеокарта занята": "Видеокарта занята, попробуйте позже."
+  }
+}

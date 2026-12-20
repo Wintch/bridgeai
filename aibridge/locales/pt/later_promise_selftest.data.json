@@ -1,0 +1,9 @@
+{
+  "promises": {
+    "pt te envio quando terminar": "O vídeo está sendo gerado. Te envio quando terminar.",
+    "pt aviso quando": "Começou. Aviso quando estiver pronto."
+  },
+  "quiet": {
+    "pt: me escreva terminou?": "Está rodando, uns 2 minutos. Me escreva \"terminou?\" depois disso."
+  }
+}

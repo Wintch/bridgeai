@@ -1,0 +1,152 @@
+{
+  "served_q": "¿Trabajan en capital?",
+  "served_a": "Sí, trabajamos en Capital",
+  "other_branch_q": "trabajan en Mar del Plata el 20/12? necesito durlock",
+  "not_served_q": "llegan a cordoba?",
+  "not_served_a": "No trabajamos en Córdoba",
+  "unknown_area_q": "llegan a mi zona?",
+  "unknown_area_a": "te la confirma una persona",
+  "workday_q": "el 15/12 pueden?",
+  "workday_a": "La disponibilidad la confirma una persona",
+  "holiday_q": "y el 25/12?",
+  "closed_a": "no trabajamos",
+  "sunday_q": "el domingo pueden?",
+  "full_q": "el 21/12 tienen lugar?",
+  "full_a": "completo",
+  "tomorrow_q": "mañana pueden?",
+  "in_the_morning_q": "a la mañana pueden?",
+  "quantity_q": "cuanto sale 20 m2 de durlock",
+  "quantity_a": "desde ARS 500.000",
+  "unit_price_q": "precio de una pared de yeso",
+  "unit_price_a": "ARS 25.000 por m2",
+  "no_price_q": "arreglan un techo?",
+  "no_price_a": "te lo pasa una persona",
+  "no_stock_q": "tienen piso flotante?",
+  "unknown_job_q": "me pasan un presupuesto?",
+  "unknown_job_a": "qué trabajo es",
+  "person_qs": [
+    "quiero hablar con alguien",
+    "me llaman? persona",
+    "hola"
+  ],
+  "eta_open_a": "en unos 30 minutos",
+  "eta_20_a": "20 minutos",
+  "zone_as_written_a": "En Mar del Plata no",
+  "thousands_q": "cuanto sale 1.500 m2 de durlock",
+  "size_q": "durlock de 4 metros por 2,5 metros",
+  "per_m2_a": "por m2",
+  "pieces_q": "3 unidades de pared",
+  "weekday_date_q": "viernes 25/12",
+  "worded_date_q": "el 25 de diciembre pueden?",
+  "after_tomorrow_q": "pasado mañana pueden?",
+  "this_morning_q": "esta mañana les escribí",
+  "not_dates_q": "atienden 24/7? necesito 1/2 metro",
+  "street_q": "estoy en av. Córdoba 1500, capital, cuanto sale 20 m2 de durlock",
+  "not_served_start": "No trabajamos",
+  "arrival_q": "a qué hora llegan?",
+  "call_q": "me llaman?",
+  "call_me_q": "llamame",
+  "plural_q": "precios de 20 m2 de paredes",
+  "saturdays_q": "trabajan los sábados?",
+  "greeting": "hola",
+  "automated_a": "asistente automático",
+  "person": "persona",
+  "capital_q": "trabajan en capital?",
+  "yes_a": "Sí, trabajamos",
+  "word": "girasol",
+  "intro_a": "Soy Alfred",
+  "talk_q": "quiero hablar con una persona",
+  "put_through_a": "pasarte con una persona",
+  "not_owner_a": "no soy",
+  "date_again_q": "y el 15/12 pueden?",
+  "request": "girasol, soy Alex y quiero hacer una pared",
+  "minutes_30": "30 minutos",
+  "phone_a": "teléfono",
+  "quoted_word": "> girasol",
+  "details": "11 5555 0000, a la tarde",
+  "requested_a": "pedida",
+  "plata_q": "trabajan en la plata?",
+  "plata_a": "Sí, trabajamos en La Plata",
+  "owner_here": "hola, estoy aca",
+  "budget_request": "girasol, soy Alex y quiero un presupuesto",
+  "minutes_15": "15 minutos",
+  "served_capital_a": "Sí, trabajamos en Capital",
+  "status_mode": "Modo:",
+  "owner_request": "girasol, soy yo y quiero una pared",
+  "asks_to_talk": "pide hablar",
+  "wall_request": "girasol, soy Alex y quiero una pared",
+  "call_details": [
+    "11 5555 0000, mañana a las 10",
+    "pueden llamar a las 18",
+    "llamen después de las 15"
+  ],
+  "noted_a": "Anotado",
+  "web_details": "mi web es example.com/contacto",
+  "no_word": "Soy Juan, quiero que me hagan una pared de durlock",
+  "ceiling": "tope",
+  "business": {
+    "name": "Constructora Ejemplo",
+    "timezone": "America/Argentina/Buenos_Aires",
+    "hours": {
+      "mon-fri": "09:00-18:00",
+      "sat": "09:00-13:00"
+    },
+    "answer_within_minutes": 30,
+    "closed_dates": [
+      "2026-12-25",
+      "2027-01-01"
+    ],
+    "full_dates": [
+      "2026-12-21"
+    ],
+    "zones": {
+      "Capital": true,
+      "La Plata": true,
+      "Mar del Plata": {
+        "refer": "mdp"
+      },
+      "Córdoba": false
+    },
+    "items": [
+      {
+        "name": "pared de yeso",
+        "keywords": [
+          "durlock",
+          "pared",
+          "yeso"
+        ],
+        "unit": "m2",
+        "price_from": 25000,
+        "currency": "ARS"
+      },
+      {
+        "name": "techo de chapa",
+        "keywords": [
+          "techo",
+          "chapa"
+        ]
+      },
+      {
+        "name": "piso flotante",
+        "keywords": [
+          "flotante"
+        ],
+        "in_stock": false,
+        "refer": "pisos"
+      }
+    ],
+    "fallbacks": {
+      "mdp": {
+        "name": "la sede Mar del Plata",
+        "contact": "https://t.me/example_mdp_bot"
+      },
+      "pisos": {
+        "name": "Pisos Ejemplo",
+        "contact": "https://t.me/example_pisos_bot"
+      }
+    },
+    "reasons": {
+      "availability": "mdp"
+    }
+  }
+}

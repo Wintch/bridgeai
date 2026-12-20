@@ -1,0 +1,54 @@
+{
+  "person": [
+    "human",
+    "person",
+    "someone",
+    "call me",
+    "phone call"
+  ],
+  "area": [
+    "area"
+  ],
+  "price": [
+    "quote",
+    "price",
+    "how much"
+  ],
+  "today": [
+    "today"
+  ],
+  "tomorrow": [
+    "tomorrow"
+  ],
+  "day_after_tomorrow": [],
+  "weekdays": [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday"
+  ],
+  "months": [],
+  "worded_date": "",
+  "area_units": [
+    "m2"
+  ],
+  "count_units": [],
+  "count_unit_names": [],
+  "not_a_date_before": [
+    "m2",
+    "kg"
+  ],
+  "units_after_number": [
+    "m2"
+  ],
+  "dimension_units": [
+    "m"
+  ],
+  "dimension_by": [
+    "x"
+  ],
+  "street_prefixes": []
+}
