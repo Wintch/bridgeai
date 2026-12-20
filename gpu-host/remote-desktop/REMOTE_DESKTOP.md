@@ -1,8 +1,8 @@
 # Remote desktop and game streaming on a GPU host: what was set up, what was measured, what breaks
 
-Written 2026-11-23 from a Debian 13 host (RTX 3060 Ti, NVIDIA 595 open modules, XFCE on a real HDMI monitor, auto-login). Sunshine runs natively as a user
-service and the person connects with Moonlight; the host is woken by a magic packet and suspends itself when idle (`gpu-host/sleep/`). Nothing here uses a
-container.
+Written 2026-11-23 from a Debian 13 host (RTX 3060 Ti, NVIDIA 595 open modules, XFCE on an HDMI output, auto-login; the sections on the display say what changes with a real monitor and with a dummy plug). Sunshine runs natively as a user
+service and the person connects with Moonlight; the host is woken by a magic packet and suspends itself when idle (`gpu-host/sleep/`). The streaming itself
+(Sunshine, the encoder, the audio and input devices) uses no container; containers appear only where a section says so.
 
 ## What runs
 - **Sunshine** (Debian package, user unit). The card's encoder does H.264 and HEVC (no AV1 on this card) and NvFBC captures the X screen. A 1080p60 HEVC

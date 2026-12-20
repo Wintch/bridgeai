@@ -97,6 +97,8 @@ Use these if you keep hitting the daily limit of the free options or want more p
 
 ## Step 2 · Load it into your instance
 
+**No keys page?** If you only use Telegram, skip the list below: do not paste the key in the chat. Tell the administrator which provider you chose and arrange how to hand it over; they type it into a hidden field on their server, so it never goes through a chat, an email or a group. Ask them to add your Groq key too if you want voice notes understood while the home computers are off.
+
 1. Open your Hermes page (the address we gave you, for example `https://yourname.…`).
 2. Log in with the username and password we gave you.
 3. Open **"Your keys"**: it's `/keys/` on the same address.
@@ -146,7 +148,7 @@ only takes an email and no card**. If you don't care, skip this part: nothing st
 | **Cleaner maps (CARTO)** | maps come out in CARTO's clean style, without depending on OpenStreetMap's tiles | maps are drawn anyway from OpenStreetMap | <https://carto.com/basemaps/apikey/> → request the key in the form (free, no account or card) and copy it. It is yours alone: [CARTO's terms](https://carto.com/legal/basemap-terms/) do not allow another person's key. Every map carries “© OpenStreetMap contributors, © CARTO”. |
 
 - **Where to paste it:** on this same keys page, under **Optional services**. It is checked with the service before
-  it is stored and never goes through the chat. If your Hermes has no keys page, give it to the administrator.
+  it is stored and never goes through the chat. If your Hermes has no keys page, give it to the administrator, the way step 2 describes.
 - **If you ever need one**, Hermes says so **once**, in one sentence, with the link. If you are not interested, tell it
   and it won't suggest it again.
 - `/estado` shows which services are on.

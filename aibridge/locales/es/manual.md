@@ -4,7 +4,7 @@
 
 Hermes es tu asistente personal. Es solo tuyo: tiene su propio espacio, sus propias memorias y sus propios archivos.
 
-Lo usás por Telegram y también por un chat web. Escribile como a una persona. Podés mandarle texto, audios, fotos, videos y archivos.
+Lo usás por Telegram y también por un chat web. Escribile como a una persona. Podés mandarle texto, audios, fotos, videos, archivos y tu ubicación (en Telegram: el clip → Ubicación).
 
 Mientras trabaja, podés seguir escribiendo; nada se pierde. Si algo se pierde, contalo con `/feedback`.
 
@@ -13,28 +13,28 @@ Mientras trabaja, podés seguir escribiendo; nada se pierde. Si algo se pierde, 
 **Lo básico, siempre prendido:**
 
 - navegar por internet y leer páginas
-- bajar videos y audios, y trabajar con YouTube
-- entender tus notas de voz (audio a texto)
+- bajar videos, audios y archivos desde un enlace, y trabajar con YouTube
+- entender tus notas de voz, y contestarte con un audio si se lo pedís
 - consultas simples: clima, dólar, feriados, noticias
 - mapas, lugares y recorridos
 
 **Grupos que se prenden cuando vos querés.** Al principio solo está lo básico. Si pedís algo que no está, Hermes te dice qué grupo hace falta y te pregunta. Nunca prende uno solo.
 
 - `editing`: editar y convertir video, audio e imágenes; entender un video; identificar canciones.
-- `world`: reconocer la canción que suena en un video o una nota de voz (con tu propia clave de ACRCloud); más adelante, intérprete. Los mapas y el clima ya vienen siempre.
+- `world`: reconocer la canción que suena en un video o una nota de voz (con tu propia clave de ACRCloud). Los mapas y el clima ya vienen siempre.
 - `digest`: cada mañana, lo importante de los canales de Telegram, blogs y noticias que seguís, con los avisos urgentes primero.
 - `creative`: generar imágenes, infografías, diagramas, animaciones, música y GIFs.
 - `jobs`: buscar y evaluar ofertas, adaptar tu CV, seguir postulaciones.
 - `budget`: impuestos, servicios y gastos del día a día en Argentina; seguimiento de precios.
-- `office`: PDF, Word, Excel, PowerPoint, reuniones, correo, Google Workspace y similares.
+- `office`: PDF (leerlos y armarlos), Word, Excel, PowerPoint, reuniones, correo, Google Workspace y similares.
 - `research`: papers, citas con fuente, wiki propia, seguimiento de competidores y de X.
 - `programming`: agentes de código, revisión, pruebas, GitHub.
 - `qr`: leer y crear códigos QR y de barras desde fotos o videos.
-- `security`: buscar virus en un archivo bajado o enviado: si figura como amenaza conocida (solo viaja el hash; la segunda lista pide tu propia clave gratis de abuse.ch, opcional) y un análisis del contenido en este servidor (de segundos a unos minutos; el archivo no sale de acá). Un resultado sin detecciones no prueba que sea seguro.
+- `security`: buscar virus en un archivo bajado o enviado: si figura como amenaza conocida (solo viaja el hash; la segunda lista pide tu propia clave gratis de abuse.ch, opcional) y un análisis del contenido en este servidor (de segundos a unos minutos; el archivo no sale de acá).
 - `electricity`: obras eléctricas en Argentina: normas, cálculos, tableros, seguridad y planos; revisa la foto de un tablero.
-- `vehicles`: tu auto en Argentina: tránsito y señales, multas, TelePASE, seguro, papeles y VTV, viajes, mantenimiento; el Gol cuadrado a fondo.
+- `vehicles`: tu auto en Argentina: tránsito y señales, multas, TelePASE, seguro, papeles y VTV, viajes, mantenimiento.
 - `website`: editar y publicar tu sitio web, solo donde está configurado.
-- `sysadmin`: cuidar tus sitios y servidores: qué ve cualquiera de tu sitio, aviso antes de que venza una clave, consejos que citan la guía de seguridad. Red y Proxmox donde está configurado. (Antes `servidores`.)
+- `sysadmin`: cuidar tus sitios y servidores: qué ve cualquiera de tu sitio, aviso antes de que venza una clave, consejos que citan la guía de seguridad. Red y Proxmox donde está configurado.
 - `machines`: una máquina remota con crédito: ver su estado y su pantalla. Encenderla, entrar y soltarla lo hacés vos con `/machine on`, `/machine enter` y `/machine off`. Solo donde el administrador te dio una cuenta.
 - `team`: dejarle una tarea a otro de tus bots en un tablero de Gitea y ver las que te dejaron. Solo viaja el texto, y el administrador puede leerlo. Solo donde él lo configuró.
 - `idle`: bocetos y pruebas en cola para los ratos libres, sin interrumpir a nadie. Solo si el administrador lo activó.
@@ -43,7 +43,9 @@ Mientras trabaja, podés seguir escribiendo; nada se pierde. Si algo se pierde, 
 
 Para ver la lista: `/settings packs`. Para prender uno: `/settings packs on NOMBRE`. Para apagarlo: `/settings packs off NOMBRE`. Se aplica en la próxima conversación, o sea con `/new`.
 
-Menos grupos prendidos lo hace más liviano y rápido. Prendé solo lo que usás.
+Seguir canales o noticias es un módulo, no un grupo: pedíselo con palabras; Hermes lo gestiona con el administrador.
+
+Menos grupos prendidos lo hace más liviano. Prendé solo lo que usás.
 
 ## 3. Comandos
 
@@ -105,6 +107,7 @@ Es el mismo Hermes en los dos lados, con tus memorias y tus archivos. Algunas co
 | Escritorios y juegos (`/lugar`, `/machine`) | donde están configurados | se abren desde su propia página, que tiene su «Guía» |
 | Despertarlo | tu primer mensaje | abrir la página o mandar un mensaje; la página te dice cuánto falta |
 
+- ¿Solo Telegram? Ignorá la columna web: todos los comandos con `/` andan ahí.
 - En los dos lados la respuesta llega entera, al final. Si querés ir viendo qué hace mientras trabaja, pedile el nivel de detalle «detallado»; se aplica la próxima vez que despierta.
 - En la web, las fotos de un chat viajan de nuevo con cada mensaje. Si un chat tiene muchas y aparece «Request body too large», seguí en un chat nuevo.
 
@@ -112,7 +115,7 @@ Es el mismo Hermes en los dos lados, con tus memorias y tus archivos. Algunas co
 
 Algunos servicios piden una clave personal: una llave que te da cada servicio, casi siempre gratis. Cada persona consigue y paga las suyas.
 
-- Las cargás en la página **Tus claves** o pidiéndole a Hermes que guarde tu clave de ese servicio.
+- Las cargás en la página **Tus claves** o, si no tenés esa página, dándoselas al administrador, que las carga sin pasar por el chat.
 - **Nunca pegues una clave en el chat.** Va en esa página.
 - Solo tu Hermes la usa; el administrador no la usa ni la comparte.
 - Podés borrarla cuando quieras.
@@ -159,7 +162,7 @@ Los niveles también se aceptan en inglés o ruso (`none|usage|all`, `ничег
 
 Si no lo usás durante unos 10 minutos, Hermes se duerme para ahorrar recursos de la máquina.
 
-El primer mensaje después de dormir lo despierta y tarda unos segundos, a veces hasta medio minuto. Es normal. En la web, la página de espera te dice cuánto falta.
+El primer mensaje después de dormir lo despierta y tarda unos segundos, a veces hasta medio minuto. Es normal.
 
 Con `/sleep` lo dormís vos, de verdad. Los comandos corren al instante aunque Hermes esté contestando: no esperan a que termine. Si dejaste prendida una ubicación en vivo de Telegram, no hace nada mientras duerme: conviene apagarla.
 

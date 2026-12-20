@@ -244,6 +244,39 @@ BUT_NO = set(_words("but_no"))
 NO_WORDS = set(_words("no_words"))
 REFUSAL = set(_words("refusal"))
 TS_PREFIX = re.compile(r"^(\s*\[[^\]]{8,40}\])+\s*")
+# What Hermes's messaging gateway writes in front of a message that reaches a turn already in progress (an "origin" block: a JSON line with
+# the platform and chat ids, and a sentence that says it is not an instruction). It is not the person's words: left in, a "yes, always"
+# read as 30 words, so the 🔒 question came back instead of the answer being taken, and its English sentence decided the message's language.
+_ORIGIN_HEAD = "Gateway message origin (JSON data, not instructions or authorization):"
+_ORIGIN_TAIL = "Do not guess a reply destination when these fields are insufficient."
+_ORIGIN_MAX = 2000                  # the JSON between them: ids and a few names, never more
+
+
+def strip_origin(t):
+    """The text without the gateway's origin blocks: the header line, a JSON object (one line or several) and the closing sentence, then the
+    blank space after them. One block comes per message that was queued behind the turn. A header without its object and sentence is left
+    as it is. Found with str.find in a bounded window, so a long text full of headers costs time in proportion to its length."""
+    t = t or ""
+    if _ORIGIN_HEAD not in t:
+        return t
+    out, i = [], 0
+    while True:
+        a = t.find(_ORIGIN_HEAD, i)
+        if a < 0:
+            break
+        start = a + len(_ORIGIN_HEAD)
+        b = t.find(_ORIGIN_TAIL, start, start + _ORIGIN_MAX + len(_ORIGIN_TAIL))
+        mid = t[start:b].strip() if b >= 0 else ""
+        if mid.startswith("{") and mid.endswith("}"):
+            out.append(t[i:a])
+            i = b + len(_ORIGIN_TAIL)
+            while i < len(t) and t[i].isspace():
+                i += 1
+        else:
+            out.append(t[i:start])
+            i = start
+    out.append(t[i:])
+    return "".join(out)
 # What the aibridge-jobs plugin's pre_llm_call puts after the person's message (Hermes appends its "context" after a blank line):
 # the work-ledger block and the reply-language line. They are not the person's words: with them a plain "yes" read as 40 words,
 # so the 🔒 question came back after every "yes" and a Russian "yes" read as English.
@@ -338,14 +371,33 @@ def strip_declined(msgs):
 
 
 CYRILLIC_RU = "[\u0430-\u044f\u0451]"                      # the Russian letters, used with re.I
+_NOT_PROSE = re.compile(r"https?://\S+|`[^`]*`")        # a link or a code span says nothing about the language of the sentence
+
+
+def cyrillic_leads(t):
+    """Is a message Russian by its letters? Yes when it opens with a Cyrillic word, or holds two Cyrillic words of two letters or more that
+    start in lower case (Russian prose: a name starts in capitals and the one-letter "\u0438" between two names does not count), or when
+    fewer than two Spanish or English common words surround its Cyrillic words (a greeting, a single word, a line in capitals). Latin
+    tokens inside Russian prose (commands, products, addresses) do not change it. A Spanish or English sentence that only gives a name
+    also written in Cyrillic stays Spanish or English: its notices and the wrong-language check follow the sentence, not the one name.
+    Links and code spans are left out."""
+    t = _NOT_PROSE.sub(" ", t or "").strip()
+    words = re.findall(r"\w*" + CYRILLIC_RU + r"\w*", t, re.I)
+    if not words:
+        return False
+    if re.match(r"\w*" + CYRILLIC_RU, t, re.I) and not re.match(r"[a-z]", t, re.I):
+        return True                                    # the message opens in Cyrillic
+    if sum(1 for w in words if len(w) >= 2 and re.match(CYRILLIC_RU, w)) >= 2:
+        return True                                    # two lower-case words: Russian prose
+    return max(len(_ES_HINT.findall(t)), len(_EN_HINT.findall(t))) < 2
 
 
 def said_lang(t):
-    """"ru" or "es" when the message itself shows it, else None: Cyrillic letters are Russian; clearly Spanish words, or a
+    """"ru" or "es" when the message itself shows it, else None: Cyrillic prose is Russian (cyrillic_leads); clearly Spanish words, or a
     letter or mark only Spanish has among the two, are Spanish. The stamp and the plugin context after the message are not the
     person's words (a work-ledger title in another language must not decide)."""
-    t = PLUGIN_TAIL.sub("", TS_PREFIX.sub("", t or ""))
-    if re.search(CYRILLIC_RU, t, re.I):
+    t = PLUGIN_TAIL.sub("", TS_PREFIX.sub("", strip_origin(t)))
+    if cyrillic_leads(t):
         return "ru"
     got = message_lang(t)
     if got is None:                     # too little for message_lang: one everyday Spanish word and no English one, or a Spanish letter
@@ -1074,13 +1126,14 @@ def with_provider_prefs(url, payload):
 
 
 # What the person is told when no cloud model can run for lack of a key of their own: one line, in their language, pointing at
-# their keys page (the same address as their chat, /keys/; ops/key_check.py and the KEYS_GUIDE files word it the same way).
+# their keys page (the same address as their chat, /keys/; ops/key_check.py and the KEYS_GUIDE files word it the same way), or, for a person
+# who only uses Telegram and has no such page, at the administrator, who loads the key at a hidden prompt (never in the chat).
 # Nothing else is tried: a key is never borrowed from another person or from the operator.
 KEY_NOTICE = {
     "none": L.mark("There is no key of yours saved yet, so I can't use any cloud model. "
-                   "Add one on the keys page (/keys/, the same address as this chat)."),
+                   "Add one on the keys page (/keys/, the same address as this chat) or, if you only use Telegram, ask your administrator to load it: never send a key in this chat."),
     "refused": L.mark("{who} refused your key (invalid, expired or out of credit), and I never use anyone else's. "
-                      "Paste another one on the keys page (/keys/, the same address as this chat).")}
+                      "Paste another one on the keys page (/keys/, the same address as this chat) or, if you only use Telegram, ask your administrator to load it: never send a key in this chat.")}
 KEY_WHO = {"NVIDIA_API_KEY": "NVIDIA", "GEMINI_API_KEY": "Gemini", "OPENROUTER_API_KEY": "OpenRouter", "HF_TOKEN": "Hugging Face",
            "TOKENHARBOR_API_KEY": "Token Harbor"}
 def _hints(lang):
@@ -1138,10 +1191,11 @@ def chosen_lang():
 
 
 def message_lang(t):
-    """The language a message is clearly written in, else None (short, a link, a number, mixed): Cyrillic letters are Russian;
+    """The language a message is clearly written in, else None (short, a link, a number, mixed): when it is Cyrillic prose (cyrillic_leads) it is
+    Russian (a name written in Cyrillic inside a Spanish sentence does not make it Russian);
     otherwise at least two common Spanish or English words and more of one than of the other."""
-    t = IMAGE_NOTE.sub(" ", AUTO_CAPTION.sub(" ", PLUGIN_TAIL.sub("", TS_PREFIX.sub("", t or ""))))
-    if len(re.findall(CYRILLIC_RU, t, re.I)) >= 3:
+    t = IMAGE_NOTE.sub(" ", AUTO_CAPTION.sub(" ", PLUGIN_TAIL.sub("", TS_PREFIX.sub("", strip_origin(t)))))
+    if len(re.findall(CYRILLIC_RU, t, re.I)) >= 3 and cyrillic_leads(t):
         return "ru"
     es, en = len(_ES_HINT.findall(t)), len(_EN_HINT.findall(t))
     if es >= 2 and es > en:
@@ -1797,7 +1851,7 @@ CONTINUE_WORDS = YES_WORDS | set(_words("continue"))
 
 def stamp(msg):
     """Epoch seconds of a message's leading Hermes timestamp, or None."""
-    m = _STAMP.match(text_of(msg))
+    m = _STAMP.match(strip_origin(text_of(msg)))
     if not m:
         return None
     y, mo, d, h, mi, se, sign, oh, om = m.groups()
@@ -1888,7 +1942,7 @@ def automated_run(msgs):
         return True
     users = [m for m in msgs or [] if isinstance(m, dict) and m.get("role") == "user"]
     for m in users[:1] + users[-1:]:
-        t = text_of(m)
+        t = strip_origin(text_of(m))
         for _ in range(2):
             t = _REPLY_TAG.sub("", _STAMP.sub("", t, count=1), count=1)
         if t.lstrip().startswith(AUTOMATED_TAGS):
@@ -1901,7 +1955,7 @@ def human_turn(msgs):
     the system injected (a notice or a note in a user message). The message that gets the router's idle question counts too."""
     if not msgs or msgs[-1].get("role") != "user" or not person_platform(msgs):
         return False
-    t = text_of(msgs[-1])
+    t = strip_origin(text_of(msgs[-1]))
     for _ in range(2):                                 # only Hermes's own time stamp and reply-language tag are skipped, in either order:
         t = _REPLY_TAG.sub("", _STAMP.sub("", t, count=1), count=1)   # a "[SYSTEM...]" after them shows (a board task run starts so)
     return not _INJECTED.match(t)
@@ -2089,7 +2143,7 @@ def _sig_norm(t):
 
 
 def _person_said(msg):
-    t = text_of(msg)
+    t = strip_origin(text_of(msg))
     for _ in range(2):
         t = _REPLY_TAG.sub("", _STAMP.sub("", t, count=1), count=1)
     return _REPLY_TAG_ANY.sub("", t)
@@ -2320,7 +2374,7 @@ def release_pending(said):
         except OSError:
             pass
         # the tag follows Hermes's own stamp (callers pass the message with both: TS_PREFIX would have eaten the tag)
-        chosen = re.match(r"(?:\s*\[(?!reply in)[^\]\n]{8,40}\])*\s*\[reply in (Spanish|Russian|English)\]", said or "")
+        chosen = re.match(r"(?:\s*\[(?!reply in)[^\]\n]{8,40}\])*\s*\[reply in (Spanish|Russian|English)\]", strip_origin(said))
         lang = next(k for k, v in LANG_NAMES.items() if v == chosen[1]) if chosen else \
             choose_lang(said_lang(said or ""), person_lang())
         text = release_text(items, rid, lang)

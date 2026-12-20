@@ -193,7 +193,7 @@ web = turn(VIDEO, BG_WEB)
 tg = turn(VIDEO, BG_TELEGRAM)
 
 # --- the evidence (a test guest, API front) ---------------------------------------------------------------------------------------
-EVIDENCE = LINES["evidence"]   # the reply of that day, in Spanish
+EVIDENCE = LINES["evidence"]   # a Spanish reply that promises to send the video when it is done
 check("evidence: background makevideo with notify_unsupported, reply 'I will send it when it is done', in Spanish -> later_promise",
       kind(EVIDENCE, web) == "later_promise", kind(EVIDENCE, web))
 

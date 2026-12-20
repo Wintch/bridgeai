@@ -35,7 +35,7 @@ line, as a way to save them that time. Never offer it on a schedule.
 
 ## Never shrink the search to make a scan pass
 
-- **Never shrink the search to make a scan pass**: do not remove companies from `tracked_companies` or keywords from
+- Do not remove companies from `tracked_companies` or keywords from
   `title_filter.positive` (a timeout "fixed" that way drops almost every posting from then on). Change `portals.yml` only
   when the person asks, one change at a time, after a dated copy (`mkdir -p /workdir/.copias && cp portals.yml
   /workdir/.copias/portals.yml-$(date +%Y%m%d-%H%M)`), and tell them what changed. Never rewrite it by hand.

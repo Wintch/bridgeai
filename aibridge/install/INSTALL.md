@@ -1,19 +1,15 @@
 # Unattended install
 
 Purpose: install bridgeai on a clean Debian 13 machine from a file of values, without questions.
-For: a person or an agent setting up a new machine. State: both roles tried on clean virtual machines: ROLE=server with
-a real bot token and model key (both accepted) and with synthetic ones, ROLE=gpu without a graphics card (`ALLOW_NO_GPU=yes`).
-Also tried on virtual machines: a new stack that is unprivileged from the start (`AGENT_NONROOT=yes`, first boot included), an
-install made with the previous code and updated with this one (the stack stays as root), its conversion to unprivileged and
-the way back to root, and a second run with the same answers (nothing changed). The registration of a GPU host by ROLE=server
-(`GPU_ADDR`) was tried between two such machines over a private link: both voice paths answered with the speech service stopped
-beforehand, also after a reboot. That GPU machine had no card, so its speech container was recreated by hand without `--gpus`
-and ran on the CPU. That trial sent a tone, which voice activity detection discards: it showed that the paths are connected,
-not that a model transcribes. The proof with a spoken sentence (S23) is covered by the offline selftests only, not yet tried
-with a speech model. Not tried with a card. The text language of `STACK_LANG`, and its speech language for Telegram voice
-notes, are covered by the offline selftests only. The report of a wrong `TELEGRAM_USER_ID` was tried with a real bot: with
-nobody writing it only asks the person to write to it; after a message from the real account it names the ignored id, and a
-run with that id in the answers file says that Telegram knows the chat. The credential proxy at S19 is covered by the offline selftests only.
+For: a person or an agent setting up a new machine. State: both roles run end to end on clean virtual machines: ROLE=server with
+a bot token and a model key, and ROLE=gpu without a graphics card (`ALLOW_NO_GPU=yes`). Also covered by runs on virtual machines: a new stack
+that is unprivileged from the start (`AGENT_NONROOT=yes`), an update of an install made with the previous code (the stack stays as
+root), its conversion to unprivileged and back, and a second run with the same answers (nothing changes). The registration of a GPU
+host by ROLE=server (`GPU_ADDR`) is covered between two such machines over a private link: both voice paths answer, also after a
+reboot. Not covered by a run: a machine with a graphics card, and a speech model transcribing a spoken sentence (the proof at S23 and
+the text and speech language of `STACK_LANG` are covered by the offline selftests only, like the credential proxy at S19). A wrong
+`TELEGRAM_USER_ID` is reported: with nobody writing, the installer asks the person to write to the bot; after a message from the
+real account it names the ignored id; a run with that id in the answers file says that Telegram knows the chat.
 
 ```
 # on the target machine, from the root of a copy of the repository

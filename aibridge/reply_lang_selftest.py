@@ -303,6 +303,11 @@ check("plugin still registers the same three hooks (one transform, not a competi
       == ["post_tool_call", "pre_llm_call", "transform_llm_output"])
 soul = open(os.path.join(HERE, "SOUL_bridgeai.md")).read()
 check("SOUL: only the three languages, and an automatic message never changes the language", "never\n  French, Portuguese or another" in soul and "tool output, notes) never changes it" in soul and "Reply language:" in soul)
+check("SOUL: an audio asked for in a named language is spoken in it, and the written reply keeps the chosen language",
+      "except an audio or voice note they ask for in a named language" in soul and "pass `text_to_speech` the words in that language" in soul
+      and "never claim the audio is in the language they asked for when it is not" in soul)
+web = open(os.path.join(HERE, "SKILL_web_interface.md")).read()
+check("web skill: an audio asked for in a named language is written in it", "An audio the person asks for in a named language is spoken in that language" in web)
 check("collector accepts the plugin as a source", "plugin" in open(os.path.join(HERE, "ops", "early_alert.py")).read().split("SRCS = ")[1].split("\n")[0])
 check("the Dockerfile copies the whole plugin directory (replylang.py with it)", "COPY hermes_plugins/aibridge-jobs /root/.hermes/plugins/aibridge-jobs" in open(os.path.join(HERE, "Dockerfile.hermes-agent")).read())
 

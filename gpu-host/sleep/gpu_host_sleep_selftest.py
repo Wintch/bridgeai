@@ -45,8 +45,7 @@ curl_args, curl_stdin = os.path.join(tmp, "curl.args"), os.path.join(tmp, "curl.
 script("curl", f'echo "$@" >> {curl_args}; case "$*" in *"-K -"*) cat >> {curl_stdin};; esac; cat {tmp}/gate')
 script("suspend", f'echo suspended >> {suspend_log}')
 # The script runs `sync` before it suspends. The real one flushes every dirty page of the whole machine and waits for the disk: with a
-# build or an image export writing at the same time it took seconds per call, ~12 calls here (a run once took 116 s
-# instead of ~10). A fake in the same PATH records the call, so the order sync-then-suspend is still checked.
+# build or an image export writing at the same time a call can take seconds, and this test makes ~12 of them. A fake in the same PATH records the call, so the order sync-then-suspend is still checked.
 sync_log = os.path.join(tmp, "synced")
 script("sync", f'[ -f {suspend_log} ] && echo "sync after suspend" >> {sync_log} || echo sync >> {sync_log}')
 script("logger", "exit 0")

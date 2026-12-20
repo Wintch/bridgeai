@@ -2,7 +2,7 @@
 # Entrypoint for the hermes-agent container: enables the Hermes API, keeps
 # `hermes gateway run` alive (naive restart if the interactive login
 # `hermes setup --portal` hasn't happened yet, or if it dies for any other
-# reason), and then hands off to aibridge's real poller.
+# reason), runs the router and the other background helpers, and stays up as PID 1 until the container stops.
 #
 # NOTE: `hermes serve` is NOT this -- that
 # command starts the internal backend/dashboard (port 9119, JSON-RPC/WS for

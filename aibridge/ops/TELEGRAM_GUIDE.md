@@ -42,6 +42,8 @@ The page checks the token with Telegram by itself. If everything is right, it sa
 
 > The token is stored only in your Hermes. Do not send it in the chat with Hermes or to anyone else.
 
+**No web page?** If you only use Telegram you have no "Your keys" page. Do not send the token anywhere: tell the administrator that you have it (and your ID), and arrange how to hand it over. They type it into a hidden field on their server, so it never goes through a chat, an email or a group.
+
 ## Step 4 · Open the bot and write to it
 
 1. Open your bot in Telegram (the link is `https://t.me/<username>`, with the username you chose in step 1).

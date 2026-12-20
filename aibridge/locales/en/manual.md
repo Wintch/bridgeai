@@ -4,7 +4,7 @@
 
 Hermes is your personal assistant. It is yours alone: it has its own space, its own memories and its own files.
 
-You use it through Telegram and also through a web chat. Write to it like you would to a person. You can send it text, voice notes, photos, videos and files.
+You use it through Telegram and also through a web chat. Write to it like you would to a person. You can send it text, voice notes, photos, videos, files and your location (Telegram: paperclip → Location).
 
 While it is working, you can keep writing; nothing gets lost. If something does, tell the administrator with `/feedback`.
 
@@ -13,28 +13,28 @@ While it is working, you can keep writing; nothing gets lost. If something does,
 **The basics, always on:**
 
 - browse the internet and read pages
-- download videos and audio, and work with YouTube
-- understand your voice notes (audio to text)
+- download videos, audio and files from a link, and work with YouTube
+- understand your voice notes, and answer with audio if you ask
 - simple lookups: weather, the dollar rate, public holidays, news
 - maps, places and routes
 
 **Groups that switch on when you want them.** At first only the basics are on. If you ask for something that isn't available, Hermes tells you which group is needed and asks you. It never switches one on by itself.
 
 - `editing`: edit and convert video, audio and images; understand a video; identify songs.
-- `world`: name the song in a video or voice note (your own ACRCloud key); an interpreter later.
+- `world`: name the song in a video or voice note (your own ACRCloud key).
 - `digest`: a morning digest of the channels, blogs and news you follow, urgent first.
 - `creative`: generate images, infographics, diagrams, animations, music and GIFs.
 - `jobs`: search for and evaluate job offers, adapt your CV, follow your applications.
 - `budget`: taxes, utilities and everyday expenses in Argentina; price tracking.
-- `office`: PDF, Word, Excel, PowerPoint, meetings, email, Google Workspace and similar.
+- `office`: PDF (read and make), Word, Excel, PowerPoint, meetings, email, Google Workspace and similar.
 - `research`: papers, citations with sources, your own wiki, competitor and X tracking.
 - `programming`: coding agents, review, testing, GitHub.
 - `qr`: read and create QR codes and barcodes from photos or videos.
-- `security`: look for viruses in a file downloaded or sent to you: whether it is listed as a known threat (only its hash is sent; the second list needs your own free abuse.ch key, optional) and a scan of its contents on this server, which sends the file to nobody. A result with no detections does not prove it is safe.
+- `security`: look for viruses in a file downloaded or sent to you: whether it is listed as a known threat (only its hash is sent; the second list needs your own free abuse.ch key, optional) and a scan of its contents on this server, which sends the file to nobody.
 - `electricity`: electrical work in Argentina: rules, sizing, panels, safety and plans; reviews a photo of a panel.
-- `vehicles`: your car in Argentina: traffic rules and signs, fines, TelePASE, insurance, papers and inspection, trips, upkeep; the 1990s VW Gol in depth.
+- `vehicles`: your car in Argentina: traffic rules and signs, fines, TelePASE, insurance, papers and inspection, trips, upkeep.
 - `website`: edit and publish your website, only where it is set up.
-- `sysadmin`: look after your own sites and servers: what anyone sees of your site, key expiry reminders, advice citing the security guide. Network and Proxmox where set up. (Formerly `servidores`.)
+- `sysadmin`: look after your own sites and servers: what anyone sees of your site, key expiry reminders, advice citing the security guide. Network and Proxmox where set up.
 - `machines`: a remote machine with credit: see its state and its screen. You turn it on, enter and let it go yourself with `/machine on`, `/machine enter` and `/machine off`. Only where the administrator gave you an account.
 - `team`: tasks between your bots on a Gitea board. Only text travels; the administrator can read it. Only where set up.
 - `idle`: sketches and tests queued for idle time, never interrupting anyone. Only if the administrator turned it on.
@@ -43,7 +43,9 @@ While it is working, you can keep writing; nothing gets lost. If something does,
 
 To see the list: `/settings packs`. To switch one on: `/settings packs on NAME`. To switch it off: `/settings packs off NAME`. It takes effect in your next conversation (`/new`).
 
-Fewer groups on means lighter, slightly faster answers. Switch on only what you use.
+Following channels or news is a module, not a group: just ask; Hermes arranges it with the administrator.
+
+Fewer groups on means lighter answers. Switch on only what you use.
 
 ## 3. Commands
 
@@ -105,6 +107,7 @@ It is the same Hermes on both sides, with your memories and your files. Some thi
 | Desktops and games (`/place`, `/machine`) | where they are set up | they open from their own page, which has its own "Guide" |
 | Waking it up | your first message | opening the page or sending a message; the page tells you how long |
 
+- Telegram only? Ignore the web column: every `/` command works there.
 - On both sides the answer arrives whole, at the end. To watch what it does while it works, ask it for the "detailed" level; it applies the next time it wakes up.
 - On the web, the photos of a chat travel again with every message. If a chat has many and "Request body too large" shows up, carry on in a new chat.
 
@@ -112,7 +115,7 @@ It is the same Hermes on both sides, with your memories and your files. Some thi
 
 Some services ask for a personal key that the service gives you, almost always for free. Each person gets and pays for their own.
 
-- You enter them on the **Your keys** page, or by asking Hermes to save the key for that service.
+- You enter them on the **Your keys** page or, if you have none, give them to the administrator, who loads them without the chat.
 - **Never paste a key into the chat.** It goes on that page.
 - Only your Hermes uses it; the administrator does not use or share it.
 - You can remove it whenever you want.
@@ -159,7 +162,7 @@ The level words also work in other languages: each language's manual gives its o
 
 If you don't use it for about 10 minutes, Hermes goes to sleep to save resources.
 
-The first message after it sleeps wakes it up and takes a few seconds, sometimes up to half a minute. That is normal. On the web, the waiting page tells you how long.
+The first message after it sleeps wakes it up and takes a few seconds, sometimes up to half a minute. That is normal.
 
 With `/sleep` you put it to sleep yourself, for real. Commands run at once even while Hermes is answering: they do not wait for it to finish. If you left a Telegram live location on, it does nothing while Hermes sleeps: it's best to turn it off.
 

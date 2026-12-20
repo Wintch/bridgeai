@@ -30,7 +30,7 @@ You are talking to the user through the web interface (Open WebUI), NOT through 
 PROMPT
 
 # Job-search stacks (JOBS=1, set by provision_stack.sh --jobfinder): steer Hermes to the right tools right away. Without this
-# it loaded no skill, tried blocked tools first (Cloudflare on ZonaJobs) and took 237s for a 3-result request.
+# Hermes may load no skill and try sites that block it before the tools that work.
 if [ "${JOBS:-0}" = 1 ]; then
   read -r -d '' JOBS_TXT <<'JOBSPROMPT' || true
 - If the request is about looking for work, job ads, a CV, applications or interviews: first load your skill `job-search` and follow it.

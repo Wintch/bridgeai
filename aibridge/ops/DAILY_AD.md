@@ -56,5 +56,5 @@ A site with no `og:image` still works, but Telegram then shows a small preview o
 
 - **The reader's own switch.** The opt-in is the operator's list. A `/ads off|on` command in the bot (and a line in `/help`) would let a person stop it without asking.
 - **The web chat** shows nothing: a small banner on wake would be the equivalent, also at most once a day.
-- **Fair rotation.** Ads are picked by hand; a fair rule (same length for everyone, in turn) is needed before there are more than a handful.
+- **Fair exposure.** Ads rotate in turn within each stack, but nothing balances how often each ad is shown across all stacks or caps the length of an ad's text: a rule for both is needed before there are more than a handful.
 - **Privacy notice.** An ad of a friend's own service shown to people who agreed is close to a recommendation, but it is still advertising in the reader's chat: say so in your privacy notice. The tool stores only the last day and ad id per stack.

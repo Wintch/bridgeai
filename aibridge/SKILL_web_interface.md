@@ -109,6 +109,8 @@ printf %s "<the exact words to say>" > /tmp/say.txt && gateway speak /tmp/say.tx
 
 - `gateway speak` picks the voice by the language of the text (es / en / ru) on the first speech host that answers, and writes an
   `.mp3` (browsers play it everywhere). For a long text, write the file with a heredoc instead of `printf`.
+  An audio the person asks for in a named language is spoken in that language: write the words in it, whatever language the
+  rest of the reply is in.
 - Paste **everything** `deliver` prints, unchanged, as your answer: for an audio file it is an inline player (an `<audio>` block of
   three lines) followed by a download link. The player only appears if the three lines are kept exactly as printed, each on its own line
   and with a blank line before and after. Put a short sentence before it if useful; the player and the link are the deliverable.

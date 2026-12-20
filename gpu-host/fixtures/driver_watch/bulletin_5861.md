@@ -6,8 +6,8 @@ Updated 2026-10-13
 
 | **CVE ID** | **Description** | **Vector** | **Base Score** | **Severity** | **CWE** | **Impacts** |
 | ---------- | ---------------- | ---------- | -------------- | ------------ | -------- | ------------ |
-| CVE-2026-47601 | (description left out of the fixture) | (vector left out) | 7.8 | HIGH | - | - |
-| CVE-2026-47600 | (description left out of the fixture) | (vector left out) | 7.8 | HIGH | - | - |
+| CVE-2026-47604 | (description left out of the fixture) | (vector left out) | 7.8 | HIGH | - | - |
+| CVE-2026-47603 | (description left out of the fixture) | (vector left out) | 7.8 | HIGH | - | - |
 ### Security Updates
 
 | **CVE Addressed** | **Affected Products** | **Platform or OS** | **Affected Versions** | **Updated Version** |

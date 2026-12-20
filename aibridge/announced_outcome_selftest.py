@@ -243,10 +243,9 @@ quiet = {
     "career narrative": ("In my previous job I created images for the marketing team.", turn("help with my CV")),
     "a plain answer": ("The deadline is Friday.", turn("when is it due")),
     "the GPU is free (not a busy/off state)": ("The GPU is free now.", turn("is the gpu free")),
-    # The Russian cases in the data file are two false positives to keep out. A question about submission rules whose reply speaks of
-    # images and opens with the Russian "here is" was re-prompted again and again (the person got "No picture was made" in English
-    # instead of an answer). A long pasted text holding the word "image" once, with a long answer opening with "here is what", was
-    # re-prompted, and the model then told the person about the note.
+    # The Russian cases in the data file are two replies that must not be retried: an answer about submission rules that mentions images
+    # and opens with the Russian "here is", and a long answer opening with "here is what" to a long pasted text that holds the word
+    # "image" once.
 }
 for what, (reply, msgs) in other_turns("quiet", quiet).items():
     check(f"no retry: {what}", kind(reply, msgs) is None, (reply, kind(reply, msgs)))

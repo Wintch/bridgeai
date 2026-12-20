@@ -600,7 +600,7 @@ _r = subprocess.run([sys.executable, "-c", "import importlib.util, os, sys; s = 
                     capture_output=True, text=True, env=dict(os.environ, PLACES_CONF=_conf, PLACE_GAME_UDP="1234"))
 check("the defaults file fills unset variables (quotes stripped) and never overrides one already set", _r.stdout.strip() == "/srv/x/library 1234", _r.stdout + _r.stderr)
 os.remove(_conf)
-# Papirus icons are SVG: an image that installs the theme without gdk-pixbuf's SVG loader shows launchers with no icon (2026-12-16)
+# Papirus icons are SVG: an image that installs the theme without gdk-pixbuf's SVG loader shows launchers with no icon
 for _d in ("Dockerfile.steam", "Dockerfile.quake"):
     _text = open(os.path.join(HERE, _d), encoding="utf-8").read()
     check(f"{_d}: the SVG icon theme comes with its loader, checked in the build",
