@@ -383,7 +383,7 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
 # The installer files are fetched from GitHub at this exact commit and checked against the hashes of the copies inside
 # this image, so a change on GitHub can only make the install fail, never install something else.
 # When install.sh, hostcare_mcp.py or audit_root.py change: commit them, then set this to that commit (the selftest checks it).
-INSTALL_COMMIT = "c9cd78ccdb9e59d67cd50a4310f52d3357e13661"
+INSTALL_COMMIT = "3279e09ea2a3052455cb6949ac3ddc19efec0712"
 INSTALL_FILES = ("install.sh", "hostcare_mcp.py", "audit_root.py")
 INSTALL_BASE = os.environ.get("SYSADMIN_INSTALL_BASE") or \
     f"https://raw.githubusercontent.com/Wintch/bridgeai/{INSTALL_COMMIT}/aibridge/ops/hostcare"
